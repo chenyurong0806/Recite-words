@@ -1567,13 +1567,11 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         }
 
         const breakdownParts = [`词书 ${bookFactor.toFixed(2)}×`];
-        if (oppoKnown) {
+        if (oppoKnown && opponentFactor !== 1.0) {
             breakdownParts.push(`${isAi ? 'AI' : '对手'} ${opponentFactor.toFixed(2)}×`);
-        } else {
-            breakdownParts.push('待定对手');
         }
-        if (isAi) {
-            breakdownParts.push(meaningMode === 'random' ? `随机释义 ${meaningFactor.toFixed(2)}×` : '全释义 1.00×');
+        if (isAi && meaningMode === 'random') {
+            breakdownParts.push(`随机 ${meaningFactor.toFixed(2)}×`);
         }
         if (modeFactor > 1.0) {
             breakdownParts.push(`真人 ${modeFactor.toFixed(2)}×`);
@@ -1639,11 +1637,11 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
             ? '<span class="ranked-mult-row-est">预估</span>'
             : '';
         const masteryHint = (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty)
-            ? `（基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}%）`
+            ? `（掌握 ${Math.round(info.avgMasteryPercent)}%）`
             : '';
         const metaText = info.combinedDifficulty !== null
-            ? `综合难度 ${info.combinedDifficulty.toFixed(2)}${masteryHint} · ${info.breakdownText}`
-            : '请选择词书以计算排位倍率';
+            ? `难度 ${info.combinedDifficulty.toFixed(2)}${masteryHint} · ${info.breakdownText}`
+            : '选择词书后计算倍率';
 
         container.hidden = false;
         container.style.display = '';

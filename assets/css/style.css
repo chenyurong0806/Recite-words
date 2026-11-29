@@ -10759,17 +10759,18 @@ body.nav-hidden .container {
     border-radius: 14px;
     cursor: pointer;
     position: relative;
-    transition: all var(--md-motion-standard);
+    transition: border-color var(--md-motion-standard), background-color var(--md-motion-standard), box-shadow var(--md-motion-standard);
     user-select: none;
     width: 100%;
     box-sizing: border-box;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 130px;
+    contain: layout style;
 }
 
-.book-cover-card:hover {
-    border-color: var(--md-sys-color-primary, #0061a4);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+@media (hover: hover) {
+    .book-cover-card:hover {
+        border-color: var(--md-sys-color-primary, #0061a4);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+    }
 }
 
 .book-cover-card.selected {
@@ -10885,7 +10886,7 @@ body.nav-hidden .container {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: all 0.2s cubic-bezier(0.2, 0, 0, 1);
+    transition: background-color 0.2s cubic-bezier(0.2, 0, 0, 1), border-color 0.2s cubic-bezier(0.2, 0, 0, 1);
     box-sizing: border-box;
 }
 
@@ -11223,6 +11224,10 @@ body.nav-hidden .container {
     color: var(--md-sys-color-outline, #64748b);
     font-weight: 500;
     line-height: 1.45;
+}
+.ranked-diff-factor-part {
+    display: inline-block;
+    white-space: nowrap;
 }
 .ranked-multiplier-pill {
     display: inline-flex;
@@ -12436,6 +12441,7 @@ body.nav-hidden .container {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    min-height: 28px;
     margin-bottom: 14px;
     padding: 0 2px;
 }

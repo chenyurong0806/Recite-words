@@ -155,7 +155,7 @@ function renderRankedDifficultyBanner() {
     const oppoCtx = getRankedOpponentContextForMode(bookSelectorMode);
     const info = (typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function')
         ? BookManager.calculateRankedRatingMultiplier(selectedIds, userRank, oppoCtx)
-        : { rank: userRank, oppoRank: userRank, oppoKnown: false, isAi: false, rankDiff: 0, expectedDifficulty: 1.0, combinedDifficulty: null, combinedStars: null, multiplier: 1.0, tierStatus: 'empty', tierLabel: '请选择词书', breakdownText: '选择词书后计算倍率', validBookCount: 0 };
+        : { rank: userRank, oppoRank: userRank, oppoKnown: false, isAi: false, rankDiff: 0, expectedDifficulty: 1.0, combinedDifficulty: null, combinedStars: null, multiplier: 1.0, tierStatus: 'empty', tierLabel: '请选择词书', breakdownParts: [], breakdownText: '选书后计算', validBookCount: 0 };
 
     const multStr = info.combinedDifficulty !== null ? `${info.multiplier.toFixed(2)}×` : '--';
     const combStr = info.combinedDifficulty !== null ? info.combinedDifficulty.toFixed(2) : '--';
@@ -166,26 +166,26 @@ function renderRankedDifficultyBanner() {
     const vsChipHtml = info.oppoKnown
         ? `<span class="ranked-diff-vs-chip">vs ${info.oppoRank}段${info.isAi ? ' AI' : ''}</span>`
         : '';
-    let rankSubText = `基准难度 ${info.expectedDifficulty.toFixed(1)}`;
+    let rankSubText = `基准 ${info.expectedDifficulty.toFixed(1)}`;
     if (info.oppoKnown) {
         if (info.rankDiff > 0) rankSubText += ` · 高${info.rankDiff}段`;
         else if (info.rankDiff < 0) rankSubText += ` · 低${Math.abs(info.rankDiff)}段`;
-        else rankSubText += ` · 同段对决`;
+        else rankSubText += ' · 同段';
     } else {
-        rankSubText += ' · 待定对手';
+        rankSubText += ' · 待定';
     }
-    const multSubText = info.combinedDifficulty !== null
-        ? (info.breakdownText || '胜场按倍率结算')
-        : '胜场按倍率结算';
+    const multSubHtml = (info.combinedDifficulty !== null && Array.isArray(info.breakdownParts) && info.breakdownParts.length > 0)
+        ? info.breakdownParts.map(p => `<span class="ranked-diff-factor-part">${escapeHtml(p)}</span>`).join('<span class="ranked-diff-factor-sep" aria-hidden="true"> · </span>')
+        : escapeHtml(info.combinedDifficulty !== null ? (info.breakdownText || '按倍率结算') : '选书后计算');
 
-    let diffSubText = '未选择星级词书';
+    let diffSubText = '未选词书';
     if (info.validBookCount > 0) {
         if (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty) {
-            diffSubText = `基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}% 动态调整`;
+            diffSubText = `基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握 ${Math.round(info.avgMasteryPercent)}%`;
         } else if (info.avgPhraseRatio >= 0.05) {
-            diffSubText = `按 ${info.validBookCount} 本词量加权 · 词组占比 ${Math.round(info.avgPhraseRatio * 100)}%`;
+            diffSubText = `${info.validBookCount} 本加权 · 词组 ${Math.round(info.avgPhraseRatio * 100)}%`;
         } else {
-            diffSubText = `按 ${info.validBookCount} 本词量加权`;
+            diffSubText = `${info.validBookCount} 本加权`;
         }
     }
 
@@ -224,12 +224,12 @@ function renderRankedDifficultyBanner() {
                     <span class="ranked-diff-mult-num ${pillClass}">${multStr}</span>
                     <span class="ranked-multiplier-pill ${pillClass}">${escapeHtml(info.tierLabel)}</span>
                 </div>
-                <span class="ranked-diff-metric-sub">${escapeHtml(multSubText)}</span>
+                <span class="ranked-diff-metric-sub">${multSubHtml}</span>
             </div>
         </div>
         <div class="ranked-diff-note">
             <span class="material-symbols-rounded" aria-hidden="true">info</span>
-            <span>${info.isAi ? '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与AI段位及词性释义展示方式实时计算倍率。' : '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与对手段位及对战模式实时计算倍率。'}</span>
+            <span>${info.isAi ? '仅限评星词书，按难度、掌握度、双方段位及释义方式实时计倍。' : '仅限评星词书，按难度、掌握度、双方段位及对战模式实时计倍。'}</span>
         </div>
     `;
 }
@@ -1571,6 +1571,103 @@ function renderBookSelectorPage() {
 }
 
 /**
+ * 轻量就地同步选择词书页面的选中状态、汇总栏与排位面板
+ * 避免切换选中时整页重建 DOM 导致移动端列表突然向下抖动或图片闪烁
+ */
+function syncBookSelectorSelectionUI(anchorBookId = null) {
+    const container = document.getElementById('book-selector-content-list');
+    if (!container) return;
+
+    const cards = container.querySelectorAll('.book-cover-card[data-book-id]');
+    if (!cards.length) {
+        renderBookSelectorPage();
+        return;
+    }
+
+    let anchorCard = null;
+    let anchorBeforeTop = null;
+    if (window.scrollY > 0) {
+        if (anchorBookId) {
+            for (let i = 0; i < cards.length; i++) {
+                if (cards[i].getAttribute('data-book-id') === String(anchorBookId)) {
+                    anchorCard = cards[i];
+                    break;
+                }
+            }
+        }
+        if (!anchorCard) {
+            for (let i = 0; i < cards.length; i++) {
+                const r = cards[i].getBoundingClientRect();
+                if (r.bottom > 0 && r.top < window.innerHeight) {
+                    anchorCard = cards[i];
+                    break;
+                }
+            }
+        }
+        if (anchorCard) {
+            anchorBeforeTop = anchorCard.getBoundingClientRect().top;
+        }
+    }
+
+    cards.forEach(card => {
+        const bid = card.getAttribute('data-book-id');
+        if (!bid) return;
+        const isSelected = isBookIdSelectedInCurrentMode(bid);
+        if (card.classList.contains('selected') !== isSelected) {
+            card.classList.toggle('selected', isSelected);
+            const badge = card.querySelector('.book-card-check-badge');
+            if (badge) {
+                badge.classList.toggle('selected', isSelected);
+                badge.innerHTML = isSelected
+                    ? '<span class="material-symbols-rounded" style="font-size:14px; font-weight:700;">check</span>'
+                    : '';
+            }
+        }
+    });
+
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const allBooks = getAllUniqueBooks();
+    const isRankedSelector = isBookSelectorRankedMode();
+    const countableBooks = (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function')
+        ? allBooks.filter(b => BookManager.hasBookStarRating(b))
+        : allBooks;
+    const totalSelectedCount = countableBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
+
+    if (isOffline) {
+        container.querySelectorAll('.local-tree-folder').forEach(folderEl => {
+            const badgeEl = folderEl.querySelector(':scope > .local-tree-folder-header .local-tree-folder-badge');
+            if (!badgeEl) return;
+            const folderCards = folderEl.querySelectorAll('.book-cover-card[data-book-id]');
+            const folderSelected = folderEl.querySelectorAll('.book-cover-card.selected[data-book-id]').length;
+            badgeEl.textContent = `已选 ${folderSelected} / 共 ${folderCards.length} 本`;
+        });
+    }
+
+    const summaryChip = document.getElementById('book-selector-summary-chip');
+    if (summaryChip) {
+        if (isOffline || bookSelectorActiveCategory === '我的') {
+            summaryChip.textContent = `共 ${cards.length} 本 · 已选 ${totalSelectedCount} 本`;
+        } else {
+            summaryChip.textContent = `已选 ${totalSelectedCount} 本词书`;
+        }
+    }
+
+    const clearBtn = document.getElementById('btn-clear-selected-books');
+    if (clearBtn) {
+        clearBtn.style.display = totalSelectedCount > 0 ? 'inline-flex' : 'none';
+    }
+
+    renderRankedDifficultyBanner();
+
+    if (anchorCard && anchorBeforeTop !== null && anchorCard.isConnected) {
+        const deltaY = Math.round(anchorCard.getBoundingClientRect().top - anchorBeforeTop);
+        if (Math.abs(deltaY) >= 1) {
+            window.scrollBy(0, deltaY);
+        }
+    }
+}
+
+/**
  * 判断词书是否支持板块分类筛选（如《高中考纲》等包含明确首字母或主题分块的词书）
  * @param {object|string} book - 词书元数据对象或词书ID
  * @returns {boolean}
@@ -1772,7 +1869,7 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
              onclick="${isManageMode ? `handleManageBookCardClick(event, '${escapeHtml(b.id)}')` : `handleBookCardClick('${escapeHtml(b.id)}')`}">
             
             <div class="book-cover-wrap">
-                ${coverUrl ? `<img src="${coverUrl}" class="book-cover-img" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">` : ''}
+                ${coverUrl ? `<img src="${coverUrl}" class="book-cover-img" width="68" height="92" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">` : ''}
                 <div class="book-cover-art" style="background:${gradient}; ${coverUrl ? 'display:none;' : ''}">
                     <span class="book-cover-art-title">${escapeHtml(b.name)}</span>
                 </div>
@@ -2311,11 +2408,15 @@ function openBookActionMenu(event, bookId) {
 
 function closeBookActionMenu(clearDataset = false) {
     const menu = document.getElementById('modal-book-actions-menu');
+    const wasOpen = Boolean(activeActionBookId || (menu && (menu.classList.contains('active') || menu.style.display !== 'none')));
     if (menu) {
-        menu.style.display = 'none';
-        menu.classList.remove('active', 'align-right', 'flip-up');
         if (clearDataset) delete menu.dataset.bookId;
+        if (wasOpen) {
+            menu.style.display = 'none';
+            menu.classList.remove('active', 'align-right', 'flip-up');
+        }
     }
+    if (!wasOpen) return;
     activeActionBookId = null;
     document.querySelectorAll('.book-cover-card.dropdown-open').forEach(c => c.classList.remove('dropdown-open'));
     document.querySelectorAll('.local-tree-folder.dropdown-open-folder').forEach(f => f.classList.remove('dropdown-open-folder'));
@@ -3805,7 +3906,7 @@ function clearAllSelectedBooksInCurrentMode() {
     }
 
     showToast('已清空所有已选择的词书');
-    renderBookSelectorPage();
+    syncBookSelectorSelectionUI();
 }
 
 /**
@@ -4136,7 +4237,7 @@ async function handleBookSelectorToggle(bookId) {
         if (typeof updateLocalDuelBookSummaryUI === 'function') updateLocalDuelBookSummaryUI();
     }
 
-    renderBookSelectorPage();
+    syncBookSelectorSelectionUI(bookId);
 }
 
 function openRoomBookSelector(target = 'room') {
@@ -4358,6 +4459,8 @@ async function toggleBookSectionDropdown(event, bookId) {
 
 function closeBookSectionDropdown() {
     const menuEl = document.getElementById('menu-book-section-dropdown');
+    const wasOpen = Boolean(currentDropdownSectionBookId || (menuEl && menuEl.style.display !== 'none'));
+    if (!wasOpen) return;
     if (menuEl) {
         menuEl.style.display = 'none';
         menuEl.classList.remove('align-right', 'flip-up');
@@ -4509,6 +4612,8 @@ async function toggleBookTypeDropdown(event, bookId) {
 
 function closeBookTypeDropdown() {
     const menuEl = document.getElementById('menu-book-type-dropdown');
+    const wasOpen = Boolean(currentDropdownTypeBookId || (menuEl && menuEl.style.display !== 'none'));
+    if (!wasOpen) return;
     if (menuEl) {
         menuEl.style.display = 'none';
         menuEl.classList.remove('align-right', 'flip-up');
@@ -4570,6 +4675,7 @@ function handleTypeDropdownRowChange() {
 
 // 统一监听全局点击，点击空白处自动关闭下拉筛选菜单与更多菜单
 document.addEventListener('pointerdown', (e) => {
+    if (!currentDropdownSectionBookId && !currentDropdownTypeBookId && !activeActionBookId) return;
     if (e.target.closest('.book-anchored-dropdown') || e.target.closest('.book-card-filter-btn') || e.target.closest('.book-card-more-btn') || e.target.closest('.me-recent-book-scope-pill')) {
         return;
     }
@@ -4578,13 +4684,14 @@ document.addEventListener('pointerdown', (e) => {
     closeBookActionMenu();
 });
 
-// 监听页面及容器滚动，滚动时自动关闭已弹出的固定定位菜单
+// 监听页面及容器滚动，滚动时自动关闭已弹出的固定定位菜单（无打开菜单时零开销短路 + passive）
 window.addEventListener('scroll', (e) => {
+    if (!currentDropdownSectionBookId && !currentDropdownTypeBookId && !activeActionBookId) return;
     if (e.target && e.target.closest && e.target.closest('.book-anchored-dropdown')) return;
     closeBookSectionDropdown();
     closeBookTypeDropdown();
     closeBookActionMenu();
-}, true);
+}, { capture: true, passive: true });
 
 // 全局暴露管理词书入口与新功能
 window.openManageBooksPage = openManageBooksPage;
