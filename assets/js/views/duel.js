@@ -2881,22 +2881,52 @@ function renderMatchResultBadgeHtml(matchResult) {
         const pillCls = dInfo.tierStatus === 'boost'
             ? 'is-boost'
             : (dInfo.tierStatus === 'penalty' ? 'is-penalty' : 'is-balanced');
-        const vsLabel = dInfo.oppoKnown
-            ? `${dInfo.rank}段 vs ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
-            : `${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}`;
-        const detailMeta = dInfo.breakdownText
-            ? `${vsLabel} · ${escapeHtml(dInfo.breakdownText)}`
-            : `${vsLabel}`;
-        const masteryHint = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
-            ? ` · 掌握度 ${Math.round(dInfo.avgMasteryPercent)}%（基础 ${dInfo.combinedBaseDifficulty.toFixed(2)}）`
+        const combStr = Number(dInfo.combinedDifficulty).toFixed(2);
+        const expStr = Number(dInfo.expectedDifficulty).toFixed(1);
+        const diffDelta = Number(dInfo.combinedDifficulty) - Number(dInfo.expectedDifficulty);
+        const diffRelation = diffDelta >= 0.35
+            ? `高于 ${dInfo.rank}段基准 ${expStr}`
+            : (diffDelta <= -0.35 ? `低于 ${dInfo.rank}段基准 ${expStr}` : `接近 ${dInfo.rank}段基准 ${expStr}`);
+        const masteryClause = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
+            ? `，已结合 ${Math.round(dInfo.avgMasteryPercent)}% 掌握度从基础 ${Number(dInfo.combinedBaseDifficulty).toFixed(2)} 动态微调`
             : '';
+        const diffSummaryHtml = `本局词书难度 <strong>${combStr}</strong>，${diffRelation}${masteryClause}。`;
+
+        const matchupTitle = dInfo.oppoKnown
+            ? `${dInfo.rank}段 对战 ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
+            : `${dInfo.rank}段排位难度评估`;
+
+        const factorChips = [];
+        const bFactor = Number(dInfo.bookFactor ?? 1);
+        const bCls = bFactor >= 1.02 ? 'is-up' : (bFactor <= 0.98 ? 'is-down' : '');
+        factorChips.push(`<span class="ranked-result-chip ${bCls}">词书难度 ${bFactor.toFixed(2)}×</span>`);
+
+        if (dInfo.oppoKnown) {
+            const oFactor = Number(dInfo.opponentFactor ?? 1);
+            const oCls = oFactor > 1.0 ? 'is-up' : (oFactor < 1.0 ? 'is-down' : '');
+            const oRole = dInfo.isAi ? ' AI' : '对手';
+            const oLabel = dInfo.rankDiff > 0
+                ? `越级挑战${oRole}`
+                : (dInfo.rankDiff < 0 ? `对阵低段${oRole}` : `同段${oRole}`);
+            factorChips.push(`<span class="ranked-result-chip ${oCls}">${oLabel} ${oFactor.toFixed(2)}×</span>`);
+        }
+
+        if (dInfo.isAi && dInfo.meaningMode === 'random' && Number(dInfo.meaningFactor || 1) > 1.0) {
+            factorChips.push(`<span class="ranked-result-chip is-up">随机释义加成 ${Number(dInfo.meaningFactor).toFixed(2)}×</span>`);
+        }
+
+        if (Number(dInfo.modeFactor || 1) > 1.0) {
+            factorChips.push(`<span class="ranked-result-chip is-up">真人对战加成 ${Number(dInfo.modeFactor).toFixed(2)}×</span>`);
+        }
+
         difficultyBadgeHtml = `
-            <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.78rem; padding:7px 10px; border-radius:var(--md-shape-s, 8px); background:var(--md-sys-color-surface-container-low, rgba(0,0,0,0.03));">
-                <div style="display:flex; flex-direction:column; gap:2px; text-align:left; color:var(--md-sys-color-on-surface-variant);">
-                    <span>词书综合难度 <strong>${dInfo.combinedDifficulty.toFixed(2)}</strong>（${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}${masteryHint}）</span>
-                    <span style="font-size:0.72rem; color:var(--md-sys-color-outline);">${detailMeta}</span>
+            <div class="ranked-result-factor-card">
+                <div class="ranked-result-factor-head">
+                    <span class="ranked-result-matchup">${escapeHtml(matchupTitle)}</span>
+                    <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
                 </div>
-                <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
+                <div class="ranked-result-factor-desc">${diffSummaryHtml}</div>
+                <div class="ranked-result-factor-chips">${factorChips.join('')}</div>
             </div>
         `;
     }
@@ -2904,39 +2934,42 @@ function renderMatchResultBadgeHtml(matchResult) {
     let rankUpMailNoticeHtml = '';
     if (isPromoted && matchResult.rankUpRewardText) {
         rankUpMailNoticeHtml = `
-            <div style="margin-top:8px; padding:7px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:var(--md-shape-s, 8px); font-size:0.78rem; color:#166534; font-weight:600; display:flex; align-items:center; gap:6px;">
-                <span class="material-symbols-rounded" style="font-size:16px; color:#16a34a; flex-shrink:0;">mark_email_unread</span>
-                <span>升段奖励【${matchResult.rankUpRewardText}】已发放至邮箱！</span>
+            <div class="ranked-result-mail-notice">
+                <span class="material-symbols-rounded" aria-hidden="true">mark_email_unread</span>
+                <span>升段奖励【${escapeHtml(matchResult.rankUpRewardText)}】已发放至邮箱！</span>
             </div>
         `;
     }
 
+    const tierProgress = Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)));
+    const deltaColor = delta > 0
+        ? 'var(--md-sys-color-success, #16a34a)'
+        : (delta < 0 ? 'var(--md-sys-color-error, #dc2626)' : 'var(--md-sys-color-outline)');
+
     return `
-        <div style="margin-top:14px; padding:14px; background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m);">
+        <div class="ranked-result-card">
             ${protectionNotice}
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span class="user-level-badge" style="background:${badgeColor}; font-size:0.85rem; font-weight:800; padding:3px 10px;">${matchResult.newRank}段</span>
-                    <span style="font-weight:700; font-size:0.95rem;">${titleText}</span>
+            <div class="ranked-result-header">
+                <div class="ranked-result-title-group">
+                    <span class="user-level-badge ranked-result-rank-badge" style="background:${badgeColor};">${matchResult.newRank}段</span>
+                    <span class="ranked-result-title">${titleText}</span>
                 </div>
-                <div style="font-weight:800; font-size:1.1rem; color:${delta > 0 ? 'var(--md-sys-color-success, #22c55e)' : (delta < 0 ? 'var(--md-sys-color-error, #ef4444)' : 'var(--md-sys-color-outline)')};">
+                <div class="ranked-result-delta" style="color:${deltaColor};">
                     ${deltaText}
                 </div>
             </div>
             ${difficultyBadgeHtml}
             ${rankUpMailNoticeHtml}
-            <div style="margin-top:10px;">
-                <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--md-sys-color-outline); margin-bottom:4px;">
+            <div class="ranked-result-progress">
+                <div class="ranked-result-progress-meta">
                     <span>等级分</span>
-                    <span>${matchResult.newRating} 分 (当前段位 ${Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)))}/100)</span>
+                    <span><strong>${matchResult.newRating}</strong> 分 · 当前段位 ${tierProgress}/100</span>
                 </div>
-                <div style="height:6px; background:rgba(0,0,0,0.08); border-radius:3px; overflow:hidden;">
-                    <div style="width:${Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)))}%; height:100%; background:${badgeColor}; border-radius:3px; transition:width 0.4s ease;"></div>
+                <div class="ranked-result-progress-track">
+                    <div class="ranked-result-progress-fill" style="width:${tierProgress}%; background:${badgeColor};"></div>
                 </div>
             </div>
-            <div style="font-size:0.78rem; color:var(--md-sys-color-outline); margin-top:8px; line-height:1.4;">
-                ${matchResult.reason || ''}
-            </div>
+            ${matchResult.reason ? `<div class="ranked-result-summary">${escapeHtml(matchResult.reason)}</div>` : ''}
         </div>
     `;
 }

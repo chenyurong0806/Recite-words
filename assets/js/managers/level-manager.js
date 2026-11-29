@@ -334,9 +334,37 @@ const LevelManager = {
                 hasUnifiedMultiplier = true;
             }
         }
-        const multSuffix = (difficultyInfo && difficultyMultiplier !== 1.0)
-            ? `（综合倍率 ${difficultyMultiplier.toFixed(2)}×：${difficultyInfo.breakdownText}）`
-            : '';
+        const multValStr = difficultyMultiplier.toFixed(2);
+        const buildWinReason = (gain, promoted, newRankVal, usedDouble) => {
+            const promoteTail = promoted ? `，恭喜晋升至 ${newRankVal}段！` : '。';
+            if (usedDouble) {
+                return promoted
+                    ? `排位获胜并触发【排位翻倍卡】，本局得分翻倍 +${gain} 分，恭喜晋升至 ${newRankVal}段！`
+                    : `排位获胜并触发【排位翻倍卡】，本局得分翻倍，共获得 +${gain} 分！`;
+            }
+            if (difficultyInfo && difficultyMultiplier >= 1.04) {
+                return `排位获胜！本局挑战难度较高，享 ${multValStr}× 等级分加成，共获得 +${gain} 分${promoteTail}`;
+            }
+            if (difficultyInfo && difficultyMultiplier <= 0.96) {
+                return `排位获胜，本局整体难度偏低（${multValStr}× 倍率），本次获得 +${gain} 分${promoteTail}`;
+            }
+            return `排位获胜，表现稳定，本次获得 +${gain} 分${promoteTail}`;
+        };
+        const buildLossReason = (loss, demoted, newRankVal) => {
+            if (difficultyInfo && difficultyMultiplier >= 1.04) {
+                return demoted
+                    ? `本局遗憾战败并暂降至 ${newRankVal}段，但因挑战难度较高（${multValStr}× 倍率）已适度减免扣分，本次扣除 ${loss} 分。`
+                    : `本局遗憾战败，但因挑战难度较高（${multValStr}× 倍率）已适度减免扣分，本次扣除 ${loss} 分。`;
+            }
+            if (difficultyInfo && difficultyMultiplier <= 0.96) {
+                return demoted
+                    ? `本局遗憾战败，由于整体难度低于当前段位基准，扣分略有加重，扣除 ${loss} 分并暂降至 ${newRankVal}段。`
+                    : `本局遗憾战败，由于整体难度低于当前段位基准，扣分略有加重，本次扣除 ${loss} 分。`;
+            }
+            return demoted
+                ? `本局遗憾战败，扣除 ${loss} 分并暂降至 ${newRankVal}段，再接再厉！`
+                : `本局遗憾战败，本次扣除 ${loss} 分，继续加油！`;
+        };
 
         if (playerWin) {
             // 基础加分：若已启用综合倍率（已含对手/AI段位差），仅以段内分差微调基础分 [17, 23]；否则回退旧版分差逻辑 [12, 36]
@@ -380,13 +408,7 @@ const LevelManager = {
                 usedProtectionCard: usedCard,
                 difficultyInfo: difficultyInfo,
                 difficultyMultiplier: difficultyMultiplier,
-                reason: usedCard === 'rank_double'
-                    ? (isPromoted
-                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
-                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！${multSuffix}`)
-                    : (isPromoted
-                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
-                        : `排位胜利，获得 +${winGain} 分！${multSuffix}`)
+                reason: buildWinReason(winGain, isPromoted, newRank, usedCard === 'rank_double')
             };
         } else {
             // 战败处理：检查排位保护道具（优先级：排位保护卡 ＞ 段位保护卡）
@@ -408,7 +430,7 @@ const LevelManager = {
                     usedProtectionCard: 'rank_protect',
                     difficultyInfo: difficultyInfo,
                     difficultyMultiplier: difficultyMultiplier,
-                    reason: '排位战败，触发【排位保护卡】免除扣分！(-0分)'
+                    reason: '本局遗憾战败，已自动触发【排位保护卡】，本次免除扣分。'
                 };
             }
 
@@ -457,8 +479,8 @@ const LevelManager = {
                         difficultyInfo: difficultyInfo,
                         difficultyMultiplier: difficultyMultiplier,
                         reason: actualDelta === 0
-                            ? `排位战败，触发【段位保护卡】不掉段！(当前：${newRank}段 ${newRating}分)`
-                            : `排位战败，触发【段位保护卡】不掉段！-${Math.abs(actualDelta)} 分(当前：${newRank}段 ${newRating}分)`
+                            ? `本局遗憾战败，已自动触发【段位保护卡】，成功保住 ${newRank}段（当前 ${newRating} 分）。`
+                            : `本局遗憾战败，已自动触发【段位保护卡】保住 ${newRank}段，本次扣除 ${Math.abs(actualDelta)} 分（当前 ${newRating} 分）。`
                     };
                 }
             }
@@ -478,9 +500,7 @@ const LevelManager = {
                 isPromotionMatch: false,
                 difficultyInfo: difficultyInfo,
                 difficultyMultiplier: difficultyMultiplier,
-                reason: isDemoted
-                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)${multSuffix}`
-                    : `排位战败，扣除 ${actualLoss} 分${multSuffix}`
+                reason: buildLossReason(actualLoss, isDemoted, newRank)
             };
         }
     },

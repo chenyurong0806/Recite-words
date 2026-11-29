@@ -1350,13 +1350,8 @@ function focusSearchInputElement(inputEl, reflowTarget = null, options = {}) {
             void inputEl.getBoundingClientRect();
         }
     } catch (e) { }
-    const preferNativeFocus = Boolean(options && options.preferNativeFocus);
     try {
-        if (preferNativeFocus) {
-            inputEl.focus();
-        } else {
-            inputEl.focus({ preventScroll: true });
-        }
+        inputEl.focus({ preventScroll: true });
     } catch (e) {
         try { inputEl.focus(); } catch (e2) { }
     }
@@ -1456,22 +1451,23 @@ function openSearchPageFromHub(showKeyboard = false) {
         focusSearchInputElement(inp, searchViewEl, focusOpts);
     };
 
-    // 移动端从首页进入搜索页时不施加离屏水平位移动画（translate3d(100%, 0, 0)），
-    // 确保搜索框在用户点击手势同一同步帧内即处于视口内静止可见状态，使 iOS Safari / Android 浏览器可稳定自动弹出系统键盘
+    // 统一启用前进页面切换动画；在 onAfterDomUpdate（目标层施加离屏位移前）通过 preventScroll 同步聚焦，
+    // 兼顾丝滑滑入过渡与移动端键盘拉起，且避免过渡期间因聚焦引发视口水平/垂直跳动
     switchView('view-search', {
         direction: 'forward',
-        skipTransition: isMobileViewport || isTouchDevice,
         onAfterDomUpdate: () => {
             if (!searchInp) return;
             focusSearchInputElement(searchInp, searchViewEl, focusOpts);
             if (showKeyboard && typeof toggleVirtualKeyboardFromSearch === 'function') {
                 toggleVirtualKeyboardFromSearch(null, 'search-page-input');
             }
-            requestAnimationFrame(() => {
-                if (document.activeElement !== searchInp) {
-                    tryFocusSearchPageInput();
-                }
-            });
+            if (!document.documentElement.classList.contains('dom-forward-transition')) {
+                requestAnimationFrame(() => {
+                    if (document.activeElement !== searchInp) {
+                        tryFocusSearchPageInput();
+                    }
+                });
+            }
         },
         onTransitionEnd: () => {
             if (document.activeElement !== searchInp) {
@@ -2249,23 +2245,17 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
     const cleanLower = clean.toLowerCase();
     const isQueryPhrase = clean.includes(' ') || clean.includes('-');
 
-    const isSearchPageActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
-    if (!isSearchPageActive) {
-        if (!searchPreviousView) {
-            searchPreviousView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
-        }
-        switchView('view-search');
-    }
-
     clearTimeout(hubSearchDebounceTimer);
     const inpPage = document.getElementById('search-page-input');
     const clearBtnPage = document.getElementById('search-page-clear-btn');
     const suggsPage = document.getElementById('search-page-suggestions');
+    const searchHistoryEl = document.getElementById('search-history-container');
     const inpageResults = document.getElementById('search-page-results') || document.getElementById('hub-search-inpage-results');
 
     if (inpPage) inpPage.value = clean;
     if (clearBtnPage) clearBtnPage.style.display = 'flex';
     if (suggsPage) suggsPage.style.display = 'none';
+    if (searchHistoryEl) searchHistoryEl.style.display = 'none';
 
     const inpHub = document.getElementById('hub-search-input');
     const clearBtnHub = document.getElementById('hub-search-clear-btn');
@@ -2295,6 +2285,14 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                         <p style="margin-top:10px; font-size:0.95rem;">正在检索“${escapeHtml(clean)}”...</p>
                     </div>
                 `;
+    }
+
+    const isSearchPageActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
+    if (!isSearchPageActive) {
+        if (!searchPreviousView) {
+            searchPreviousView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
+        }
+        switchView('view-search', { direction: 'forward' });
     }
 
     // 确保默认词书《高中考纲》已加载至缓存以供检索

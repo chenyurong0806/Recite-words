@@ -443,7 +443,11 @@ function runTwoLayerPageTransition(direction, updateDom, fromEl = null, toEl = n
         invokeCallback(options && options.onTransitionEnd);
     };
     const onAnimEnd = (ev) => {
-        if (ev.target === primaryAnimEl) cleanup();
+        if (ev.target !== primaryAnimEl) return;
+        if (typeof AnimationEvent !== 'undefined' && 'animation' in AnimationEvent.prototype && ev.animation && ev.animation.effect && ev.animation.effect.pseudoElement) {
+            return;
+        }
+        cleanup();
     };
     activeDomTransitionCleanup = cleanup;
     activeDomTransitionDirection = direction;
@@ -771,7 +775,7 @@ function syncHubDndUI() {
         dndBtn.title = isDnd ? '免打扰已开启：点击恢复在线' : '开启免打扰：隐藏在线状态并拒收邀请';
     }
     if (dndIcon) {
-        dndIcon.innerText = 'notifications_off';
+        dndIcon.innerText = 'dark_mode';
         dndIcon.classList.toggle('filled', isDnd);
     }
 }

@@ -315,6 +315,8 @@ html.toy-app-container.toy-app-immersive.toy-app-landscape .riddle-top-bar {
         z-index: 1;
     }
 
+    html.dom-back-transition,
+    html.dom-forward-transition,
     html.dom-back-transition body,
     html.dom-forward-transition body {
         overflow-x: clip !important;
@@ -411,8 +413,12 @@ html.vt-back-transition .settings-subview.active,
 }
 
 /* iOS 移动端左边缘手势滑动返回实时联动层 */
+html.swipe-back-active,
 html.swipe-back-active body {
     overflow-x: clip !important;
+}
+
+html.swipe-back-active body {
     touch-action: none !important;
 }
 
@@ -6998,7 +7004,8 @@ input.riddle-draft-tile {
     }
 }
 
-#btn-lb-visibility-toggle.is-loading {
+#btn-lb-visibility-toggle.is-loading,
+.lb-visibility-action-btn.is-loading {
     opacity: 0.78;
     cursor: wait;
     pointer-events: none;
@@ -11490,6 +11497,209 @@ body.nav-hidden .container {
         inline-size: 100%;
         justify-content: flex-end;
     }
+}
+
+/* 排位结算结果卡片 */
+.ranked-result-card {
+    margin-top: 14px;
+    padding: 16px;
+    background: var(--md-sys-color-surface-container, #eceef4);
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #c4c7d0) 45%, transparent);
+    border-radius: var(--md-shape-l, 16px);
+    text-align: left;
+}
+
+.ranked-result-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.ranked-result-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ranked-result-rank-badge {
+    font-size: 0.8rem;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    color: #ffffff;
+    line-height: 1.3;
+    flex-shrink: 0;
+}
+
+.ranked-result-title {
+    font-weight: 700;
+    font-size: 0.96rem;
+    color: var(--md-sys-color-on-surface, #191c20);
+    line-height: 1.3;
+}
+
+.ranked-result-delta {
+    font-weight: 800;
+    font-size: 1.12rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    flex-shrink: 0;
+}
+
+.ranked-result-factor-card {
+    margin-top: 12px;
+    padding: 11px 13px;
+    border-radius: var(--md-shape-m, 12px);
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #c4c7d0) 35%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.ranked-result-factor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ranked-result-matchup {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface, #191c20);
+}
+
+.ranked-result-factor-desc {
+    font-size: 0.78rem;
+    line-height: 1.55;
+    color: var(--md-sys-color-on-surface-variant, #43474e);
+}
+
+.ranked-result-factor-desc strong {
+    color: var(--md-sys-color-on-surface, #191c20);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.ranked-result-factor-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 1px;
+}
+
+.ranked-result-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.71rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    color: var(--md-sys-color-on-surface-variant, #475569);
+    background: var(--md-sys-color-surface-container-low, #f1f5f9);
+}
+
+.ranked-result-chip.is-up {
+    color: #15803d;
+    background: rgba(22, 163, 74, 0.11);
+}
+
+.ranked-result-chip.is-down {
+    color: #b91c1c;
+    background: rgba(220, 38, 38, 0.09);
+}
+
+[data-theme="dark"] .ranked-result-factor-card {
+    background: color-mix(in srgb, var(--md-sys-color-surface-container-low, #1e222a) 88%, transparent);
+}
+
+[data-theme="dark"] .ranked-result-chip {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--md-sys-color-on-surface-variant, #cbd5e1);
+}
+
+[data-theme="dark"] .ranked-result-chip.is-up {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.18);
+}
+
+[data-theme="dark"] .ranked-result-chip.is-down {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.18);
+}
+
+.ranked-result-mail-notice {
+    margin-top: 10px;
+    padding: 8px 11px;
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    border-radius: var(--md-shape-s, 8px);
+    font-size: 0.78rem;
+    color: #166534;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.ranked-result-mail-notice .material-symbols-rounded {
+    font-size: 16px;
+    color: #16a34a;
+    flex-shrink: 0;
+}
+
+[data-theme="dark"] .ranked-result-mail-notice {
+    background: rgba(34, 197, 94, 0.14);
+    border-color: rgba(74, 222, 128, 0.35);
+    color: #86efac;
+}
+
+.ranked-result-progress {
+    margin-top: 12px;
+}
+
+.ranked-result-progress-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 0.76rem;
+    color: var(--md-sys-color-outline, #64748b);
+    margin-bottom: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ranked-result-progress-meta strong {
+    color: var(--md-sys-color-on-surface, #191c20);
+    font-weight: 700;
+}
+
+.ranked-result-progress-track {
+    height: 7px;
+    background: color-mix(in srgb, var(--md-sys-color-outline-variant, #cbd5e1) 55%, transparent);
+    border-radius: 9999px;
+    overflow: hidden;
+}
+
+.ranked-result-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    transition: width 0.4s ease;
+}
+
+.ranked-result-summary {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #c4c7d0) 40%, transparent);
+    font-size: 0.78rem;
+    color: var(--md-sys-color-on-surface-variant, #475569);
+    line-height: 1.55;
 }
 
 .book-card-mastery {
@@ -16505,14 +16715,20 @@ body.nav-hidden .container {
 
 /* ==========================================================================
    排行榜双轨分离样式：官方排行榜（B站 Toy 原生） vs 第三方排行榜
-   - 遵循单行 Tab + aria-selected 底部线条指示（非纯颜色区分）规范
+   - 顶层来源切换采用 bc-type-tabs 胶囊置于顶栏右侧
+   - 子榜单采用单行 Tab + aria-selected 底部边框指示（兼顾 forced-colors 模式）
    ========================================================================== */
-.lb-source-tabs {
+.lb-subview-header {
     display: flex;
-    align-items: stretch;
-    gap: 4px;
-    border-bottom: 1.5px solid var(--md-sys-color-outline-variant, #e2e8f0);
-    margin-bottom: 16px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.lb-source-tabs {
+    margin: 0;
+    max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -16522,79 +16738,38 @@ body.nav-hidden .container {
     display: none;
 }
 
-.lb-source-tab {
-    position: relative;
-    flex: 1 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-block-size: 46px;
-    padding: 10px 14px;
-    background: transparent;
-    border: none;
-    color: var(--md-sys-color-on-surface-variant, #64748b);
-    font-size: 0.94rem;
-    font-weight: 700;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color 0.18s ease, background 0.18s ease;
-    border-radius: 12px 12px 0 0;
+.lb-source-tabs .lb-source-tab {
+    gap: 4px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    font-weight: 600;
 }
 
-.lb-source-tab:hover {
-    background: var(--md-sys-color-surface-container-low, rgba(0, 0, 0, 0.03));
-}
-
-.lb-source-tab[aria-selected="true"] {
+.lb-source-tabs .lb-source-tab[aria-selected="true"] {
+    background: var(--md-sys-color-surface, #ffffff);
     color: var(--md-sys-color-primary, #0061a4);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
-.lb-source-tab[aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    inset: auto 12px 0 12px;
-    border-block-end: 3px solid var(--md-sys-color-primary, #0061a4);
-    border-radius: 3px 3px 0 0;
-}
-
-.lb-source-tab.is-official[aria-selected="true"] {
-    color: #fb7299;
-}
-
-.lb-source-tab.is-official[aria-selected="true"]::after {
-    border-block-end-color: #fb7299;
+.lb-source-tabs .lb-source-tab.is-official[aria-selected="true"] {
+    color: #d94673;
 }
 
 .lb-source-tab-icon {
-    font-size: 19px;
+    font-size: 15px;
+    flex-shrink: 0;
 }
 
 .lb-bili-tv-icon {
-    width: 19px;
-    height: 19px;
+    width: 15px;
+    height: 15px;
     fill: currentColor;
     flex-shrink: 0;
 }
 
-.lb-official-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 10px;
-}
-
-.lb-official-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
 /* 官方榜子分类 Tabs：复用第三方排行榜 .auth-tabs-row 结构与样式，仅改用 B站粉色主题色 */
 .lb-official-auth-tabs {
-    margin: 0 0 14px;
+    margin: 0 0 12px;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -16607,32 +16782,225 @@ body.nav-hidden .container {
 .lb-official-auth-tabs .auth-tab-btn {
     white-space: nowrap;
     flex-shrink: 0;
+    padding: 11px 10px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    gap: 6px;
 }
 
-.lb-official-auth-tabs .auth-tab-btn.active {
+.lb-official-auth-tabs .auth-tab-btn[aria-selected="true"] {
     color: #fb7299;
 }
 
-.lb-official-auth-tabs .auth-tab-btn.active::after {
-    bottom: 0;
-    background: #fb7299;
+.lb-official-auth-tabs .auth-tab-btn[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    left: 8%;
+    right: 8%;
+    height: 0;
+    background: none;
+    border-block-end: 3px solid #fb7299;
+    border-radius: 3px 3px 0 0;
+}
+
+/* 第三方榜子分类 Tabs：与官方榜顶部间距和边框线条对齐 */
+.lb-thirdparty-auth-tabs {
+    margin: 0 0 14px;
+    max-width: 420px;
+}
+
+.lb-thirdparty-auth-tabs .auth-tab-btn {
+    white-space: nowrap;
+    padding: 11px 12px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    gap: 6px;
+}
+
+.lb-thirdparty-auth-tabs .auth-tab-btn[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    left: 8%;
+    right: 8%;
+    height: 0;
+    background: none;
+    border-block-end: 3px solid var(--md-sys-color-primary, #0061a4);
+    border-radius: 3px 3px 0 0;
+}
+
+/* 官方榜周期切换条与同步成绩按钮并排靠右 */
+.lb-official-controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
 }
 
 .lb-period-bar {
-    display: flex;
+    display: inline-flex;
     align-items: center;
+    max-width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
-    margin-bottom: 14px;
-    padding: 2px 0;
+    margin: 0;
+    padding: 0;
 }
 
 .lb-period-bar::-webkit-scrollbar {
     display: none;
 }
 
-.lb-official-period-tabs .settings-cat-tab.active {
+.lb-official-period-tabs .settings-cat-tab {
+    border: 1px solid transparent;
+}
+
+.lb-official-period-tabs .settings-cat-tab[aria-selected="true"] {
+    background: var(--md-sys-color-surface, #ffffff);
     color: #d94673;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.lb-official-sync-btn {
+    border-radius: 9999px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    gap: 5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* 第三方榜在榜隐藏横幅：左信息 + 右“显示自己”按钮同排不换行 */
+.lb-visibility-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: nowrap;
+    padding: 14px 16px;
+    border-radius: 18px;
+    background: #f1f5f9;
+    color: #475569;
+    margin-bottom: 14px;
+}
+
+[data-theme="dark"] .lb-visibility-banner {
+    background: var(--md-sys-color-surface-container, #1e293b);
+    color: var(--md-sys-color-on-surface-variant, #cbd5e1);
+}
+
+.lb-visibility-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.lb-visibility-banner-text {
+    min-width: 0;
+    flex: 1;
+}
+
+.lb-visibility-banner-title {
+    font-weight: 700;
+    font-size: 0.94rem;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .lb-visibility-banner-title {
+    color: var(--md-sys-color-on-surface, #f8fafc);
+}
+
+.lb-visibility-banner-sub {
+    font-size: 0.8rem;
+    color: #64748b;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+[data-theme="dark"] .lb-visibility-banner-sub {
+    color: var(--md-sys-color-outline, #94a3b8);
+}
+
+.lb-visibility-show-btn {
+    border-radius: 9999px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    height: 34px;
+    padding: 0 14px;
+    font-size: 0.82rem;
+    font-weight: 700;
+}
+
+.lb-visibility-inline-hide-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 9999px;
+    border: 1px solid rgba(3, 105, 161, 0.22);
+    background: rgba(255, 255, 255, 0.72);
+    color: #0369a1;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.lb-visibility-inline-hide-btn:hover {
+    background: rgba(255, 255, 255, 0.95);
+}
+
+@media (forced-colors: active) {
+    .lb-source-tabs .lb-source-tab[aria-selected="true"],
+    .lb-official-period-tabs .settings-cat-tab[aria-selected="true"] {
+        border-color: Highlight;
+    }
+}
+
+@media (max-width: 420px) {
+    .lb-source-tabs .lb-source-tab {
+        padding: 0 9px;
+        font-size: 0.78rem;
+    }
+
+    .lb-official-period-tabs .settings-cat-tab {
+        padding: 0 10px;
+        font-size: 0.78rem;
+    }
+
+    .lb-official-sync-btn {
+        padding: 0 10px;
+        font-size: 0.78rem;
+    }
+
+    .lb-visibility-banner {
+        padding: 12px 14px;
+        gap: 10px;
+    }
+
+    .lb-visibility-banner-title {
+        font-size: 0.88rem;
+    }
 }
 
 .lb-official-rank-pill {

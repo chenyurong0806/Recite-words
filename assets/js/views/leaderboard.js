@@ -186,47 +186,30 @@ async function setUserLeaderboardVisibility(showOnLeaderboard, options = {}) {
 window.setUserLeaderboardVisibility = setUserLeaderboardVisibility;
 
 function updateLeaderboardVisibilityToggleUI() {
-    const btn = document.getElementById('btn-lb-visibility-toggle');
-    if (!btn) return;
-    // 仅在“第三方排行榜”中显示 Supabase 在榜显示开关，与官方排行榜完全独立
-    if (leaderboardSource !== 'thirdparty') {
-        btn.style.display = 'none';
-        return;
-    }
-    const u = typeof currentUser !== 'undefined' ? currentUser : '';
-    if (!isOnlineLoggedInLeaderboardUser(u)) {
-        btn.style.display = 'none';
-        return;
-    }
-    const pref = getLeaderboardVisibilityPref(u);
     const isPending = Boolean(_leaderboardVisibilityUpdating && typeof _leaderboardVisibilityPendingTarget === 'boolean');
-    const isShown = isPending ? _leaderboardVisibilityPendingTarget : (pref.showOnLeaderboard !== false);
-    btn.style.display = 'inline-flex';
-    const icon = document.getElementById('lb-visibility-icon');
-    const label = document.getElementById('lb-visibility-label');
-
-    btn.disabled = isPending;
-    btn.classList.toggle('is-loading', isPending);
-    if (isPending) {
-        btn.setAttribute('aria-busy', 'true');
-    } else {
-        btn.removeAttribute('aria-busy');
-    }
-
-    if (icon) {
-        icon.innerText = isPending ? 'sync' : (isShown ? 'visibility' : 'visibility_off');
-        icon.classList.toggle('rotating', isPending);
-    }
-    if (label) {
-        label.innerText = isPending
-            ? (isShown ? '显示中...' : '隐藏中...')
-            : (isShown ? '隐藏自己' : '显示自己');
-    }
-    btn.title = isPending
-        ? (isShown ? '正在排行榜中显示自己，请稍候...' : '正在排行榜中隐藏自己，请稍候...')
-        : (isShown ? '点击在排行榜中隐藏自己' : '点击在排行榜中显示自己');
-    btn.classList.toggle('btn-tonal', isShown);
-    btn.classList.toggle('btn-filled', !isShown);
+    const actionBtns = document.querySelectorAll('#view-leaderboard .lb-visibility-action-btn');
+    actionBtns.forEach(btn => {
+        const target = btn.getAttribute('data-visibility-target'); // 'show' | 'hide'
+        const isShowAction = target === 'show';
+        btn.disabled = isPending;
+        btn.classList.toggle('is-loading', isPending);
+        if (isPending) {
+            btn.setAttribute('aria-busy', 'true');
+        } else {
+            btn.removeAttribute('aria-busy');
+        }
+        const textEl = btn.querySelector('.lb-vis-btn-text');
+        if (textEl) {
+            textEl.innerText = isPending
+                ? (_leaderboardVisibilityPendingTarget ? '显示中...' : '隐藏中...')
+                : (isShowAction ? '显示自己' : '隐藏自己');
+        }
+        const iconEl = btn.querySelector('.material-symbols-rounded');
+        if (iconEl) {
+            iconEl.innerText = isPending ? 'sync' : (isShowAction ? 'visibility' : 'visibility_off');
+            iconEl.classList.toggle('rotating', isPending);
+        }
+    });
 }
 window.updateLeaderboardVisibilityToggleUI = updateLeaderboardVisibilityToggleUI;
 
@@ -278,8 +261,6 @@ function updateLeaderboardSourceHeaderUI() {
     const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
     const offTab = document.getElementById('tab-lb-source-official');
     const tpTab = document.getElementById('tab-lb-source-thirdparty');
-    const offIcon = document.getElementById('tab-lb-source-official-icon');
-    const offTag = document.getElementById('tab-lb-source-official-tag');
     const offPanel = document.getElementById('lb-source-official-panel');
     const tpPanel = document.getElementById('lb-source-thirdparty-panel');
 
@@ -289,7 +270,7 @@ function updateLeaderboardSourceHeaderUI() {
 
     if (sourceTabsRow) {
         sourceTabsRow.hidden = !canShowSourceTabs;
-        sourceTabsRow.style.display = canShowSourceTabs ? 'flex' : 'none';
+        sourceTabsRow.style.display = canShowSourceTabs ? 'inline-flex' : 'none';
     }
 
     if (offTab) {
@@ -492,6 +473,7 @@ async function renderLevelLeaderboard() {
         // 渲染“我的排名”横幅（本地模式）
         const myIndex = userScores.findIndex(u => u.isMe);
         if (myRankBanner) {
+            myRankBanner.className = '';
             if (myIndex >= 0) {
                 const myData = userScores[myIndex];
                 myRankBanner.style.display = 'flex';
@@ -692,40 +674,51 @@ async function renderLevelLeaderboard() {
             const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currUser) : { rank: 1, rating: 0 };
             const myRating = Math.max(0, parseInt(myRankData.rating) || 0);
             const myRank = (typeof LevelManager !== 'undefined') ? LevelManager.getRankFromRating(myRating) : (myRankData.rank || 1);
+            myRankBanner.className = 'lb-visibility-banner';
+            myRankBanner.style.cssText = '';
             myRankBanner.style.display = 'flex';
-            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:14px 20px; border-radius:18px; background:#f1f5f9; color:#475569; margin-bottom:14px;';
             myRankBanner.innerHTML = `
-                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;">visibility_off</span>
-                    <div style="min-width:0;">
-                        <div style="font-weight:700; font-size:0.95rem; color:#0f172a;">当前未在排行榜中显示</div>
-                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">${escapeHtml(currUser)} · ${myRank}段 ${myRating}分</div>
+                <div class="lb-visibility-banner-info">
+                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;" aria-hidden="true">visibility_off</span>
+                    <div class="lb-visibility-banner-text">
+                        <div class="lb-visibility-banner-title">当前未在排行榜中显示</div>
+                        <div class="lb-visibility-banner-sub">${escapeHtml(currUser)} · ${myRank}段 ${myRating}分</div>
                     </div>
                 </div>
-                <button type="button" class="btn btn-filled btn-sm" onclick="setUserLeaderboardVisibility(true)" style="border-radius:9999px; flex-shrink:0;">显示在排行榜</button>
+                <button type="button" class="btn btn-filled btn-sm lb-visibility-show-btn lb-visibility-action-btn" data-visibility-target="show" onclick="setUserLeaderboardVisibility(true)">
+                    <span class="lb-vis-btn-text">显示自己</span>
+                </button>
             `;
         } else if (myIndex >= 0 && !currUser.startsWith('游客')) {
             const myData = userScores[myIndex];
+            myRankBanner.className = '';
             myRankBanner.style.display = 'flex';
-            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-radius:18px; background:#e0f2fe; color:#0369a1; margin-bottom:14px;';
+            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-radius:18px; background:#e0f2fe; color:#0369a1; margin-bottom:14px;';
             myRankBanner.innerHTML = `
-                <div style="display:flex; align-items:center; gap:14px;">
+                <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
                     <div style="width:38px; height:38px; border-radius:50%; background:#0284c7; color:white; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:1.05rem; flex-shrink:0;">
                         #${myIndex + 1}
                     </div>
-                    <div>
+                    <div style="min-width:0;">
                         <div style="font-weight:700; font-size:1rem; color:#0f172a;">我的当前排名</div>
-                        <div style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#64748b; margin-top:2px;">
-                            <span>${escapeHtml(currUser)}</span>
+                        <div style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#64748b; margin-top:2px; min-width:0;">
+                            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(currUser)}</span>
                             ${myData.isBili ? LEADERBOARD_BILI_BADGE_HTML : ''}
                         </div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.05rem; font-weight:800; color:#0369a1;">${myData.rank}段   ${myData.rating}分</span>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; flex-shrink:0;">
+                    <span style="font-size:1.02rem; font-weight:800; color:#0369a1; white-space:nowrap;">${myData.rank}段   ${myData.rating}分</span>
+                    ${isCurrOnline ? `
+                        <button type="button" class="lb-visibility-inline-hide-btn lb-visibility-action-btn" data-visibility-target="hide" onclick="setUserLeaderboardVisibility(false)" title="点击在排行榜中隐藏自己">
+                            <span class="material-symbols-rounded" style="font-size:13px;" aria-hidden="true">visibility_off</span>
+                            <span class="lb-vis-btn-text">隐藏自己</span>
+                        </button>
+                    ` : ''}
                 </div>
             `;
         } else {
+            myRankBanner.className = '';
             myRankBanner.style.display = 'flex';
             myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-radius:18px; background:#f1f5f9; color:#475569; margin-bottom:14px;';
             myRankBanner.innerHTML = `
@@ -736,6 +729,7 @@ async function renderLevelLeaderboard() {
                 <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:9999px;">去登录</button>
             `;
         }
+        updateLeaderboardVisibilityToggleUI();
     }
 
     if (userScores.length === 0) {
@@ -953,6 +947,28 @@ async function renderWordleLeaderboard() {
     const currUser = typeof currentUser !== 'undefined' ? currentUser : '';
     const isCurrOnline = isOnlineLoggedInLeaderboardUser(currUser);
     const isCurrVisible = !isCurrOnline || (getLeaderboardVisibilityPref(currUser).showOnLeaderboard !== false);
+    const wordleVisBanner = document.getElementById('lb-wordle-visibility-banner');
+    if (wordleVisBanner) {
+        if (isCurrOnline && !isCurrVisible) {
+            wordleVisBanner.className = 'lb-visibility-banner';
+            wordleVisBanner.style.display = 'flex';
+            wordleVisBanner.innerHTML = `
+                <div class="lb-visibility-banner-info">
+                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;" aria-hidden="true">visibility_off</span>
+                    <div class="lb-visibility-banner-text">
+                        <div class="lb-visibility-banner-title">当前未在排行榜中显示</div>
+                        <div class="lb-visibility-banner-sub">${escapeHtml(currUser)}</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-filled btn-sm lb-visibility-show-btn lb-visibility-action-btn" data-visibility-target="show" onclick="setUserLeaderboardVisibility(true)">
+                    <span class="lb-vis-btn-text">显示自己</span>
+                </button>
+            `;
+        } else {
+            wordleVisBanner.style.display = 'none';
+            wordleVisBanner.innerHTML = '';
+        }
+    }
     updateLeaderboardVisibilityToggleUI();
     const hasCompletedWordle = !isToday || checkUserFinishedWordleForDate(todayStr, currUser);
 
@@ -1627,13 +1643,7 @@ function switchOfficialLeaderboardPeriod(period) {
 }
 
 async function refreshOfficialLeaderboardManual() {
-    const icon = document.getElementById('lb-official-refresh-icon');
-    if (icon) icon.classList.add('rotating');
-    try {
-        await renderOfficialLeaderboardView(true);
-    } finally {
-        if (icon) icon.classList.remove('rotating');
-    }
+    await renderOfficialLeaderboardView(true);
 }
 
 async function syncMyOfficialLeaderboardScores(showFeedback = true) {
@@ -1691,7 +1701,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         listEl.innerHTML = `
             <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
                 <span class="material-symbols-rounded" style="font-size:40px; color:#f59e0b;">hourglass_top</span>
-                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后点击右上角“刷新”</p>
+                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后再试</p>
             </div>
         `;
         return;
@@ -1787,15 +1797,12 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
                         ${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none';" style="position:absolute; width:100%; height:100%; object-fit:cover;">` : ''}
                     </div>
                     <div style="min-width:0; flex:1;">
-                        <div style="display:flex; align-items:center; gap:6px;">
+                        <div style="display:flex; align-items:center; gap:6px; min-width:0;">
                             <span style="font-weight:700; font-size:1.02rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#0f172a;">${escapeHtml(item.nickname || 'B站用户')}</span>
-                            ${LEADERBOARD_BILI_BADGE_HTML}
-                            ${isMe ? `<span style="font-size:0.72rem; background:#fce7f3; color:#be185d; padding:1px 7px; border-radius:9999px; font-weight:700;">我</span>` : ''}
                         </div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                    ${subTab === 'wordle' ? `<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:9999px;">极速</span>` : ''}
+                <div style="display:flex; align-items:center; flex-shrink:0;">
                     <span style="font-size:1.02rem; font-weight:800; color:${subTab === 'wordle' ? '#d94673' : '#0f172a'};">${escapeHtml(scoreStr)}</span>
                 </div>
             </div>

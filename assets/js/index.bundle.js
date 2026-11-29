@@ -9111,9 +9111,37 @@ const LevelManager = {
                 hasUnifiedMultiplier = true;
             }
         }
-        const multSuffix = (difficultyInfo && difficultyMultiplier !== 1.0)
-            ? `（综合倍率 ${difficultyMultiplier.toFixed(2)}×：${difficultyInfo.breakdownText}）`
-            : '';
+        const multValStr = difficultyMultiplier.toFixed(2);
+        const buildWinReason = (gain, promoted, newRankVal, usedDouble) => {
+            const promoteTail = promoted ? `，恭喜晋升至 ${newRankVal}段！` : '。';
+            if (usedDouble) {
+                return promoted
+                    ? `排位获胜并触发【排位翻倍卡】，本局得分翻倍 +${gain} 分，恭喜晋升至 ${newRankVal}段！`
+                    : `排位获胜并触发【排位翻倍卡】，本局得分翻倍，共获得 +${gain} 分！`;
+            }
+            if (difficultyInfo && difficultyMultiplier >= 1.04) {
+                return `排位获胜！本局挑战难度较高，享 ${multValStr}× 等级分加成，共获得 +${gain} 分${promoteTail}`;
+            }
+            if (difficultyInfo && difficultyMultiplier <= 0.96) {
+                return `排位获胜，本局整体难度偏低（${multValStr}× 倍率），本次获得 +${gain} 分${promoteTail}`;
+            }
+            return `排位获胜，表现稳定，本次获得 +${gain} 分${promoteTail}`;
+        };
+        const buildLossReason = (loss, demoted, newRankVal) => {
+            if (difficultyInfo && difficultyMultiplier >= 1.04) {
+                return demoted
+                    ? `本局遗憾战败并暂降至 ${newRankVal}段，但因挑战难度较高（${multValStr}× 倍率）已适度减免扣分，本次扣除 ${loss} 分。`
+                    : `本局遗憾战败，但因挑战难度较高（${multValStr}× 倍率）已适度减免扣分，本次扣除 ${loss} 分。`;
+            }
+            if (difficultyInfo && difficultyMultiplier <= 0.96) {
+                return demoted
+                    ? `本局遗憾战败，由于整体难度低于当前段位基准，扣分略有加重，扣除 ${loss} 分并暂降至 ${newRankVal}段。`
+                    : `本局遗憾战败，由于整体难度低于当前段位基准，扣分略有加重，本次扣除 ${loss} 分。`;
+            }
+            return demoted
+                ? `本局遗憾战败，扣除 ${loss} 分并暂降至 ${newRankVal}段，再接再厉！`
+                : `本局遗憾战败，本次扣除 ${loss} 分，继续加油！`;
+        };
 
         if (playerWin) {
             // 基础加分：若已启用综合倍率（已含对手/AI段位差），仅以段内分差微调基础分 [17, 23]；否则回退旧版分差逻辑 [12, 36]
@@ -9157,13 +9185,7 @@ const LevelManager = {
                 usedProtectionCard: usedCard,
                 difficultyInfo: difficultyInfo,
                 difficultyMultiplier: difficultyMultiplier,
-                reason: usedCard === 'rank_double'
-                    ? (isPromoted
-                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
-                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！${multSuffix}`)
-                    : (isPromoted
-                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
-                        : `排位胜利，获得 +${winGain} 分！${multSuffix}`)
+                reason: buildWinReason(winGain, isPromoted, newRank, usedCard === 'rank_double')
             };
         } else {
             // 战败处理：检查排位保护道具（优先级：排位保护卡 ＞ 段位保护卡）
@@ -9185,7 +9207,7 @@ const LevelManager = {
                     usedProtectionCard: 'rank_protect',
                     difficultyInfo: difficultyInfo,
                     difficultyMultiplier: difficultyMultiplier,
-                    reason: '排位战败，触发【排位保护卡】免除扣分！(-0分)'
+                    reason: '本局遗憾战败，已自动触发【排位保护卡】，本次免除扣分。'
                 };
             }
 
@@ -9234,8 +9256,8 @@ const LevelManager = {
                         difficultyInfo: difficultyInfo,
                         difficultyMultiplier: difficultyMultiplier,
                         reason: actualDelta === 0
-                            ? `排位战败，触发【段位保护卡】不掉段！(当前：${newRank}段 ${newRating}分)`
-                            : `排位战败，触发【段位保护卡】不掉段！-${Math.abs(actualDelta)} 分(当前：${newRank}段 ${newRating}分)`
+                            ? `本局遗憾战败，已自动触发【段位保护卡】，成功保住 ${newRank}段（当前 ${newRating} 分）。`
+                            : `本局遗憾战败，已自动触发【段位保护卡】保住 ${newRank}段，本次扣除 ${Math.abs(actualDelta)} 分（当前 ${newRating} 分）。`
                     };
                 }
             }
@@ -9255,9 +9277,7 @@ const LevelManager = {
                 isPromotionMatch: false,
                 difficultyInfo: difficultyInfo,
                 difficultyMultiplier: difficultyMultiplier,
-                reason: isDemoted
-                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)${multSuffix}`
-                    : `排位战败，扣除 ${actualLoss} 分${multSuffix}`
+                reason: buildLossReason(actualLoss, isDemoted, newRank)
             };
         }
     },
@@ -17277,7 +17297,11 @@ function runTwoLayerPageTransition(direction, updateDom, fromEl = null, toEl = n
         invokeCallback(options && options.onTransitionEnd);
     };
     const onAnimEnd = (ev) => {
-        if (ev.target === primaryAnimEl) cleanup();
+        if (ev.target !== primaryAnimEl) return;
+        if (typeof AnimationEvent !== 'undefined' && 'animation' in AnimationEvent.prototype && ev.animation && ev.animation.effect && ev.animation.effect.pseudoElement) {
+            return;
+        }
+        cleanup();
     };
     activeDomTransitionCleanup = cleanup;
     activeDomTransitionDirection = direction;
@@ -17605,7 +17629,7 @@ function syncHubDndUI() {
         dndBtn.title = isDnd ? '免打扰已开启：点击恢复在线' : '开启免打扰：隐藏在线状态并拒收邀请';
     }
     if (dndIcon) {
-        dndIcon.innerText = 'notifications_off';
+        dndIcon.innerText = 'dark_mode';
         dndIcon.classList.toggle('filled', isDnd);
     }
 }
@@ -23718,47 +23742,30 @@ async function setUserLeaderboardVisibility(showOnLeaderboard, options = {}) {
 window.setUserLeaderboardVisibility = setUserLeaderboardVisibility;
 
 function updateLeaderboardVisibilityToggleUI() {
-    const btn = document.getElementById('btn-lb-visibility-toggle');
-    if (!btn) return;
-    // 仅在“第三方排行榜”中显示 Supabase 在榜显示开关，与官方排行榜完全独立
-    if (leaderboardSource !== 'thirdparty') {
-        btn.style.display = 'none';
-        return;
-    }
-    const u = typeof currentUser !== 'undefined' ? currentUser : '';
-    if (!isOnlineLoggedInLeaderboardUser(u)) {
-        btn.style.display = 'none';
-        return;
-    }
-    const pref = getLeaderboardVisibilityPref(u);
     const isPending = Boolean(_leaderboardVisibilityUpdating && typeof _leaderboardVisibilityPendingTarget === 'boolean');
-    const isShown = isPending ? _leaderboardVisibilityPendingTarget : (pref.showOnLeaderboard !== false);
-    btn.style.display = 'inline-flex';
-    const icon = document.getElementById('lb-visibility-icon');
-    const label = document.getElementById('lb-visibility-label');
-
-    btn.disabled = isPending;
-    btn.classList.toggle('is-loading', isPending);
-    if (isPending) {
-        btn.setAttribute('aria-busy', 'true');
-    } else {
-        btn.removeAttribute('aria-busy');
-    }
-
-    if (icon) {
-        icon.innerText = isPending ? 'sync' : (isShown ? 'visibility' : 'visibility_off');
-        icon.classList.toggle('rotating', isPending);
-    }
-    if (label) {
-        label.innerText = isPending
-            ? (isShown ? '显示中...' : '隐藏中...')
-            : (isShown ? '隐藏自己' : '显示自己');
-    }
-    btn.title = isPending
-        ? (isShown ? '正在排行榜中显示自己，请稍候...' : '正在排行榜中隐藏自己，请稍候...')
-        : (isShown ? '点击在排行榜中隐藏自己' : '点击在排行榜中显示自己');
-    btn.classList.toggle('btn-tonal', isShown);
-    btn.classList.toggle('btn-filled', !isShown);
+    const actionBtns = document.querySelectorAll('#view-leaderboard .lb-visibility-action-btn');
+    actionBtns.forEach(btn => {
+        const target = btn.getAttribute('data-visibility-target'); // 'show' | 'hide'
+        const isShowAction = target === 'show';
+        btn.disabled = isPending;
+        btn.classList.toggle('is-loading', isPending);
+        if (isPending) {
+            btn.setAttribute('aria-busy', 'true');
+        } else {
+            btn.removeAttribute('aria-busy');
+        }
+        const textEl = btn.querySelector('.lb-vis-btn-text');
+        if (textEl) {
+            textEl.innerText = isPending
+                ? (_leaderboardVisibilityPendingTarget ? '显示中...' : '隐藏中...')
+                : (isShowAction ? '显示自己' : '隐藏自己');
+        }
+        const iconEl = btn.querySelector('.material-symbols-rounded');
+        if (iconEl) {
+            iconEl.innerText = isPending ? 'sync' : (isShowAction ? 'visibility' : 'visibility_off');
+            iconEl.classList.toggle('rotating', isPending);
+        }
+    });
 }
 window.updateLeaderboardVisibilityToggleUI = updateLeaderboardVisibilityToggleUI;
 
@@ -23810,8 +23817,6 @@ function updateLeaderboardSourceHeaderUI() {
     const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
     const offTab = document.getElementById('tab-lb-source-official');
     const tpTab = document.getElementById('tab-lb-source-thirdparty');
-    const offIcon = document.getElementById('tab-lb-source-official-icon');
-    const offTag = document.getElementById('tab-lb-source-official-tag');
     const offPanel = document.getElementById('lb-source-official-panel');
     const tpPanel = document.getElementById('lb-source-thirdparty-panel');
 
@@ -23821,7 +23826,7 @@ function updateLeaderboardSourceHeaderUI() {
 
     if (sourceTabsRow) {
         sourceTabsRow.hidden = !canShowSourceTabs;
-        sourceTabsRow.style.display = canShowSourceTabs ? 'flex' : 'none';
+        sourceTabsRow.style.display = canShowSourceTabs ? 'inline-flex' : 'none';
     }
 
     if (offTab) {
@@ -24024,6 +24029,7 @@ async function renderLevelLeaderboard() {
         // 渲染“我的排名”横幅（本地模式）
         const myIndex = userScores.findIndex(u => u.isMe);
         if (myRankBanner) {
+            myRankBanner.className = '';
             if (myIndex >= 0) {
                 const myData = userScores[myIndex];
                 myRankBanner.style.display = 'flex';
@@ -24224,40 +24230,51 @@ async function renderLevelLeaderboard() {
             const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currUser) : { rank: 1, rating: 0 };
             const myRating = Math.max(0, parseInt(myRankData.rating) || 0);
             const myRank = (typeof LevelManager !== 'undefined') ? LevelManager.getRankFromRating(myRating) : (myRankData.rank || 1);
+            myRankBanner.className = 'lb-visibility-banner';
+            myRankBanner.style.cssText = '';
             myRankBanner.style.display = 'flex';
-            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:14px 20px; border-radius:18px; background:#f1f5f9; color:#475569; margin-bottom:14px;';
             myRankBanner.innerHTML = `
-                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;">visibility_off</span>
-                    <div style="min-width:0;">
-                        <div style="font-weight:700; font-size:0.95rem; color:#0f172a;">当前未在排行榜中显示</div>
-                        <div style="font-size:0.8rem; color:#64748b; margin-top:2px;">${escapeHtml(currUser)} · ${myRank}段 ${myRating}分</div>
+                <div class="lb-visibility-banner-info">
+                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;" aria-hidden="true">visibility_off</span>
+                    <div class="lb-visibility-banner-text">
+                        <div class="lb-visibility-banner-title">当前未在排行榜中显示</div>
+                        <div class="lb-visibility-banner-sub">${escapeHtml(currUser)} · ${myRank}段 ${myRating}分</div>
                     </div>
                 </div>
-                <button type="button" class="btn btn-filled btn-sm" onclick="setUserLeaderboardVisibility(true)" style="border-radius:9999px; flex-shrink:0;">显示在排行榜</button>
+                <button type="button" class="btn btn-filled btn-sm lb-visibility-show-btn lb-visibility-action-btn" data-visibility-target="show" onclick="setUserLeaderboardVisibility(true)">
+                    <span class="lb-vis-btn-text">显示自己</span>
+                </button>
             `;
         } else if (myIndex >= 0 && !currUser.startsWith('游客')) {
             const myData = userScores[myIndex];
+            myRankBanner.className = '';
             myRankBanner.style.display = 'flex';
-            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-radius:18px; background:#e0f2fe; color:#0369a1; margin-bottom:14px;';
+            myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-radius:18px; background:#e0f2fe; color:#0369a1; margin-bottom:14px;';
             myRankBanner.innerHTML = `
-                <div style="display:flex; align-items:center; gap:14px;">
+                <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1;">
                     <div style="width:38px; height:38px; border-radius:50%; background:#0284c7; color:white; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:1.05rem; flex-shrink:0;">
                         #${myIndex + 1}
                     </div>
-                    <div>
+                    <div style="min-width:0;">
                         <div style="font-weight:700; font-size:1rem; color:#0f172a;">我的当前排名</div>
-                        <div style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#64748b; margin-top:2px;">
-                            <span>${escapeHtml(currUser)}</span>
+                        <div style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#64748b; margin-top:2px; min-width:0;">
+                            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(currUser)}</span>
                             ${myData.isBili ? LEADERBOARD_BILI_BADGE_HTML : ''}
                         </div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span style="font-size:1.05rem; font-weight:800; color:#0369a1;">${myData.rank}段   ${myData.rating}分</span>
+                <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px; flex-shrink:0;">
+                    <span style="font-size:1.02rem; font-weight:800; color:#0369a1; white-space:nowrap;">${myData.rank}段   ${myData.rating}分</span>
+                    ${isCurrOnline ? `
+                        <button type="button" class="lb-visibility-inline-hide-btn lb-visibility-action-btn" data-visibility-target="hide" onclick="setUserLeaderboardVisibility(false)" title="点击在排行榜中隐藏自己">
+                            <span class="material-symbols-rounded" style="font-size:13px;" aria-hidden="true">visibility_off</span>
+                            <span class="lb-vis-btn-text">隐藏自己</span>
+                        </button>
+                    ` : ''}
                 </div>
             `;
         } else {
+            myRankBanner.className = '';
             myRankBanner.style.display = 'flex';
             myRankBanner.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-radius:18px; background:#f1f5f9; color:#475569; margin-bottom:14px;';
             myRankBanner.innerHTML = `
@@ -24268,6 +24285,7 @@ async function renderLevelLeaderboard() {
                 <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:9999px;">去登录</button>
             `;
         }
+        updateLeaderboardVisibilityToggleUI();
     }
 
     if (userScores.length === 0) {
@@ -24485,6 +24503,28 @@ async function renderWordleLeaderboard() {
     const currUser = typeof currentUser !== 'undefined' ? currentUser : '';
     const isCurrOnline = isOnlineLoggedInLeaderboardUser(currUser);
     const isCurrVisible = !isCurrOnline || (getLeaderboardVisibilityPref(currUser).showOnLeaderboard !== false);
+    const wordleVisBanner = document.getElementById('lb-wordle-visibility-banner');
+    if (wordleVisBanner) {
+        if (isCurrOnline && !isCurrVisible) {
+            wordleVisBanner.className = 'lb-visibility-banner';
+            wordleVisBanner.style.display = 'flex';
+            wordleVisBanner.innerHTML = `
+                <div class="lb-visibility-banner-info">
+                    <span class="material-symbols-rounded" style="font-size:22px; color:#64748b; flex-shrink:0;" aria-hidden="true">visibility_off</span>
+                    <div class="lb-visibility-banner-text">
+                        <div class="lb-visibility-banner-title">当前未在排行榜中显示</div>
+                        <div class="lb-visibility-banner-sub">${escapeHtml(currUser)}</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-filled btn-sm lb-visibility-show-btn lb-visibility-action-btn" data-visibility-target="show" onclick="setUserLeaderboardVisibility(true)">
+                    <span class="lb-vis-btn-text">显示自己</span>
+                </button>
+            `;
+        } else {
+            wordleVisBanner.style.display = 'none';
+            wordleVisBanner.innerHTML = '';
+        }
+    }
     updateLeaderboardVisibilityToggleUI();
     const hasCompletedWordle = !isToday || checkUserFinishedWordleForDate(todayStr, currUser);
 
@@ -25159,13 +25199,7 @@ function switchOfficialLeaderboardPeriod(period) {
 }
 
 async function refreshOfficialLeaderboardManual() {
-    const icon = document.getElementById('lb-official-refresh-icon');
-    if (icon) icon.classList.add('rotating');
-    try {
-        await renderOfficialLeaderboardView(true);
-    } finally {
-        if (icon) icon.classList.remove('rotating');
-    }
+    await renderOfficialLeaderboardView(true);
 }
 
 async function syncMyOfficialLeaderboardScores(showFeedback = true) {
@@ -25223,7 +25257,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         listEl.innerHTML = `
             <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
                 <span class="material-symbols-rounded" style="font-size:40px; color:#f59e0b;">hourglass_top</span>
-                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后点击右上角“刷新”</p>
+                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后再试</p>
             </div>
         `;
         return;
@@ -25319,15 +25353,12 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
                         ${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none';" style="position:absolute; width:100%; height:100%; object-fit:cover;">` : ''}
                     </div>
                     <div style="min-width:0; flex:1;">
-                        <div style="display:flex; align-items:center; gap:6px;">
+                        <div style="display:flex; align-items:center; gap:6px; min-width:0;">
                             <span style="font-weight:700; font-size:1.02rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#0f172a;">${escapeHtml(item.nickname || 'B站用户')}</span>
-                            ${LEADERBOARD_BILI_BADGE_HTML}
-                            ${isMe ? `<span style="font-size:0.72rem; background:#fce7f3; color:#be185d; padding:1px 7px; border-radius:9999px; font-weight:700;">我</span>` : ''}
                         </div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                    ${subTab === 'wordle' ? `<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:9999px;">极速</span>` : ''}
+                <div style="display:flex; align-items:center; flex-shrink:0;">
                     <span style="font-size:1.02rem; font-weight:800; color:${subTab === 'wordle' ? '#d94673' : '#0f172a'};">${escapeHtml(scoreStr)}</span>
                 </div>
             </div>
@@ -36339,22 +36370,52 @@ function renderMatchResultBadgeHtml(matchResult) {
         const pillCls = dInfo.tierStatus === 'boost'
             ? 'is-boost'
             : (dInfo.tierStatus === 'penalty' ? 'is-penalty' : 'is-balanced');
-        const vsLabel = dInfo.oppoKnown
-            ? `${dInfo.rank}段 vs ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
-            : `${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}`;
-        const detailMeta = dInfo.breakdownText
-            ? `${vsLabel} · ${escapeHtml(dInfo.breakdownText)}`
-            : `${vsLabel}`;
-        const masteryHint = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
-            ? ` · 掌握度 ${Math.round(dInfo.avgMasteryPercent)}%（基础 ${dInfo.combinedBaseDifficulty.toFixed(2)}）`
+        const combStr = Number(dInfo.combinedDifficulty).toFixed(2);
+        const expStr = Number(dInfo.expectedDifficulty).toFixed(1);
+        const diffDelta = Number(dInfo.combinedDifficulty) - Number(dInfo.expectedDifficulty);
+        const diffRelation = diffDelta >= 0.35
+            ? `高于 ${dInfo.rank}段基准 ${expStr}`
+            : (diffDelta <= -0.35 ? `低于 ${dInfo.rank}段基准 ${expStr}` : `接近 ${dInfo.rank}段基准 ${expStr}`);
+        const masteryClause = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
+            ? `，已结合 ${Math.round(dInfo.avgMasteryPercent)}% 掌握度从基础 ${Number(dInfo.combinedBaseDifficulty).toFixed(2)} 动态微调`
             : '';
+        const diffSummaryHtml = `本局词书难度 <strong>${combStr}</strong>，${diffRelation}${masteryClause}。`;
+
+        const matchupTitle = dInfo.oppoKnown
+            ? `${dInfo.rank}段 对战 ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
+            : `${dInfo.rank}段排位难度评估`;
+
+        const factorChips = [];
+        const bFactor = Number(dInfo.bookFactor ?? 1);
+        const bCls = bFactor >= 1.02 ? 'is-up' : (bFactor <= 0.98 ? 'is-down' : '');
+        factorChips.push(`<span class="ranked-result-chip ${bCls}">词书难度 ${bFactor.toFixed(2)}×</span>`);
+
+        if (dInfo.oppoKnown) {
+            const oFactor = Number(dInfo.opponentFactor ?? 1);
+            const oCls = oFactor > 1.0 ? 'is-up' : (oFactor < 1.0 ? 'is-down' : '');
+            const oRole = dInfo.isAi ? ' AI' : '对手';
+            const oLabel = dInfo.rankDiff > 0
+                ? `越级挑战${oRole}`
+                : (dInfo.rankDiff < 0 ? `对阵低段${oRole}` : `同段${oRole}`);
+            factorChips.push(`<span class="ranked-result-chip ${oCls}">${oLabel} ${oFactor.toFixed(2)}×</span>`);
+        }
+
+        if (dInfo.isAi && dInfo.meaningMode === 'random' && Number(dInfo.meaningFactor || 1) > 1.0) {
+            factorChips.push(`<span class="ranked-result-chip is-up">随机释义加成 ${Number(dInfo.meaningFactor).toFixed(2)}×</span>`);
+        }
+
+        if (Number(dInfo.modeFactor || 1) > 1.0) {
+            factorChips.push(`<span class="ranked-result-chip is-up">真人对战加成 ${Number(dInfo.modeFactor).toFixed(2)}×</span>`);
+        }
+
         difficultyBadgeHtml = `
-            <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.78rem; padding:7px 10px; border-radius:var(--md-shape-s, 8px); background:var(--md-sys-color-surface-container-low, rgba(0,0,0,0.03));">
-                <div style="display:flex; flex-direction:column; gap:2px; text-align:left; color:var(--md-sys-color-on-surface-variant);">
-                    <span>词书综合难度 <strong>${dInfo.combinedDifficulty.toFixed(2)}</strong>（${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}${masteryHint}）</span>
-                    <span style="font-size:0.72rem; color:var(--md-sys-color-outline);">${detailMeta}</span>
+            <div class="ranked-result-factor-card">
+                <div class="ranked-result-factor-head">
+                    <span class="ranked-result-matchup">${escapeHtml(matchupTitle)}</span>
+                    <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
                 </div>
-                <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
+                <div class="ranked-result-factor-desc">${diffSummaryHtml}</div>
+                <div class="ranked-result-factor-chips">${factorChips.join('')}</div>
             </div>
         `;
     }
@@ -36362,39 +36423,42 @@ function renderMatchResultBadgeHtml(matchResult) {
     let rankUpMailNoticeHtml = '';
     if (isPromoted && matchResult.rankUpRewardText) {
         rankUpMailNoticeHtml = `
-            <div style="margin-top:8px; padding:7px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:var(--md-shape-s, 8px); font-size:0.78rem; color:#166534; font-weight:600; display:flex; align-items:center; gap:6px;">
-                <span class="material-symbols-rounded" style="font-size:16px; color:#16a34a; flex-shrink:0;">mark_email_unread</span>
-                <span>升段奖励【${matchResult.rankUpRewardText}】已发放至邮箱！</span>
+            <div class="ranked-result-mail-notice">
+                <span class="material-symbols-rounded" aria-hidden="true">mark_email_unread</span>
+                <span>升段奖励【${escapeHtml(matchResult.rankUpRewardText)}】已发放至邮箱！</span>
             </div>
         `;
     }
 
+    const tierProgress = Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)));
+    const deltaColor = delta > 0
+        ? 'var(--md-sys-color-success, #16a34a)'
+        : (delta < 0 ? 'var(--md-sys-color-error, #dc2626)' : 'var(--md-sys-color-outline)');
+
     return `
-        <div style="margin-top:14px; padding:14px; background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m);">
+        <div class="ranked-result-card">
             ${protectionNotice}
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <div style="display:flex; align-items:center; gap:8px;">
-                    <span class="user-level-badge" style="background:${badgeColor}; font-size:0.85rem; font-weight:800; padding:3px 10px;">${matchResult.newRank}段</span>
-                    <span style="font-weight:700; font-size:0.95rem;">${titleText}</span>
+            <div class="ranked-result-header">
+                <div class="ranked-result-title-group">
+                    <span class="user-level-badge ranked-result-rank-badge" style="background:${badgeColor};">${matchResult.newRank}段</span>
+                    <span class="ranked-result-title">${titleText}</span>
                 </div>
-                <div style="font-weight:800; font-size:1.1rem; color:${delta > 0 ? 'var(--md-sys-color-success, #22c55e)' : (delta < 0 ? 'var(--md-sys-color-error, #ef4444)' : 'var(--md-sys-color-outline)')};">
+                <div class="ranked-result-delta" style="color:${deltaColor};">
                     ${deltaText}
                 </div>
             </div>
             ${difficultyBadgeHtml}
             ${rankUpMailNoticeHtml}
-            <div style="margin-top:10px;">
-                <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--md-sys-color-outline); margin-bottom:4px;">
+            <div class="ranked-result-progress">
+                <div class="ranked-result-progress-meta">
                     <span>等级分</span>
-                    <span>${matchResult.newRating} 分 (当前段位 ${Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)))}/100)</span>
+                    <span><strong>${matchResult.newRating}</strong> 分 · 当前段位 ${tierProgress}/100</span>
                 </div>
-                <div style="height:6px; background:rgba(0,0,0,0.08); border-radius:3px; overflow:hidden;">
-                    <div style="width:${Math.min(100, Math.max(0, matchResult.newRating <= 0 ? 0 : (((matchResult.newRating - 1) % 100) + 1)))}%; height:100%; background:${badgeColor}; border-radius:3px; transition:width 0.4s ease;"></div>
+                <div class="ranked-result-progress-track">
+                    <div class="ranked-result-progress-fill" style="width:${tierProgress}%; background:${badgeColor};"></div>
                 </div>
             </div>
-            <div style="font-size:0.78rem; color:var(--md-sys-color-outline); margin-top:8px; line-height:1.4;">
-                ${matchResult.reason || ''}
-            </div>
+            ${matchResult.reason ? `<div class="ranked-result-summary">${escapeHtml(matchResult.reason)}</div>` : ''}
         </div>
     `;
 }
@@ -48319,13 +48383,8 @@ function focusSearchInputElement(inputEl, reflowTarget = null, options = {}) {
             void inputEl.getBoundingClientRect();
         }
     } catch (e) { }
-    const preferNativeFocus = Boolean(options && options.preferNativeFocus);
     try {
-        if (preferNativeFocus) {
-            inputEl.focus();
-        } else {
-            inputEl.focus({ preventScroll: true });
-        }
+        inputEl.focus({ preventScroll: true });
     } catch (e) {
         try { inputEl.focus(); } catch (e2) { }
     }
@@ -48425,22 +48484,23 @@ function openSearchPageFromHub(showKeyboard = false) {
         focusSearchInputElement(inp, searchViewEl, focusOpts);
     };
 
-    // 移动端从首页进入搜索页时不施加离屏水平位移动画（translate3d(100%, 0, 0)），
-    // 确保搜索框在用户点击手势同一同步帧内即处于视口内静止可见状态，使 iOS Safari / Android 浏览器可稳定自动弹出系统键盘
+    // 统一启用前进页面切换动画；在 onAfterDomUpdate（目标层施加离屏位移前）通过 preventScroll 同步聚焦，
+    // 兼顾丝滑滑入过渡与移动端键盘拉起，且避免过渡期间因聚焦引发视口水平/垂直跳动
     switchView('view-search', {
         direction: 'forward',
-        skipTransition: isMobileViewport || isTouchDevice,
         onAfterDomUpdate: () => {
             if (!searchInp) return;
             focusSearchInputElement(searchInp, searchViewEl, focusOpts);
             if (showKeyboard && typeof toggleVirtualKeyboardFromSearch === 'function') {
                 toggleVirtualKeyboardFromSearch(null, 'search-page-input');
             }
-            requestAnimationFrame(() => {
-                if (document.activeElement !== searchInp) {
-                    tryFocusSearchPageInput();
-                }
-            });
+            if (!document.documentElement.classList.contains('dom-forward-transition')) {
+                requestAnimationFrame(() => {
+                    if (document.activeElement !== searchInp) {
+                        tryFocusSearchPageInput();
+                    }
+                });
+            }
         },
         onTransitionEnd: () => {
             if (document.activeElement !== searchInp) {
@@ -49218,23 +49278,17 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
     const cleanLower = clean.toLowerCase();
     const isQueryPhrase = clean.includes(' ') || clean.includes('-');
 
-    const isSearchPageActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
-    if (!isSearchPageActive) {
-        if (!searchPreviousView) {
-            searchPreviousView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
-        }
-        switchView('view-search');
-    }
-
     clearTimeout(hubSearchDebounceTimer);
     const inpPage = document.getElementById('search-page-input');
     const clearBtnPage = document.getElementById('search-page-clear-btn');
     const suggsPage = document.getElementById('search-page-suggestions');
+    const searchHistoryEl = document.getElementById('search-history-container');
     const inpageResults = document.getElementById('search-page-results') || document.getElementById('hub-search-inpage-results');
 
     if (inpPage) inpPage.value = clean;
     if (clearBtnPage) clearBtnPage.style.display = 'flex';
     if (suggsPage) suggsPage.style.display = 'none';
+    if (searchHistoryEl) searchHistoryEl.style.display = 'none';
 
     const inpHub = document.getElementById('hub-search-input');
     const clearBtnHub = document.getElementById('hub-search-clear-btn');
@@ -49264,6 +49318,14 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                         <p style="margin-top:10px; font-size:0.95rem;">正在检索“${escapeHtml(clean)}”...</p>
                     </div>
                 `;
+    }
+
+    const isSearchPageActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
+    if (!isSearchPageActive) {
+        if (!searchPreviousView) {
+            searchPreviousView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
+        }
+        switchView('view-search', { direction: 'forward' });
     }
 
     // 确保默认词书《高中考纲》已加载至缓存以供检索
