@@ -367,11 +367,21 @@ const BookManager = {
                 if (typeof updateAllBooksButtonVisibility === 'function') {
                     updateAllBooksButtonVisibility();
                 }
-                if (typeof renderBookSelectorPage === 'function' && window.currentView === 'view-book-selector') {
-                    renderBookSelectorPage();
+                if (window.currentView === 'view-book-selector') {
+                    const patched = (typeof updateSingleBookCardInView === 'function')
+                        ? updateSingleBookCardInView(bookId, 'selector')
+                        : false;
+                    if (!patched && typeof renderBookSelectorPage === 'function') {
+                        renderBookSelectorPage();
+                    }
                 }
-                if (typeof renderManageBooksPage === 'function' && window.currentView === 'view-manage-books') {
-                    renderManageBooksPage();
+                if (window.currentView === 'view-manage-books') {
+                    const patched = (typeof updateSingleBookCardInView === 'function')
+                        ? updateSingleBookCardInView(bookId, 'manage')
+                        : false;
+                    if (!patched && typeof renderManageBooksPage === 'function') {
+                        renderManageBooksPage();
+                    }
                 }
                 return true;
             }

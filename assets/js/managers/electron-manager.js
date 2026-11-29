@@ -332,6 +332,18 @@ const ElectronManager = {
                 BookManager.mergeCustomBooks();
             }
 
+            // 静默扫描时若磁盘词书与文件夹快照未发生变化，跳过整页重建，避免选择词书页/管理页无故闪烁刷新
+            const scanSignature = [
+                isOffline ? '1' : '0',
+                (window.localDiskFolders || []).join('\x1f'),
+                diskBooks.map(b => `${b.id || ''}:${b.category || ''}:${b.count || 0}:${b.updatedAt || 0}:${b.isCloud ? 1 : 0}`).sort().join('\x1e')
+            ].join('||');
+            const changed = (this._lastScanSignature !== scanSignature);
+            this._lastScanSignature = scanSignature;
+            if (silent && !changed) {
+                return;
+            }
+
             // 全量重新渲染所有词书展示视图
             if (typeof renderManageLocalBooksInSettings === 'function') {
                 renderManageLocalBooksInSettings();

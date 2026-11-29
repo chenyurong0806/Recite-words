@@ -5194,11 +5194,21 @@ const BookManager = {
                 if (typeof updateAllBooksButtonVisibility === 'function') {
                     updateAllBooksButtonVisibility();
                 }
-                if (typeof renderBookSelectorPage === 'function' && window.currentView === 'view-book-selector') {
-                    renderBookSelectorPage();
+                if (window.currentView === 'view-book-selector') {
+                    const patched = (typeof updateSingleBookCardInView === 'function')
+                        ? updateSingleBookCardInView(bookId, 'selector')
+                        : false;
+                    if (!patched && typeof renderBookSelectorPage === 'function') {
+                        renderBookSelectorPage();
+                    }
                 }
-                if (typeof renderManageBooksPage === 'function' && window.currentView === 'view-manage-books') {
-                    renderManageBooksPage();
+                if (window.currentView === 'view-manage-books') {
+                    const patched = (typeof updateSingleBookCardInView === 'function')
+                        ? updateSingleBookCardInView(bookId, 'manage')
+                        : false;
+                    if (!patched && typeof renderManageBooksPage === 'function') {
+                        renderManageBooksPage();
+                    }
                 }
                 return true;
             }
@@ -6876,6 +6886,18 @@ const ElectronManager = {
 
             if (typeof BookManager !== 'undefined') {
                 BookManager.mergeCustomBooks();
+            }
+
+            // 静默扫描时若磁盘词书与文件夹快照未发生变化，跳过整页重建，避免选择词书页/管理页无故闪烁刷新
+            const scanSignature = [
+                isOffline ? '1' : '0',
+                (window.localDiskFolders || []).join('\x1f'),
+                diskBooks.map(b => `${b.id || ''}:${b.category || ''}:${b.count || 0}:${b.updatedAt || 0}:${b.isCloud ? 1 : 0}`).sort().join('\x1e')
+            ].join('||');
+            const changed = (this._lastScanSignature !== scanSignature);
+            this._lastScanSignature = scanSignature;
+            if (silent && !changed) {
+                return;
             }
 
             // 全量重新渲染所有词书展示视图
@@ -18909,7 +18931,10 @@ function renderRankedDifficultyBanner() {
     if (!banner) return;
     if (!isBookSelectorRankedMode()) {
         banner.style.display = 'none';
-        banner.innerHTML = '';
+        if (banner.dataset.mounted) {
+            banner.innerHTML = '';
+            delete banner.dataset.mounted;
+        }
         return;
     }
 
@@ -18926,9 +18951,7 @@ function renderRankedDifficultyBanner() {
         ? 'is-boost'
         : (info.tierStatus === 'penalty' ? 'is-penalty' : (info.tierStatus === 'balanced' ? 'is-balanced' : 'is-empty'));
 
-    const vsChipHtml = info.oppoKnown
-        ? `<span class="ranked-diff-vs-chip">vs ${info.oppoRank}段${info.isAi ? ' AI' : ''}</span>`
-        : '';
+    const vsChipText = info.oppoKnown ? `vs ${info.oppoRank}段${info.isAi ? ' AI' : ''}` : '';
     let rankSubText = `基准 ${info.expectedDifficulty.toFixed(1)}`;
     if (info.oppoKnown) {
         if (info.rankDiff > 0) rankSubText += ` · 高${info.rankDiff}段`;
@@ -18952,49 +18975,112 @@ function renderRankedDifficultyBanner() {
         }
     }
 
+    const noteText = info.isAi
+        ? '仅限评星词书，按难度、掌握度、双方段位及释义方式实时计倍。'
+        : '仅限评星词书，按难度、掌握度、双方段位及对战模式实时计倍。';
+
     banner.className = `ranked-difficulty-banner ${pillClass}`;
     banner.style.display = 'block';
-    banner.innerHTML = `
-        <div class="ranked-diff-metrics-row">
-            <div class="ranked-diff-metric-item">
-                <span class="ranked-diff-metric-label">
-                    <span class="material-symbols-rounded" aria-hidden="true">military_tech</span>
-                    <span>${info.oppoKnown ? '对阵段位' : '当前段位'}</span>
-                </span>
-                <div class="ranked-diff-metric-value">
-                    <span>${info.rank}段</span>
-                    ${vsChipHtml}
+
+    // 首次挂载固定骨架，后续仅就地更新动态槽位，避免整块 innerHTML 重建导致下方词书卡片重排或闪烁
+    if (banner.dataset.mounted !== '1') {
+        banner.innerHTML = `
+            <div class="ranked-diff-metrics-row">
+                <div class="ranked-diff-metric-item">
+                    <span class="ranked-diff-metric-label">
+                        <span class="material-symbols-rounded" aria-hidden="true">military_tech</span>
+                        <span data-slot="rank-label"></span>
+                    </span>
+                    <div class="ranked-diff-metric-value">
+                        <span data-slot="rank-val"></span>
+                        <span class="ranked-diff-vs-chip" data-slot="vs-chip" style="display:none;"></span>
+                    </div>
+                    <span class="ranked-diff-metric-sub" data-slot="rank-sub"></span>
                 </div>
-                <span class="ranked-diff-metric-sub">${escapeHtml(rankSubText)}</span>
-            </div>
-            <div class="ranked-diff-metric-item">
-                <span class="ranked-diff-metric-label">
-                    <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
-                    <span>综合难度</span>
-                </span>
-                <div class="ranked-diff-metric-value">
-                    <span>${combStr}</span>
-                    ${info.combinedStars ? `<span class="book-card-diff-stars" title="${info.combinedStars}星">${renderDifficultyStarsHtml(info.combinedStars)}</span>` : ''}
+                <div class="ranked-diff-metric-item">
+                    <span class="ranked-diff-metric-label">
+                        <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                        <span>综合难度</span>
+                    </span>
+                    <div class="ranked-diff-metric-value">
+                        <span data-slot="comb-val"></span>
+                        <span class="book-card-diff-stars" data-slot="comb-stars" style="display:none;"></span>
+                    </div>
+                    <span class="ranked-diff-metric-sub" data-slot="diff-sub"></span>
                 </div>
-                <span class="ranked-diff-metric-sub">${escapeHtml(diffSubText)}</span>
-            </div>
-            <div class="ranked-diff-metric-item is-multiplier">
-                <span class="ranked-diff-metric-label">
-                    <span class="ranked-diff-mult-icon ${pillClass}" aria-hidden="true"></span>
-                    <span>等级分倍率</span>
-                </span>
-                <div class="ranked-diff-metric-value">
-                    <span class="ranked-diff-mult-num ${pillClass}">${multStr}</span>
-                    <span class="ranked-multiplier-pill ${pillClass}">${escapeHtml(info.tierLabel)}</span>
+                <div class="ranked-diff-metric-item is-multiplier">
+                    <span class="ranked-diff-metric-label">
+                        <span class="ranked-diff-mult-icon" data-slot="mult-icon" aria-hidden="true"></span>
+                        <span>等级分倍率</span>
+                    </span>
+                    <div class="ranked-diff-metric-value">
+                        <span class="ranked-diff-mult-num" data-slot="mult-num"></span>
+                        <span class="ranked-multiplier-pill" data-slot="mult-pill"></span>
+                    </div>
+                    <span class="ranked-diff-metric-sub" data-slot="mult-sub"></span>
                 </div>
-                <span class="ranked-diff-metric-sub">${multSubHtml}</span>
             </div>
-        </div>
-        <div class="ranked-diff-note">
-            <span class="material-symbols-rounded" aria-hidden="true">info</span>
-            <span>${info.isAi ? '仅限评星词书，按难度、掌握度、双方段位及释义方式实时计倍。' : '仅限评星词书，按难度、掌握度、双方段位及对战模式实时计倍。'}</span>
-        </div>
-    `;
+            <div class="ranked-diff-note">
+                <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                <span data-slot="note"></span>
+            </div>
+        `;
+        banner.dataset.mounted = '1';
+    }
+
+    const setSlotText = (slot, text) => {
+        const el = banner.querySelector(`[data-slot="${slot}"]`);
+        if (el && el.textContent !== text) el.textContent = text;
+    };
+
+    setSlotText('rank-label', info.oppoKnown ? '对阵段位' : '当前段位');
+    setSlotText('rank-val', `${info.rank}段`);
+    const vsChipEl = banner.querySelector('[data-slot="vs-chip"]');
+    if (vsChipEl) {
+        if (vsChipText) {
+            if (vsChipEl.textContent !== vsChipText) vsChipEl.textContent = vsChipText;
+            vsChipEl.style.display = '';
+        } else {
+            vsChipEl.style.display = 'none';
+        }
+    }
+    setSlotText('rank-sub', rankSubText);
+
+    setSlotText('comb-val', combStr);
+    const starsEl = banner.querySelector('[data-slot="comb-stars"]');
+    if (starsEl) {
+        if (info.combinedStars) {
+            const starsKey = String(info.combinedStars);
+            if (starsEl.dataset.starsKey !== starsKey) {
+                starsEl.innerHTML = renderDifficultyStarsHtml(info.combinedStars);
+                starsEl.title = `${info.combinedStars}星`;
+                starsEl.dataset.starsKey = starsKey;
+            }
+            starsEl.style.display = '';
+        } else {
+            starsEl.style.display = 'none';
+        }
+    }
+    setSlotText('diff-sub', diffSubText);
+
+    const multIconEl = banner.querySelector('[data-slot="mult-icon"]');
+    if (multIconEl) multIconEl.className = `ranked-diff-mult-icon ${pillClass}`;
+    const multNumEl = banner.querySelector('[data-slot="mult-num"]');
+    if (multNumEl) {
+        multNumEl.className = `ranked-diff-mult-num ${pillClass}`;
+        if (multNumEl.textContent !== multStr) multNumEl.textContent = multStr;
+    }
+    const multPillEl = banner.querySelector('[data-slot="mult-pill"]');
+    if (multPillEl) {
+        multPillEl.className = `ranked-multiplier-pill ${pillClass}`;
+        if (multPillEl.textContent !== info.tierLabel) multPillEl.textContent = info.tierLabel;
+    }
+    const multSubEl = banner.querySelector('[data-slot="mult-sub"]');
+    if (multSubEl && multSubEl.dataset.rawHtml !== multSubHtml) {
+        multSubEl.innerHTML = multSubHtml;
+        multSubEl.dataset.rawHtml = multSubHtml;
+    }
+    setSlotText('note', noteText);
 }
 window.renderRankedDifficultyBanner = renderRankedDifficultyBanner;
 
@@ -19605,7 +19691,9 @@ function renderLocalFolderTree(containerId, options = {}) {
     const clearBtn = document.getElementById('btn-clear-selected-books');
     if (clearBtn && !isManageMode) {
         const totalSelected = allBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
-        clearBtn.style.display = totalSelected > 0 ? 'inline-flex' : 'none';
+        clearBtn.style.display = 'inline-flex';
+        clearBtn.style.visibility = totalSelected > 0 ? 'visible' : 'hidden';
+        clearBtn.style.pointerEvents = totalSelected > 0 ? '' : 'none';
     }
 
     if (booksForTree.length === 0 && tree.rootFolders.length === 0) {
@@ -20257,7 +20345,9 @@ function renderBookSelectorPage() {
     }
     const clearBtn = document.getElementById('btn-clear-selected-books');
     if (clearBtn) {
-        clearBtn.style.display = totalSelectedCount > 0 ? 'inline-flex' : 'none';
+        clearBtn.style.display = 'inline-flex';
+        clearBtn.style.visibility = totalSelectedCount > 0 ? 'visible' : 'hidden';
+        clearBtn.style.pointerEvents = totalSelectedCount > 0 ? '' : 'none';
     }
 
     if (booksToDisplay.length === 0) {
@@ -20417,7 +20507,9 @@ function syncBookSelectorSelectionUI(anchorBookId = null) {
 
     const clearBtn = document.getElementById('btn-clear-selected-books');
     if (clearBtn) {
-        clearBtn.style.display = totalSelectedCount > 0 ? 'inline-flex' : 'none';
+        clearBtn.style.display = 'inline-flex';
+        clearBtn.style.visibility = totalSelectedCount > 0 ? 'visible' : 'hidden';
+        clearBtn.style.pointerEvents = totalSelectedCount > 0 ? '' : 'none';
     }
 
     renderRankedDifficultyBanner();
@@ -20429,6 +20521,47 @@ function syncBookSelectorSelectionUI(anchorBookId = null) {
         }
     }
 }
+
+/**
+ * 仅就地更新单张词书卡片（如下载或更新完某本词书后），避免整页重建导致其余卡片闪烁刷新
+ * @returns {boolean} 是否在当前视图中找到并成功就地替换
+ */
+function updateSingleBookCardInView(bookId, viewType = 'selector') {
+    if (!bookId) return false;
+    const isManage = viewType === 'manage';
+    const container = document.getElementById(isManage ? 'manage-books-content-list' : 'book-selector-content-list');
+    if (!container) return false;
+
+    const cards = container.querySelectorAll('.book-cover-card[data-book-id]');
+    let targetCard = null;
+    for (let i = 0; i < cards.length; i++) {
+        if (cards[i].getAttribute('data-book-id') === String(bookId)) {
+            targetCard = cards[i];
+            break;
+        }
+    }
+    if (!targetCard) return false;
+
+    const allBooks = (typeof getAllUniqueBooks === 'function') ? getAllUniqueBooks() : [];
+    const bookMeta = allBooks.find(b => b && String(b.id) === String(bookId))
+        || (typeof BookManager !== 'undefined' && BookManager.getBookMeta ? BookManager.getBookMeta(bookId) : null);
+    if (!bookMeta) return false;
+
+    const folderEl = targetCard.closest('.local-tree-folder');
+    const folderPath = folderEl ? (folderEl.getAttribute('data-folder-path') || '') : '';
+
+    const tpl = document.createElement('template');
+    tpl.innerHTML = renderBookCardItem(bookMeta, isManage, folderPath).trim();
+    const newCard = tpl.content.firstElementChild;
+    if (!newCard) return false;
+
+    targetCard.replaceWith(newCard);
+    if (!isManage) {
+        renderRankedDifficultyBanner();
+    }
+    return true;
+}
+window.updateSingleBookCardInView = updateSingleBookCardInView;
 
 /**
  * 判断词书是否支持板块分类筛选（如《高中考纲》等包含明确首字母或主题分块的词书）
@@ -20740,7 +20873,13 @@ async function handleBookCardClick(bookId) {
         }
         return;
     }
-    const isDownloaded = (bookMeta.syncStatus === 'downloaded' || (bookMeta.words && bookMeta.words.length > 0) || (BookManager.bookCache[bookId] && BookManager.bookCache[bookId].length > 0));
+    const isDownloaded = (
+        bookMeta.syncStatus === 'downloaded' ||
+        bookMeta.syncStatus === 'update_available' ||
+        (bookMeta.words && bookMeta.words.length > 0) ||
+        (BookManager.bookCache[bookId] && BookManager.bookCache[bookId].length > 0) ||
+        (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache && ShiCiManager.bookCache[bookId] && ShiCiManager.bookCache[bookId].length > 0)
+    );
 
     // 若词书尚未下载，点击卡片自动先触发下载，成功后自动选中
     if (!isDownloaded && bookMeta.isCloud) {
@@ -44499,8 +44638,8 @@ function renderSettingsMain() {
             } else {
                 webRow.href = getGithubAssetUrl('https://github.com/chenyurong0806/Recite-words/releases');
                 const h4 = webRow.querySelector('h4');
-                if (h4) h4.innerText = '下载离线版本';
-                if (webTip) webTip.innerText = '下载 Windows / 离线单文件运行包，离线背单词';
+                if (h4) h4.innerText = '下载 App';
+                if (webTip) webTip.innerText = '下载桌面端应用程序，可离线背单词';
             }
         }
     }

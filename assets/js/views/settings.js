@@ -345,8 +345,8 @@ function renderSettingsMain() {
             } else {
                 webRow.href = getGithubAssetUrl('https://github.com/chenyurong0806/Recite-words/releases');
                 const h4 = webRow.querySelector('h4');
-                if (h4) h4.innerText = '下载离线版本';
-                if (webTip) webTip.innerText = '下载 Windows / 离线单文件运行包，离线背单词';
+                if (h4) h4.innerText = '下载 App';
+                if (webTip) webTip.innerText = '下载桌面端应用程序，可离线背单词';
             }
         }
     }
