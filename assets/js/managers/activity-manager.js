@@ -1437,8 +1437,10 @@ function openActivityModal() {
                                     <h4 class="activity-video-title" onclick="ActivityManager.openVideo('${safeBvid}')">${safeTitle}</h4>
                                 </div>
                                 <div class="activity-video-subrow">
-                                    ${pubDate ? `<span class="activity-video-date">${safeEscapeHtml(pubDate)}</span>` : ''}
-                                    <span class="activity-video-bvid">${safeBvid}</span>
+                                    <div class="activity-video-info-group">
+                                        ${pubDate ? `<span class="activity-video-date">${safeEscapeHtml(pubDate)}</span>` : ''}
+                                        <span class="activity-video-bvid">${safeBvid}</span>
+                                    </div>
                                     ${badgeHtml}
                                 </div>
                             </div>

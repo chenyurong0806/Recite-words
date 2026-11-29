@@ -1109,10 +1109,11 @@
 
                 <!-- 顶层独立榜单来源 Tabs：仅 B站授权用户显示（官方排行榜 vs 第三方排行榜）；非 B站授权用户隐藏此行并直接进入第三方排行榜 -->
                 <div class="lb-source-tabs" id="lb-source-tabs" role="tablist" aria-label="排行榜类型" hidden style="display:none;">
-                    <button type="button" role="tab" class="lb-source-tab" id="tab-lb-source-official" aria-selected="false" onclick="switchLeaderboardSource('official')">
-                        <span class="material-symbols-rounded lb-source-tab-icon" id="tab-lb-source-official-icon" aria-hidden="true">verified</span>
+                    <button type="button" role="tab" class="lb-source-tab is-official" id="tab-lb-source-official" aria-selected="false" onclick="switchLeaderboardSource('official')">
+                        <svg class="lb-source-tab-icon lb-bili-tv-icon" id="tab-lb-source-official-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M17.813 4.653h.854c1.51 0 2.733 1.224 2.733 2.734v10.36c0 1.51-1.223 2.734-2.733 2.734H5.333C3.823 20.48 2.6 19.257 2.6 17.747V7.387c0-1.51 1.223-2.734 2.733-2.734h.854L4.35 2.816a.8.8 0 1 1 1.132-1.132L8.27 4.47h7.46l2.788-2.786a.8.8 0 1 1 1.132 1.132l-1.837 1.837zM5.333 6.253a1.133 1.133 0 0 0-1.133 1.134v10.36c0 .626.507 1.134 1.133 1.134h13.334c.626 0 1.133-.508 1.133-1.134V7.387c0-.626-.507-1.134-1.133-1.134H5.333zm3.2 4.267c.59 0 1.067.477 1.067 1.067v2.133a1.067 1.067 0 1 1-2.134 0v-2.133c0-.59.478-1.067 1.067-1.067zm6.934 0c.59 0 1.066.477 1.066 1.067v2.133a1.067 1.067 0 1 1-2.133 0v-2.133c0-.59.477-1.067 1.067-1.067z"/>
+                        </svg>
                         <span>官方排行榜</span>
-                        <span class="lb-source-pill-tag" id="tab-lb-source-official-tag">B站专属</span>
                     </button>
                     <button type="button" role="tab" class="lb-source-tab active" id="tab-lb-source-thirdparty" aria-selected="true" onclick="switchLeaderboardSource('thirdparty')">
                         <span class="material-symbols-rounded lb-source-tab-icon" aria-hidden="true">public</span>
@@ -1125,12 +1126,8 @@
                     <div class="lb-panel-inner">
                         <!-- B站授权用户专属官方排行榜内容区 -->
                         <div id="lb-official-content" style="display:none;">
-                            <!-- 顶部状态说明与手动同步/刷新操作 -->
+                            <!-- 手动同步/刷新操作栏 -->
                             <div class="lb-official-toolbar">
-                                <div class="lb-official-badge-note">
-                                    <span class="material-symbols-rounded" style="font-size:16px; color:#fb7299;" aria-hidden="true">verified</span>
-                                    <span>B站官方榜 · 仅统计 B站授权用户</span>
-                                </div>
                                 <div class="lb-official-actions">
                                     <button type="button" class="btn btn-tonal btn-sm" id="btn-lb-official-sync" onclick="syncMyOfficialLeaderboardScores(true)" style="border-radius:9999px; height:32px; padding:0 12px; font-size:0.78rem; font-weight:700;">
                                         <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">cloud_upload</span>
@@ -1143,23 +1140,23 @@
                                 </div>
                             </div>
 
-                            <!-- 官方榜子榜单 Tabs：排位段位总分榜 / Wordle极速榜 / 每日每周刷词榜 -->
-                            <div class="lb-official-subtabs" role="tablist" aria-label="官方排行榜分类">
-                                <button type="button" role="tab" class="lb-official-subtab active" id="tab-lb-off-rank" aria-selected="true" onclick="switchOfficialLeaderboardSubTab('rank')">
+                            <!-- 官方榜子榜单 Tabs：与第三方排行榜 auth-tabs-row 样式保持一致，仅改变主题色 -->
+                            <div class="auth-tabs-row lb-official-auth-tabs" role="tablist" aria-label="官方排行榜分类">
+                                <button type="button" role="tab" class="auth-tab-btn active" id="tab-lb-off-rank" aria-selected="true" onclick="switchOfficialLeaderboardSubTab('rank')">
                                     <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">military_tech</span>
                                     <span>排位段位总分榜</span>
                                 </button>
-                                <button type="button" role="tab" class="lb-official-subtab" id="tab-lb-off-wordle" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('wordle')">
+                                <button type="button" role="tab" class="auth-tab-btn" id="tab-lb-off-wordle" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('wordle')">
                                     <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">bolt</span>
                                     <span>Wordle 极速榜</span>
                                 </button>
-                                <button type="button" role="tab" class="lb-official-subtab" id="tab-lb-off-words" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('words')">
+                                <button type="button" role="tab" class="auth-tab-btn" id="tab-lb-off-words" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('words')">
                                     <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">local_fire_department</span>
                                     <span>刷词榜</span>
                                 </button>
                             </div>
 
-                            <!-- 周期切换条（按当前子榜单动态渲染日/周/月/总榜） -->
+                            <!-- 周期切换条（使用 bc-type-tabs 分段胶囊样式） -->
                             <div id="lb-official-period-bar" class="lb-period-bar"></div>
 
                             <!-- 我的官方榜排名横幅 -->

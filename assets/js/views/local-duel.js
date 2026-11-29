@@ -492,7 +492,7 @@ function renderLocalDuelSide(player) {
         const phrState = localPhraseState[player];
         if (!optContainer || !phrState) return;
 
-        optContainer.className = 'options-grid';
+        optContainer.className = 'options-grid local-phrase-mode';
         optContainer.innerHTML = `
                 <div class="phrase-container" style="margin:0 0 10px;">
                     <div class="phrase-slots-row" id="local-phrase-slots-${player}">

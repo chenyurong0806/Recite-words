@@ -11667,8 +11667,10 @@ function openActivityModal() {
                                     <h4 class="activity-video-title" onclick="ActivityManager.openVideo('${safeBvid}')">${safeTitle}</h4>
                                 </div>
                                 <div class="activity-video-subrow">
-                                    ${pubDate ? `<span class="activity-video-date">${safeEscapeHtml(pubDate)}</span>` : ''}
-                                    <span class="activity-video-bvid">${safeBvid}</span>
+                                    <div class="activity-video-info-group">
+                                        ${pubDate ? `<span class="activity-video-date">${safeEscapeHtml(pubDate)}</span>` : ''}
+                                        <span class="activity-video-bvid">${safeBvid}</span>
+                                    </div>
                                     ${badgeHtml}
                                 </div>
                             </div>
@@ -17021,6 +17023,15 @@ window.updateNavVisibilityForState = updateNavVisibilityForState;
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('resize', () => {
         updateNavVisibilityForState();
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        } else {
+            syncRootScrollBounds();
+        }
+    }, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        updateNavVisibilityForState();
+        setTimeout(() => syncRootScrollBounds(), 120);
     }, { passive: true });
 }
 
@@ -17090,12 +17101,44 @@ function measureElementForFixedLayer(el, fallbackViewportHeight = 0) {
 }
 window.measureElementForFixedLayer = measureElementForFixedLayer;
 
+let containerHeightLockToken = 0;
+
+function syncRootScrollBounds() {
+    if (typeof document === 'undefined') return;
+    const containerEl = document.querySelector('.container');
+    const isTransitioning = Boolean(
+        activeDomTransitionCleanup ||
+        document.documentElement.classList.contains('dom-back-transition') ||
+        document.documentElement.classList.contains('dom-forward-transition') ||
+        document.documentElement.classList.contains('swipe-back-active')
+    );
+    if (!isTransitioning && containerEl) {
+        if (containerEl.style.minHeight) containerEl.style.minHeight = '';
+        if (containerEl.style.height) containerEl.style.height = '';
+        if (containerEl.style.maxHeight) containerEl.style.maxHeight = '';
+    }
+    if (!isTransitioning) {
+        const activeView = document.querySelector('.view.active');
+        if (activeView) {
+            if (activeView.style.height) activeView.style.height = '';
+            if (activeView.style.minHeight) activeView.style.minHeight = '';
+            if (activeView.style.maxHeight) activeView.style.maxHeight = '';
+            if (activeView.style.top) activeView.style.top = '';
+            if (activeView.style.left) activeView.style.left = '';
+            if (activeView.style.width) activeView.style.width = '';
+        }
+        // 触发根滚动容器重新计算可滚动高度，避免视图从 content-visibility: hidden 恢复或过渡结束后滚动条长度滞留旧值
+        void document.documentElement.scrollHeight;
+    }
+}
+window.syncRootScrollBounds = syncRootScrollBounds;
+
 function lockContainerHeightForLayering(referenceEl, zoomScale = 1) {
     if (typeof document === 'undefined') return () => {};
     const containerEl = (referenceEl && typeof referenceEl.closest === 'function' ? referenceEl.closest('.container') : null)
         || document.querySelector('.container');
     if (!containerEl) return () => {};
-    const prevMinHeight = containerEl.style.minHeight;
+    const token = ++containerHeightLockToken;
     const rect = typeof containerEl.getBoundingClientRect === 'function' ? containerEl.getBoundingClientRect() : null;
     const lockedHeight = Math.max(
         containerEl.offsetHeight || 0,
@@ -17104,8 +17147,13 @@ function lockContainerHeightForLayering(referenceEl, zoomScale = 1) {
     if (lockedHeight > 0) {
         containerEl.style.minHeight = `${lockedHeight}px`;
     }
+    let released = false;
     return () => {
-        containerEl.style.minHeight = prevMinHeight;
+        if (released) return;
+        released = true;
+        if (token === containerHeightLockToken) {
+            containerEl.style.minHeight = '';
+        }
     };
 }
 
@@ -17222,6 +17270,10 @@ function runTwoLayerPageTransition(direction, updateDom, fromEl = null, toEl = n
         toEl.style.removeProperty('--page-slide-in-x');
         docEl.classList.remove(docClass);
         unlockContainer();
+        syncRootScrollBounds();
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        }
         invokeCallback(options && options.onTransitionEnd);
     };
     const onAnimEnd = (ev) => {
@@ -17433,6 +17485,12 @@ function switchView(viewId, options = {}) {
             restoreScrollPositionForState(viewId, targetSubKey);
         } else if (!window.__deferScrollRestoreForSwipeBack) {
             window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        } else {
+            syncRootScrollBounds();
         }
     };
 
@@ -18331,21 +18389,26 @@ function isEnglishBook(b) {
             fromEl.style.top = '';
             fromEl.style.left = '';
             fromEl.style.width = '';
+            fromEl.style.height = '';
             fromEl.style.minHeight = '';
             fromEl.style.transform = '';
             fromEl.style.opacity = '';
             fromEl.style.transition = '';
+            fromEl.style.animation = '';
         }
         if (toEl) {
             toEl.classList.remove('swipe-back-incoming-layer');
             toEl.style.top = '';
             toEl.style.left = '';
             toEl.style.width = '';
+            toEl.style.height = '';
             toEl.style.minHeight = '';
             toEl.style.transform = '';
             toEl.style.opacity = '';
             toEl.style.transition = '';
+            toEl.style.animation = '';
         }
+        syncRootScrollBounds();
     }
 
     function applyOffset(ctx, outX, dragWidth) {
@@ -23768,12 +23831,6 @@ function updateLeaderboardSourceHeaderUI() {
         offTab.classList.toggle('active', leaderboardSource === 'official');
         offTab.setAttribute('aria-selected', leaderboardSource === 'official' ? 'true' : 'false');
     }
-    if (offIcon) {
-        offIcon.innerText = 'verified';
-    }
-    if (offTag) {
-        offTag.innerText = 'B站专属';
-    }
     if (tpTab) {
         tpTab.classList.toggle('active', leaderboardSource === 'thirdparty');
         tpTab.setAttribute('aria-selected', leaderboardSource === 'thirdparty' ? 'true' : 'false');
@@ -24725,14 +24782,14 @@ const OFFICIAL_PERIOD_OPTIONS = {
         { key: 'week', label: '周榜' }
     ],
     wordle: [
-        { key: 'day', label: '今日极速' },
-        { key: 'week', label: '本周极速' },
-        { key: 'month', label: '本月极速' },
-        { key: 'all', label: '历史极速' }
+        { key: 'day', label: '今日' },
+        { key: 'week', label: '本周' },
+        { key: 'month', label: '本月' },
+        { key: 'all', label: '历史' }
     ],
     words: [
-        { key: 'day', label: '每日刷词榜' },
-        { key: 'week', label: '每周刷词榜' }
+        { key: 'day', label: '每日' },
+        { key: 'week', label: '每周' }
     ]
 };
 
@@ -25061,14 +25118,15 @@ function renderOfficialPeriodChips() {
     if (!bar) return;
     const opts = OFFICIAL_PERIOD_OPTIONS[officialLeaderboardSubTab] || [];
     const activePeriod = officialLeaderboardPeriodMap[officialLeaderboardSubTab] || (opts[0] && opts[0].key) || 'all';
-    bar.innerHTML = opts.map(opt => {
+    const buttonsHtml = opts.map(opt => {
         const isActive = opt.key === activePeriod;
         return `
-            <button type="button" class="lb-period-chip ${isActive ? 'active' : ''}" onclick="switchOfficialLeaderboardPeriod('${opt.key}')">
+            <button type="button" role="tab" class="settings-cat-tab ${isActive ? 'active' : ''}" aria-selected="${isActive ? 'true' : 'false'}" onclick="switchOfficialLeaderboardPeriod('${opt.key}')">
                 ${escapeHtml(opt.label)}
             </button>
         `;
     }).join('');
+    bar.innerHTML = `<div class="bc-type-tabs lb-official-period-tabs" role="tablist" aria-label="榜单周期">${buttonsHtml}</div>`;
 }
 
 function updateOfficialSubTabsUI() {
@@ -25185,43 +25243,33 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
     if (myRankEl) {
         const mine = data.mine || { ranked: false, rank: 0, score: 0 };
         const myName = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '我';
-        const periodLabel = ((OFFICIAL_PERIOD_OPTIONS[subTab] || []).find(o => o.key === period) || {}).label || '';
-        const boardTitle = subTab === 'rank' ? '排位段位总分榜' : (subTab === 'wordle' ? 'Wordle 极速榜' : periodLabel);
 
         myRankEl.style.display = 'flex';
-        myRankEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-radius:18px; background:linear-gradient(135deg, #fdf2f8, #fce7f3); color:#9d174d; margin-bottom:14px; border:1px solid rgba(251, 114, 153, 0.28);';
+        myRankEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-radius:16px; background:linear-gradient(135deg, #fdf2f8, #fce7f3); color:#9d174d; margin-bottom:14px; border:1px solid rgba(251, 114, 153, 0.28);';
 
         if (mine.ranked) {
             myRankEl.innerHTML = `
-                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
-                    <div style="min-width:40px; height:40px; padding:0 8px; border-radius:9999px; background:#fb7299; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.98rem; flex-shrink:0;">
-                        #${mine.rank}
-                    </div>
+                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    <span class="lb-official-rank-pill is-ranked">#${mine.rank}</span>
                     <div style="min-width:0;">
-                        <div style="font-weight:800; font-size:0.96rem; color:#831843;">我的官方排名 · ${escapeHtml(boardTitle)}</div>
-                        <div style="font-size:0.8rem; color:#9d174d; margin-top:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                        <div style="font-weight:800; font-size:0.92rem; color:#831843; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                             <span>${escapeHtml(myName)}</span>
                             ${LEADERBOARD_BILI_BADGE_HTML}
                         </div>
                     </div>
                 </div>
-                <div style="font-size:1.02rem; font-weight:800; color:#be185d; flex-shrink:0;">
+                <div style="font-size:1rem; font-weight:800; color:#be185d; flex-shrink:0; white-space:nowrap;">
                     ${escapeHtml(formatOfficialScoreDisplay(subTab, period, mine.score))}
                 </div>
             `;
         } else {
             const hintText = subTab === 'rank'
-                ? '完成排位赛或点击“同步成绩”即可上榜'
-                : (subTab === 'wordle' ? '通关今日 Wordle 即可角逐极速榜' : '完成一轮背词/复习/默写即可上榜');
+                ? '完成排位或同步成绩即可上榜'
+                : (subTab === 'wordle' ? '通关 Wordle 即可上榜' : '完成背词或复习即可上榜');
             myRankEl.innerHTML = `
-                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
-                    <div style="width:40px; height:40px; border-radius:50%; background:rgba(251, 114, 153, 0.18); color:#be185d; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.88rem; flex-shrink:0;">
-                        未上榜
-                    </div>
-                    <div style="min-width:0;">
-                        <div style="font-weight:800; font-size:0.94rem; color:#831843;">暂未进入本周期 ${escapeHtml(boardTitle)}</div>
-                        <div style="font-size:0.78rem; color:#9d174d; margin-top:2px;">${hintText}</div>
-                    </div>
+                <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                    <span class="lb-official-rank-pill is-unranked">未上榜</span>
+                    <span style="font-size:0.84rem; font-weight:600; color:#9d174d; line-height:1.35;">${hintText}</span>
                 </div>
             `;
         }
@@ -25233,7 +25281,6 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
             <div style="text-align:center; padding:42px 20px; color:var(--md-sys-color-outline);">
                 <span class="material-symbols-rounded" style="font-size:40px; opacity:0.4; color:#fb7299;">emoji_events</span>
                 <p style="margin-top:8px; font-weight:600;">本周期官方榜单虚位以待</p>
-                <p style="margin-top:4px; font-size:0.82rem;">点击上方“同步成绩”或完成挑战，抢占榜首吧！</p>
             </div>
         `;
         return;
@@ -40159,7 +40206,7 @@ function renderLocalDuelSide(player) {
         const phrState = localPhraseState[player];
         if (!optContainer || !phrState) return;
 
-        optContainer.className = 'options-grid';
+        optContainer.className = 'options-grid local-phrase-mode';
         optContainer.innerHTML = `
                 <div class="phrase-container" style="margin:0 0 10px;">
                     <div class="phrase-slots-row" id="local-phrase-slots-${player}">

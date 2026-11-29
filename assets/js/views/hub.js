@@ -189,6 +189,15 @@ window.updateNavVisibilityForState = updateNavVisibilityForState;
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('resize', () => {
         updateNavVisibilityForState();
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        } else {
+            syncRootScrollBounds();
+        }
+    }, { passive: true });
+    window.addEventListener('orientationchange', () => {
+        updateNavVisibilityForState();
+        setTimeout(() => syncRootScrollBounds(), 120);
     }, { passive: true });
 }
 
@@ -258,12 +267,44 @@ function measureElementForFixedLayer(el, fallbackViewportHeight = 0) {
 }
 window.measureElementForFixedLayer = measureElementForFixedLayer;
 
+let containerHeightLockToken = 0;
+
+function syncRootScrollBounds() {
+    if (typeof document === 'undefined') return;
+    const containerEl = document.querySelector('.container');
+    const isTransitioning = Boolean(
+        activeDomTransitionCleanup ||
+        document.documentElement.classList.contains('dom-back-transition') ||
+        document.documentElement.classList.contains('dom-forward-transition') ||
+        document.documentElement.classList.contains('swipe-back-active')
+    );
+    if (!isTransitioning && containerEl) {
+        if (containerEl.style.minHeight) containerEl.style.minHeight = '';
+        if (containerEl.style.height) containerEl.style.height = '';
+        if (containerEl.style.maxHeight) containerEl.style.maxHeight = '';
+    }
+    if (!isTransitioning) {
+        const activeView = document.querySelector('.view.active');
+        if (activeView) {
+            if (activeView.style.height) activeView.style.height = '';
+            if (activeView.style.minHeight) activeView.style.minHeight = '';
+            if (activeView.style.maxHeight) activeView.style.maxHeight = '';
+            if (activeView.style.top) activeView.style.top = '';
+            if (activeView.style.left) activeView.style.left = '';
+            if (activeView.style.width) activeView.style.width = '';
+        }
+        // 触发根滚动容器重新计算可滚动高度，避免视图从 content-visibility: hidden 恢复或过渡结束后滚动条长度滞留旧值
+        void document.documentElement.scrollHeight;
+    }
+}
+window.syncRootScrollBounds = syncRootScrollBounds;
+
 function lockContainerHeightForLayering(referenceEl, zoomScale = 1) {
     if (typeof document === 'undefined') return () => {};
     const containerEl = (referenceEl && typeof referenceEl.closest === 'function' ? referenceEl.closest('.container') : null)
         || document.querySelector('.container');
     if (!containerEl) return () => {};
-    const prevMinHeight = containerEl.style.minHeight;
+    const token = ++containerHeightLockToken;
     const rect = typeof containerEl.getBoundingClientRect === 'function' ? containerEl.getBoundingClientRect() : null;
     const lockedHeight = Math.max(
         containerEl.offsetHeight || 0,
@@ -272,8 +313,13 @@ function lockContainerHeightForLayering(referenceEl, zoomScale = 1) {
     if (lockedHeight > 0) {
         containerEl.style.minHeight = `${lockedHeight}px`;
     }
+    let released = false;
     return () => {
-        containerEl.style.minHeight = prevMinHeight;
+        if (released) return;
+        released = true;
+        if (token === containerHeightLockToken) {
+            containerEl.style.minHeight = '';
+        }
     };
 }
 
@@ -390,6 +436,10 @@ function runTwoLayerPageTransition(direction, updateDom, fromEl = null, toEl = n
         toEl.style.removeProperty('--page-slide-in-x');
         docEl.classList.remove(docClass);
         unlockContainer();
+        syncRootScrollBounds();
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        }
         invokeCallback(options && options.onTransitionEnd);
     };
     const onAnimEnd = (ev) => {
@@ -601,6 +651,12 @@ function switchView(viewId, options = {}) {
             restoreScrollPositionForState(viewId, targetSubKey);
         } else if (!window.__deferScrollRestoreForSwipeBack) {
             window.scrollTo({ top: 0, behavior: 'instant' });
+        }
+
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => syncRootScrollBounds());
+        } else {
+            syncRootScrollBounds();
         }
     };
 
@@ -1499,21 +1555,26 @@ function isEnglishBook(b) {
             fromEl.style.top = '';
             fromEl.style.left = '';
             fromEl.style.width = '';
+            fromEl.style.height = '';
             fromEl.style.minHeight = '';
             fromEl.style.transform = '';
             fromEl.style.opacity = '';
             fromEl.style.transition = '';
+            fromEl.style.animation = '';
         }
         if (toEl) {
             toEl.classList.remove('swipe-back-incoming-layer');
             toEl.style.top = '';
             toEl.style.left = '';
             toEl.style.width = '';
+            toEl.style.height = '';
             toEl.style.minHeight = '';
             toEl.style.transform = '';
             toEl.style.opacity = '';
             toEl.style.transition = '';
+            toEl.style.animation = '';
         }
+        syncRootScrollBounds();
     }
 
     function applyOffset(ctx, outX, dragWidth) {
