@@ -172,7 +172,7 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
         // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
         shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
     } else {
-        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-mailbox'];
+        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;
     }
 
@@ -475,14 +475,20 @@ function switchView(viewId, options = {}) {
             resetAllGameAlertsAndFeedback();
         }
 
-        // 学习时长计时器管理：进入学习/练习视图时开启计时，离开时结算保存
+        // 学习时长计时器管理：进入学习/练习视图时开启计时，离开时结算保存（在线模式同屏对决不保存游玩数据）
+        const isOnlineLocalDuel = (viewId === 'view-local-duel') && !(typeof isOfflineMode === 'function' && isOfflineMode());
         const studyTimerViews = ['view-single', 'view-shici', 'view-dictation', 'view-riddle', 'view-game', 'view-local-duel'];
         if (window.DailyStudyTracker) {
-            if (studyTimerViews.includes(viewId)) {
+            if (studyTimerViews.includes(viewId) && !isOnlineLocalDuel) {
                 window.DailyStudyTracker.startSessionTimer();
             } else {
                 window.DailyStudyTracker.flushSessionTimer(false);
             }
+        }
+
+        // 同屏双人 PK 自动切换横屏沉浸态，离开该视图时自动恢复竖屏
+        if (typeof window.setLocalDuelLandscapeMode === 'function') {
+            window.setLocalDuelLandscapeMode(viewId === 'view-local-duel').catch(() => { });
         }
 
         const targetSubKey = (viewId === 'view-me')
@@ -709,7 +715,8 @@ function syncHubDndUI() {
         dndBtn.title = isDnd ? '免打扰已开启：点击恢复在线' : '开启免打扰：隐藏在线状态并拒收邀请';
     }
     if (dndIcon) {
-        dndIcon.innerText = isDnd ? 'do_not_disturb_on' : 'do_not_disturb_off';
+        dndIcon.innerText = 'notifications_off';
+        dndIcon.classList.toggle('filled', isDnd);
     }
 }
 window.syncHubDndUI = syncHubDndUI;
@@ -1064,6 +1071,8 @@ function updateHub() {
     applyHomeLayoutConfig();
     checkNetworkStatus();
     updateHubResumeButtons();
+    if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
+    if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
 
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
     const btnDailyWordle = document.getElementById('btn-hub-daily-wordle');
@@ -1267,7 +1276,6 @@ async function loadCustomBook(e) {
     // 立即刷新所有相关词书列表
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
     if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (typeof renderLocalDuelBookChips === 'function') renderLocalDuelBookChips();
     else if (typeof updateLocalDuelBookSummaryUI === 'function') updateLocalDuelBookSummaryUI();
@@ -1431,6 +1439,10 @@ function isEnglishBook(b) {
             targetViewId = (typeof bookContentState !== 'undefined' && bookContentState && bookContentState.previousView) ? bookContentState.previousView : 'view-manage-books';
         } else if (currViewId === 'view-riddle-history') {
             targetViewId = (typeof riddleHistoryPreviousView !== 'undefined' && riddleHistoryPreviousView) ? riddleHistoryPreviousView : 'view-riddle';
+        } else if (currViewId === 'view-activity-detail') {
+            targetViewId = 'view-activity';
+        } else if (currViewId === 'view-activity') {
+            targetViewId = 'view-hub';
         } else if (currViewId === 'view-auth') {
             targetViewId = window.__authReturnMeSubview ? 'view-me' : ((window.previousView && window.previousView !== 'view-auth') ? window.previousView : 'view-hub');
         } else if (window.previousView && window.previousView !== currViewId) {

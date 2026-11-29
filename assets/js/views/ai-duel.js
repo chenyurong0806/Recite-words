@@ -26,9 +26,12 @@ try {
         if (!Array.isArray(aiDuelConfig.selectedBooks)) {
             aiDuelConfig.selectedBooks = [];
         }
-        // 仅在排位赛时过滤掉本地自定义词书，友谊赛允许使用
+        // 仅在排位赛时过滤掉本地自定义词书，友谊赛允许使用；排位人机强制不限时 + 领先6题 + 智能速度
         if (aiDuelConfig.matchType === 'ranked') {
             aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+            aiDuelConfig.mode = 'lead';
+            aiDuelConfig.winLead = 6;
+            aiDuelConfig.speedMode = 'smart';
         }
         if (typeof aiDuelConfig.aiRank !== 'number') {
             aiDuelConfig.aiRank = 1;
@@ -38,16 +41,29 @@ try {
 } catch (e) { }
 
 function selectAiRule(rule) {
+    if (aiDuelConfig.matchType === 'ranked' && rule !== 'lead') {
+        showToast('排位模式下规则固定为不限时');
+        return;
+    }
     aiDuelConfig.mode = rule;
     if (aiDuelConfig.matchType === 'ranked') {
-        if (rule === 'lead') {
-            aiDuelConfig.winLead = 6;
-        } else if (rule === 'timed') {
-            aiDuelConfig.duration = 120;
-        }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
     }
     updateAiDuelSettingsChips();
     localStorage.setItem('vocab_ai_duel_config', JSON.stringify(aiDuelConfig));
+}
+
+function filterAiRankedStarredBooks(bookIds) {
+    if (!Array.isArray(bookIds)) return [];
+    return bookIds.filter(id => {
+        if (!id) return false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            return BookManager.hasBookStarRating(id);
+        }
+        const s = String(id);
+        return !s.startsWith('custom_') && s !== 'builtin_default' && !s.startsWith('doris_') && !s.includes('/Doris/');
+    });
 }
 
 function selectAiMatchType(type) {
@@ -67,18 +83,14 @@ function selectAiMatchType(type) {
             aiDuelConfig.aiRank = userRank;
         }
         aiDuelConfig.speedMode = 'smart';
-        if (aiDuelConfig.mode === 'lead') {
-            aiDuelConfig.winLead = 6;
-        } else if (aiDuelConfig.mode === 'timed') {
-            aiDuelConfig.duration = 120;
-        }
-        // 排位赛限制仅限云端词书 (仅在非离线模式下限制，离线模式允许使用本地词书)
-        const isOffline = typeof isOfflineMode === 'function' && isOfflineMode();
-        if (!isOffline && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        // 排位赛仅支持已划分星级的云端词书
+        if (Array.isArray(aiDuelConfig.selectedBooks)) {
             const beforeCount = aiDuelConfig.selectedBooks.length;
-            aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+            aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
             if (aiDuelConfig.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -111,6 +123,7 @@ function handleAiDifficultySliderChange(val) {
         updateMd3SliderUI('ai-difficulty-slider');
     }
     updateAiDuelSliderHint();
+    updateAiDuelBookSummaryUI();
     localStorage.setItem('vocab_ai_duel_config', JSON.stringify(aiDuelConfig));
 }
 window.handleAiDifficultySliderChange = handleAiDifficultySliderChange;
@@ -137,15 +150,15 @@ function openAiDuelSettings() {
         aiDuelConfig.matchType = 'friendly';
     }
 
-    // 仅在非离线模式排位赛过滤本地词书，离线模式或友谊赛允许使用本地词书
-    if (!isOffline && aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+    // 排位赛仅允许已划分星级的云端词书
+    if (aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     if (!Array.isArray(aiDuelConfig.selectedBooks)) {
         aiDuelConfig.selectedBooks = [];
     }
 
-    // 初始化段位：如果在排位赛，限制在玩家段位 ±1 段以内
+    // 初始化段位：如果在排位赛，限制在玩家段位 ±1 段以内，并强制不限时 + 领先6题
     const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
     if (aiDuelConfig.matchType === 'ranked') {
         const minR = Math.max(1, userRank - 1);
@@ -153,6 +166,9 @@ function openAiDuelSettings() {
         if (aiDuelConfig.aiRank < minR || aiDuelConfig.aiRank > maxR) {
             aiDuelConfig.aiRank = userRank;
         }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        aiDuelConfig.speedMode = 'smart';
     }
 
     updateAiDuelBookSummaryUI();
@@ -171,9 +187,9 @@ function updateAiDuelBookSummaryUI() {
     if (!aiDuelConfig) return;
     if (!Array.isArray(aiDuelConfig.selectedBooks)) aiDuelConfig.selectedBooks = [];
     
-    // 仅排位赛过滤本地词书
+    // 仅排位赛过滤未划分星级的词书
     if (aiDuelConfig.matchType === 'ranked') {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     const allBooks = (typeof getAllUniqueBooks === 'function')
         ? getAllUniqueBooks()
@@ -184,11 +200,9 @@ function updateAiDuelBookSummaryUI() {
     const count = aiDuelConfig.selectedBooks.length;
     if (summaryEl) {
         if (count === 0) {
-            summaryEl.innerText = '未选择词书';
+            summaryEl.innerText = aiDuelConfig.matchType === 'ranked' ? '未选择词书 (仅限已评星词书)' : '未选择词书';
         } else {
-            summaryEl.innerText = (aiDuelConfig.matchType === 'ranked')
-                ? `已选 ${count} 本词书 (排位赛仅支持云端词书)`
-                : `已选 ${count} 本词书`;
+            summaryEl.innerText = `已选 ${count} 本词书`;
         }
     }
     if (titleEl) {
@@ -203,8 +217,24 @@ function updateAiDuelBookSummaryUI() {
             titleEl.innerText = `${firstName} 等 ${count} 本词书`;
         }
     }
+    updateAiDuelMultiplierRowUI();
     updateAiDuelStartButtonState();
 }
+
+function updateAiDuelMultiplierRowUI() {
+    if (!aiDuelConfig || typeof BookManager === 'undefined' || typeof BookManager.renderRankedMultiplierRow !== 'function') return;
+    const isRanked = aiDuelConfig.matchType === 'ranked';
+    const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
+    const aiRank = Math.max(1, Math.min(9, parseInt(aiDuelConfig.aiRank, 10) || userRank));
+    BookManager.renderRankedMultiplierRow('ai-ranked-multiplier-row', aiDuelConfig.selectedBooks || [], isRanked, {
+        oppoRank: aiRank,
+        isAi: true,
+        oppoKnown: true,
+        meaningMode: aiDuelConfig.meaningMode || 'all',
+        compact: true
+    });
+}
+window.updateAiDuelMultiplierRowUI = updateAiDuelMultiplierRowUI;
 window.updateAiDuelBookSummaryUI = updateAiDuelBookSummaryUI;
 window.renderAiDuelBookChips = updateAiDuelBookSummaryUI;
 
@@ -232,10 +262,10 @@ function updateAiDuelSliderHint() {
             }
         } else {
             const diff = aiRank - userRank;
-            let diffTxt = '';
-            if (diff > 0) diffTxt = '(获胜加分更多)';
-            else if (diff < 0) diffTxt = '(战败扣分更多)';
-            hintEl.innerHTML = `<span>限制：±1 段  当前：${userRank}段 vs ${aiRank}段(AI)  ${diffTxt}</span>`;
+            let diffTxt = '(倍率 1.00×)';
+            if (diff > 0) diffTxt = '(倍率 1.15×)';
+            else if (diff < 0) diffTxt = '(倍率 0.85×)';
+            hintEl.innerHTML = `<span>限制：±1 段 · 当前：${userRank}段 vs ${aiRank}段(AI) ${diffTxt}</span>`;
         }
     } else {
         hintEl.innerHTML = `<span style="color:var(--md-sys-color-outline);">无段位限制，输赢不影响等级分</span>`;
@@ -304,14 +334,11 @@ function updateAiDuelSettingsChips() {
     }
     updateAiDuelSliderHint();
 
-    // 排位模式下固定规则强制设置
+    // 排位模式下固定规则强制设置：智能速度、不限时、领先6题
     if (isRanked) {
         aiDuelConfig.speedMode = 'smart';
-        if (aiDuelConfig.mode === 'timed') {
-            aiDuelConfig.duration = 120; // 2分钟
-        } else {
-            aiDuelConfig.winLead = 6; // 领先6题
-        }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
     }
 
     // AI 答题速度
@@ -330,9 +357,20 @@ function updateAiDuelSettingsChips() {
         }
     });
 
-    // 规则模式切换（不限时 vs 限时）
+    // 规则模式切换（不限时 vs 限时；排位人机强制不限时）
     document.querySelectorAll('#chips-ai-duel-rule .md3-chip').forEach(c => {
-        c.classList.toggle('selected', c.getAttribute('data-rule') === (aiDuelConfig.mode || 'lead'));
+        const r = c.getAttribute('data-rule');
+        c.classList.toggle('selected', r === (aiDuelConfig.mode || 'lead'));
+        if (isRanked) {
+            const isLead = (r === 'lead');
+            c.classList.toggle('disabled', !isLead);
+            c.style.pointerEvents = isLead ? 'auto' : 'none';
+            c.style.opacity = isLead ? '1' : '0.4';
+        } else {
+            c.classList.remove('disabled');
+            c.style.pointerEvents = 'auto';
+            c.style.opacity = '1';
+        }
     });
 
     const groupLead = document.getElementById('group-ai-duel-lead');
@@ -360,21 +398,16 @@ function updateAiDuelSettingsChips() {
     document.querySelectorAll('#chips-ai-duration .md3-chip').forEach(c => {
         const durVal = parseInt(c.getAttribute('data-time'));
         c.classList.toggle('selected', durVal === (aiDuelConfig.duration || 120));
-        if (isRanked) {
-            const isFixedDur = (durVal === 120);
-            c.classList.toggle('disabled', !isFixedDur);
-            c.style.pointerEvents = isFixedDur ? 'auto' : 'none';
-            c.style.opacity = isFixedDur ? '1' : '0.4';
-        } else {
-            c.classList.remove('disabled');
-            c.style.pointerEvents = 'auto';
-            c.style.opacity = '1';
-        }
+        c.classList.remove('disabled');
+        c.style.pointerEvents = 'auto';
+        c.style.opacity = '1';
     });
 
     document.querySelectorAll('#chips-ai-meaning-mode .md3-chip').forEach(c => {
         c.classList.toggle('selected', c.getAttribute('data-meaning-mode') === (aiDuelConfig.meaningMode || 'all'));
     });
+
+    updateAiDuelMultiplierRowUI();
 }
 
 function selectAiMeaningMode(mode) {
@@ -405,8 +438,8 @@ function selectAiLead(lead) {
 }
 
 function selectAiDuration(dur) {
-    if (aiDuelConfig.matchType === 'ranked' && dur !== 120) {
-        showToast('排位模式下限时固定为2分钟');
+    if (aiDuelConfig.matchType === 'ranked') {
+        showToast('排位模式下规则固定为不限时');
         return;
     }
     aiDuelConfig.duration = dur;
@@ -432,9 +465,16 @@ async function startAiDuel() {
             aiDuelConfig.matchType = 'friendly';
         }
     }
-    // 仅排位赛强制过滤掉本地词书
-    if (aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+    // 仅排位赛强制过滤掉未划分星级的词书，且排位赛禁用词书分类/类型筛选（加载全量词汇）
+    // 同时强制排位人机使用不限时、领先6题与智能答题速度
+    const isRanked = (aiDuelConfig.matchType === 'ranked');
+    if (isRanked) {
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        aiDuelConfig.speedMode = 'smart';
+    }
+    if (isRanked && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     if (!aiDuelConfig.selectedBooks || aiDuelConfig.selectedBooks.length === 0) {
         showToast('请选择词书');
@@ -443,7 +483,7 @@ async function startAiDuel() {
     gameMode = 'ai_duel';
     let words = [];
     if (aiDuelConfig.selectedBooks && aiDuelConfig.selectedBooks.length > 0) {
-        words = await BookManager.loadMultipleBooks(aiDuelConfig.selectedBooks);
+        words = await BookManager.loadMultipleBooks(aiDuelConfig.selectedBooks, !isRanked);
     }
     if (!words || words.length === 0) {
         showToast('所选词书没有词汇，请先检查词书');
@@ -482,9 +522,7 @@ async function startAiDuel() {
     document.getElementById('arena-my-score').innerText = '0';
     document.getElementById('arena-oppo-score').innerText = '0';
 
-    const snakeWrap = document.getElementById('arena-gauge-snake-wrap');
     const tugWrap = document.getElementById('arena-gauge-tug-wrap');
-    if (snakeWrap) snakeWrap.style.display = 'none';
     if (tugWrap) tugWrap.style.display = 'flex';
 
     const ruleSum = document.getElementById('arena-tug-rule-summary');
@@ -502,13 +540,13 @@ async function startAiDuel() {
     renderQuestion(p1State);
 
     timeLeft = aiDuelConfig.duration || 60;
-    renderSnakeRing();
+    renderArenaGauge();
 
     clearInterval(gameTimer);
     if (isTimed) {
         gameTimer = setInterval(() => {
             timeLeft--;
-            renderSnakeRing();
+            renderArenaGauge();
             if (timeLeft <= 0) {
                 clearInterval(gameTimer);
                 if (aiDuelTimer) clearTimeout(aiDuelTimer);
@@ -635,7 +673,7 @@ function handleAiAnswerStep() {
         p2State.score++;
         document.getElementById('arena-oppo-score').innerText = `${p2State.score}`;
         spawnParticles(window.innerWidth * 0.75, window.innerHeight * 0.4, '#006874');
-        renderSnakeRing();
+        renderArenaGauge();
 
         if (checkAiDuelWinCondition()) return;
         scheduleNextAiAnswer();

@@ -15,9 +15,12 @@
         if (_cachedIsBiliApp !== null) return _cachedIsBiliApp;
         if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
             try {
-                const hasAlbum = await window.toy.isSupport('saveImageToAlbum');
-                const hasShare = await window.toy.isSupport('share');
-                if (hasAlbum || hasShare) {
+                const [hasAlbum, hasSharePic, hasShare] = await Promise.all([
+                    window.toy.isSupport('saveImageToAlbum').catch(() => false),
+                    window.toy.isSupport('sharePicture').catch(() => false),
+                    window.toy.isSupport('share').catch(() => false)
+                ]);
+                if (hasAlbum || hasSharePic || hasShare) {
                     _cachedIsBiliApp = true;
                     return true;
                 }
@@ -32,6 +35,26 @@
         }
         _cachedIsBiliApp = false;
         return false;
+    }
+
+    async function checkCanSharePictureDirect() {
+        if (typeof window !== 'undefined' && window.toy && typeof window.toy.sharePicture === 'function') {
+            try {
+                if (typeof window.toy.isSupport === 'function') {
+                    const sup = await window.toy.isSupport('sharePicture').catch(() => false);
+                    if (sup) return 'toy_picture';
+                }
+            } catch (e) { }
+        }
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
+                const probeFile = new File([new Uint8Array([0])], 'poster.png', { type: 'image/png' });
+                if (navigator.canShare({ files: [probeFile] })) {
+                    return 'web_file';
+                }
+            }
+        } catch (e) { }
+        return '';
     }
 
     function isBilibiliAppSync() {
@@ -564,8 +587,16 @@
             try {
                 const supported = await window.toy.isSupport('saveImageToAlbum');
                 if (supported && typeof window.toy.saveImageToAlbum === 'function') {
+                    let safeBase64 = base64Data;
+                    if (typeof window.prepareToyImageBase64 === 'function') {
+                        const prepared = await window.prepareToyImageBase64(base64Data, {
+                            targetBytes: 1.9 * 1024 * 1024,
+                            hardLimitBytes: 5 * 1024 * 1024
+                        });
+                        safeBase64 = prepared.base64Data;
+                    }
                     await window.toy.saveImageToAlbum({
-                        base64Data: base64Data,
+                        base64Data: safeBase64,
                         hintMsg: '保存海报需要相册访问权限'
                     });
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地相册！');
@@ -573,7 +604,10 @@
                 }
             } catch (e) {
                 console.error('[Toy saveImageToAlbum error]', e);
-                const msg = e && e.message ? e.message : '相册保存失败';
+                const isOverLimit = e && (e.type === 'invalid_param' || e.type === 'image_too_large');
+                const msg = isOverLimit
+                    ? '海报图片体积过大，超出保存限制'
+                    : (e && e.message ? e.message : '相册保存失败');
                 if (typeof showToast === 'function') showToast(`保存失败: ${msg}`);
                 return false;
             }
@@ -582,14 +616,71 @@
         return downloadPosterImage(base64Data);
     }
 
+    function base64ToBlobFile(base64Data, filename = '词迹海报.png') {
+        const parts = String(base64Data || '').split(';base64,');
+        const contentType = (parts[0] && parts[0].includes(':') ? parts[0].split(':')[1] : '') || 'image/png';
+        const ext = contentType.includes('jpeg') ? 'jpg' : 'png';
+        const raw = window.atob(parts[1] || parts[0]);
+        const arr = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+        const safeName = filename.replace(/\.(png|jpg|jpeg)$/i, '') + '.' + ext;
+        return new File([arr], safeName, { type: contentType });
+    }
+
+    let _isSharingPoster = false;
+
     async function sharePosterViaToy(base64Data) {
-        if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
-            try {
-                const supported = await window.toy.isSupport('share');
+        if (!base64Data) {
+            if (typeof showToast === 'function') showToast('请先生成海报');
+            return false;
+        }
+        if (_isSharingPoster) return false;
+        _isSharingPoster = true;
+
+        try {
+            // 1. 优先使用 B站 App 原生 sharePicture 直接分享海报原图（严格控制在 2MB base64 上限内）
+            if (typeof window !== 'undefined' && window.toy && typeof window.toy.sharePicture === 'function') {
+                const canSharePic = (typeof window.toy.isSupport === 'function')
+                    ? await window.toy.isSupport('sharePicture').catch(() => false)
+                    : false;
+                if (canSharePic) {
+                    let safeBase64 = base64Data;
+                    if (typeof window.prepareToyImageBase64 === 'function') {
+                        const prepared = await window.prepareToyImageBase64(base64Data, {
+                            targetBytes: 1.85 * 1024 * 1024,
+                            hardLimitBytes: 2 * 1024 * 1024
+                        });
+                        safeBase64 = prepared.base64Data;
+                    }
+                    await window.toy.sharePicture({ base64Data: safeBase64 });
+                    if (typeof showToast === 'function') showToast('已拉起原生原图分享面板');
+                    return true;
+                }
+            }
+
+            // 2. 支持原生文件分享的现代浏览器（如手机 Safari / Chrome）：直接分享原图 File
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
+                try {
+                    const posterFile = base64ToBlobFile(base64Data, `${_currentPosterTitle || '词迹海报'}.png`);
+                    if (navigator.canShare({ files: [posterFile] })) {
+                        await navigator.share({
+                            title: _currentPosterTitle || '词迹海报',
+                            files: [posterFile]
+                        });
+                        return true;
+                    }
+                } catch (webFileErr) {
+                    if (webFileErr && webFileErr.name === 'AbortError') return false;
+                }
+            }
+
+            // 3. 兼容旧版 B站 App 客户端兜底：拉起 Toy 链接分享
+            if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
+                const supported = await window.toy.isSupport('share').catch(() => false);
                 if (supported && typeof window.toy.share === 'function') {
                     try {
                         await window.toy.share({ path: 'index.html' });
-                        if (typeof showToast === 'function') showToast('已拉起分享面板');
+                        if (typeof showToast === 'function') showToast('当前客户端暂不支持直接分享原图，已切换为链接分享');
                         return true;
                     } catch (err1) {
                         await window.toy.share({ path: '' });
@@ -597,24 +688,20 @@
                         return true;
                     }
                 }
-            } catch (e) {
-                console.warn('[Toy share error]', e);
             }
-        }
 
-        if (typeof navigator !== 'undefined' && navigator.share) {
-            try {
-                await navigator.share({
-                    title: '词迹',
-                    text: '让背词更有趣！',
-                    url: (typeof window !== 'undefined' && window.location && window.location.href) || 'https://www.bilibili.com/toy/cyr/index.html'
-                });
-                return true;
-            } catch (e) { }
+            if (typeof showToast === 'function') showToast('当前环境暂不支持一键分享原图，请先保存或长按图片发送给好友');
+            return false;
+        } catch (e) {
+            console.warn('[Toy sharePicture error]', e);
+            const isOverLimit = e && (e.type === 'invalid_param' || e.type === 'image_too_large');
+            if (typeof showToast === 'function') {
+                showToast(isOverLimit ? '海报体积超出 2MB 分享上限，请保存相册后发送' : '拉起分享失败，请稍后重试或保存相册后发送');
+            }
+            return false;
+        } finally {
+            setTimeout(() => { _isSharingPoster = false; }, 500);
         }
-
-        if (typeof showToast === 'function') showToast('请在 B站 App 内使用直接分享，或保存图片后发送给好友');
-        return false;
     }
 
     /* ==========================================================================
@@ -1954,9 +2041,14 @@
         if (titleEl) titleEl.innerText = title;
         if (img) img.src = dataUrl;
 
-        // 根据平台环境动态决定功能按钮：已移除B站分享功能。B站 App 展示“保存到相册”，普通网页展示“下载海报”
-        const isBiliApp = await checkIsBilibiliApp();
-        if (btnShare) btnShare.style.display = 'none';
+        // 根据平台环境动态决定功能按钮：支持原生原图分享时显示“分享原图”，B站 App 显示“保存到相册”，普通网页显示“下载海报”
+        const [isBiliApp, sharePicMode] = await Promise.all([
+            checkIsBilibiliApp(),
+            checkCanSharePictureDirect()
+        ]);
+        if (btnShare) {
+            btnShare.style.display = sharePicMode ? 'inline-flex' : 'none';
+        }
         if (btnSaveAlbum) btnSaveAlbum.style.display = isBiliApp ? 'inline-flex' : 'none';
         if (btnDownload) btnDownload.style.display = isBiliApp ? 'none' : 'inline-flex';
 

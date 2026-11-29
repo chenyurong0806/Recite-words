@@ -33,6 +33,91 @@
         _claimingIds: new Set(),    // 正在领取的事务锁
         _currentUsername: null,
         _isFetching: false,
+        _lastCheckedRankRewardKey: '',
+
+        // 解析邮件中的全部附件道具（兼容新版多道具 reward_items JSON 数组与旧版单道具字段）
+        getMailRewardItems(mail) {
+            if (!mail) return [];
+            let rawItems = mail.reward_items;
+            if (typeof rawItems === 'string' && rawItems.trim()) {
+                try {
+                    rawItems = JSON.parse(rawItems);
+                } catch (e) {
+                    rawItems = null;
+                }
+            }
+            if (Array.isArray(rawItems) && rawItems.length > 0) {
+                return rawItems
+                    .filter(it => it && it.item_type)
+                    .map(it => {
+                        const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
+                        return {
+                            item_type: String(it.item_type),
+                            item_name: it.item_name || (def && def.name) || (it.item_type === 'rank_protect' ? '排位保护卡' : (it.item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')),
+                            count: Math.max(1, parseInt(it.count, 10) || 1),
+                            days: Math.max(1, parseInt(it.days, 10) || parseInt(mail.reward_days, 10) || 30)
+                        };
+                    });
+            }
+            if (mail.reward_item_type) {
+                const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[mail.reward_item_type] : null;
+                return [{
+                    item_type: String(mail.reward_item_type),
+                    item_name: mail.reward_item_name || (def && def.name) || (mail.reward_item_type === 'rank_protect' ? '排位保护卡' : (mail.reward_item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')),
+                    count: Math.max(1, parseInt(mail.reward_item_count, 10) || 1),
+                    days: Math.max(1, parseInt(mail.reward_days, 10) || 30)
+                }];
+            }
+            return [];
+        },
+
+        formatMailRewardSummary(mail) {
+            const items = this.getMailRewardItems(mail);
+            if (!items.length) return '';
+            return items.map(it => `${it.item_name} ×${it.count}`).join('、');
+        },
+
+        /**
+         * 检查并触发升段奖励自动发放/历史补发（调用 Supabase RPC issue_rank_up_rewards，幂等防重）
+         */
+        async ensureRankUpRewards(username, currentRank, options = {}) {
+            if (!this.isAvailable()) return 0;
+            const user = this.getCurrentUser();
+            const u = username || (user.isLoggedIn ? user.username : '');
+            if (!u || String(u).startsWith('游客')) return 0;
+
+            const rank = parseInt(currentRank, 10) || ((typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(u) : 1);
+            if (rank < 2) return 0;
+
+            const checkKey = `${u}:${rank}`;
+            if (!options.force && this._lastCheckedRankRewardKey === checkKey) {
+                return 0;
+            }
+
+            try {
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('issue_rank_up_rewards', {
+                        p_username: u
+                    });
+                    if (!error) {
+                        this._lastCheckedRankRewardKey = checkKey;
+                        const issuedCount = parseInt(data, 10) || 0;
+                        if (issuedCount > 0) {
+                            await this.fetchMails(true);
+                            if (options.showToastOnNew && typeof showToast === 'function') {
+                                showToast('🎉 升段奖励已发放到邮箱，请注意查收！', 4500);
+                            }
+                        }
+                        return issuedCount;
+                    } else {
+                        console.warn('[MailManager] issue_rank_up_rewards rpc warning:', error.message || error);
+                    }
+                }
+            } catch (e) {
+                console.warn('[MailManager] ensureRankUpRewards exception:', e);
+            }
+            return 0;
+        },
 
         // 检查环境是否允许邮件系统（离线模式不显示）
         isAvailable() {
@@ -77,6 +162,10 @@
             }
             this.updateBadge();
             if (this.isAvailable() && user.isLoggedIn && user.username) {
+                const curRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(user.username) : 1;
+                if (curRank >= 2) {
+                    await this.ensureRankUpRewards(user.username, curRank);
+                }
                 await this.fetchMails(true);
             }
         },
@@ -85,6 +174,7 @@
         resetForUser(username) {
             const u = (username && !String(username).startsWith('游客')) ? String(username).trim() : '';
             this._currentUsername = u;
+            this._lastCheckedRankRewardKey = '';
             this._mails = [];
             this._mailStatusMap = {};
             this._deletedMailIds = new Set();
@@ -370,7 +460,7 @@
         // 获取待领取附件的邮件数量
         getUnclaimedCount() {
             if (!this.isAvailable()) return 0;
-            return this._mails.filter(m => m.reward_item_type && !m.is_claimed).length;
+            return this._mails.filter(m => this.getMailRewardItems(m).length > 0 && !m.is_claimed).length;
         },
 
         // 更新未读徽标
@@ -426,7 +516,9 @@
             const html = this._mails.map(mail => {
                 const idStr = String(mail.id);
                 const isRead = Boolean(mail.is_read);
-                const hasReward = Boolean(mail.reward_item_type);
+                const rewardItems = this.getMailRewardItems(mail);
+                const hasReward = rewardItems.length > 0;
+                const rewardSummaryText = hasReward ? this.formatMailRewardSummary(mail) : '';
                 const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr)));
 
                 // 格式化时间
@@ -470,9 +562,9 @@
                         </div>
 
                         ${hasReward ? `
-                            <div style="background:${isClaimed ? '#f1f5f9' : '#f0fdf4'}; border:1px solid ${isClaimed ? '#cbd5e1' : '#bbf7d0'}; border-radius:var(--md-shape-s); padding:5px 10px; display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:${isClaimed ? '#64748b' : '#166534'}; font-weight:600; width:fit-content;">
-                                <span class="material-symbols-rounded" style="font-size:16px; color:${isClaimed ? '#94a3b8' : '#16a34a'};">${isClaimed ? 'check_circle' : 'featured_seasonal_and_gifts'}</span>
-                                <span>${isClaimed ? '' : '可领取：'}${mail.reward_item_name || ((typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS && ItemManager.DEFINITIONS[mail.reward_item_type]?.name) || '道具')} ×${mail.reward_item_count || 1}${isClaimed ? '（已领取）' : ''}</span>
+                            <div style="background:${isClaimed ? '#f1f5f9' : '#f0fdf4'}; border:1px solid ${isClaimed ? '#cbd5e1' : '#bbf7d0'}; border-radius:var(--md-shape-s); padding:5px 10px; display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:${isClaimed ? '#64748b' : '#166534'}; font-weight:600; width:fit-content; max-width:100%; flex-wrap:wrap;">
+                                <span class="material-symbols-rounded" style="font-size:16px; color:${isClaimed ? '#94a3b8' : '#16a34a'}; flex-shrink:0;">${isClaimed ? 'check_circle' : 'featured_seasonal_and_gifts'}</span>
+                                <span>${isClaimed ? '' : '可领取：'}${rewardSummaryText}${isClaimed ? '（已领取）' : ''}</span>
                             </div>
                         ` : ''}
 
@@ -538,30 +630,39 @@
                 }
             }
 
-            const hasReward = Boolean(mail.reward_item_type);
+            const rewardItems = this.getMailRewardItems(mail);
+            const hasReward = rewardItems.length > 0;
             const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(String(mail.id))));
 
             let rewardHtml = '';
             if (hasReward) {
-                const itemName = mail.reward_item_name || ((typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS && ItemManager.DEFINITIONS[mail.reward_item_type]?.name) || (mail.reward_item_type === 'rank_protect' ? '排位保护卡' : (mail.reward_item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')));
-                const itemCount = mail.reward_item_count || 1;
-                const days = mail.reward_days || 30;
+                const itemsListHtml = rewardItems.map(it => {
+                    const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
+                    const iconName = (def && def.icon) ? def.icon : 'featured_seasonal_and_gifts';
+                    const iconBg = (def && def.bgColor) ? def.bgColor : '#dcfce7';
+                    const iconColor = (def && def.color) ? def.color : '#15803d';
+                    return `
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <div style="width:40px; height:40px; border-radius:11px; background:${iconBg}; color:${iconColor}; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                <span class="material-symbols-rounded" style="font-size:22px;">${iconName}</span>
+                            </div>
+                            <div>
+                                <div style="font-weight:700; font-size:0.93rem; color:#166534;">
+                                    【${it.item_name}】×${it.count}
+                                </div>
+                                <div style="font-size:0.76rem; color:#15803d; margin-top:1px;">
+                                    领取后 ${it.days} 天内有效
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
 
                 rewardHtml = `
                     <div style="margin-top:20px; padding:14px 16px; background:#f0fdf4; border:1.5px solid #86efac; border-radius:var(--md-shape-m);">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                            <div style="display:flex; align-items:center; gap:12px;">
-                                <div style="width:44px; height:44px; border-radius:12px; background:#dcfce7; color:#15803d; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <span class="material-symbols-rounded" style="font-size:26px;">featured_seasonal_and_gifts</span>
-                                </div>
-                                <div>
-                                    <div style="font-weight:700; font-size:0.95rem; color:#166534;">
-                                        【${itemName}】×${itemCount}
-                                    </div>
-                                    <div style="font-size:0.78rem; color:#15803d; margin-top:2px;">
-                                        领取后 ${days} 天内有效
-                                    </div>
-                                </div>
+                            <div style="display:flex; flex-direction:column; gap:10px;">
+                                ${itemsListHtml}
                             </div>
                             <div>
                                 ${isClaimed ? `
@@ -572,7 +673,7 @@
                                 ` : `
                                     <button type="button" class="btn btn-filled btn-sm" onclick="MailManager.claimMailReward('${mail.id}')" style="background:#16a34a; color:#fff; font-weight:700; box-shadow:0 2px 8px rgba(22,163,74,0.3);">
                                         <span class="material-symbols-rounded" style="font-size:16px;">redeem</span>
-                                        <span>立即领取</span>
+                                        <span>${rewardItems.length > 1 ? '一键领取全部' : '立即领取'}</span>
                                     </button>
                                 `}
                             </div>
@@ -617,7 +718,7 @@
             }
 
             // 若有未领取的道具，弹出确认
-            if (mail.reward_item_type && !mail.is_claimed) {
+            if (this.getMailRewardItems(mail).length > 0 && !mail.is_claimed) {
                 const confirmed = window.confirm('该邮件内含有未领取的奖励，删除后将无法领取。确定要删除吗？');
                 if (!confirmed) return;
             }
@@ -667,7 +768,8 @@
                 return;
             }
 
-            if (!mail.reward_item_type) {
+            const rewardItems = this.getMailRewardItems(mail);
+            if (rewardItems.length === 0) {
                 if (typeof showToast === 'function') showToast('此邮件无附件道具');
                 return;
             }
@@ -702,15 +804,15 @@
             this.renderMailboxView();
             this.updateBadge();
 
-            const itemType = mail.reward_item_type;
-            const days = mail.reward_days || 30;
-            const count = mail.reward_item_count || 1;
-
             try {
-                // 4. 调用道具管理器发放道具
+                // 4. 调用道具管理器批量发放全部附件道具
                 if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                    for (let i = 0; i < count; i++) {
-                        await ItemManager.grantItem(user.username, itemType, days);
+                    for (const reward of rewardItems) {
+                        const count = reward.count || 1;
+                        const days = reward.days || 30;
+                        for (let i = 0; i < count; i++) {
+                            await ItemManager.grantItem(user.username, reward.item_type, days);
+                        }
                     }
                 }
 
@@ -718,7 +820,7 @@
                 await this._syncStatusToCloud(idStr, { is_claimed: true, claimed_at: nowIso });
 
                 if (typeof showToast === 'function') {
-                    showToast('领取成功！', 4500);
+                    showToast('领取成功！已存入我的道具', 4500);
                 }
             } catch (e) {
                 console.error('[MailManager] claimMailReward error:', e);

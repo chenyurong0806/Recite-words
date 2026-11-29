@@ -342,9 +342,6 @@ const ElectronManager = {
             if (typeof renderBookSelectorPage === 'function') {
                 renderBookSelectorPage();
             }
-            if (typeof renderSingleBookList === 'function') {
-                renderSingleBookList();
-            }
             if (typeof renderLocalDuelBookChips === 'function') {
                 renderLocalDuelBookChips();
             } else if (typeof updateLocalDuelBookSummaryUI === 'function') {

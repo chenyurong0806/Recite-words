@@ -237,6 +237,13 @@ async function handleLocalRegister() {
         return showToast('用户名不能以“游客”开头');
     }
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(username, 'local_username', {
+            rejectedMsg: '该用户名包含不合规内容，请换一个试试'
+        });
+        if (!safety.ok) return;
+    }
+
     const accounts = getLocalAccounts();
     if (accounts.some(a => a.username === username)) {
         return showToast(`本地账号“${username}”已存在，请直接登录`);
@@ -636,6 +643,13 @@ async function handleCloudRegister() {
     if (password !== password2) {
         showToast('两次输入的密码不一致');
         return;
+    }
+
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(username, 'register_username', {
+            rejectedMsg: '该用户名不能使用，请换一个试试'
+        });
+        if (!safety.ok) return;
     }
 
     const origRegBtnHtml = regBtn ? regBtn.innerHTML : '';

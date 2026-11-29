@@ -1,15 +1,31 @@
 /**
- * 风云排行榜视图 (用户等级榜 & 今日/历史 Wordle 竞速榜)
+ * 风云排行榜视图（官方排行榜 & 第三方排行榜完全独立）
  * Module: assets/js/views/leaderboard.js
  */
 
-let leaderboardActiveTab = 'level'; // 'level' | 'wordle'
+let leaderboardSource = 'thirdparty'; // 'official' | 'thirdparty'
+let leaderboardActiveTab = 'level'; // 第三方排行榜子 Tab: 'level' | 'wordle'
+let officialLeaderboardSubTab = 'rank'; // 官方排行榜子 Tab: 'rank' | 'wordle' | 'words'
+let officialLeaderboardPeriodMap = {
+    rank: 'all',
+    wordle: 'day',
+    words: 'day' // 'day' -> board 3 (每日刷词榜), 'week' -> board 4 (每周刷词榜)
+};
 let leaderboardPreviousView = 'view-hub';
 let wordleLeaderboardDate = (new Date()).toISOString().slice(0, 10);
 let wordleLeaderboardSort = 'time'; // 'time' | 'attempts'
 let _leaderboardPromptInFlight = false;
 let _leaderboardVisibilityUpdating = false;
 let _leaderboardVisibilityPendingTarget = null;
+
+function isBiliAuthorizedLeaderboardUser() {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+    const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+        ? currentUserProfile
+        : (typeof window !== 'undefined' ? window.currentUserProfile : null);
+    return Boolean(profile && profile.isLoggedIn && profile.type === 'bilibili');
+}
+window.isBiliAuthorizedLeaderboardUser = isBiliAuthorizedLeaderboardUser;
 
 function isOnlineLoggedInLeaderboardUser(username = null) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
@@ -172,6 +188,11 @@ window.setUserLeaderboardVisibility = setUserLeaderboardVisibility;
 function updateLeaderboardVisibilityToggleUI() {
     const btn = document.getElementById('btn-lb-visibility-toggle');
     if (!btn) return;
+    // 仅在“第三方排行榜”中显示 Supabase 在榜显示开关，与官方排行榜完全独立
+    if (leaderboardSource !== 'thirdparty') {
+        btn.style.display = 'none';
+        return;
+    }
     const u = typeof currentUser !== 'undefined' ? currentUser : '';
     if (!isOnlineLoggedInLeaderboardUser(u)) {
         btn.style.display = 'none';
@@ -229,8 +250,8 @@ async function maybePromptLeaderboardOptIn(reason = 'first_open') {
     _leaderboardPromptInFlight = true;
     try {
         const msg = reason === 'rating_change'
-            ? '你的排位等级分已更新！是否希望在排行榜中显示你的成绩？（之后可随时在排行榜页面切换显示或隐藏）'
-            : '欢迎来到排行榜！新注册账号默认不上榜，是否希望在排行榜中显示自己？（之后可随时在排行榜页面切换显示或隐藏）';
+            ? '你的排位等级分已更新！是否希望在排行榜中显示你的成绩？（之后可随时切换显示或隐藏）'
+            : '欢迎来到排行榜！是否希望在排行榜中显示自己？（之后可随时切换显示或隐藏）';
 
         let confirmed = false;
         if (typeof showAppConfirm === 'function') {
@@ -250,12 +271,80 @@ async function maybePromptLeaderboardOptIn(reason = 'first_open') {
 }
 window.maybePromptLeaderboardOptIn = maybePromptLeaderboardOptIn;
 
+function updateLeaderboardSourceHeaderUI() {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
+    const canShowSourceTabs = !isOffline && isBiliAuth;
+    const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
+    const offTab = document.getElementById('tab-lb-source-official');
+    const tpTab = document.getElementById('tab-lb-source-thirdparty');
+    const offIcon = document.getElementById('tab-lb-source-official-icon');
+    const offTag = document.getElementById('tab-lb-source-official-tag');
+    const offPanel = document.getElementById('lb-source-official-panel');
+    const tpPanel = document.getElementById('lb-source-thirdparty-panel');
+
+    if (!canShowSourceTabs && leaderboardSource !== 'thirdparty') {
+        leaderboardSource = 'thirdparty';
+    }
+
+    if (sourceTabsRow) {
+        sourceTabsRow.hidden = !canShowSourceTabs;
+        sourceTabsRow.style.display = canShowSourceTabs ? 'flex' : 'none';
+    }
+
+    if (offTab) {
+        offTab.style.display = canShowSourceTabs ? 'inline-flex' : 'none';
+        offTab.classList.add('is-official');
+        offTab.classList.remove('is-locked');
+        offTab.classList.toggle('active', leaderboardSource === 'official');
+        offTab.setAttribute('aria-selected', leaderboardSource === 'official' ? 'true' : 'false');
+    }
+    if (offIcon) {
+        offIcon.innerText = 'verified';
+    }
+    if (offTag) {
+        offTag.innerText = 'B站专属';
+    }
+    if (tpTab) {
+        tpTab.classList.toggle('active', leaderboardSource === 'thirdparty');
+        tpTab.setAttribute('aria-selected', leaderboardSource === 'thirdparty' ? 'true' : 'false');
+    }
+    if (offPanel) {
+        offPanel.hidden = (!canShowSourceTabs || leaderboardSource !== 'official');
+    }
+    if (tpPanel) {
+        tpPanel.hidden = (canShowSourceTabs && leaderboardSource !== 'thirdparty');
+    }
+    updateLeaderboardVisibilityToggleUI();
+}
+
+function switchLeaderboardSource(source) {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
+    const target = (isOffline || !isBiliAuth || source !== 'official') ? 'thirdparty' : 'official';
+    leaderboardSource = target;
+    updateLeaderboardSourceHeaderUI();
+
+    if (target === 'official') {
+        renderOfficialLeaderboardView();
+    } else {
+        switchLeaderboardTab(leaderboardActiveTab);
+    }
+}
+
+function goBiliAuthFromLeaderboard() {
+    if (typeof switchView === 'function') {
+        switchView('view-auth');
+    }
+}
+
 function openLeaderboardView(tab = 'level') {
     leaderboardPreviousView = (typeof currentView !== 'undefined' && currentView !== 'view-leaderboard') ? currentView : 'view-hub';
-    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    if (isOffline) {
         tab = 'level';
     }
-    leaderboardActiveTab = tab;
+    leaderboardActiveTab = (tab === 'wordle') ? 'wordle' : 'level';
     wordleLeaderboardDate = (new Date()).toISOString().slice(0, 10);
 
     // 在今日wordle中打开排行榜时暂停计时
@@ -263,23 +352,41 @@ function openLeaderboardView(tab = 'level') {
         stopDailyTimer();
     }
 
-    updateLeaderboardVisibilityToggleUI();
-    switchLeaderboardTab(leaderboardActiveTab);
+    // 只有 B站授权用户可以查看官方排行榜；非 B站授权用户默认且强制进入第三方排行榜
+    const canViewOfficial = isBiliAuthorizedLeaderboardUser() &&
+        typeof window !== 'undefined' && window.toy && typeof window.toy.getRankList === 'function';
+
+    if (canViewOfficial) {
+        leaderboardSource = 'official';
+        officialLeaderboardSubTab = (tab === 'wordle') ? 'wordle' : 'rank';
+    } else {
+        leaderboardSource = 'thirdparty';
+    }
+
+    updateLeaderboardSourceHeaderUI();
+    if (leaderboardSource === 'official') {
+        renderOfficialLeaderboardView();
+    } else {
+        switchLeaderboardTab(leaderboardActiveTab);
+    }
+
     if (typeof switchView === 'function') {
         switchView('view-leaderboard');
     }
 
-    setTimeout(() => {
-        maybePromptLeaderboardOptIn('first_open');
-    }, 320);
+    if (leaderboardSource === 'thirdparty') {
+        setTimeout(() => {
+            maybePromptLeaderboardOptIn('first_open');
+        }, 320);
+    }
 }
 
 function exitLeaderboardView() {
     if (typeof switchView === 'function') {
         switchView(leaderboardPreviousView || 'view-hub', { direction: 'back' });
     }
-    // 退出排行榜返回正在进行的今日wordle时，恢复计时
-    if (leaderboardPreviousView === 'view-riddle' && typeof isDailyWordleMode !== 'undefined' && isDailyWordleMode && typeof riddleState !== 'undefined' && !riddleState.gameOver) {
+    // 退出排行榜返回正在进行的今日wordle时，恢复计时（若仍在等待点击开始/继续挑战则保持暂停）
+    if (leaderboardPreviousView === 'view-riddle' && typeof isDailyWordleMode !== 'undefined' && isDailyWordleMode && typeof riddleState !== 'undefined' && !riddleState.gameOver && !(typeof isDailyWordleWaitingStart !== 'undefined' && isDailyWordleWaitingStart)) {
         if (typeof startDailyTimer === 'function') {
             startDailyTimer();
         }
@@ -300,10 +407,18 @@ function switchLeaderboardTab(tab) {
     if (isOffline) {
         if (tabWordleBtn) tabWordleBtn.style.display = 'none';
         if (wordleSection) wordleSection.style.display = 'none';
+    } else if (tabWordleBtn) {
+        tabWordleBtn.style.display = '';
     }
 
-    if (tabLevelBtn) tabLevelBtn.classList.toggle('active', tab === 'level');
-    if (tabWordleBtn) tabWordleBtn.classList.toggle('active', tab === 'wordle');
+    if (tabLevelBtn) {
+        tabLevelBtn.classList.toggle('active', tab === 'level');
+        tabLevelBtn.setAttribute('aria-selected', tab === 'level' ? 'true' : 'false');
+    }
+    if (tabWordleBtn) {
+        tabWordleBtn.classList.toggle('active', tab === 'wordle');
+        tabWordleBtn.setAttribute('aria-selected', tab === 'wordle' ? 'true' : 'false');
+    }
 
     if (levelSection) levelSection.style.display = (tab === 'level') ? 'block' : 'none';
     if (wordleSection && !isOffline) wordleSection.style.display = (tab === 'wordle') ? 'block' : 'none';
@@ -1116,6 +1231,602 @@ async function renderWordleLeaderboard() {
         `;
     }).join('');
 }
+
+/* ==========================================================================
+   B站官方排行榜管理器（Toy JS SDK 原生排行榜）
+   - 严格隔离：仅向 B站授权用户展示，且只收集 B站授权用户的成绩数据
+   - 榜位分配（1~5）：
+       board 1: 排位段位总分榜（all / month / week）
+       board 2: Wordle 极速榜（负秒数存储，用时越短分数越大、排名越靠前；day / week / month / all）
+       board 3: 每日刷词榜（day，当日累计刷词数）
+       board 4: 每周刷词榜（week，本周累计刷词数）
+   - 遵循频率限制最佳实践：结算时事件上报、去重防重复提交、本地缓存列表、手动刷新、307044 退避
+   ========================================================================== */
+const OFFICIAL_LEADERBOARD_BOARDS = {
+    RANK: 1,
+    WORDLE: 2,
+    DAILY_WORDS: 3,
+    WEEKLY_WORDS: 4
+};
+
+const OFFICIAL_PERIOD_OPTIONS = {
+    rank: [
+        { key: 'all', label: '总榜' },
+        { key: 'month', label: '月榜' },
+        { key: 'week', label: '周榜' }
+    ],
+    wordle: [
+        { key: 'day', label: '今日极速' },
+        { key: 'week', label: '本周极速' },
+        { key: 'month', label: '本月极速' },
+        { key: 'all', label: '历史极速' }
+    ],
+    words: [
+        { key: 'day', label: '每日刷词榜' },
+        { key: 'week', label: '每周刷词榜' }
+    ]
+};
+
+const OfficialLeaderboardManager = {
+    BOARDS: OFFICIAL_LEADERBOARD_BOARDS,
+    CACHE_TTL_MS: 60 * 1000,
+    _readCache: {}, // `${board}:${period}` -> { list, mine, fetchedAt }
+    _rateLimitUntil: 0,
+    _backoffStep: 0,
+    _isLoading: false,
+    _isSyncing: false,
+    _supportCache: {},
+
+    isBiliAuthorizedUser() {
+        return isBiliAuthorizedLeaderboardUser();
+    },
+
+    async isAbilitySupported(name) {
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy[name] !== 'function') return false;
+        if (Object.prototype.hasOwnProperty.call(this._supportCache, name)) {
+            return this._supportCache[name];
+        }
+        try {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = Boolean(await window.toy.isSupport(name).catch(() => false));
+                this._supportCache[name] = ok;
+                return ok;
+            }
+            this._supportCache[name] = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    _getDateKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+
+    _getWeekKey() {
+        const now = new Date();
+        const day = now.getDay();
+        const diff = day === 0 ? 6 : (day - 1);
+        const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
+        return `W_${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+    },
+
+    _getSubmittedMap() {
+        const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+        if (!u) return {};
+        try {
+            const raw = localStorage.getItem(`vocab_off_lb_sent_${u}`);
+            return raw ? JSON.parse(raw) : {};
+        } catch (e) {
+            return {};
+        }
+    },
+
+    _saveSubmittedMap(map) {
+        const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+        if (!u) return;
+        try {
+            localStorage.setItem(`vocab_off_lb_sent_${u}`, JSON.stringify(map));
+        } catch (e) { }
+    },
+
+    _invalidateBoardCache(board) {
+        Object.keys(this._readCache).forEach(k => {
+            if (k.startsWith(`${board}:`)) {
+                delete this._readCache[k];
+            }
+        });
+    },
+
+    _handleRateLimit(err) {
+        const isRL = Boolean(err && err.type === 'http_error' && Number(err.code) === 307044);
+        if (isRL) {
+            const delay = Math.min(30000, 3000 * Math.pow(2, this._backoffStep));
+            this._backoffStep = Math.min(4, this._backoffStep + 1);
+            this._rateLimitUntil = Date.now() + delay;
+        }
+        return isRL;
+    },
+
+    async submitScoreSafe(board, rawScore, dedupKey, options = {}) {
+        // 严格门禁：只收集 B站授权用户的数据
+        if (!this.isBiliAuthorizedUser()) {
+            return { skipped: true, reason: 'not_bili_user' };
+        }
+        if (Date.now() < this._rateLimitUntil && !options.ignoreCooldown) {
+            return { skipped: true, reason: 'rate_limit_cooldown' };
+        }
+        const ok = await this.isAbilitySupported('submitScore');
+        if (!ok) {
+            return { skipped: true, reason: 'unsupported' };
+        }
+
+        const score = Math.max(-16777216, Math.min(16777215, Math.round(Number(rawScore))));
+        if (!Number.isFinite(score)) {
+            return { skipped: true, reason: 'invalid_score' };
+        }
+
+        const sentMap = this._getSubmittedMap();
+        if (!options.force && dedupKey && Object.prototype.hasOwnProperty.call(sentMap, dedupKey)) {
+            const prevScore = Number(sentMap[dedupKey]);
+            // SDK submitScore 只保留历史最高分：若未超过上次已上报值，跳过以节省全站共享配额
+            if (Number.isFinite(prevScore) && score <= prevScore) {
+                return { skipped: true, reason: 'not_improved', score: prevScore };
+            }
+        }
+
+        try {
+            const res = await window.toy.submitScore({ board, score });
+            this._backoffStep = 0;
+            if (dedupKey) {
+                sentMap[dedupKey] = score;
+                this._saveSubmittedMap(sentMap);
+            }
+            this._invalidateBoardCache(board);
+            return { ok: true, score: (res && typeof res.score === 'number') ? res.score : score };
+        } catch (err) {
+            const isRL = this._handleRateLimit(err);
+            console.warn(`[OfficialLeaderboard] submitScore(board=${board}) failed:`, err);
+            return { ok: false, rateLimited: isRL, error: err };
+        }
+    },
+
+    async submitRankRating(rating, options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        const val = Math.max(0, Math.round(Number(rating) || 0));
+        if (val <= 0 && !options.allowZero) return { skipped: true };
+        return this.submitScoreSafe(this.BOARDS.RANK, val, 'rank_all', options);
+    },
+
+    async submitWordleSpeed(elapsedSeconds, options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        const sec = Math.max(1, Math.min(16777215, Math.round(Number(elapsedSeconds) || 0)));
+        if (!Number.isFinite(sec) || sec <= 0) return { skipped: true };
+        // 利用 SDK 负分特性：用时越短，负分越大（如 -18 > -45），排序越靠前
+        const negScore = -sec;
+        return this.submitScoreSafe(this.BOARDS.WORDLE, negScore, `wordle_${this._getDateKey()}`, options);
+    },
+
+    async syncStudyWordCounts(options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        if (typeof DailyStudyTracker === 'undefined') return { skipped: true };
+        const todayCount = (typeof DailyStudyTracker.getTodayWordCount === 'function')
+            ? DailyStudyTracker.getTodayWordCount()
+            : 0;
+        const weekCount = (typeof DailyStudyTracker.getCurrentWeekWordCount === 'function')
+            ? DailyStudyTracker.getCurrentWeekWordCount()
+            : 0;
+
+        const results = {};
+        if (todayCount > 0) {
+            results.daily = await this.submitScoreSafe(
+                this.BOARDS.DAILY_WORDS,
+                todayCount,
+                `words_day_${this._getDateKey()}`,
+                options
+            );
+        }
+        if (weekCount > 0) {
+            results.weekly = await this.submitScoreSafe(
+                this.BOARDS.WEEKLY_WORDS,
+                weekCount,
+                `words_week_${this._getWeekKey()}`,
+                options
+            );
+        }
+        return results;
+    },
+
+    async syncAllMyScores(showFeedback = false) {
+        if (!this.isBiliAuthorizedUser()) {
+            if (showFeedback && typeof showToast === 'function') {
+                showToast('仅 B站授权用户可同步官方排行榜成绩');
+            }
+            return false;
+        }
+        if (this._isSyncing) return false;
+        this._isSyncing = true;
+
+        const syncBtn = document.getElementById('btn-lb-official-sync');
+        if (syncBtn) syncBtn.disabled = true;
+
+        try {
+            const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+            let submittedAny = false;
+            let hitRateLimit = false;
+
+            // 1. 排位段位总分
+            if (typeof LevelManager !== 'undefined' && u) {
+                const rankData = LevelManager.getUserRankData(u);
+                if (rankData && rankData.rating > 0) {
+                    const r1 = await this.submitRankRating(rankData.rating, { force: showFeedback });
+                    if (r1 && r1.ok) submittedAny = true;
+                    if (r1 && r1.rateLimited) hitRateLimit = true;
+                }
+            }
+
+            // 2. 今日 Wordle 极速成绩（若今日已猜出）
+            if (!hitRateLimit && u) {
+                try {
+                    const raw = localStorage.getItem(`vocab_wordle_history_${u}`);
+                    if (raw) {
+                        const hist = JSON.parse(raw);
+                        const todayRec = hist && hist[this._getDateKey()];
+                        if (todayRec && todayRec.isWon && Number(todayRec.timeSpent) > 0) {
+                            const r2 = await this.submitWordleSpeed(todayRec.timeSpent, { force: showFeedback });
+                            if (r2 && r2.ok) submittedAny = true;
+                            if (r2 && r2.rateLimited) hitRateLimit = true;
+                        }
+                    }
+                } catch (e) { }
+            }
+
+            // 3. 每日 / 每周刷词数
+            if (!hitRateLimit) {
+                const r3 = await this.syncStudyWordCounts({ force: showFeedback });
+                if (r3 && ((r3.daily && r3.daily.ok) || (r3.weekly && r3.weekly.ok))) submittedAny = true;
+                if (r3 && ((r3.daily && r3.daily.rateLimited) || (r3.weekly && r3.weekly.rateLimited))) hitRateLimit = true;
+            }
+
+            if (showFeedback && typeof showToast === 'function') {
+                if (hitRateLimit) {
+                    showToast('同步请求较频繁，请稍后再试');
+                } else if (submittedAny) {
+                    showToast('已将最新成绩同步至官方排行榜！');
+                    renderOfficialLeaderboardView(true);
+                } else {
+                    showToast('暂无新的更高成绩需要同步');
+                }
+            }
+            return submittedAny;
+        } finally {
+            this._isSyncing = false;
+            if (syncBtn) syncBtn.disabled = false;
+        }
+    },
+
+    resolveActiveBoardAndPeriod() {
+        const sub = officialLeaderboardSubTab;
+        const period = officialLeaderboardPeriodMap[sub] || 'all';
+        if (sub === 'rank') {
+            return { board: this.BOARDS.RANK, period, subTab: 'rank' };
+        }
+        if (sub === 'wordle') {
+            return { board: this.BOARDS.WORDLE, period, subTab: 'wordle' };
+        }
+        // 每日刷词榜 -> board 3 (day)；每周刷词榜 -> board 4 (week)
+        if (period === 'week') {
+            return { board: this.BOARDS.WEEKLY_WORDS, period: 'week', subTab: 'words' };
+        }
+        return { board: this.BOARDS.DAILY_WORDS, period: 'day', subTab: 'words' };
+    },
+
+    async fetchBoardData(board, period, forceRefresh = false) {
+        if (!this.isBiliAuthorizedUser()) {
+            return { blocked: true };
+        }
+        const cacheKey = `${board}:${period}`;
+        const cached = this._readCache[cacheKey];
+        if (!forceRefresh && cached && (Date.now() - cached.fetchedAt < this.CACHE_TTL_MS)) {
+            return cached;
+        }
+        if (Date.now() < this._rateLimitUntil) {
+            return { error: 'rate_limited', list: cached ? cached.list : [], mine: cached ? cached.mine : null };
+        }
+
+        const [canList, canMine] = await Promise.all([
+            this.isAbilitySupported('getRankList'),
+            this.isAbilitySupported('getMyRank')
+        ]);
+        if (!canList) {
+            return { unsupported: true };
+        }
+
+        try {
+            const [listRes, mineRes] = await Promise.all([
+                window.toy.getRankList({ board, period, limit: 50 }),
+                canMine
+                    ? window.toy.getMyRank({ board, period }).catch(() => ({ ranked: false, rank: 0, score: 0 }))
+                    : Promise.resolve({ ranked: false, rank: 0, score: 0 })
+            ]);
+            this._backoffStep = 0;
+            const entry = {
+                list: Array.isArray(listRes) ? listRes : [],
+                mine: mineRes || { ranked: false, rank: 0, score: 0 },
+                fetchedAt: Date.now()
+            };
+            this._readCache[cacheKey] = entry;
+            return entry;
+        } catch (err) {
+            const isRL = this._handleRateLimit(err);
+            return {
+                error: isRL ? 'rate_limited' : 'fetch_failed',
+                message: (err && err.message) ? err.message : '',
+                list: cached ? cached.list : [],
+                mine: cached ? cached.mine : null
+            };
+        }
+    }
+};
+
+function formatOfficialScoreDisplay(subTab, period, score) {
+    const num = Number(score) || 0;
+    if (subTab === 'rank') {
+        const tier = (typeof LevelManager !== 'undefined' && typeof LevelManager.getRankFromRating === 'function')
+            ? LevelManager.getRankFromRating(num)
+            : Math.min(9, Math.max(1, Math.ceil(num / 100) || 1));
+        return `${tier}段 · ${num}分`;
+    }
+    if (subTab === 'wordle') {
+        const sec = Math.max(1, Math.abs(Math.round(num)));
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        return mins > 0 ? `${mins}分${String(rem).padStart(2, '0')}秒` : `${sec}秒`;
+    }
+    return `${Math.max(0, Math.round(num))} 词`;
+}
+
+function renderOfficialPeriodChips() {
+    const bar = document.getElementById('lb-official-period-bar');
+    if (!bar) return;
+    const opts = OFFICIAL_PERIOD_OPTIONS[officialLeaderboardSubTab] || [];
+    const activePeriod = officialLeaderboardPeriodMap[officialLeaderboardSubTab] || (opts[0] && opts[0].key) || 'all';
+    bar.innerHTML = opts.map(opt => {
+        const isActive = opt.key === activePeriod;
+        return `
+            <button type="button" class="lb-period-chip ${isActive ? 'active' : ''}" onclick="switchOfficialLeaderboardPeriod('${opt.key}')">
+                ${escapeHtml(opt.label)}
+            </button>
+        `;
+    }).join('');
+}
+
+function updateOfficialSubTabsUI() {
+    const map = {
+        rank: document.getElementById('tab-lb-off-rank'),
+        wordle: document.getElementById('tab-lb-off-wordle'),
+        words: document.getElementById('tab-lb-off-words')
+    };
+    Object.keys(map).forEach(k => {
+        const btn = map[k];
+        if (!btn) return;
+        const active = (k === officialLeaderboardSubTab);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    renderOfficialPeriodChips();
+}
+
+function switchOfficialLeaderboardSubTab(subTab) {
+    if (!['rank', 'wordle', 'words'].includes(subTab)) return;
+    officialLeaderboardSubTab = subTab;
+    updateOfficialSubTabsUI();
+    renderOfficialLeaderboardView(false);
+}
+
+function switchOfficialLeaderboardPeriod(period) {
+    officialLeaderboardPeriodMap[officialLeaderboardSubTab] = period;
+    renderOfficialPeriodChips();
+    renderOfficialLeaderboardView(false);
+}
+
+async function refreshOfficialLeaderboardManual() {
+    const icon = document.getElementById('lb-official-refresh-icon');
+    if (icon) icon.classList.add('rotating');
+    try {
+        await renderOfficialLeaderboardView(true);
+    } finally {
+        if (icon) icon.classList.remove('rotating');
+    }
+}
+
+async function syncMyOfficialLeaderboardScores(showFeedback = true) {
+    return OfficialLeaderboardManager.syncAllMyScores(showFeedback);
+}
+
+async function renderOfficialLeaderboardView(forceRefresh = false) {
+    const contentEl = document.getElementById('lb-official-content');
+    const myRankEl = document.getElementById('lb-official-my-rank');
+    const listEl = document.getElementById('lb-official-list');
+
+    const isBiliAuth = OfficialLeaderboardManager.isBiliAuthorizedUser();
+    if (!isBiliAuth) {
+        if (contentEl) contentEl.style.display = 'none';
+        leaderboardSource = 'thirdparty';
+        updateLeaderboardSourceHeaderUI();
+        switchLeaderboardTab(leaderboardActiveTab);
+        return;
+    }
+
+    if (contentEl) contentEl.style.display = 'block';
+    updateOfficialSubTabsUI();
+
+    if (!listEl) return;
+    const { board, period, subTab } = OfficialLeaderboardManager.resolveActiveBoardAndPeriod();
+
+    listEl.innerHTML = `
+        <div style="text-align:center; padding:36px; color:var(--md-sys-color-outline);">
+            <span class="material-symbols-rounded rotating" style="font-size:32px; color:#fb7299;">sync</span>
+            <p style="margin-top:8px; font-size:0.9rem;">正在加载 B站官方排行榜...</p>
+        </div>
+    `;
+    if (myRankEl) myRankEl.style.display = 'none';
+
+    const data = await OfficialLeaderboardManager.fetchBoardData(board, period, forceRefresh);
+
+    // 异步返回后若用户已切走面板或切走子榜单，避免脏写
+    const currentResolved = OfficialLeaderboardManager.resolveActiveBoardAndPeriod();
+    if (leaderboardSource !== 'official' || currentResolved.board !== board || currentResolved.period !== period) {
+        return;
+    }
+
+    if (data.unsupported) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.45;">cloud_off</span>
+                <p style="margin-top:8px; font-weight:600;">当前环境暂不支持 B站官方排行榜接口</p>
+                <p style="margin-top:4px; font-size:0.82rem;">请在 B站 App 或 B站 Toy 正式页面打开查看，或切换至第三方排行榜</p>
+            </div>
+        `;
+        return;
+    }
+
+    if (data.error === 'rate_limited' && (!data.list || data.list.length === 0)) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; color:#f59e0b;">hourglass_top</span>
+                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后点击右上角“刷新”</p>
+            </div>
+        `;
+        return;
+    }
+
+    if (data.error && (!data.list || data.list.length === 0)) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.45;">error_outline</span>
+                <p style="margin-top:8px; font-weight:600;">官方排行榜加载失败，请稍后重试</p>
+            </div>
+        `;
+        return;
+    }
+
+    // 渲染“我的官方排名”横幅（严格用 mine.ranked 判断是否上榜，不能用 score）
+    if (myRankEl) {
+        const mine = data.mine || { ranked: false, rank: 0, score: 0 };
+        const myName = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '我';
+        const periodLabel = ((OFFICIAL_PERIOD_OPTIONS[subTab] || []).find(o => o.key === period) || {}).label || '';
+        const boardTitle = subTab === 'rank' ? '排位段位总分榜' : (subTab === 'wordle' ? 'Wordle 极速榜' : periodLabel);
+
+        myRankEl.style.display = 'flex';
+        myRankEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-radius:18px; background:linear-gradient(135deg, #fdf2f8, #fce7f3); color:#9d174d; margin-bottom:14px; border:1px solid rgba(251, 114, 153, 0.28);';
+
+        if (mine.ranked) {
+            myRankEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                    <div style="min-width:40px; height:40px; padding:0 8px; border-radius:9999px; background:#fb7299; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.98rem; flex-shrink:0;">
+                        #${mine.rank}
+                    </div>
+                    <div style="min-width:0;">
+                        <div style="font-weight:800; font-size:0.96rem; color:#831843;">我的官方排名 · ${escapeHtml(boardTitle)}</div>
+                        <div style="font-size:0.8rem; color:#9d174d; margin-top:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                            <span>${escapeHtml(myName)}</span>
+                            ${LEADERBOARD_BILI_BADGE_HTML}
+                        </div>
+                    </div>
+                </div>
+                <div style="font-size:1.02rem; font-weight:800; color:#be185d; flex-shrink:0;">
+                    ${escapeHtml(formatOfficialScoreDisplay(subTab, period, mine.score))}
+                </div>
+            `;
+        } else {
+            const hintText = subTab === 'rank'
+                ? '完成排位赛或点击“同步成绩”即可上榜'
+                : (subTab === 'wordle' ? '通关今日 Wordle 即可角逐极速榜' : '完成一轮背词/复习/默写即可上榜');
+            myRankEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                    <div style="width:40px; height:40px; border-radius:50%; background:rgba(251, 114, 153, 0.18); color:#be185d; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.88rem; flex-shrink:0;">
+                        未上榜
+                    </div>
+                    <div style="min-width:0;">
+                        <div style="font-weight:800; font-size:0.94rem; color:#831843;">暂未进入本周期 ${escapeHtml(boardTitle)}</div>
+                        <div style="font-size:0.78rem; color:#9d174d; margin-top:2px;">${hintText}</div>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    const list = Array.isArray(data.list) ? data.list : [];
+    if (list.length === 0) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:42px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.4; color:#fb7299;">emoji_events</span>
+                <p style="margin-top:8px; font-weight:600;">本周期官方榜单虚位以待</p>
+                <p style="margin-top:4px; font-size:0.82rem;">点击上方“同步成绩”或完成挑战，抢占榜首吧！</p>
+            </div>
+        `;
+        return;
+    }
+
+    const myNick = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+    const mineObj = data.mine || {};
+
+    listEl.innerHTML = list.map((item) => {
+        const rank = Number(item.rank) || 0;
+        let rankBadge = '';
+        if (rank === 1) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#eab308; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else if (rank === 2) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#94a3b8; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else if (rank === 3) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#d97706; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else {
+            rankBadge = `<span style="font-weight:800; font-size:0.95rem; color:#64748b; width:26px; text-align:center;">${rank}</span>`;
+        }
+
+        let avatarSrc = (item.avatar && typeof item.avatar === 'string') ? item.avatar.trim() : '';
+        if (avatarSrc.startsWith('//')) avatarSrc = 'https:' + avatarSrc;
+
+        const isMe = Boolean(mineObj.ranked && mineObj.rank === rank) || Boolean(myNick && item.nickname === myNick);
+        const scoreStr = formatOfficialScoreDisplay(subTab, period, item.score);
+
+        return `
+            <div class="lb-user-row ${isMe ? 'is-me' : ''}" style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-radius:16px; margin-bottom:10px; background:${isMe ? '#fff5f8' : '#f8fafc'}; border:${isMe ? '1.5px solid #fb7299' : '1px solid #e2e8f0'}; transition:all 0.2s ease;">
+                <div style="display:flex; align-items:center; gap:14px; min-width:0; flex:1;">
+                    <div style="width:28px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        ${rankBadge}
+                    </div>
+                    <div style="position:relative; width:42px; height:42px; border-radius:50%; overflow:hidden; background:#e2e8f0; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
+                        <span class="material-symbols-rounded" style="font-size:24px; color:#94a3b8;" aria-hidden="true">person</span>
+                        ${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none';" style="position:absolute; width:100%; height:100%; object-fit:cover;">` : ''}
+                    </div>
+                    <div style="min-width:0; flex:1;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span style="font-weight:700; font-size:1.02rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#0f172a;">${escapeHtml(item.nickname || 'B站用户')}</span>
+                            ${LEADERBOARD_BILI_BADGE_HTML}
+                            ${isMe ? `<span style="font-size:0.72rem; background:#fce7f3; color:#be185d; padding:1px 7px; border-radius:9999px; font-weight:700;">我</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                    ${subTab === 'wordle' ? `<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:9999px;">极速</span>` : ''}
+                    <span style="font-size:1.02rem; font-weight:800; color:${subTab === 'wordle' ? '#d94673' : '#0f172a'};">${escapeHtml(scoreStr)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.OfficialLeaderboardManager = OfficialLeaderboardManager;
+window.switchLeaderboardSource = switchLeaderboardSource;
+window.switchOfficialLeaderboardSubTab = switchOfficialLeaderboardSubTab;
+window.switchOfficialLeaderboardPeriod = switchOfficialLeaderboardPeriod;
+window.refreshOfficialLeaderboardManual = refreshOfficialLeaderboardManual;
+window.syncMyOfficialLeaderboardScores = syncMyOfficialLeaderboardScores;
+window.renderOfficialLeaderboardView = renderOfficialLeaderboardView;
+window.goBiliAuthFromLeaderboard = goBiliAuthFromLeaderboard;
 
 window.openLeaderboardView = openLeaderboardView;
 window.exitLeaderboardView = exitLeaderboardView;

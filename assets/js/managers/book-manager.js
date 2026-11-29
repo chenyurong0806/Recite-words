@@ -22,21 +22,49 @@ const BookManager = {
     // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、翻译、其他)
     fallbackBooks: [
         { id: 'builtin_default', name: '默认词书', category: '内置', count: DEFAULT_WORDS.length, words: DEFAULT_WORDS, path: '', isCloud: false, syncStatus: 'downloaded' },
-        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 2391, path: 'books/高中/高中考纲.json', isCloud: true, size: 1298188, updatedAt: 1793433974940 },
-        { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149 },
-        { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, path: 'books/高中/高中考纲518词组.json'.replace('高中考纲518词组', '高中518词组'), isCloud: true, size: 43073, updatedAt: 1789277163781 },
-        { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899 },
-        { id: 'books/高中/高考阅读高频.json', name: '高考阅读高频', category: '高中', count: 688, path: 'books/高中/高考阅读高频.json', isCloud: true, size: 56600, updatedAt: 1790994126898 },
-        { id: 'books/初中/初中考纲词汇.json', name: '初中考纲词汇', category: '初中', count: 1741, path: 'books/初中/初中考纲词汇.json', isCloud: true, size: 203237, updatedAt: 1790866132727 },
-        { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054 },
-        { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794 },
-        { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567 },
-        { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781 },
-        { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755 },
-        { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192 },
-        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937 },
-        { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518 }
+        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, phraseCount: 1199, phraseRatio: 0.9992, wordDifficulty: 3.4, phraseBonus: 0.8, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149, stars: 4, difficulty: 4.2, difficultyLabel: '考纲词组' },
+        { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, phraseCount: 570, phraseRatio: 1, wordDifficulty: 2.6, phraseBonus: 0.8, path: 'books/高中/高中518词组.json', isCloud: true, size: 43073, updatedAt: 1789277163781, stars: 3.5, difficulty: 3.4, difficultyLabel: '高中短语' },
+        { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, phraseCount: 0, phraseRatio: 0, wordDifficulty: 3.0, phraseBonus: 0, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899, stars: 3, difficulty: 3.0, difficultyLabel: '高考真题' },
+        { id: 'books/高中/高考阅读高频.json', name: '高考阅读高频', category: '高中', count: 688, phraseCount: 4, phraseRatio: 0.0058, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/高中/高考阅读高频.json', isCloud: true, size: 56600, updatedAt: 1790994126898, stars: 3, difficulty: 2.8, difficultyLabel: '高考阅读' },
+        { id: 'books/初中/初中考纲词汇.json', name: '初中考纲词汇', category: '初中', count: 1741, phraseCount: 0, phraseRatio: 0, wordDifficulty: 1.8, phraseBonus: 0, path: 'books/初中/初中考纲词汇.json', isCloud: true, size: 203237, updatedAt: 1790866132727, stars: 2, difficulty: 1.8, difficultyLabel: '初中核心' },
+        { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, phraseCount: 347, phraseRatio: 1, wordDifficulty: 1.8, phraseBonus: 0.8, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054, stars: 2.5, difficulty: 2.6, difficultyLabel: '初中搭配' },
+        { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
+        { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
+        { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
+        { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
+        { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
+        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
+        { id: 'books/翻译/高三翻译.json', name: '高三翻译', category: '翻译', count: 309, phraseCount: 302, phraseRatio: 0.9773, wordDifficulty: 3.5, phraseBonus: 0.78, path: 'books/翻译/高三翻译.json', isCloud: true, size: 134984, updatedAt: 1794626226290, stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
+        { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, phraseCount: 6, phraseRatio: 0.002, wordDifficulty: 1.0, phraseBonus: 0, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518, stars: 1, difficulty: 1.0, difficultyLabel: '入门基础' }
     ],
+
+    // 词组占比与掌握度动态难度参数
+    PHRASE_DIFFICULTY_MAX_BONUS: 0.8,      // 100% 词组词书较同级纯单词词书额外 +0.8 难度（按词组占比线性加成，基础封顶 5.0）
+    MASTERY_DIFFICULTY_MAX_REDUCTION: 0.20, // 词书掌握度达 100% 时难度系数动态下调 20%（线性缩放 1.00× ~ 0.80×）
+    MIN_DYNAMIC_DIFFICULTY: 0.8,           // 动态调整后的最低难度下限
+    _phraseStatsCache: {},
+
+    // 科学难度分级字典：覆盖全部 15 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
+    // 包含词阶基准 wordDifficulty、词组占比 phraseRatio、词组加成 phraseBonus，并结合掌握度实时动态调整
+    // Doris 内部词书与用户本地自定义词书不在此表中（视为未划分星级）
+    BOOK_DIFFICULTY_MAP: {
+        'books/其他/基础词汇.json': { stars: 1, wordDifficulty: 1.0, phraseCount: 6, phraseRatio: 0.002, phraseBonus: 0, difficulty: 1.0, difficultyLabel: '入门基础', defaultCount: 2991 },
+        'books/初中/初中考纲词汇.json': { stars: 2, wordDifficulty: 1.8, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 1.8, difficultyLabel: '初中核心', defaultCount: 1741 },
+        'books/初中/初中考纲词组.json': { stars: 2.5, wordDifficulty: 1.8, phraseCount: 347, phraseRatio: 1, phraseBonus: 0.8, difficulty: 2.6, difficultyLabel: '初中搭配', defaultCount: 347 },
+        'books/实词/初中150实词.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '初中实词', defaultCount: 150 },
+        'books/高中/高考阅读高频.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 4, phraseRatio: 0.0058, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '高考阅读', defaultCount: 688 },
+        'books/高中/高考真题高频.json': { stars: 3, wordDifficulty: 3.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 3.0, difficultyLabel: '高考真题', defaultCount: 799 },
+        'books/高中/高中518词组.json': { stars: 3.5, wordDifficulty: 2.6, phraseCount: 570, phraseRatio: 1, phraseBonus: 0.8, difficulty: 3.4, difficultyLabel: '高中短语', defaultCount: 570 },
+        'books/翻译/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
+        'books/大学/四级词汇.json': { stars: 4, wordDifficulty: 4.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.0, difficultyLabel: '大学四级', defaultCount: 2607 },
+        'books/高中/高中考纲.json': { stars: 4, wordDifficulty: 3.8, phraseCount: 2187, phraseRatio: 0.3374, phraseBonus: 0.27, difficulty: 4.1, difficultyLabel: '高中全纲', defaultCount: 6481 },
+        'books/高中/高中考纲词组.json': { stars: 4, wordDifficulty: 3.4, phraseCount: 1199, phraseRatio: 0.9992, phraseBonus: 0.8, difficulty: 4.2, difficultyLabel: '考纲词组', defaultCount: 1200 },
+        'books/翻译/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 302, phraseRatio: 0.9773, phraseBonus: 0.78, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 309 },
+        'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
+        'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
+        'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
+    },
 
     // 旧版词书 ID / 路径映射至最新路径
     legacyBookMap: {
@@ -211,6 +239,7 @@ const BookManager = {
         this.availableBooks = fetchedBooks.map(item => {
             const id = (item.id || item.path).replace(/\\/g, '/');
             const pathStr = (item.path || id).replace(/\\/g, '/');
+            const diffMeta = this.BOOK_DIFFICULTY_MAP[id] || this.BOOK_DIFFICULTY_MAP[pathStr] || null;
             return {
                 id: id,
                 name: cleanBookName(item.name || item.title || id),
@@ -219,6 +248,13 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
+                phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
+                phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
+                wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
+                phraseBonus: diffMeta ? diffMeta.phraseBonus : ((typeof item.phraseBonus === 'number' && item.phraseBonus >= 0) ? item.phraseBonus : null),
+                stars: diffMeta ? diffMeta.stars : ((typeof item.stars === 'number' && item.stars > 0) ? item.stars : null),
+                difficulty: diffMeta ? diffMeta.difficulty : ((typeof item.difficulty === 'number' && item.difficulty > 0) ? item.difficulty : null),
+                difficultyLabel: (diffMeta && diffMeta.difficultyLabel) || item.difficultyLabel || '',
                 cdnUrl: `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodeURI(pathStr)}`,
                 downloadUrl: `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodeURI(pathStr)}`,
                 isCloud: true,
@@ -238,6 +274,9 @@ const BookManager = {
         } catch (e) { }
 
         if (banner) banner.style.display = 'none';
+        if (typeof updateAllBooksButtonVisibility === 'function') {
+            updateAllBooksButtonVisibility();
+        }
         return { success: true, books: this.availableBooks };
     },
 
@@ -324,6 +363,9 @@ const BookManager = {
                 if (target) target.syncStatus = 'downloaded';
                 if (!silent && typeof showToast === 'function') {
                     showToast(`《${bookMeta.name || bookId}》下载成功 (共${words.length}词)！`);
+                }
+                if (typeof updateAllBooksButtonVisibility === 'function') {
+                    updateAllBooksButtonVisibility();
                 }
                 if (typeof renderBookSelectorPage === 'function' && window.currentView === 'view-book-selector') {
                     renderBookSelectorPage();
@@ -1035,6 +1077,591 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
             (this.fallbackBooks || []).find(b => b && (b.id === bookId || b.path === bookId)) ||
             (window.customBooks || []).find(b => b && (b.id === bookId)) ||
             { id: bookId, name: cleanBookName(String(bookId).replace(/^.*\//, '').replace(/\.json$/i, '')), category: '高中' };
+    },
+
+    /**
+     * 判定单条词目在难度计算中是否属于英文词组（排除纯中文实词及 "a / an" 等斜杠并列单单词写法）
+     */
+    isPhraseEntryForDifficulty(item) {
+        if (!item) return false;
+        const rawName = (typeof item === 'string')
+            ? item
+            : (item.name || item.word || item.headWord || item.key || item.title || item.english || item.vocab || '');
+        const trimmed = String(rawName).trim();
+        if (!trimmed) return false;
+        if (/[\u4e00-\u9fff]/.test(trimmed) && !/[a-zA-Z]/.test(trimmed)) return false;
+        const rawNoParen = trimmed.replace(/\s*\([^)]*\)/g, '').trim();
+        if (rawNoParen.includes('...') || rawNoParen.includes('…')) return true;
+        if (rawNoParen.includes('/')) {
+            const segs = rawNoParen.split('/').map(s => s.trim()).filter(Boolean);
+            return segs.some(s => s.includes(' '));
+        }
+        if (rawNoParen.includes(' ')) return true;
+        return Boolean(item.itemType === 'phrase' || item.isPhrase === true);
+    },
+
+    /**
+     * 获取词书的词组数量与词组占比（优先按已缓存实际词条统计并缓存，未下载时回退至权威元数据）
+     */
+    getBookPhraseStats(bookOrId) {
+        if (!bookOrId) return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+        const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[rawId] : null;
+        const cachedWords = (isObj && Array.isArray(bookOrId.words) && bookOrId.words.length > 0)
+            ? bookOrId.words
+            : (this.bookCache && Array.isArray(this.bookCache[rawId]) && this.bookCache[rawId].length > 0 ? this.bookCache[rawId] : null);
+
+        if (cachedWords && cachedWords.length > 0) {
+            const cacheKey = `${rawId}::${cachedWords.length}`;
+            if (this._phraseStatsCache && this._phraseStatsCache[cacheKey]) {
+                return this._phraseStatsCache[cacheKey];
+            }
+            let phraseCount = 0;
+            for (let i = 0; i < cachedWords.length; i++) {
+                if (this.isPhraseEntryForDifficulty(cachedWords[i])) phraseCount++;
+            }
+            const totalCount = cachedWords.length;
+            const phraseRatio = totalCount > 0 ? Math.round((phraseCount / totalCount) * 10000) / 10000 : 0;
+            const stats = { phraseCount, totalCount, phraseRatio };
+            if (!this._phraseStatsCache) this._phraseStatsCache = {};
+            this._phraseStatsCache[cacheKey] = stats;
+            return stats;
+        }
+
+        if (mapInfo && typeof mapInfo.phraseRatio === 'number') {
+            const totalCount = (meta && typeof meta.count === 'number' && meta.count > 0) ? meta.count : (mapInfo.defaultCount || 0);
+            const phraseCount = (typeof mapInfo.phraseCount === 'number') ? mapInfo.phraseCount : Math.round(totalCount * mapInfo.phraseRatio);
+            return { phraseCount, totalCount, phraseRatio: Math.max(0, Math.min(1, mapInfo.phraseRatio)) };
+        }
+        if (meta && typeof meta.phraseRatio === 'number') {
+            const totalCount = (typeof meta.count === 'number' && meta.count > 0) ? meta.count : 0;
+            const phraseCount = (typeof meta.phraseCount === 'number') ? meta.phraseCount : Math.round(totalCount * meta.phraseRatio);
+            return { phraseCount, totalCount, phraseRatio: Math.max(0, Math.min(1, meta.phraseRatio)) };
+        }
+        return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+    },
+
+    /**
+     * 获取当前用户对指定词书的实时掌握度（兼容英语词书 EbbinghausEngine 与文言实词 ShiCiEbbinghausEngine）
+     * @returns {{ masteryPercent: number, masteryRate: number, learned: number, mastered: number, total: number, isDownloaded: boolean }}
+     */
+    getBookMastery(bookOrId) {
+        const empty = { masteryPercent: 0, masteryRate: 0, learned: 0, mastered: 0, total: 0, isDownloaded: false };
+        if (!bookOrId) return empty;
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return empty;
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+        const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[rawId] : null;
+        const shiciCachedWords = (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache && Array.isArray(ShiCiManager.bookCache[rawId]))
+            ? ShiCiManager.bookCache[rawId]
+            : null;
+        const words = (isObj && Array.isArray(bookOrId.words) && bookOrId.words.length > 0)
+            ? bookOrId.words
+            : ((this.bookCache && Array.isArray(this.bookCache[rawId]) && this.bookCache[rawId].length > 0)
+                ? this.bookCache[rawId]
+                : (shiciCachedWords && shiciCachedWords.length > 0 ? shiciCachedWords : null));
+        const isDownloaded = Boolean(
+            (meta && meta.syncStatus === 'downloaded') ||
+            (words && words.length > 0)
+        );
+
+        const isShiCi = Boolean(
+            rawId.startsWith('books/实词/') ||
+            (meta && meta.category === '实词') ||
+            (typeof isBookShiCi === 'function' && isBookShiCi(meta || { id: rawId }))
+        );
+
+        if (isShiCi && typeof ShiCiEbbinghausEngine !== 'undefined' && typeof ShiCiEbbinghausEngine.getRecords === 'function') {
+            const shiciRecs = ShiCiEbbinghausEngine.getRecords() || {};
+            let learned = 0;
+            let mastered = 0;
+            let total = 0;
+            if (words && words.length > 0) {
+                total = words.length;
+                for (let i = 0; i < words.length; i++) {
+                    const w = words[i];
+                    const key = w && (w.word || w.name) ? String(w.word || w.name).trim() : '';
+                    if (!key) continue;
+                    if (typeof ShiCiEbbinghausEngine.isWordMastered === 'function' && ShiCiEbbinghausEngine.isWordMastered(key)) {
+                        learned++;
+                        mastered++;
+                    } else if (shiciRecs[key] && shiciRecs[key].stage >= 1) {
+                        learned++;
+                        if (shiciRecs[key].stage >= 5) mastered++;
+                    }
+                }
+            } else {
+                const normTarget = rawId.replace(/^books\//, '').replace(/\.json$/, '');
+                Object.values(shiciRecs).forEach(rec => {
+                    if (!rec || !rec.word) return;
+                    const recBook = rec.bookId ? String(rec.bookId).replace(/\\/g, '/') : '';
+                    const recNorm = recBook.replace(/^books\//, '').replace(/\.json$/, '');
+                    if (recBook !== rawId && (!recNorm || recNorm !== normTarget)) return;
+                    const key = String(rec.word).trim();
+                    if ((typeof ShiCiEbbinghausEngine.isWordMastered === 'function' && ShiCiEbbinghausEngine.isWordMastered(key)) || rec.stage >= 5) {
+                        learned++;
+                        mastered++;
+                    } else if (rec.stage >= 1) {
+                        learned++;
+                    }
+                });
+                total = (meta && typeof meta.count === 'number' && meta.count > 0)
+                    ? meta.count
+                    : (mapInfo && mapInfo.defaultCount ? mapInfo.defaultCount : 150);
+            }
+            let progressPercent = 0;
+            if (total > 0 && learned > 0) {
+                const rawPercent = (learned / total) * 100;
+                progressPercent = rawPercent < 1
+                    ? Math.max(0.1, Number(rawPercent.toFixed(1)))
+                    : Math.min(100, Math.round(rawPercent));
+            }
+            const masteryPercent = Math.min(100, Math.max(0, progressPercent));
+            return {
+                masteryPercent,
+                masteryRate: Math.round((masteryPercent / 100) * 10000) / 10000,
+                learned,
+                mastered,
+                total,
+                isDownloaded
+            };
+        }
+
+        if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.getBookProgress === 'function') {
+            const prog = EbbinghausEngine.getBookProgress(rawId, words) || {};
+            const masteryPercent = Math.min(100, Math.max(0, Number(prog.progressPercent) || 0));
+            return {
+                masteryPercent,
+                masteryRate: Math.round((masteryPercent / 100) * 10000) / 10000,
+                learned: Number(prog.learned) || 0,
+                mastered: Number(prog.mastered) || 0,
+                total: Number(prog.total) || ((meta && typeof meta.count === 'number') ? meta.count : 0),
+                isDownloaded
+            };
+        }
+
+        return empty;
+    },
+
+    /**
+     * 获取词书的科学难度星级与难度系数（未划分星级的词书如 Doris / 本地自定义词书返回 null）
+     * 动态融合：基础词阶难度（已提高实词难度）+ 词组占比加成 + 词书掌握度动态下调
+     * @param {object|string} bookOrId
+     * @param {{ applyMastery?: boolean }} [options]
+     * @returns {{ stars: number, baseStars: number, difficulty: number, baseDifficulty: number, wordDifficulty: number, phraseCount: number, phraseRatio: number, phraseBonus: number, masteryPercent: number, masteryRate: number, masteryFactor: number, masteryDelta: number, difficultyLabel: string } | null}
+     */
+    getBookDifficulty(bookOrId, options = {}) {
+        if (!bookOrId) return null;
+        const opts = (options && typeof options === 'object') ? options : {};
+        const applyMastery = opts.applyMastery !== false;
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return null;
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        // 本地自定义、内置默认与 Doris 内部词书一律视为未划分星级
+        if (rawId === 'builtin_default' || rawId.startsWith('custom_') || rawId.startsWith('doris_') || rawId.includes('/Doris/')) {
+            return null;
+        }
+        if (isObj && (bookOrId.isDoris || bookOrId.category === 'Doris' || bookOrId.isCloud === false)) {
+            return null;
+        }
+
+        let baseWordDifficulty = null;
+        let fallbackBaseDifficulty = null;
+        let difficultyLabel = '';
+
+        // 优先命中内置权威难度表
+        if (this.BOOK_DIFFICULTY_MAP && this.BOOK_DIFFICULTY_MAP[rawId]) {
+            const m = this.BOOK_DIFFICULTY_MAP[rawId];
+            baseWordDifficulty = (typeof m.wordDifficulty === 'number' && m.wordDifficulty > 0) ? m.wordDifficulty : null;
+            fallbackBaseDifficulty = m.difficulty;
+            difficultyLabel = m.difficultyLabel || '';
+        } else {
+            // 兜底检查词书对象或云端元数据上的 stars & difficulty 字段（仅允许非 Doris 云端公开词书）
+            const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+            if (meta && !meta.isDoris && meta.category !== 'Doris' && meta.isCloud !== false) {
+                if (typeof meta.stars === 'number' && meta.stars > 0 && typeof meta.difficulty === 'number' && meta.difficulty > 0) {
+                    baseWordDifficulty = (typeof meta.wordDifficulty === 'number' && meta.wordDifficulty > 0) ? meta.wordDifficulty : null;
+                    fallbackBaseDifficulty = meta.difficulty;
+                    difficultyLabel = meta.difficultyLabel || '';
+                }
+            }
+        }
+
+        if (fallbackBaseDifficulty === null && baseWordDifficulty === null) {
+            return null;
+        }
+
+        // 根据词组占比计算词组难度加成（词组拼装较单词选择难度更高）
+        const phraseStats = this.getBookPhraseStats(bookOrId);
+        const phraseRatio = Math.max(0, Math.min(1, Number(phraseStats.phraseRatio) || 0));
+        const phraseCount = Number(phraseStats.phraseCount) || 0;
+        const phraseBonus = Math.round(phraseRatio * this.PHRASE_DIFFICULTY_MAX_BONUS * 100) / 100;
+
+        let baseDifficulty;
+        if (baseWordDifficulty !== null) {
+            baseDifficulty = Math.min(5.0, Math.round((baseWordDifficulty + phraseBonus) * 10) / 10);
+        } else {
+            baseDifficulty = Math.min(5.0, Math.round(Number(fallbackBaseDifficulty) * 10) / 10);
+        }
+        const wordDifficulty = baseWordDifficulty !== null ? baseWordDifficulty : baseDifficulty;
+        const baseStars = Math.max(1, Math.min(5, Math.round(baseDifficulty * 2) / 2));
+
+        // 根据词书掌握度动态调整难度系数：掌握度越高，对玩家而言越熟悉，难度系数越低（0%->1.00×，100%->0.80×）
+        let masteryPercent = 0;
+        let masteryRate = 0;
+        let masteryFactor = 1.0;
+        let difficulty = baseDifficulty;
+        let stars = baseStars;
+
+        if (applyMastery) {
+            const mastery = this.getBookMastery(bookOrId);
+            masteryPercent = mastery.masteryPercent;
+            masteryRate = mastery.masteryRate;
+            if (masteryRate > 0) {
+                masteryFactor = Math.round((1 - this.MASTERY_DIFFICULTY_MAX_REDUCTION * masteryRate) * 1000) / 1000;
+                difficulty = Math.max(this.MIN_DYNAMIC_DIFFICULTY, Math.round((baseDifficulty * masteryFactor + 1e-9) * 100) / 100);
+                stars = Math.max(1, Math.min(5, Math.round(difficulty * 2) / 2));
+            }
+        }
+
+        const masteryDelta = Math.round((difficulty - baseDifficulty) * 100) / 100;
+        return {
+            stars,
+            baseStars,
+            difficulty,
+            baseDifficulty,
+            wordDifficulty,
+            phraseCount,
+            phraseRatio,
+            phraseBonus,
+            masteryPercent,
+            masteryRate,
+            masteryFactor,
+            masteryDelta,
+            difficultyLabel
+        };
+    },
+
+    /**
+     * 判断词书是否已划分星级（排位赛仅允许已划星词书）
+     */
+    hasBookStarRating(bookOrId) {
+        return this.getBookDifficulty(bookOrId, { applyMastery: false }) !== null;
+    },
+
+    /**
+     * 获取指定段位 (1~9段) 对应的基准推荐难度系数 (1.0 ~ 5.0，每段递进 0.5)
+     */
+    getExpectedDifficultyForRank(rank = 1) {
+        const r = Math.max(1, Math.min(9, parseInt(rank, 10) || 1));
+        return Math.round((1.0 + (r - 1) * 0.5) * 100) / 100;
+    },
+
+    /**
+     * 根据用户选择的词书列表计算综合难度（按各词书实际词量加权平均，防混选小词书刷分，自动融合词组占比与掌握度动态修正）
+     */
+    computeRankedBooksDifficulty(bookIds = [], options = {}) {
+        const list = Array.isArray(bookIds) ? bookIds : [];
+        let weightedSum = 0;
+        let baseWeightedSum = 0;
+        let masteryWeightedSum = 0;
+        let phraseWeightedSum = 0;
+        let totalWeight = 0;
+        let validBookCount = 0;
+        const seen = new Set();
+
+        list.forEach(rawId => {
+            if (!rawId) return;
+            const normId = (this.legacyBookMap && this.legacyBookMap[rawId]) ? this.legacyBookMap[rawId] : String(rawId).replace(/\\/g, '/');
+            if (seen.has(normId)) return;
+            seen.add(normId);
+
+            const diff = this.getBookDifficulty(normId, options);
+            if (!diff) return;
+
+            const meta = this.getBookMeta(normId);
+            const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[normId] : null;
+            const rawCount = (meta && typeof meta.count === 'number' && meta.count > 0)
+                ? meta.count
+                : (this.bookCache[normId] ? this.bookCache[normId].length : (mapInfo ? mapInfo.defaultCount : 300));
+            const weight = Math.max(50, Number(rawCount) || 300);
+
+            weightedSum += weight * diff.difficulty;
+            baseWeightedSum += weight * diff.baseDifficulty;
+            masteryWeightedSum += weight * (diff.masteryPercent || 0);
+            phraseWeightedSum += weight * (diff.phraseRatio || 0);
+            totalWeight += weight;
+            validBookCount++;
+        });
+
+        if (validBookCount === 0 || totalWeight <= 0) {
+            return {
+                validBookCount: 0,
+                totalWords: 0,
+                combinedDifficulty: null,
+                combinedBaseDifficulty: null,
+                combinedStars: null,
+                avgMasteryPercent: 0,
+                avgPhraseRatio: 0
+            };
+        }
+
+        const combinedDifficulty = Math.round((weightedSum / totalWeight) * 100) / 100;
+        const combinedBaseDifficulty = Math.round((baseWeightedSum / totalWeight) * 100) / 100;
+        const combinedStars = Math.max(1, Math.min(5, Math.round(combinedDifficulty * 2) / 2));
+        const avgMasteryPercent = Math.round((masteryWeightedSum / totalWeight) * 10) / 10;
+        const avgPhraseRatio = Math.round((phraseWeightedSum / totalWeight) * 1000) / 1000;
+        return {
+            validBookCount,
+            totalWords: totalWeight,
+            combinedDifficulty,
+            combinedBaseDifficulty,
+            combinedStars,
+            avgMasteryPercent,
+            avgPhraseRatio
+        };
+    },
+
+    /**
+     * 结合已选词书综合难度、用户当前段位、对手/AI段位、对战模式及（人机模式下的）词性释义展示方式，计算排位赛最终等级分倍率
+     * 规则：
+     * 1. 词书难度系数 bookFactor：
+     *    - 段位基准难度 D_expected = 1.0 + (rank - 1) * 0.5 (1段=1.0, 5段=3.0, 9段=5.0)
+     *    - 低段挑战高难词书 (ΔD >= 0)：每高 1.0 难度 +14%，满星/高阶词书(>=4.5)额外微调，上限 1.50×
+     *    - 高段选择简单词书 (ΔD < 0)：随段位提升略增防刷分斜率 (0.16 ~ 0.24)，下限 0.45×
+     * 2. 对手/AI段位系数 opponentFactor：
+     *    - 段位差 ΔR = oppoRank - userRank
+     *    - 挑战高段 (+1段 1.15×, +2段 1.28×, +3段 1.39×, 上限 1.40×)
+     *    - 对阵低段 (-1段 0.85×, -2段 0.72×, -3段 0.61×, 下限 0.60×)
+     * 3. 对战类型系数 modeFactor：
+     *    - 已匹配真人对手排位：1.05×（真人实时竞技加成）
+     *    - 人机对战 / 尚未确定对手：1.00×
+     * 4. 词性及释义展示系数 meaningFactor（仅排位人机对战生效，玩家间对战不影响）：
+     *    - 展示所有词性及释义 ('all')：1.00×
+     *    - 随机抽取一个词性及释义 ('random')：1.10×（信息量更少、难度更高）
+     * 最终倍率 = clamp(bookFactor * opponentFactor * modeFactor * meaningFactor, 0.35, 1.85)
+     */
+    calculateRankedRatingMultiplier(bookIds = [], userRank = 1, options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {};
+        const rank = Math.max(1, Math.min(9, parseInt(userRank, 10) || 1));
+        const expectedDifficulty = this.getExpectedDifficultyForRank(rank);
+        const diffRes = this.computeRankedBooksDifficulty(bookIds);
+
+        const parsedOppo = parseInt(opts.oppoRank, 10);
+        const oppoKnown = opts.oppoKnown !== undefined
+            ? Boolean(opts.oppoKnown && !isNaN(parsedOppo))
+            : (opts.oppoRank !== undefined && opts.oppoRank !== null && !isNaN(parsedOppo));
+        const oppoRank = oppoKnown ? Math.max(1, Math.min(9, parsedOppo)) : rank;
+        const isAi = Boolean(opts.isAi);
+        const rankDiff = oppoKnown ? (oppoRank - rank) : 0;
+        const meaningMode = (opts.meaningMode === 'random') ? 'random' : 'all';
+
+        // 2. 对手/AI段位差系数
+        let opponentFactor = 1.0;
+        if (oppoKnown && rankDiff > 0) {
+            opponentFactor = Math.round((1.0 + Math.min(0.40, rankDiff * 0.15 - Math.max(0, rankDiff - 1) * 0.02)) * 100) / 100;
+        } else if (oppoKnown && rankDiff < 0) {
+            const absDiff = Math.abs(rankDiff);
+            opponentFactor = Math.round(Math.max(0.60, 1.0 - Math.min(0.40, absDiff * 0.15 - Math.max(0, absDiff - 1) * 0.02)) * 100) / 100;
+        }
+
+        // 3. 对战模式系数（已确定真人对手享 +5% 竞技加成，人机或未定对手为 1.00×）
+        const modeFactor = (!isAi && oppoKnown) ? 1.05 : 1.0;
+
+        // 4. 词性及释义展示系数（仅排位人机对战生效，玩家间对战不影响）
+        const meaningFactor = (isAi && meaningMode === 'random') ? 1.10 : 1.0;
+
+        if (diffRes.validBookCount === 0 || diffRes.combinedDifficulty === null) {
+            return {
+                rank,
+                oppoRank,
+                oppoKnown,
+                isAi,
+                rankDiff,
+                meaningMode,
+                expectedDifficulty,
+                combinedDifficulty: null,
+                combinedBaseDifficulty: null,
+                combinedStars: null,
+                avgMasteryPercent: 0,
+                avgPhraseRatio: 0,
+                difficultyDelta: 0,
+                bookFactor: 1.0,
+                opponentFactor,
+                modeFactor,
+                meaningFactor,
+                multiplier: 1.0,
+                tierStatus: 'empty',
+                tierLabel: '请选择词书',
+                breakdownParts: [],
+                breakdownText: '选择词书后计算倍率',
+                validBookCount: 0,
+                totalWords: 0
+            };
+        }
+
+        // 1. 词书难度 × 用户段位系数
+        const delta = Math.round((diffRes.combinedDifficulty - expectedDifficulty) * 100) / 100;
+        let rawBookFactor = 1.0;
+        if (delta >= 0) {
+            const highTierBonus = diffRes.combinedDifficulty >= 4.5
+                ? (0.03 + (diffRes.combinedDifficulty - 4.5) * 0.04)
+                : 0;
+            rawBookFactor = Math.min(1.50, 1.0 + delta * 0.14 + highTierBonus);
+        } else {
+            const penaltySlope = 0.16 + (rank - 1) * 0.01;
+            rawBookFactor = Math.max(0.45, 1.0 + delta * penaltySlope);
+        }
+        const bookFactor = Math.round(rawBookFactor * 100) / 100;
+
+        // 综合最终倍率
+        const rawMultiplier = bookFactor * opponentFactor * modeFactor * meaningFactor;
+        const multiplier = Math.round(Math.max(0.35, Math.min(1.85, rawMultiplier)) * 100) / 100;
+
+        let tierStatus = 'balanced';
+        let tierLabel = '与段位匹配';
+        const pct = Math.round((multiplier - 1) * 100);
+        if (multiplier >= 1.04) {
+            tierStatus = 'boost';
+            if (bookFactor >= 1.05 && opponentFactor >= 1.05) {
+                tierLabel = `双重越级 +${pct}%`;
+            } else if (opponentFactor >= 1.05 && bookFactor < 1.05) {
+                tierLabel = `高段挑战 +${pct}%`;
+            } else if (bookFactor >= 1.05 && delta > 0) {
+                tierLabel = `越级挑战 +${pct}%`;
+            } else if (bookFactor >= 1.03) {
+                tierLabel = `高难加成 +${pct}%`;
+            } else if (isAi && meaningFactor > 1.0) {
+                tierLabel = `随机释义 +${pct}%`;
+            } else {
+                tierLabel = `竞技加成 +${pct}%`;
+            }
+        } else if (multiplier <= 0.96) {
+            tierStatus = 'penalty';
+            if (bookFactor <= 0.95 && opponentFactor <= 0.95) {
+                tierLabel = `双项偏低 ${pct}%`;
+            } else if (opponentFactor <= 0.95 && bookFactor > 0.95) {
+                tierLabel = `对手偏低 ${pct}%`;
+            } else {
+                tierLabel = `难度偏低 ${pct}%`;
+            }
+        }
+
+        const breakdownParts = [`词书 ${bookFactor.toFixed(2)}×`];
+        if (oppoKnown) {
+            breakdownParts.push(`${isAi ? 'AI' : '对手'} ${opponentFactor.toFixed(2)}×`);
+        } else {
+            breakdownParts.push('待定对手');
+        }
+        if (isAi) {
+            breakdownParts.push(meaningMode === 'random' ? `随机释义 ${meaningFactor.toFixed(2)}×` : '全释义 1.00×');
+        }
+        if (modeFactor > 1.0) {
+            breakdownParts.push(`真人 ${modeFactor.toFixed(2)}×`);
+        }
+
+        return {
+            rank,
+            oppoRank,
+            oppoKnown,
+            isAi,
+            rankDiff,
+            meaningMode,
+            expectedDifficulty,
+            combinedDifficulty: diffRes.combinedDifficulty,
+            combinedBaseDifficulty: diffRes.combinedBaseDifficulty,
+            combinedStars: diffRes.combinedStars,
+            avgMasteryPercent: diffRes.avgMasteryPercent,
+            avgPhraseRatio: diffRes.avgPhraseRatio,
+            difficultyDelta: delta,
+            bookFactor,
+            opponentFactor,
+            modeFactor,
+            meaningFactor,
+            multiplier,
+            tierStatus,
+            tierLabel,
+            breakdownParts,
+            breakdownText: breakdownParts.join(' · '),
+            validBookCount: diffRes.validBookCount,
+            totalWords: diffRes.totalWords
+        };
+    },
+
+    /**
+     * 渲染排位赛独立「倍率信息列」UI（用于房间设置、专属房间预设、发起对战、人机对战设置）
+     */
+    renderRankedMultiplierRow(containerOrId, bookIds = [], isRanked = false, options = {}) {
+        const container = (typeof containerOrId === 'string')
+            ? document.getElementById(containerOrId)
+            : containerOrId;
+        if (!container) return;
+
+        if (!isRanked) {
+            container.hidden = true;
+            container.style.display = 'none';
+            container.innerHTML = '';
+            return;
+        }
+
+        const userRank = (typeof LevelManager !== 'undefined' && typeof currentUser !== 'undefined')
+            ? LevelManager.getUserLevel(currentUser)
+            : 1;
+        const info = this.calculateRankedRatingMultiplier(bookIds, userRank, options);
+        const pillClass = info.tierStatus === 'boost'
+            ? 'is-boost'
+            : (info.tierStatus === 'penalty' ? 'is-penalty' : (info.tierStatus === 'balanced' ? 'is-balanced' : 'is-empty'));
+        const esc = (typeof escapeHtml === 'function')
+            ? escapeHtml
+            : (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+        const multStr = info.combinedDifficulty !== null ? `${info.multiplier.toFixed(2)}×` : '--';
+        const estBadge = (!info.oppoKnown && info.combinedDifficulty !== null)
+            ? '<span class="ranked-mult-row-est">预估</span>'
+            : '';
+        const masteryHint = (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty)
+            ? `（基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}%）`
+            : '';
+        const metaText = info.combinedDifficulty !== null
+            ? `综合难度 ${info.combinedDifficulty.toFixed(2)}${masteryHint} · ${info.breakdownText}`
+            : '请选择词书以计算排位倍率';
+
+        container.hidden = false;
+        container.style.display = '';
+        container.className = `ranked-multiplier-row ${pillClass}${options && options.compact ? ' is-compact' : ''}`;
+        container.innerHTML = `
+            <div class="ranked-mult-row-main">
+                <div class="ranked-mult-row-title-line">
+                    <span class="material-symbols-rounded ranked-mult-row-icon" aria-hidden="true">speed</span>
+                    <span class="ranked-mult-row-title">等级分倍率</span>
+                    ${estBadge}
+                </div>
+                <div class="ranked-mult-row-meta">${esc(metaText)}</div>
+            </div>
+            <div class="ranked-mult-row-right">
+                <span class="ranked-mult-row-value ${pillClass}">${multStr}</span>
+                <span class="ranked-multiplier-pill ${pillClass}">${esc(info.tierLabel)}</span>
+            </div>
+        `;
     }
 };
 

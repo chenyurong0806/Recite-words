@@ -6,12 +6,234 @@
 let bookSelectorMode = 'single';
 let bookSelectorActiveCategory = '我的';
 let bookSelectorPreviousView = 'view-hub';
+let bookSelectorInitialSelectedSnapshot = new Set();
+
+function captureBookSelectorInitialSortSnapshot() {
+    const snap = new Set();
+    const allBooks = (typeof getAllUniqueBooks === 'function') ? getAllUniqueBooks() : [];
+    allBooks.forEach(b => {
+        if (b && b.id && isBookIdSelectedInCurrentMode(b.id)) {
+            snap.add(String(b.id));
+        }
+    });
+    bookSelectorInitialSelectedSnapshot = snap;
+}
 
 let manageBooksActiveCategory = '我的';
 let manageBooksPreviousView = 'view-book-selector';
 let activeActionBookId = null;
 
 const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '翻译', '其他', 'Doris'];
+
+/**
+ * 判断当前选择词书模式是否处于排位赛模式
+ */
+function isBookSelectorRankedMode(mode = bookSelectorMode) {
+    if (mode === 'ai_duel') {
+        return typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.matchType === 'ranked';
+    }
+    if (mode === 'room') {
+        return typeof roomConfig !== 'undefined' && roomConfig && roomConfig.matchType === 'ranked';
+    }
+    if (mode === 'preset') {
+        return typeof activeEditingPreset !== 'undefined' && activeEditingPreset && activeEditingPreset.matchType === 'ranked';
+    }
+    if (mode === 'invite') {
+        return typeof activeInviteRules !== 'undefined' && activeInviteRules && activeInviteRules.matchType === 'ranked';
+    }
+    return false;
+}
+window.isBookSelectorRankedMode = isBookSelectorRankedMode;
+
+function getSelectedBookIdsForCurrentMode(mode = bookSelectorMode) {
+    if (mode === 'single') return Array.isArray(singleSelectedBookIds) ? singleSelectedBookIds : [];
+    if (mode === 'shici') return (typeof shiciConfig !== 'undefined' && Array.isArray(shiciConfig.selectedBooks)) ? shiciConfig.selectedBooks : [];
+    if (mode === 'riddle') return (typeof riddleConfig !== 'undefined' && Array.isArray(riddleConfig.selectedBooks)) ? riddleConfig.selectedBooks : [];
+    if (mode === 'dictation') return (typeof dictationConfig !== 'undefined' && Array.isArray(dictationConfig.selectedBooks)) ? dictationConfig.selectedBooks : [];
+    if (mode === 'room') return (typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : [];
+    if (mode === 'preset') return (typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) ? activeEditingPreset.selectedBooks : [];
+    if (mode === 'invite') return (typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) ? activeInviteRules.selectedBooks : [];
+    if (mode === 'ai_duel') return (typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [];
+    if (mode === 'local_duel') return (typeof localDuelConfig !== 'undefined' && Array.isArray(localDuelConfig.selectedBooks)) ? localDuelConfig.selectedBooks : [];
+    return [];
+}
+
+function getDifficultyTierClass(difficulty) {
+    const d = Number(difficulty) || 1;
+    if (d <= 2.0) return 'diff-easy';
+    if (d <= 3.0) return 'diff-mid';
+    if (d <= 4.0) return 'diff-hard';
+    return 'diff-expert';
+}
+
+function renderDifficultyStarsHtml(stars) {
+    const val = Math.max(0, Math.min(5, Number(stars) || 0));
+    const full = Math.floor(val);
+    const hasHalf = (val - full) >= 0.25 && (val - full) < 0.75;
+    const roundUpFull = (val - full) >= 0.75 ? full + 1 : full;
+    const empty = Math.max(0, 5 - roundUpFull - (hasHalf ? 1 : 0));
+    let html = '';
+    for (let i = 0; i < roundUpFull; i++) {
+        html += '<span class="book-star-icon is-full" aria-hidden="true"></span>';
+    }
+    if (hasHalf) {
+        html += '<span class="book-star-icon is-half" aria-hidden="true"></span>';
+    }
+    for (let i = 0; i < empty; i++) {
+        html += '<span class="book-star-icon is-empty" aria-hidden="true"></span>';
+    }
+    return html;
+}
+window.renderDifficultyStarsHtml = renderDifficultyStarsHtml;
+
+/**
+ * 获取当前排位选词书场景下的对手/AI段位上下文，用于统一计算等级分倍率
+ */
+function getRankedOpponentContextForMode(mode = bookSelectorMode) {
+    if (mode === 'ai_duel') {
+        const aiRank = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.aiRank)
+            ? Math.max(1, Math.min(9, parseInt(aiDuelConfig.aiRank, 10) || 1))
+            : null;
+        const meaningMode = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.meaningMode === 'random')
+            ? 'random'
+            : 'all';
+        return {
+            oppoRank: aiRank,
+            isAi: true,
+            oppoKnown: aiRank !== null,
+            meaningMode
+        };
+    }
+    if (mode === 'room') {
+        const hostMode = (typeof isHost !== 'undefined') ? Boolean(isHost) : true;
+        if (hostMode) {
+            const hasGuest = (typeof guestName !== 'undefined' && Boolean(guestName));
+            const gRank = (typeof guestRank !== 'undefined') ? parseInt(guestRank, 10) : NaN;
+            return {
+                oppoRank: (hasGuest && !isNaN(gRank)) ? Math.max(1, Math.min(9, gRank)) : null,
+                isAi: false,
+                oppoKnown: Boolean(hasGuest && !isNaN(gRank))
+            };
+        } else {
+            const hasHost = (typeof hostName !== 'undefined' && Boolean(hostName));
+            const hRank = (typeof hostRank !== 'undefined') ? parseInt(hostRank, 10) : NaN;
+            return {
+                oppoRank: (hasHost && !isNaN(hRank)) ? Math.max(1, Math.min(9, hRank)) : null,
+                isAi: false,
+                oppoKnown: Boolean(hasHost && !isNaN(hRank))
+            };
+        }
+    }
+    if (mode === 'invite') {
+        if (typeof activeInviteTarget !== 'undefined' && activeInviteTarget && typeof globalLobbyChannel !== 'undefined' && globalLobbyChannel && typeof globalLobbyChannel.presenceState === 'function') {
+            try {
+                const state = globalLobbyChannel.presenceState() || {};
+                const pres = state[activeInviteTarget] && state[activeInviteTarget][0];
+                const tRank = pres ? parseInt(pres.rank || pres.level, 10) : NaN;
+                if (!isNaN(tRank) && tRank >= 1 && tRank <= 9) {
+                    return { oppoRank: tRank, isAi: false, oppoKnown: true };
+                }
+            } catch (e) { }
+        }
+        return { oppoRank: null, isAi: false, oppoKnown: false };
+    }
+    return { oppoRank: null, isAi: false, oppoKnown: false };
+}
+window.getRankedOpponentContextForMode = getRankedOpponentContextForMode;
+
+function renderRankedDifficultyBanner() {
+    const banner = document.getElementById('ranked-book-difficulty-banner');
+    if (!banner) return;
+    if (!isBookSelectorRankedMode()) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+        return;
+    }
+
+    const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
+    const selectedIds = getSelectedBookIdsForCurrentMode();
+    const oppoCtx = getRankedOpponentContextForMode(bookSelectorMode);
+    const info = (typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function')
+        ? BookManager.calculateRankedRatingMultiplier(selectedIds, userRank, oppoCtx)
+        : { rank: userRank, oppoRank: userRank, oppoKnown: false, isAi: false, rankDiff: 0, expectedDifficulty: 1.0, combinedDifficulty: null, combinedStars: null, multiplier: 1.0, tierStatus: 'empty', tierLabel: '请选择词书', breakdownText: '选择词书后计算倍率', validBookCount: 0 };
+
+    const multStr = info.combinedDifficulty !== null ? `${info.multiplier.toFixed(2)}×` : '--';
+    const combStr = info.combinedDifficulty !== null ? info.combinedDifficulty.toFixed(2) : '--';
+    const pillClass = info.tierStatus === 'boost'
+        ? 'is-boost'
+        : (info.tierStatus === 'penalty' ? 'is-penalty' : (info.tierStatus === 'balanced' ? 'is-balanced' : 'is-empty'));
+
+    const vsChipHtml = info.oppoKnown
+        ? `<span class="ranked-diff-vs-chip">vs ${info.oppoRank}段${info.isAi ? ' AI' : ''}</span>`
+        : '';
+    let rankSubText = `基准难度 ${info.expectedDifficulty.toFixed(1)}`;
+    if (info.oppoKnown) {
+        if (info.rankDiff > 0) rankSubText += ` · 高${info.rankDiff}段`;
+        else if (info.rankDiff < 0) rankSubText += ` · 低${Math.abs(info.rankDiff)}段`;
+        else rankSubText += ` · 同段对决`;
+    } else {
+        rankSubText += ' · 待定对手';
+    }
+    const multSubText = info.combinedDifficulty !== null
+        ? (info.breakdownText || '胜场按倍率结算')
+        : '胜场按倍率结算';
+
+    let diffSubText = '未选择星级词书';
+    if (info.validBookCount > 0) {
+        if (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty) {
+            diffSubText = `基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}% 动态调整`;
+        } else if (info.avgPhraseRatio >= 0.05) {
+            diffSubText = `按 ${info.validBookCount} 本词量加权 · 词组占比 ${Math.round(info.avgPhraseRatio * 100)}%`;
+        } else {
+            diffSubText = `按 ${info.validBookCount} 本词量加权`;
+        }
+    }
+
+    banner.className = `ranked-difficulty-banner ${pillClass}`;
+    banner.style.display = 'block';
+    banner.innerHTML = `
+        <div class="ranked-diff-metrics-row">
+            <div class="ranked-diff-metric-item">
+                <span class="ranked-diff-metric-label">
+                    <span class="material-symbols-rounded" aria-hidden="true">military_tech</span>
+                    <span>${info.oppoKnown ? '对阵段位' : '当前段位'}</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span>${info.rank}段</span>
+                    ${vsChipHtml}
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(rankSubText)}</span>
+            </div>
+            <div class="ranked-diff-metric-item">
+                <span class="ranked-diff-metric-label">
+                    <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                    <span>综合难度</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span>${combStr}</span>
+                    ${info.combinedStars ? `<span class="book-card-diff-stars" title="${info.combinedStars}星">${renderDifficultyStarsHtml(info.combinedStars)}</span>` : ''}
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(diffSubText)}</span>
+            </div>
+            <div class="ranked-diff-metric-item is-multiplier">
+                <span class="ranked-diff-metric-label">
+                    <span class="ranked-diff-mult-icon ${pillClass}" aria-hidden="true"></span>
+                    <span>等级分倍率</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span class="ranked-diff-mult-num ${pillClass}">${multStr}</span>
+                    <span class="ranked-multiplier-pill ${pillClass}">${escapeHtml(info.tierLabel)}</span>
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(multSubText)}</span>
+            </div>
+        </div>
+        <div class="ranked-diff-note">
+            <span class="material-symbols-rounded" aria-hidden="true">info</span>
+            <span>${info.isAi ? '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与AI段位及词性释义展示方式实时计算倍率。' : '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与对手段位及对战模式实时计算倍率。'}</span>
+        </div>
+    `;
+}
+window.renderRankedDifficultyBanner = renderRankedDifficultyBanner;
 
 /**
  * 根据页面模式获取允许展示的词书分类
@@ -83,6 +305,9 @@ function getCategoriesForMode(mode) {
     if (mode === 'dictation') {
         cats = cats.filter(c => c !== '实词');
     }
+    if (isBookSelectorRankedMode(mode)) {
+        cats = cats.filter(c => c !== '本地' && c !== 'Doris');
+    }
     return cats;
 }
 window.getCategoriesForMode = getCategoriesForMode;
@@ -94,6 +319,20 @@ function openBookSelectorPage(mode = 'single') {
     if (typeof clearRiddleAnimationClasses === 'function') clearRiddleAnimationClasses();
     bookSelectorMode = mode;
     bookSelectorPreviousView = currentView || 'view-hub';
+    const isRanked = isBookSelectorRankedMode(mode);
+
+    // 排位赛模式：提前剔除已选中列表里所有未划分星级的词书
+    if (isRanked && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+        if (mode === 'ai_duel' && typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) {
+            aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'room' && typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) {
+            roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'preset' && typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) {
+            activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'invite' && typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) {
+            activeInviteRules.selectedBooks = activeInviteRules.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        }
+    }
 
     const displayCategories = getCategoriesForMode(mode);
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
@@ -101,8 +340,15 @@ function openBookSelectorPage(mode = 'single') {
     } else if (mode === 'shici') {
         bookSelectorActiveCategory = '实词';
     } else {
-        const myBooks = getMyDownloadedAndLocalBooks();
-        if (myBooks && myBooks.length > 0) {
+        let myBooks = getMyDownloadedAndLocalBooks();
+        if (isRanked && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            myBooks = myBooks.filter(b => BookManager.hasBookStarRating(b));
+        }
+        if (myBooks && myBooks.length > 0 && !isRanked) {
+            bookSelectorActiveCategory = '我的';
+        } else if (isRanked && displayCategories.includes('全部')) {
+            bookSelectorActiveCategory = '全部';
+        } else if (myBooks && myBooks.length > 0) {
             bookSelectorActiveCategory = '我的';
         } else if (displayCategories.includes('全部')) {
             bookSelectorActiveCategory = '全部';
@@ -119,14 +365,15 @@ function openBookSelectorPage(mode = 'single') {
         'shici': '选择词书 (背实词)',
         'riddle': '选择词书 (Wordle)',
         'dictation': '选择词书 (英语默写)',
-        'room': '选择词书 (远程联机)',
-        'preset': '选择词书 (房间预设)',
-        'invite': '选择词书 (对战规则)',
-        'ai_duel': '选择词书 (人机对战)',
+        'room': isRanked ? '选择词书 (联机排位)' : '选择词书 (远程联机)',
+        'preset': isRanked ? '选择词书 (排位预设)' : '选择词书 (房间预设)',
+        'invite': isRanked ? '选择词书 (排位规则)' : '选择词书 (对战规则)',
+        'ai_duel': isRanked ? '选择词书 (人机排位)' : '选择词书 (人机对战)',
         'local_duel': '选择词书 (同屏对决)'
     };
     if (titleEl) titleEl.textContent = modeNames[mode] || '选择词书';
 
+    captureBookSelectorInitialSortSnapshot();
     renderBookSelectorCategoryTabs();
     renderBookSelectorPage();
     switchView('view-book-selector');
@@ -545,9 +792,15 @@ function renderLocalFolderTree(containerId, options = {}) {
     if (!isManageMode) {
         if (mode === 'shici') {
             booksForTree = booksForTree.filter(b => typeof isShiCiBook === 'function' && isShiCiBook(b));
-        } else if (['single', 'dictation', 'riddle'].includes(mode)) {
+        } else if (mode === 'riddle') {
+            booksForTree = booksForTree.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)) && !isWordleUnsupportedBook(b));
+        } else if (['single', 'dictation'].includes(mode)) {
             booksForTree = booksForTree.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)));
         }
+        if (isBookSelectorRankedMode(mode) && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            booksForTree = booksForTree.filter(b => BookManager.hasBookStarRating(b));
+        }
+        renderRankedDifficultyBanner();
     }
 
     let diskFolders = window.localDiskFolders;
@@ -563,13 +816,13 @@ function renderLocalFolderTree(containerId, options = {}) {
             if (!Array.isArray(arr) || arr.length <= 1) return arr;
             const sel = [];
             const unsel = [];
-            arr.forEach(b => (isBookIdSelectedInCurrentMode(b.id) ? sel : unsel).push(b));
+            arr.forEach(b => (bookSelectorInitialSelectedSnapshot.has(String(b.id)) ? sel : unsel).push(b));
             return sel.concat(unsel);
         };
         const sortFolderNodeBooks = (node) => {
             if (!node) return;
             if (Array.isArray(node.books)) node.books = sortSelectedFirst(node.books);
-            if (Array.isArray(node.children)) node.children.forEach(sortFolderNodeBooks);
+            if (Array.isArray(node.subfolders)) node.subfolders.forEach(sortFolderNodeBooks);
         };
         if (Array.isArray(tree.rootFolders)) tree.rootFolders.forEach(sortFolderNodeBooks);
         tree.uncatBooks = sortSelectedFirst(tree.uncatBooks);
@@ -906,6 +1159,13 @@ async function createLocalCategoryPath(pathName) {
     const clean = (pathName || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim();
     if (!clean) return;
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(clean, 'book_folder_name', {
+            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
+
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.createCategory(clean);
         if (res) {
@@ -930,6 +1190,13 @@ async function createLocalCategoryPath(pathName) {
 
 async function renameLocalCategoryPath(oldPath, newPath) {
     if (!oldPath || !newPath || oldPath === newPath) return;
+
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newPath, 'book_folder_rename', {
+            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
 
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.renameCategory(oldPath, newPath);
@@ -1197,14 +1464,27 @@ function renderBookSelectorPage() {
 
     // 强模式隔离：
     // 实词词书不要出现在背单词(single)、英语默写(dictation)、Wordle(riddle)的选择词书页面中
-    if (bookSelectorMode === 'single' || bookSelectorMode === 'dictation' || bookSelectorMode === 'riddle') {
+    // Wordle 模式进一步将所有不支持的词书（如词组、翻译、实词等）直接从列表移除
+    // 排位赛模式：移除所有未划分星级的词书（Doris / 本地自定义等）
+    const isRankedSelector = isBookSelectorRankedMode();
+    if (bookSelectorMode === 'riddle') {
+        booksToDisplay = booksToDisplay.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)) && !isWordleUnsupportedBook(b));
+    } else if (bookSelectorMode === 'single' || bookSelectorMode === 'dictation') {
         booksToDisplay = booksToDisplay.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)));
     } else if (bookSelectorMode === 'shici') {
         // 英语词书不要出现在背实词(shici)的选择词书页面中
         booksToDisplay = booksToDisplay.filter(b => (typeof isShiCiBook === 'function' && isShiCiBook(b)));
     }
+    if (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+        booksToDisplay = booksToDisplay.filter(b => BookManager.hasBookStarRating(b));
+    }
 
-    const totalSelectedCount = allBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
+    renderRankedDifficultyBanner();
+
+    const countableBooks = (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function')
+        ? allBooks.filter(b => BookManager.hasBookStarRating(b))
+        : allBooks;
+    const totalSelectedCount = countableBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
     if (summaryChip) {
         if (bookSelectorActiveCategory === '我的') {
             summaryChip.textContent = `共 ${booksToDisplay.length} 本 · 已选 ${totalSelectedCount} 本`;
@@ -1271,11 +1551,11 @@ function renderBookSelectorPage() {
         return;
     }
 
-    // 选择词书页面：将已选择的词书排在最前面（保持其余相对顺序）
+    // 选择词书页面：仅依据打开页面时的初始选中快照排一次序，选择词书后不立刻移到顶部
     const selectedBooksList = [];
     const unselectedBooksList = [];
     booksToDisplay.forEach(b => {
-        if (isBookIdSelectedInCurrentMode(b.id)) {
+        if (bookSelectorInitialSelectedSnapshot.has(String(b.id))) {
             selectedBooksList.push(b);
         } else {
             unselectedBooksList.push(b);
@@ -1412,22 +1692,29 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const isSelected = isManageMode ? false : isBookIdSelectedInCurrentMode(b.id);
     const gradient = getProceduralBookGradient(b.name, b.category);
     const coverUrl = (b.cover && typeof b.cover === 'string' && b.cover.trim()) ? b.cover.trim() : null;
-    const isBlockedForWordle = (bookSelectorMode === 'riddle' && isWordleUnsupportedBook(b));
+    const isBlockedForWordle = (!isManageMode && bookSelectorMode === 'riddle' && isWordleUnsupportedBook(b));
+    const isRankedSelector = (!isManageMode && isBookSelectorRankedMode());
+    const diffInfo = (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.getBookDifficulty === 'function')
+        ? BookManager.getBookDifficulty(b)
+        : null;
 
-    // 选择词书与管理词书页面均支持设置学习范围
-    const hasSections = doesBookSupportSections(b);
-    const hasTypes = doesBookSupportTypes(b);
-    const studyFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
+    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围
+    const hasSections = isRankedSelector ? false : doesBookSupportSections(b);
+    const hasTypes = isRankedSelector ? false : doesBookSupportTypes(b);
+    const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
     const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
     const secSummary = hasSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
 
-    // 计算词书掌握度
+    // 计算词书掌握度（与 BookManager.getBookMastery 保持一致）
     let prog = { progressPercent: 0, learned: 0, due: 0, mastered: 0 };
     if (isBookShiCi(b) && typeof ShiCiEbbinghausEngine !== 'undefined') {
         const shiciRecs = ShiCiEbbinghausEngine.getRecords();
-        const words = b.words || (BookManager.bookCache ? BookManager.bookCache[b.id] : null) || [];
+        const words = b.words
+            || (BookManager.bookCache ? BookManager.bookCache[b.id] : null)
+            || (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache ? ShiCiManager.bookCache[b.id] : null)
+            || [];
         let learned = 0, mastered = 0;
         words.forEach(w => {
             if (!w || !w.word) return;
@@ -1442,8 +1729,33 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
         prog = EbbinghausEngine.getBookProgress(b.id, b.words);
     }
 
-    const isDownloaded = (b.syncStatus === 'downloaded' || (b.words && b.words.length > 0) || (BookManager.bookCache[b.id] && BookManager.bookCache[b.id].length > 0));
+    const isDownloaded = (
+        b.syncStatus === 'downloaded' ||
+        (b.words && b.words.length > 0) ||
+        (BookManager.bookCache[b.id] && BookManager.bookCache[b.id].length > 0) ||
+        (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache && ShiCiManager.bookCache[b.id] && ShiCiManager.bookCache[b.id].length > 0)
+    );
     const isUpdateAvailable = (b.syncStatus === 'update_available');
+
+    // 拼接难度徽标提示（含词组占比加成与掌握度动态调整详情）
+    let diffPillTitle = '';
+    let isMasteryReduced = false;
+    if (diffInfo) {
+        const parts = [];
+        if (diffInfo.difficultyLabel) parts.push(diffInfo.difficultyLabel);
+        parts.push(`${diffInfo.stars}星`);
+        if (diffInfo.phraseBonus > 0 && diffInfo.phraseRatio > 0) {
+            parts.push(`含${Math.round(diffInfo.phraseRatio * 100)}%词组(+${diffInfo.phraseBonus.toFixed(2)})`);
+        }
+        if (diffInfo.masteryPercent > 0 && diffInfo.difficulty < diffInfo.baseDifficulty) {
+            isMasteryReduced = true;
+            parts.push(`基础难度 ${diffInfo.baseDifficulty.toFixed(1)}`);
+            parts.push(`掌握度 ${Math.round(diffInfo.masteryPercent)}% 动态降至 ${diffInfo.difficulty.toFixed(2)}`);
+        } else {
+            parts.push(`难度系数 ${diffInfo.difficulty.toFixed(1)}`);
+        }
+        diffPillTitle = parts.join(' · ');
+    }
 
     // 更多操作按钮 (在管理词书模式下展现)
     const showMoreAction = isManageMode;
@@ -1483,10 +1795,15 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                     </div>
                 </div>
 
-                <!-- 第二行：筛选下拉按钮 / 词数与下载状态 -->
-                <div class="book-card-mid-row">
+                <!-- 第二行：排位赛显示难度系数与星级 / 非排位赛显示筛选下拉按钮 + 下载状态 -->
+                <div class="book-card-mid-row${isRankedSelector && diffInfo ? ' has-difficulty-pill' : ''}">
                     <div class="book-card-filters-slot">
-                        ${(hasSections || hasTypes) ? `
+                        ${isRankedSelector && diffInfo ? `
+                            <span class="book-card-difficulty-pill ${getDifficultyTierClass(diffInfo.difficulty)}" title="${escapeHtml(diffPillTitle)}">
+                                <span class="book-card-diff-stars">${renderDifficultyStarsHtml(diffInfo.stars)}</span>
+                                <span class="book-card-diff-coeff">难度 ${diffInfo.difficulty.toFixed(1)}${isMasteryReduced ? '↓' : ''}</span>
+                            </span>
+                        ` : ((hasSections || hasTypes) ? `
                             ${hasSections ? `
                                 <button type="button" class="book-card-filter-btn ${hasActiveSecFilter ? 'has-filter' : ''}"
                                     onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}')"
@@ -1503,7 +1820,7 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                                     <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
                                 </button>
                             ` : ''}
-                        ` : ''}
+                        ` : '')}
                     </div>
 
                     <div class="book-card-count-slot">
@@ -1551,6 +1868,12 @@ function handleManageBookCardClick(event, bookId) {
  */
 async function handleBookCardClick(bookId) {
     const bookMeta = BookManager.getBookMeta(bookId);
+    if (isBookSelectorRankedMode() && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function' && !BookManager.hasBookStarRating(bookMeta)) {
+        if (typeof showToast === 'function') {
+            showToast('排位赛仅支持已划分星级的云端词书');
+        }
+        return;
+    }
     if (bookSelectorMode === 'riddle' && isWordleUnsupportedBook(bookMeta)) {
         if (typeof showToast === 'function') {
             showToast('该词书不支持 Wordle 模式');
@@ -3413,7 +3736,8 @@ async function promptCreateAndMoveBook() {
 function clearAllSelectedBooksInCurrentMode() {
     if (bookSelectorMode === 'single') {
         singleSelectedBookIds = [];
-        localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
+        if (typeof saveSingleSelectedBookIds === 'function') saveSingleSelectedBookIds();
+        else localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
         const badge = document.getElementById('single-book-badge');
         if (badge) badge.innerText = '未选择';
         if (currentUser) {
@@ -3423,6 +3747,7 @@ function clearAllSelectedBooksInCurrentMode() {
         }
         if (typeof updateHubResumeButtons === 'function') updateHubResumeButtons();
         if (typeof updateSingleProgressStatusUI === 'function') updateSingleProgressStatusUI();
+        if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
         if (typeof singleState !== 'undefined' && singleState) {
             singleState.pool = [];
             singleState.currentIdx = 0;
@@ -3438,6 +3763,7 @@ function clearAllSelectedBooksInCurrentMode() {
             localStorage.removeItem(`shici_review_progress_${currentUser}`);
         }
         if (typeof updateShiCiProgressStatusUI === 'function') updateShiCiProgressStatusUI();
+        if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
     } else if (bookSelectorMode === 'riddle') {
         if (typeof riddleConfig !== 'undefined') {
             riddleConfig.selectedBooks = [];
@@ -3667,7 +3993,8 @@ async function handleBookSelectorToggle(bookId) {
             singleSelectedBookIds = singleSelectedBookIds.filter(id => id !== 'builtin_default');
         }
 
-        localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
+        if (typeof saveSingleSelectedBookIds === 'function') saveSingleSelectedBookIds();
+        else localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
         const badge = document.getElementById('single-book-badge');
         if (badge) badge.innerText = bookMeta.name;
 
@@ -3678,6 +4005,7 @@ async function handleBookSelectorToggle(bookId) {
         }
         if (typeof updateHubResumeButtons === 'function') updateHubResumeButtons();
         if (typeof updateSingleProgressStatusUI === 'function') updateSingleProgressStatusUI();
+        if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
         if (typeof singleState !== 'undefined' && singleState) {
             singleState.pool = [];
             singleState.currentIdx = 0;
@@ -3705,6 +4033,7 @@ async function handleBookSelectorToggle(bookId) {
             localStorage.removeItem(`shici_review_progress_${currentUser}`);
         }
         if (typeof updateShiCiProgressStatusUI === 'function') updateShiCiProgressStatusUI();
+        if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
     } else if (bookSelectorMode === 'riddle') {
         if (isWordleUnsupportedBook(bookMeta)) {
             showToast('该词书不支持 Wordle，请选择其他单词词书');
@@ -3932,6 +4261,10 @@ async function toggleBookSectionDropdown(event, bookId) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
     }
+    if (window.currentView === 'view-book-selector' && isBookSelectorRankedMode()) {
+        if (typeof showToast === 'function') showToast('排位赛模式禁止筛选词书分类和类型');
+        return;
+    }
     closeBookTypeDropdown();
     closeBookActionMenu();
 
@@ -4099,7 +4432,6 @@ function applyBookSectionDropdown() {
 
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
     if (typeof renderMeRecentBookCard === 'function') renderMeRecentBookCard();
 
     if (typeof showToast === 'function') {
@@ -4118,6 +4450,10 @@ async function toggleBookTypeDropdown(event, bookId) {
     if (event) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
+    }
+    if (window.currentView === 'view-book-selector' && isBookSelectorRankedMode()) {
+        if (typeof showToast === 'function') showToast('排位赛模式禁止筛选词书分类和类型');
+        return;
     }
     closeBookSectionDropdown();
     closeBookActionMenu();
@@ -4376,55 +4712,76 @@ function toggleBookContentDisplayMode() {
 window.toggleBookContentDisplayMode = toggleBookContentDisplayMode;
 
 /**
- * 一键更新全部词书：检查并更新所有已下载云端词书
+ * 一键更新全部词书：检查并更新所有有新版本的已下载云端词书
  */
+let _isUpdatingAllBooks = false;
 async function handleUpdateAllBooks() {
-    if (typeof BookManager === 'undefined') return;
-    if (typeof showToast === 'function') showToast('正在检查全部词书更新...');
-    try {
-        await BookManager.fetchBookList();
-    } catch (e) { }
-
-    const candidates = (BookManager.availableBooks || []).filter(b => b && b.isCloud && b.syncStatus === 'update_available');
-    if (candidates.length === 0) {
-        if (typeof showToast === 'function') showToast('暂无需要更新的词书');
+    if (typeof BookManager === 'undefined' || _isUpdatingAllBooks) return;
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        if (typeof showToast === 'function') showToast('离线模式下无法更新云端词书');
         return;
     }
 
-    let updatedCount = 0;
-    for (let i = 0; i < candidates.length; i++) {
-        const b = candidates[i];
+    _isUpdatingAllBooks = true;
+    const btns = Array.from(document.querySelectorAll('.btn-update-all-books'));
+    btns.forEach(btn => { btn.disabled = true; });
+
+    try {
+        if (typeof showToast === 'function') showToast('正在检查全部词书更新...');
         try {
-            if (typeof showToast === 'function') showToast(`正在更新《${b.name}》(${i + 1}/${candidates.length})...`);
-            await BookManager.downloadBook(b.id);
-            updatedCount++;
+            await BookManager.fetchBookList();
         } catch (e) { }
-    }
 
-    if (typeof EbbinghausEngine !== 'undefined' && EbbinghausEngine.invalidateProgressCache) {
-        EbbinghausEngine.invalidateProgressCache();
-    }
+        const candidates = (BookManager.availableBooks || []).filter(b => b && b.isCloud && b.syncStatus === 'update_available');
+        if (candidates.length === 0) {
+            if (typeof showToast === 'function') showToast('暂无需要更新的词书');
+            return;
+        }
 
-    if (typeof showToast === 'function') showToast(`词书更新完成，共更新 ${updatedCount} 本词书`);
-    if (typeof updateAllBooksButtonVisibility === "function") updateAllBooksButtonVisibility();
+        let updatedCount = 0;
+        for (let i = 0; i < candidates.length; i++) {
+            const b = candidates[i];
+            try {
+                if (typeof showToast === 'function') showToast(`正在更新《${b.name}》(${i + 1}/${candidates.length})...`);
+                const ok = await BookManager.downloadBook(b.id, true);
+                if (ok) updatedCount++;
+            } catch (e) { }
+        }
 
-    if (typeof currentView !== 'undefined') {
-        if (currentView === 'view-book-selector' && typeof renderBookSelectorPage === 'function') {
-            renderBookSelectorPage();
-        } else if (currentView === 'view-manage-books' && typeof renderManageBooksPage === 'function') {
-            renderManageBooksPage();
+        if (typeof EbbinghausEngine !== 'undefined' && EbbinghausEngine.invalidateProgressCache) {
+            EbbinghausEngine.invalidateProgressCache();
+        }
+
+        if (typeof showToast === 'function') showToast(`词书更新完成，共更新 ${updatedCount} 本词书`);
+    } finally {
+        _isUpdatingAllBooks = false;
+        btns.forEach(btn => { btn.disabled = false; });
+        if (typeof updateAllBooksButtonVisibility === 'function') updateAllBooksButtonVisibility();
+
+        if (typeof currentView !== 'undefined') {
+            if (currentView === 'view-book-selector' && typeof renderBookSelectorPage === 'function') {
+                renderBookSelectorPage();
+            } else if (currentView === 'view-manage-books' && typeof renderManageBooksPage === 'function') {
+                renderManageBooksPage();
+            }
         }
     }
 }
 window.handleUpdateAllBooks = handleUpdateAllBooks;
 
 function updateAllBooksButtonVisibility() {
-    const hasUpdates = Boolean(
-        typeof BookManager !== "undefined" && Array.isArray(BookManager.availableBooks) &&
-        BookManager.availableBooks.some(b => b && b.isCloud && b.syncStatus === "update_available")
-    );
-    document.querySelectorAll(".btn-update-all-books").forEach(btn => {
-        btn.style.display = hasUpdates ? "inline-flex" : "none";
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const updateList = (!isOffline && typeof BookManager !== 'undefined' && Array.isArray(BookManager.availableBooks))
+        ? BookManager.availableBooks.filter(b => b && b.isCloud && b.syncStatus === 'update_available')
+        : [];
+    const updateCount = updateList.length;
+    const hasUpdates = updateCount > 0;
+    document.querySelectorAll('.btn-update-all-books').forEach(btn => {
+        btn.style.display = hasUpdates ? 'inline-flex' : 'none';
+        const labelEl = btn.querySelector('.btn-update-all-books-label');
+        if (labelEl) {
+            labelEl.textContent = hasUpdates ? `更新全部 (${updateCount})` : '更新全部';
+        }
     });
 }
 window.updateAllBooksButtonVisibility = updateAllBooksButtonVisibility;

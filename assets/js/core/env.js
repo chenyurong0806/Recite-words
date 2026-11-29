@@ -395,6 +395,22 @@ if (typeof window !== 'undefined') {
     let _toyOffPageClose = null;
     let _toyResizeDebounceTimer = null;
     let _toyResizeListener = null;
+    let _toyPendingContainerMode = null;
+    let _toyPendingContainerModeResolvers = [];
+
+    function _checkPendingContainerModeMatch(state) {
+        if (!_toyPendingContainerMode || !state) return;
+        const target = _toyPendingContainerMode;
+        const oriOk = (target.orientation === undefined || target.orientation === 'auto' || state.orientation === target.orientation);
+        const immOk = (target.immersive === undefined || Boolean(state.immersive) === Boolean(target.immersive));
+        if (oriOk && immOk) {
+            _toyPendingContainerMode = null;
+            const resolvers = _toyPendingContainerModeResolvers.splice(0);
+            resolvers.forEach(fn => {
+                try { fn({ applied: true, state }); } catch (e) { }
+            });
+        }
+    }
 
     function applyToyContainerSafeArea(state) {
         if (!state || typeof state !== 'object' || typeof document === 'undefined') return;
@@ -438,6 +454,8 @@ if (typeof window !== 'undefined') {
             viewport: vp ? { width: Number(vp.width) || 0, height: Number(vp.height) || 0 } : null,
             safeArea: { top, right, bottom, left }
         };
+
+        _checkPendingContainerModeMatch(window.__toyContainerState);
 
         if (typeof window.syncHubAppBarCompactState === 'function') {
             requestAnimationFrame(() => {
@@ -536,12 +554,17 @@ if (typeof window !== 'undefined') {
                 window.addEventListener('orientationchange', _toyResizeListener, { passive: true });
             }
 
-            // 4. 页面卸载 / 关闭时调用 off() 取消监听
+            // 4. 页面卸载 / 关闭时尽力落盘云存储并取消监听
             if (typeof window.toy.onPageClose === 'function' && typeof window.toy.isSupport === 'function') {
                 const supClose = await window.toy.isSupport('onPageClose').catch(() => false);
                 if (supClose) {
                     try {
                         const offClose = window.toy.onPageClose(() => {
+                            try {
+                                if (typeof window.flushToyCloudStorage === 'function') {
+                                    window.flushToyCloudStorage();
+                                }
+                            } catch (e) { }
                             cleanupToySafeAreaAdapter();
                         });
                         if (typeof offClose === 'function') {
@@ -559,11 +582,266 @@ if (typeof window !== 'undefined') {
         }
     }
 
+    /* ==========================================================================
+       Toy 容器方向与沉浸态控制（setContainerMode）
+       - 严格遵循 SDK 规范：先确保 onContainerChange 已监听，再调用 setContainerMode
+       - 手机端横屏必须同时开启沉浸态（orientation: 'landscape', immersive: true）
+       ========================================================================== */
+    let _toyLocalDuelLandscapeActive = false;
+
+    async function requestToyContainerMode(mode, timeoutMs = 1800) {
+        if (!mode || typeof mode !== 'object') return { applied: false, unsupported: true };
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setContainerMode !== 'function') {
+            return { applied: false, unsupported: true };
+        }
+        try {
+            if (typeof window.toy.isSupport === 'function') {
+                const sup = await window.toy.isSupport('setContainerMode').catch(() => false);
+                if (!sup) return { applied: false, unsupported: true };
+            }
+            // 确保先注册 onContainerChange 监听，避免漏掉状态变更事件
+            await initToySafeAreaAdapter();
+
+            // 如果当前容器已经处于目标状态，直接视为已生效
+            const cur = window.__toyContainerState;
+            if (cur) {
+                const oriOk = (mode.orientation === undefined || mode.orientation === 'auto' || cur.orientation === mode.orientation);
+                const immOk = (mode.immersive === undefined || Boolean(cur.immersive) === Boolean(mode.immersive));
+                if (oriOk && immOk) {
+                    return { applied: true, state: cur };
+                }
+            }
+
+            const payload = {};
+            if (mode.orientation !== undefined) payload.orientation = mode.orientation;
+            if (mode.immersive !== undefined) payload.immersive = Boolean(mode.immersive);
+            if (Object.keys(payload).length === 0) return { applied: false, invalid: true };
+
+            _toyPendingContainerMode = payload;
+            const waitPromise = new Promise((resolve) => {
+                const timer = setTimeout(() => {
+                    const idx = _toyPendingContainerModeResolvers.indexOf(onMatch);
+                    if (idx >= 0) _toyPendingContainerModeResolvers.splice(idx, 1);
+                    if (_toyPendingContainerMode === payload) _toyPendingContainerMode = null;
+                    resolve({ applied: false, timeout: true });
+                }, timeoutMs);
+                const onMatch = (res) => {
+                    clearTimeout(timer);
+                    resolve(res);
+                };
+                _toyPendingContainerModeResolvers.push(onMatch);
+            });
+
+            await window.toy.setContainerMode(payload);
+            const result = await waitPromise;
+            return result;
+        } catch (e) {
+            _toyPendingContainerMode = null;
+            return { applied: false, error: e };
+        }
+    }
+
+    async function setLocalDuelLandscapeMode(enable) {
+        const shouldEnable = Boolean(enable);
+        if (shouldEnable === _toyLocalDuelLandscapeActive) return;
+        _toyLocalDuelLandscapeActive = shouldEnable;
+
+        if (typeof document !== 'undefined') {
+            document.documentElement.classList.toggle('local-duel-landscape-active', shouldEnable);
+        }
+
+        // 仅在 B站 App 支持 setContainerMode 时切换容器方向（Web 端或不支持时静默降级，不抛错）
+        if (typeof window !== 'undefined' && window.toy && typeof window.toy.setContainerMode === 'function') {
+            const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
+            if (devType === 'desktop') return;
+            if (shouldEnable) {
+                // 手机横屏必须同时开启沉浸态
+                await requestToyContainerMode({ orientation: 'landscape', immersive: true });
+            } else {
+                // 退出同屏对决恢复竖屏非沉浸态
+                await requestToyContainerMode({ orientation: 'portrait', immersive: false });
+            }
+            return;
+        }
+
+        // 非 B站 App 移动浏览器兜底：若支持 Screen Orientation API，尝试在全屏/可用时提示或恢复
+        try {
+            if (typeof screen !== 'undefined' && screen.orientation) {
+                if (shouldEnable && typeof screen.orientation.lock === 'function') {
+                    await screen.orientation.lock('landscape').catch(() => { });
+                } else if (!shouldEnable && typeof screen.orientation.unlock === 'function') {
+                    screen.orientation.unlock();
+                }
+            }
+        } catch (e) { }
+    }
+
+    /* ==========================================================================
+       Toy 图片 Base64 体积校验与自动压缩（适配 saveImageToAlbum / sharePicture）
+       - 文档口径：体积按 base64 字符串本身长度计算（含前缀与空白）
+       - saveImageToAlbum 上限 5MB（建议 <= 2MB）；sharePicture 上限 2MB
+       ========================================================================== */
+    async function prepareToyImageBase64(base64Data, options = {}) {
+        if (!base64Data || typeof base64Data !== 'string') {
+            throw new Error('图片数据无效');
+        }
+        const cleaned = base64Data.replace(/[\r\n\s]+/g, '');
+        const hardLimitBytes = Number(options.hardLimitBytes) || (5 * 1024 * 1024);
+        const targetBytes = Math.min(hardLimitBytes, Number(options.targetBytes) || (1.9 * 1024 * 1024));
+
+        if (cleaned.length <= targetBytes) {
+            return { base64Data: cleaned, compressed: false, byteLength: cleaned.length };
+        }
+
+        const dataUrl = cleaned.startsWith('data:') ? cleaned : ('data:image/png;base64,' + cleaned);
+        const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('图片解码失败，无法压缩'));
+            image.src = dataUrl;
+        });
+
+        let curW = Math.max(1, img.naturalWidth || img.width || 1080);
+        let curH = Math.max(1, img.naturalHeight || img.height || 1920);
+        const qualities = [0.9, 0.82, 0.74, 0.64, 0.54];
+        let bestCandidate = cleaned;
+
+        for (let scalePass = 0; scalePass < 5; scalePass++) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(curW));
+            canvas.height = Math.max(1, Math.round(curH));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) break;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            for (let q = 0; q < qualities.length; q++) {
+                const candidate = canvas.toDataURL('image/jpeg', qualities[q]);
+                if (candidate.length < bestCandidate.length) {
+                    bestCandidate = candidate;
+                }
+                if (candidate.length <= targetBytes) {
+                    return { base64Data: candidate, compressed: true, byteLength: candidate.length };
+                }
+            }
+
+            curW *= 0.82;
+            curH *= 0.82;
+        }
+
+        if (bestCandidate.length <= hardLimitBytes) {
+            return { base64Data: bestCandidate, compressed: true, byteLength: bestCandidate.length };
+        }
+        const err = new Error('图片体积过大，超出平台限制');
+        err.type = 'image_too_large';
+        throw err;
+    }
+
+    /* ==========================================================================
+       全站 UGC 文本安全合规检测（toy.checkInputSafety）
+       - 无需额外权限点，所有 Toy 直接可用
+       - 严格遵循三态语义：ok(passed=true) 放行；rejected 拦截；unavailable 严禁当作通过
+       - 非 Toy 环境或离线模式自动跳过，不阻塞本地/Web 正常使用
+       ========================================================================== */
+    let _toyCheckSafetySupportCached = null;
+
+    function _utf8ByteLength(str) {
+        try {
+            if (typeof TextEncoder !== 'undefined') {
+                return new TextEncoder().encode(str).length;
+            }
+        } catch (e) { }
+        return unescape(encodeURIComponent(str)).length;
+    }
+
+    async function checkTextSafetyWithToy(text, scene = 'general', options = {}) {
+        const raw = (text === null || text === undefined) ? '' : String(text);
+        const trimmed = raw.trim();
+        if (!trimmed) {
+            return { ok: true, skipped: true };
+        }
+
+        const byteLen = _utf8ByteLength(trimmed);
+        if (byteLen > 16384) {
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.tooLongMsg || '输入内容过长，请精简后再试');
+            }
+            return { ok: false, status: 'invalid_param' };
+        }
+
+        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+            return { ok: true, skipped: true };
+        }
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.checkInputSafety !== 'function') {
+            return { ok: true, skipped: true };
+        }
+
+        try {
+            if (_toyCheckSafetySupportCached === null && typeof window.toy.isSupport === 'function') {
+                _toyCheckSafetySupportCached = Boolean(await window.toy.isSupport('checkInputSafety').catch(() => false));
+            }
+            if (_toyCheckSafetySupportCached === false) {
+                return { ok: true, skipped: true };
+            }
+
+            // scene 仅允许 [A-Za-z0-9_.:-] 且 <= 64 字节
+            const safeScene = String(scene || 'general').replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64) || 'general';
+            const res = await window.toy.checkInputSafety({
+                text: trimmed,
+                scene: safeScene
+            });
+
+            if (res && res.passed === true && res.status === 'ok') {
+                return { ok: true, status: 'ok' };
+            }
+            if (res && res.status === 'rejected') {
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast(options.rejectedMsg || '输入内容包含不合规词汇，请修改后再试');
+                }
+                return { ok: false, status: 'rejected' };
+            }
+            // status === 'unavailable' 或未知状态：严禁当作通过
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
+            }
+            return { ok: false, status: (res && res.status) || 'unavailable' };
+        } catch (err) {
+            const errType = err && err.type ? String(err.type) : '';
+            const errCode = err && err.code !== undefined ? Number(err.code) : 0;
+            if (errType === 'unsupported') {
+                return { ok: true, skipped: true };
+            }
+            if (errType === 'http_error' && errCode === 307044) {
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast('内容检测请求过于频繁，请稍后再试');
+                }
+                return { ok: false, status: 'rate_limited' };
+            }
+            if (errType === 'not_logged_in' || errType === 'unauthorized') {
+                // 未登录 B站账号时无法调用安全检测：若在公共提交场景下提示登录
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast(options.loginRequiredMsg || '请先登录 B站账号以完成内容安全校验');
+                }
+                return { ok: false, status: 'not_logged_in' };
+            }
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
+            }
+            return { ok: false, status: 'unavailable' };
+        }
+    }
+
     window.initToySafeAreaAdapter = initToySafeAreaAdapter;
     window.refreshToySafeArea = refreshToySafeArea;
     window.cleanupToySafeAreaAdapter = cleanupToySafeAreaAdapter;
+    window.requestToyContainerMode = requestToyContainerMode;
+    window.setLocalDuelLandscapeMode = setLocalDuelLandscapeMode;
+    window.prepareToyImageBase64 = prepareToyImageBase64;
+    window.checkTextSafetyWithToy = checkTextSafetyWithToy;
 
     window.addEventListener('toy-sdk-ready', () => {
+        _toyCheckSafetySupportCached = null;
         initToySafeAreaAdapter();
     });
     window.addEventListener('DOMContentLoaded', () => {

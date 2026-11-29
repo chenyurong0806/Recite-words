@@ -2238,7 +2238,6 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
     renderMeRecentBookCard();
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
 }
 window.handleMeScopeOptionChange = handleMeScopeOptionChange;
 
@@ -3143,6 +3142,13 @@ async function confirmUpdateUsername() {
         return;
     }
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newName, 'edit_username', {
+            rejectedMsg: '这个用户名不能使用，请换一个试试'
+        });
+        if (!safety.ok) return;
+    }
+
     try {
         await supabaseUpdateUsername(currentUser, newName);
         const oldName = currentUser;
@@ -3382,20 +3388,6 @@ window.closeDeleteAccountModal = closeDeleteAccountModal;
 window.confirmDeleteAccount = confirmDeleteAccount;
 
 
-// ----------------- 词书选择“确定”按钮 -----------------
-function confirmSingleBookSelection() {
-    if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
-        showToast('请至少选择一本词书！');
-        return;
-    }
-    closeSingleBookSelector();
-    updateHub();
-    if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.updateDueBadge === 'function') {
-        EbbinghausEngine.updateDueBadge();
-    }
-    showToast('已确认选择词书');
-}
-
 // ----------------- 复习词书多选过滤 -----------------
 function getReviewSelectedBookIds() {
     if (!currentUser) return [];
@@ -3457,6 +3449,12 @@ async function confirmCreateCustomBook() {
         showToast('请输入词书名称！');
         if (nameInput) nameInput.focus();
         return;
+    }
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(name, 'custom_book_name', {
+            rejectedMsg: '词书名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
     }
     const bookId = 'custom_' + Date.now();
     const newBook = {

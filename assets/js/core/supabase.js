@@ -1119,9 +1119,10 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         rank_data: rankData ? {
             rank: rankData.rank,
             rating: rankData.rating,
+            highestRank: Math.max(rankData.rank || 1, parseInt(rankData.highestRank, 10) || 1),
             isPromotionReady: rankData.isPromotionReady,
             battles: rankData.battles
-        } : { rank: 1, rating: 0, isPromotionReady: false, battles: {} },
+        } : { rank: 1, rating: 0, highestRank: 1, isPromotionReady: false, battles: {} },
         account_type: isBiliAccount ? 'bilibili' : 'cloud',
         isBili: isBiliAccount,
         ebbinghaus: ebbinghaus || {},
@@ -1484,7 +1485,15 @@ function restoreUserDataFromCloud(user, options = {}) {
         try {
             const localRank = safeParseJsonStorage(`vocab_rank_data_${u}`, null);
             const mergedRank = mergeRankObjects(localRank, ud.rank_data);
+            mergedRank.highestRank = Math.max(
+                parseInt(mergedRank.rank, 10) || 1,
+                parseInt(localRank && localRank.highestRank, 10) || 1,
+                parseInt(ud.rank_data && ud.rank_data.highestRank, 10) || 1
+            );
             safeWriteJsonStorage(`vocab_rank_data_${u}`, mergedRank);
+            if (mergedRank.highestRank >= 2 && typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                MailManager.ensureRankUpRewards(u, mergedRank.highestRank).catch(() => { });
+            }
         } catch (e) { }
     } else if (ud.level || user.level) {
         try {
@@ -1495,9 +1504,13 @@ function restoreUserDataFromCloud(user, options = {}) {
                 safeWriteJsonStorage(`vocab_rank_data_${u}`, {
                     rank: r,
                     rating: s,
+                    highestRank: r,
                     isPromotionReady: (r < 9 && s >= 100),
                     battles: { total: 0, wins: 0, losses: 0, draws: 0 }
                 });
+                if (r >= 2 && typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                    MailManager.ensureRankUpRewards(u, r).catch(() => { });
+                }
             }
         } catch (e) { }
     }

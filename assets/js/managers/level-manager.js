@@ -10,6 +10,39 @@ const LevelManager = {
     MAX_RANK: 9,
     MAX_RATING: Infinity, // 等级分无上限，到达9段后可以继续增加
 
+    // 升段奖励配置（1段为初始段位不发放；每个段位奖励每账号仅发放一次）
+    RANK_UP_REWARDS: {
+        2: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        3: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        4: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        5: [{ item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 }],
+        6: [{ item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 }],
+        7: [
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 },
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 1, days: 30 }
+        ],
+        8: [
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 },
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 1, days: 30 }
+        ],
+        9: [
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 2, days: 30 },
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 3, days: 30 },
+            { item_type: 'rank_double', item_name: '排位翻倍卡', count: 3, days: 30 }
+        ]
+    },
+
+    getRankUpRewardItems(rank) {
+        const r = parseInt(rank, 10) || 1;
+        return this.RANK_UP_REWARDS[r] || [];
+    },
+
+    getRankUpRewardText(rank) {
+        const items = this.getRankUpRewardItems(rank);
+        if (!items.length) return '';
+        return items.map(it => `${it.item_name}×${it.count}`).join('、');
+    },
+
     // 检查是否为游客
     isGuestUser(username) {
         if (!username) return true;
@@ -85,10 +118,12 @@ const LevelManager = {
         const tierMax = data.rank * 100;
         const isPromotionReady = (!isMaxRank && data.rating >= tierMax);
 
+        const highestRank = Math.max(data.rank, parseInt(data.highestRank, 10) || 1);
         return {
             isGuest: false,
             rank: data.rank,
             rating: data.rating,
+            highestRank: highestRank,
             isMaxRank: isMaxRank,
             isPromotionReady: isPromotionReady,
             battles: data.battles || { total: 0, wins: 0, losses: 0, draws: 0 },
@@ -161,7 +196,9 @@ const LevelManager = {
         userRating = 0,
         oppoRank = 1,
         oppoRating = 50,
-        username = ''
+        username = '',
+        selectedBooks = [],
+        meaningMode = 'all'
     } = {}) {
         const u = username || (typeof currentUser !== 'undefined' ? currentUser : '');
 
@@ -277,14 +314,39 @@ const LevelManager = {
         // 双方分差（限制在 [-300, 300] 内，避免段位悬殊时产生极端分值）
         const rawDiff = oppoRating - userRating;
         const ratingDiff = Math.max(-300, Math.min(300, rawDiff));
+        // 剥离段位差后的同段位内细微等级分差，避免与 opponentFactor 重复计算
+        const withinTierDiff = Math.max(-100, Math.min(100, rawDiff - (oppoRank - userRank) * 100));
+
+        // 结合词书综合难度、用户段位、对手/AI段位、对战模式及（人机模式下的）词性释义展示方式计算最终等级分倍率
+        let difficultyInfo = null;
+        let difficultyMultiplier = 1.0;
+        let hasUnifiedMultiplier = false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function' && Array.isArray(selectedBooks) && selectedBooks.length > 0) {
+            const calc = BookManager.calculateRankedRatingMultiplier(selectedBooks, userRank, {
+                oppoRank,
+                isAi,
+                oppoKnown: true,
+                meaningMode: isAi ? (meaningMode || 'all') : 'all'
+            });
+            if (calc && calc.combinedDifficulty !== null) {
+                difficultyInfo = calc;
+                difficultyMultiplier = calc.multiplier;
+                hasUnifiedMultiplier = true;
+            }
+        }
+        const multSuffix = (difficultyInfo && difficultyMultiplier !== 1.0)
+            ? `（综合倍率 ${difficultyMultiplier.toFixed(2)}×：${difficultyInfo.breakdownText}）`
+            : '';
 
         if (playerWin) {
-            // 基础加分：根据双方分差自适应浮动 [12, 36]
-            const baseGain = Math.max(12, Math.min(36, Math.round(20 + ratingDiff * 0.08)));
+            // 基础加分：若已启用综合倍率（已含对手/AI段位差），仅以段内分差微调基础分 [17, 23]；否则回退旧版分差逻辑 [12, 36]
+            const baseGain = hasUnifiedMultiplier
+                ? Math.max(17, Math.min(23, Math.round(20 + withinTierDiff * 0.03)))
+                : Math.max(12, Math.min(36, Math.round(20 + ratingDiff * 0.08)));
             // 随段位提升放慢加分速度 (1段 100% 速度，逐步递减至 9段 40% 速度)
             const rankSlowdownFactor = Math.max(0.40, 1.0 - (userRank - 1) * 0.075);
-            // 最终单局胜场加分严格限制在 [5, 40]
-            let winGain = Math.max(5, Math.min(40, Math.round(baseGain * rankSlowdownFactor)));
+            // 结合最终倍率计算单局胜场加分（限制在 [2, 60]）
+            let winGain = Math.max(2, Math.min(60, Math.round(baseGain * rankSlowdownFactor * difficultyMultiplier)));
 
             // 检查排位翻倍卡：使用后下一次排位赛赢了获取的等级分翻倍
             let usedCard = null;
@@ -316,13 +378,15 @@ const LevelManager = {
                 isDemoted: false,
                 isPromotionMatch: false,
                 usedProtectionCard: usedCard,
+                difficultyInfo: difficultyInfo,
+                difficultyMultiplier: difficultyMultiplier,
                 reason: usedCard === 'rank_double'
                     ? (isPromoted
-                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)`
-                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！`)
+                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
+                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！${multSuffix}`)
                     : (isPromoted
-                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)`
-                        : `排位胜利，获得 +${winGain} 分！`)
+                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
+                        : `排位胜利，获得 +${winGain} 分！${multSuffix}`)
             };
         } else {
             // 战败处理：检查排位保护道具（优先级：排位保护卡 ＞ 段位保护卡）
@@ -342,12 +406,21 @@ const LevelManager = {
                     isDemoted: false,
                     isPromotionMatch: false,
                     usedProtectionCard: 'rank_protect',
+                    difficultyInfo: difficultyInfo,
+                    difficultyMultiplier: difficultyMultiplier,
                     reason: '排位战败，触发【排位保护卡】免除扣分！(-0分)'
                 };
             }
 
-            // 战败扣分：根据双方分差自适应浮动 [6, 26]
-            const baseLoss = Math.max(6, Math.min(26, Math.round(15 - ratingDiff * 0.08)));
+            // 战败扣分：越级挑战（高倍率）适度减免扣分，低难低段（低倍率）适度加重扣分
+            let baseLoss;
+            if (hasUnifiedMultiplier) {
+                const rawBaseLoss = Math.max(12, Math.min(18, Math.round(15 - withinTierDiff * 0.03)));
+                const lossModifier = Math.max(0.75, Math.min(1.35, 1 / Math.sqrt(Math.max(0.35, difficultyMultiplier))));
+                baseLoss = Math.round(rawBaseLoss * lossModifier);
+            } else {
+                baseLoss = Math.max(6, Math.min(26, Math.round(15 - ratingDiff * 0.08)));
+            }
             // 最终单局败场扣分严格限制在 [4, 30]
             const lossDeduct = Math.max(4, Math.min(30, Math.min(userRating, baseLoss)));
 
@@ -381,6 +454,8 @@ const LevelManager = {
                         isDemoted: false,
                         isPromotionMatch: false,
                         usedProtectionCard: 'tier_protect',
+                        difficultyInfo: difficultyInfo,
+                        difficultyMultiplier: difficultyMultiplier,
                         reason: actualDelta === 0
                             ? `排位战败，触发【段位保护卡】不掉段！(当前：${newRank}段 ${newRating}分)`
                             : `排位战败，触发【段位保护卡】不掉段！-${Math.abs(actualDelta)} 分(当前：${newRank}段 ${newRating}分)`
@@ -401,9 +476,11 @@ const LevelManager = {
                 isPromoted: false,
                 isDemoted: isDemoted,
                 isPromotionMatch: false,
+                difficultyInfo: difficultyInfo,
+                difficultyMultiplier: difficultyMultiplier,
                 reason: isDemoted
-                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)`
-                    : `排位战败，扣除 ${actualLoss} 分`
+                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)${multSuffix}`
+                    : `排位战败，扣除 ${actualLoss} 分${multSuffix}`
             };
         }
     },
@@ -440,14 +517,32 @@ const LevelManager = {
             }
         }
 
+        const prevHighestRank = Math.max(
+            parseInt(current.highestRank, 10) || 1,
+            parseInt(current.rank, 10) || 1
+        );
+        const highestRank = Math.max(prevHighestRank, matchResult.newRank || 1);
+        const isFirstTimeReachRank = Boolean(matchResult.isPromoted && matchResult.newRank > prevHighestRank);
+        if (isFirstTimeReachRank) {
+            matchResult.rankUpRewardText = this.getRankUpRewardText(matchResult.newRank);
+        }
+
         const updatedData = {
             rank: matchResult.newRank,
             rating: matchResult.newRating,
+            highestRank: highestRank,
             isPromotionReady: (matchResult.newRank < this.MAX_RANK && matchResult.newRating >= this.MAX_RATING),
             battles: battles
         };
 
         this.saveUserRankData(u, updatedData);
+
+        // 若当前操作的是 B站授权用户且为排位赛，同步最新排位段位总分到官方排行榜
+        if (matchResult && matchResult.isRanked && u === (typeof currentUser !== 'undefined' ? currentUser : u)) {
+            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitRankRating === 'function') {
+                window.OfficialLeaderboardManager.submitRankRating(matchResult.newRating).catch(() => { });
+            }
+        }
 
         if (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.isLoggedIn) {
             currentUserProfile.level = matchResult.newRank;
@@ -455,8 +550,19 @@ const LevelManager = {
             currentUserProfile.user_data.rank_data = updatedData;
         }
 
-        // 同步至 Supabase 云端
-        await this.syncUserLevelCloud(u);
+        // 同步至 Supabase 云端；若发生升段则立即强制同步并触发升段奖励邮件发放与邮箱刷新
+        if (matchResult && matchResult.isPromoted && matchResult.newRank >= 2) {
+            if (typeof syncAllUserDataToCloud === 'function') {
+                await syncAllUserDataToCloud(u, { force: true, silent: true }).catch(() => { });
+            } else {
+                await this.syncUserLevelCloud(u);
+            }
+            if (typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                MailManager.ensureRankUpRewards(u, highestRank, { force: true, showToastOnNew: true }).catch(() => { });
+            }
+        } else {
+            await this.syncUserLevelCloud(u);
+        }
 
         // 刷新 Hub 与 Profile 界面展示
         if (typeof updateHub === 'function') {

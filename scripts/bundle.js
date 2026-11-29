@@ -32,7 +32,6 @@ const loadOrder = [
 
   // 3. Components
   'components/virtual-keyboard.js',
-  'components/folder-tree.js',
   'components/md3-select.js',
   'components/md3-slider.js',
   'components/version-card.js',

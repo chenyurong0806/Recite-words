@@ -13,7 +13,6 @@ let localDuelConfig = {
     mode: 'lead',
     leadThreshold: 6,
     duration: 60,
-    gaugeStyle: 'tug',
     meaningMode: 'all'
 };
 
@@ -119,7 +118,7 @@ function toggleCreateOpponentInput(show) {
     }
 }
 
-function createAndSelectLocalOpponent() {
+async function createAndSelectLocalOpponent() {
     const inp = document.getElementById('input-new-opponent');
     if (!inp) return;
     const name = inp.value.trim();
@@ -130,6 +129,12 @@ function createAndSelectLocalOpponent() {
     if (name === (currentUser || '红方')) {
         showToast('对手账号不能与当前登录玩家重名');
         return;
+    }
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(name, 'local_opponent_name', {
+            rejectedMsg: '对手昵称包含不合规内容，请换一个试试'
+        });
+        if (!safety.ok) return;
     }
     if (allUsersList.includes(name)) {
         showToast(`已有账号 “${name}”，已为您直接选中该对手`);
@@ -150,11 +155,32 @@ function createAndSelectLocalOpponent() {
     showToast(`成功创建并选中对手：“${name}”`);
 }
 
+function isLocalDuelOnlineMode() {
+    return !(typeof isOfflineMode === 'function' && isOfflineMode());
+}
+
+function syncLocalDuelModalModeVisibility() {
+    const isOnline = isLocalDuelOnlineMode();
+    const matchTypeGroup = document.getElementById('group-local-duel-match-type');
+    const opponentGroup = document.getElementById('group-local-duel-opponent');
+    if (matchTypeGroup) {
+        matchTypeGroup.style.display = isOnline ? 'none' : '';
+        matchTypeGroup.hidden = isOnline;
+    }
+    if (opponentGroup) {
+        opponentGroup.style.display = isOnline ? 'none' : '';
+        opponentGroup.hidden = isOnline;
+    }
+}
+
 function openLocalDuelSettings() {
     const modal = document.getElementById('modal-local-duel-settings');
     if (!modal) return;
+    syncLocalDuelModalModeVisibility();
     updateLocalDuelBookSummaryUI();
-    renderLocalDuelOpponents();
+    if (!isLocalDuelOnlineMode()) {
+        renderLocalDuelOpponents();
+    }
     updateLocalDuelSettingsChips();
     modal.classList.add('active');
 }
@@ -165,6 +191,7 @@ function closeLocalDuelSettings() {
 }
 
 function updateLocalDuelBookSummaryUI() {
+    syncLocalDuelModalModeVisibility();
     const titleEl = document.getElementById('local-duel-selected-book-title');
     const summaryEl = document.getElementById('local-duel-books-summary');
     if (!localDuelConfig) return;
@@ -205,6 +232,7 @@ function updateLocalDuelStartButtonState() {
 }
 
 function updateLocalDuelSettingsChips() {
+    syncLocalDuelModalModeVisibility();
     const currentMatchType = localDuelConfig.matchType || 'ranked';
     document.querySelectorAll('#chips-local-duel-match-type .md3-chip').forEach(c => {
         const val = c.getAttribute('data-match-type') || c.getAttribute('data-type');
@@ -223,9 +251,6 @@ function updateLocalDuelSettingsChips() {
     });
     document.querySelectorAll('#chips-local-duel-duration .md3-chip').forEach(c => {
         c.classList.toggle('selected', parseInt(c.getAttribute('data-time')) === localDuelConfig.duration);
-    });
-    document.querySelectorAll('#chips-local-duel-gauge-style .md3-chip').forEach(c => {
-        c.classList.toggle('selected', c.getAttribute('data-gauge') === (localDuelConfig.gaugeStyle || 'tug'));
     });
     document.querySelectorAll('#chips-local-duel-meaning-mode .md3-chip').forEach(c => {
         c.classList.toggle('selected', c.getAttribute('data-meaning-mode') === (localDuelConfig.meaningMode || 'all'));
@@ -264,12 +289,6 @@ function selectLocalDuelDuration(duration) {
     localStorage.setItem('vocab_local_duel_config', JSON.stringify(localDuelConfig));
 }
 
-function selectLocalDuelGaugeStyle(style) {
-    localDuelConfig.gaugeStyle = style;
-    updateLocalDuelSettingsChips();
-    localStorage.setItem('vocab_local_duel_config', JSON.stringify(localDuelConfig));
-}
-
 async function startLocalDuelFromModal() {
     if (!localDuelConfig.selectedBooks || localDuelConfig.selectedBooks.length === 0) {
         showToast('请至少选择一本词书！');
@@ -302,10 +321,12 @@ async function startLocalDuel() {
 
     const matchPool = generateShuffledPoolFromWords(words, 80, localDuelConfig.meaningMode || 'all');
 
-    const p1Name = currentUser || '红方';
-    const p2Name = localDuelConfig.opponentName || '蓝方';
+    const isOnline = isLocalDuelOnlineMode();
+    const p1Name = isOnline ? '红方' : (currentUser || '红方');
+    const p2Name = isOnline ? '蓝方' : (localDuelConfig.opponentName || '蓝方');
     localDuelState = {
         active: true,
+        isOnlineNoSave: isOnline,
         matchPool: matchPool,
         mode: localDuelConfig.mode || 'lead',
         leadThreshold: localDuelConfig.leadThreshold || 6,
@@ -330,16 +351,8 @@ async function startLocalDuel() {
     const info2 = document.getElementById('local-freeze-info-p2');
     if (info2) info2.style.display = 'none';
 
-    const gaugeStyle = localDuelConfig.gaugeStyle || 'tug';
     const tugEl = document.getElementById('local-duel-gauge-tug');
-    const snakeEl = document.getElementById('local-duel-gauge-snake');
-    if (gaugeStyle === 'snake') {
-        if (tugEl) tugEl.style.display = 'none';
-        if (snakeEl) snakeEl.style.display = 'flex';
-    } else {
-        if (tugEl) tugEl.style.display = 'flex';
-        if (snakeEl) snakeEl.style.display = 'none';
-    }
+    if (tugEl) tugEl.style.display = 'flex';
 
     generateLocalDuelQuestion('p1');
     generateLocalDuelQuestion('p2');
@@ -726,7 +739,9 @@ function checkLocalPhraseAnswer(player) {
             if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
         }
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
-        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        if (!localDuelState.isOnlineNoSave) {
+            recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        }
 
         phrState.targetWords.forEach((tw, i) => {
             const slotEl = document.getElementById(`local-slot-${player}-${i}`);
@@ -848,7 +863,9 @@ function handleLocalRevealPhrase(e, player) {
         if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
         if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
     }
-    recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+    if (!localDuelState.isOnlineNoSave) {
+        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+    }
 
     if (pState.freezeTimer) clearTimeout(pState.freezeTimer);
     if (pState.freezeTick) clearInterval(pState.freezeTick);
@@ -988,20 +1005,22 @@ function handleLocalDuelAnswer(player, optIdx) {
         const correctCard = optContainer ? optContainer.querySelector(`[data-idx="${q.correctIdx}"]`) : null;
         if (correctCard) correctCard.classList.add('correct');
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
-        if (q.isShiCi) {
-            const fullMeaning = q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (q.options[q.correctIdx]?.rawMeaning || q.options[q.correctIdx]?.meaning || q.meaning);
-            recordShiCiUserMistake(pName, {
-                word: q.word,
-                meaning: fullMeaning,
-                pinyin: q.pinyin || q.phone || '',
-                sentence: q.sentence || q.example?.sentence || '',
-                highlightedSentence: q.highlightedSentence || '',
-                source: q.source || q.example?.source || '',
-                pos: q.sense?.part_of_speech || q.pos || q.options[q.correctIdx]?.pos || '',
-                isShiCi: true
-            });
-        } else {
-            recordUserMistake(pName, q.word, q.options[q.correctIdx]?.meaning || q.meaning, q.phone);
+        if (!localDuelState.isOnlineNoSave) {
+            if (q.isShiCi) {
+                const fullMeaning = q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (q.options[q.correctIdx]?.rawMeaning || q.options[q.correctIdx]?.meaning || q.meaning);
+                recordShiCiUserMistake(pName, {
+                    word: q.word,
+                    meaning: fullMeaning,
+                    pinyin: q.pinyin || q.phone || '',
+                    sentence: q.sentence || q.example?.sentence || '',
+                    highlightedSentence: q.highlightedSentence || '',
+                    source: q.source || q.example?.source || '',
+                    pos: q.sense?.part_of_speech || q.pos || q.options[q.correctIdx]?.pos || '',
+                    isShiCi: true
+                });
+            } else {
+                recordUserMistake(pName, q.word, q.options[q.correctIdx]?.meaning || q.meaning, q.phone);
+            }
         }
         triggerLocalPenalty(player);
     }
@@ -1122,29 +1141,6 @@ function updateLocalDuelGauge() {
     if (tugP1) tugP1.style.width = `${ratio}%`;
     if (tugP2) tugP2.style.width = `${100 - ratio}%`;
     if (tugPin) tugPin.style.left = `calc(${ratio}% - 3px)`;
-
-    const cvs = document.getElementById('localSnakeCanvas');
-    if (cvs) {
-        let centerText = '';
-        if (localDuelState.mode === 'timed') {
-            let m = Math.floor(localDuelState.timeLeft / 60), s = localDuelState.timeLeft % 60;
-            centerText = `${m}:${s.toString().padStart(2, '0')}`;
-        } else {
-            const diff = p1Score - p2Score;
-            if (diff > 0) centerText = `+${diff}🔴`;
-            else if (diff < 0) centerText = `🔵+${Math.abs(diff)}`;
-            else centerText = `平`;
-        }
-        drawDualEnergyRing(cvs, p1Score, p2Score, localDuelState.leadThreshold || 6, true, centerText);
-    }
-    const snakeRule = document.getElementById('local-snake-rule-summary');
-    if (snakeRule) {
-        if (localDuelState.mode === 'timed') {
-            snakeRule.innerText = `剩余时间: ${localDuelState.timeLeft}s`;
-        } else {
-            snakeRule.innerText = `领先 ${localDuelState.leadThreshold} 题胜出`;
-        }
-    }
 }
 
 function checkLocalDuelWinCondition() {
@@ -1192,7 +1188,8 @@ function endLocalDuel(winner, detailText) {
     const p1Final = localDuelState.p1 ? localDuelState.p1.score : 0;
     const p2Final = localDuelState.p2 ? localDuelState.p2.score : 0;
 
-    const isRanked = (localDuelConfig.matchType === 'ranked');
+    const isOnlineNoSave = Boolean(localDuelState.isOnlineNoSave || isLocalDuelOnlineMode());
+    const isRanked = !isOnlineNoSave && (localDuelConfig.matchType === 'ranked');
     let rankOutcomeP1 = null;
     let rankOutcomeP2 = null;
 
@@ -1203,6 +1200,9 @@ function endLocalDuel(winner, detailText) {
         const p1Win = (winner === 'p1');
         const isDraw = (winner !== 'p1' && winner !== 'p2');
 
+        const localSelectedBooks = (typeof localDuelConfig !== 'undefined' && Array.isArray(localDuelConfig.selectedBooks))
+            ? localDuelConfig.selectedBooks
+            : [];
         if (typeof LevelManager.calculateMatchResult === 'function') {
             rankOutcomeP1 = LevelManager.calculateMatchResult({
                 isRanked: true,
@@ -1213,7 +1213,8 @@ function endLocalDuel(winner, detailText) {
                 userRating: p1Data.rating,
                 oppoRank: p2Data.rank,
                 oppoRating: p2Data.rating,
-                username: p1Name
+                username: p1Name,
+                selectedBooks: localSelectedBooks
             });
             rankOutcomeP2 = LevelManager.calculateMatchResult({
                 isRanked: true,
@@ -1224,7 +1225,8 @@ function endLocalDuel(winner, detailText) {
                 userRating: p2Data.rating,
                 oppoRank: p1Data.rank,
                 oppoRating: p1Data.rating,
-                username: p2Name
+                username: p2Name,
+                selectedBooks: localSelectedBooks
             });
         }
 
@@ -1237,18 +1239,20 @@ function endLocalDuel(winner, detailText) {
     }
 
     let rankDetailsHtml = '';
-    if (isRanked && rankOutcomeP1 && rankOutcomeP2) {
-        const p1Sign = rankOutcomeP1.deltaPoints >= 0 ? '+' : '';
-        const p2Sign = rankOutcomeP2.deltaPoints >= 0 ? '+' : '';
-        rankDetailsHtml = `
-            <div style="font-size:0.88rem; color:var(--md-sys-color-primary); background:var(--md-sys-color-surface-container-low); padding:10px 16px; border-radius:14px; margin:12px auto; max-width:420px; line-height:1.6;">
-                <div>🔴 <strong>${escapeHtml(p1Name)}</strong>：${p1Sign}${rankOutcomeP1.deltaPoints}分 (当前 ${rankOutcomeP1.newRank}段 · ${rankOutcomeP1.newRating}分)</div>
-                <div style="margin-top:4px;">🔵 <strong>${escapeHtml(p2Name)}</strong>：${p2Sign}${rankOutcomeP2.deltaPoints}分 (当前 ${rankOutcomeP2.newRank}段 · ${rankOutcomeP2.newRating}分)</div>
-            </div>
-        `;
-    } else if (!isRanked) {
-        rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 友谊赛模式 · 不计排位段位积分 ]</div>`;
-    }
+    // if (isRanked && rankOutcomeP1 && rankOutcomeP2) {
+    //     const p1Sign = rankOutcomeP1.deltaPoints >= 0 ? '+' : '';
+    //     const p2Sign = rankOutcomeP2.deltaPoints >= 0 ? '+' : '';
+    //     rankDetailsHtml = `
+    //         <div style="font-size:0.88rem; color:var(--md-sys-color-primary); background:var(--md-sys-color-surface-container-low); padding:10px 16px; border-radius:14px; margin:12px auto; max-width:420px; line-height:1.6;">
+    //             <div>🔴 <strong>${escapeHtml(p1Name)}</strong>：${p1Sign}${rankOutcomeP1.deltaPoints}分 (当前 ${rankOutcomeP1.newRank}段 · ${rankOutcomeP1.newRating}分)</div>
+    //             <div style="margin-top:4px;">🔵 <strong>${escapeHtml(p2Name)}</strong>：${p2Sign}${rankOutcomeP2.deltaPoints}分 (当前 ${rankOutcomeP2.newRank}段 · ${rankOutcomeP2.newRating}分)</div>
+    //         </div>
+    //     `;
+    // } else if (isOnlineNoSave) {
+    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 在线模式 · 不保存游玩数据，不计入错题 ]</div>`;
+    // } else if (!isRanked) {
+    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 友谊赛模式 · 不计排位段位积分 ]</div>`;
+    // }
 
     const pool = (localDuelState.p1 && Array.isArray(localDuelState.p1.pool))
         ? localDuelState.p1.pool.filter(q => q && q.answered)

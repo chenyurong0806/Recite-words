@@ -25,6 +25,148 @@ function safeJsonParse(str) {
     }
 }
 
+/* ==========================================================================
+   Toy 云存储合批防抖队列（遵守 SDK 频率限制与 307044 指数退避最佳实践）
+   - 合并短时间内多次 key 写入为单次批量 setCloudStorage
+   - 对未变化的 key 自动去重，零冗余请求
+   - 严格按 UTF-8 字节校验 key(≤128B, 非 __ 开头) 与 value(≤1024B)
+   - 命中 307044 限流时自动指数退避重试，避免放大限流
+   ========================================================================== */
+const ToyCloudStorageQueue = {
+    _pending: {},
+    _lastWritten: {},
+    _timer: null,
+    _flushing: false,
+    _retryCount: 0,
+    _maxRetries: 4,
+    _debounceMs: 650,
+    _baseBackoffMs: 2000,
+    _rateLimitToastAt: 0,
+
+    utf8ByteLength(str) {
+        const s = String(str === undefined || str === null ? '' : str);
+        try {
+            if (typeof TextEncoder !== 'undefined') {
+                return new TextEncoder().encode(s).length;
+            }
+        } catch (e) { }
+        return unescape(encodeURIComponent(s)).length;
+    },
+
+    isValidKey(key) {
+        if (!key || typeof key !== 'string') return false;
+        if (key.startsWith('__')) return false;
+        if (!/^[A-Za-z0-9_-]+$/.test(key)) return false;
+        return this.utf8ByteLength(key) <= 128;
+    },
+
+    enqueue(items) {
+        if (!items || typeof items !== 'object') return;
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setCloudStorage !== 'function') return;
+
+        let changed = false;
+        Object.keys(items).forEach((k) => {
+            if (!this.isValidKey(k)) return;
+            const v = String(items[k] === undefined || items[k] === null ? '' : items[k]);
+            if (this.utf8ByteLength(v) > 1024) return;
+            // 若和已成功写入或待写入的值完全一致，直接跳过
+            if (Object.prototype.hasOwnProperty.call(this._pending, k)) {
+                if (this._pending[k] === v) return;
+            } else if (Object.prototype.hasOwnProperty.call(this._lastWritten, k) && this._lastWritten[k] === v) {
+                return;
+            }
+            this._pending[k] = v;
+            changed = true;
+        });
+
+        if (changed) {
+            this._scheduleFlush(this._debounceMs);
+        }
+    },
+
+    _scheduleFlush(delayMs) {
+        if (this._timer) {
+            clearTimeout(this._timer);
+            this._timer = null;
+        }
+        this._timer = setTimeout(() => {
+            this._timer = null;
+            this.flush();
+        }, Math.max(0, Number(delayMs) || 0));
+    },
+
+    async flush() {
+        if (this._flushing) return;
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setCloudStorage !== 'function') return;
+        const keys = Object.keys(this._pending);
+        if (keys.length === 0) return;
+
+        if (this._timer) {
+            clearTimeout(this._timer);
+            this._timer = null;
+        }
+
+        const batch = {};
+        keys.forEach((k) => {
+            batch[k] = this._pending[k];
+            delete this._pending[k];
+        });
+
+        this._flushing = true;
+        try {
+            await window.toy.setCloudStorage(batch);
+            Object.keys(batch).forEach((k) => {
+                this._lastWritten[k] = batch[k];
+            });
+            this._retryCount = 0;
+        } catch (err) {
+            const isRateLimited = Boolean(err && err.type === 'http_error' && Number(err.code) === 307044);
+            if (isRateLimited && this._retryCount < this._maxRetries) {
+                // 把本次未落盘的数据回合并（保留后续新写入的较新值）
+                Object.keys(batch).forEach((k) => {
+                    if (!Object.prototype.hasOwnProperty.call(this._pending, k)) {
+                        this._pending[k] = batch[k];
+                    }
+                });
+                const delay = this._baseBackoffMs * Math.pow(2, this._retryCount);
+                this._retryCount += 1;
+                const now = Date.now();
+                if (now - this._rateLimitToastAt > 15000 && typeof showToast === 'function') {
+                    this._rateLimitToastAt = now;
+                    showToast('云端存档请求较频繁，将在稍后自动重试');
+                }
+                this._scheduleFlush(delay);
+            } else {
+                // 其他错误（未登录 / 参数错误 / 重试耗尽）静默记录，不立即原样重试放大限流
+                this._retryCount = 0;
+                console.warn('[ToyCloudStorageQueue] setCloudStorage failed:', err);
+            }
+        } finally {
+            this._flushing = false;
+            if (Object.keys(this._pending).length > 0 && !this._timer) {
+                this._scheduleFlush(this._debounceMs);
+            }
+        }
+    }
+};
+
+if (typeof window !== 'undefined') {
+    window.ToyCloudStorageQueue = ToyCloudStorageQueue;
+    window.flushToyCloudStorage = () => {
+        try { ToyCloudStorageQueue.flush(); } catch (e) { }
+    };
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                ToyCloudStorageQueue.flush();
+            }
+        });
+    }
+    window.addEventListener('pagehide', () => {
+        ToyCloudStorageQueue.flush();
+    });
+}
+
 function getCookie(name) {
     try {
         if (typeof document === 'undefined' || !document.cookie) return null;
@@ -116,48 +258,52 @@ const SafeStorage = {
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.saveKV === 'function') {
             VocabOfflineDB.saveKV(key, strVal).catch(() => {});
         }
-        // 如果运行在 Toy 平台环境，实时同步关键账号与登录凭证（严格遵守 Toy value ≤ 1024 字节规范）
-        if (typeof window !== 'undefined' && window.toy && typeof window.toy.setCloudStorage === 'function') {
-            if (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name') {
-                try {
-                    const toyPayload = {};
-                    if (key === 'vocab_auth_session') {
-                        try {
-                            const p = JSON.parse(strVal);
-                            const compact = JSON.stringify({
-                                isLoggedIn: Boolean(p.isLoggedIn),
-                                type: p.type || 'cloud',
-                                username: p.username || '',
-                                openId: p.openId || ''
-                            });
-                            if (compact.length <= 1024) toyPayload['auth_session'] = compact;
-                        } catch (e) {
-                            if (strVal.length <= 1024) toyPayload['auth_session'] = strVal;
-                        }
-                    } else if (key === 'vocab_device_accounts') {
-                        try {
-                            const arr = JSON.parse(strVal);
-                            if (Array.isArray(arr)) {
-                                const compactArr = arr.slice(0, 5).map(a => ({
+        // 如果运行在 Toy 平台环境，将关键账号与登录凭证合批防抖写入云存储（遵守 value ≤ 1024 UTF-8 字节与防 307044 限流最佳实践）
+        if (typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
+            try {
+                const toyPayload = {};
+                if (key === 'vocab_auth_session') {
+                    try {
+                        const p = JSON.parse(strVal);
+                        const compact = JSON.stringify({
+                            isLoggedIn: Boolean(p.isLoggedIn),
+                            type: p.type || 'cloud',
+                            username: p.username || '',
+                            openId: p.openId || ''
+                        });
+                        toyPayload['auth_session'] = compact;
+                    } catch (e) {
+                        toyPayload['auth_session'] = strVal;
+                    }
+                } else if (key === 'vocab_device_accounts') {
+                    try {
+                        const arr = JSON.parse(strVal);
+                        if (Array.isArray(arr)) {
+                            // 逐步缩减条数直至满足 ≤ 1024 UTF-8 字节约束
+                            for (let take = Math.min(5, arr.length); take >= 1; take--) {
+                                const compactArr = arr.slice(0, take).map(a => ({
                                     username: a.username,
                                     type: a.type || 'cloud',
                                     hashedPassword: a.hashedPassword || '',
                                     lastLoginTime: a.lastLoginTime || Date.now()
                                 }));
                                 const compactStr = JSON.stringify(compactArr);
-                                if (compactStr.length <= 1024) toyPayload['device_accounts'] = compactStr;
+                                if (ToyCloudStorageQueue.utf8ByteLength(compactStr) <= 1024) {
+                                    toyPayload['device_accounts'] = compactStr;
+                                    break;
+                                }
                             }
-                        } catch (e) { }
-                    } else if (key === 'vocab_pk_user') {
-                        if (strVal.length <= 1024) toyPayload['current_user'] = strVal;
-                    } else if (key === 'vocab_guest_name') {
-                        if (strVal.length <= 1024) toyPayload['guest_id'] = strVal;
-                    }
-                    if (Object.keys(toyPayload).length > 0) {
-                        window.toy.setCloudStorage(toyPayload).catch(() => {});
-                    }
-                } catch (e) { }
-            }
+                        }
+                    } catch (e) { }
+                } else if (key === 'vocab_pk_user') {
+                    toyPayload['current_user'] = strVal;
+                } else if (key === 'vocab_guest_name') {
+                    toyPayload['guest_id'] = strVal;
+                }
+                if (Object.keys(toyPayload).length > 0) {
+                    ToyCloudStorageQueue.enqueue(toyPayload);
+                }
+            } catch (e) { }
         }
     },
 
@@ -189,7 +335,6 @@ const SafeStorage = {
 window.SafeStorage = SafeStorage;
 
 let localFolders = [];
-let folderTreeCollapseMap = {};
 
 const VocabOfflineDB = {
     dbName: 'VocabLocalBooksDB',

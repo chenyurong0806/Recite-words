@@ -957,7 +957,8 @@ async function promptCreateFolder() {
     localFolders.push(newFolder);
     await VocabOfflineDB.saveFolder(newFolder);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast(`已创建文件夹【${cleanName}】`);
 }
 
@@ -974,7 +975,8 @@ async function promptRenameFolder(folderId, oldName) {
         folder.name = name.trim();
         await VocabOfflineDB.saveFolder(folder);
         renderManageLocalBooksInSettings();
-        renderSingleBookList();
+        if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+        if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
         showToast('文件夹名称已更新');
     }
 }
@@ -1000,7 +1002,8 @@ async function confirmDeleteFolder(folderId) {
     localFolders = localFolders.filter(f => f.id !== folderId);
     await VocabOfflineDB.deleteFolder(folderId);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast('文件夹已删除');
 }
 
@@ -1010,7 +1013,8 @@ async function changeBookFolder(bookId, targetFolderId) {
     book.folderId = targetFolderId || null;
     await VocabOfflineDB.saveBook(book);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast('更改成功');
 }
 
@@ -1025,7 +1029,9 @@ async function confirmDeleteCustomBook(bookId, bookName) {
     localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
     await VocabOfflineDB.deleteBook(bookId);
     renderManageLocalBooksInSettings();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
+    if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
     if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (typeof renderLocalDuelBookChips === 'function') {
         renderLocalDuelBookChips();
@@ -2003,15 +2009,23 @@ var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window
 const APP_CHANGELOG = [
     {
         version: 'v2.15.0',
-        date: '2026-11-28',
+        date: '2026-11-29',
         badge: '当前版本',
         items: [
             '优化首次打开速度，加快图标渲染。',
             '优化页面返回与 iOS 左滑返回手势动画。',
             '优化晒成绩海报与学习时长显示。',
             '适配 iOS PWA 与 B站 App 安全区。',
-            '优化手机端发音与切页体验，不再打断后台音乐。',
-            '背单词与背实词设置改为点击保存后统一生效。',
+            '添加手机端发音混音引擎。',
+            '为词书建立科学难度星级与难度系数分级。',
+            '新增升段奖励系统。',
+            '更新活动。',
+            '海报新增「分享」功能。',
+            '优化手机端横屏体验。',
+            '接入全站用户文本安全合规检测。',
+            '添加官方排行榜，仅限B站授权用户。',
+            '更改排位人机对战规则。',
+            '移除盘龙仪表盘样式。',
             '修复若干bug。'
         ]
     },

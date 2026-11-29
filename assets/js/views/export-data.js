@@ -2250,11 +2250,19 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
             return;
         }
         try {
-            if (typeof showToast === 'function') showToast('正在保存报告至系统相册...');
+            if (typeof showToast === 'function') showToast('正在校验体积并保存报告至系统相册...');
             const toSave = pageImages.slice(0, 5); // 最多连续保存前5页，防止连续唤起相册授权引起卡顿
             for (let i = 0; i < toSave.length; i++) {
+                let finalBase64 = toSave[i];
+                if (typeof window.prepareToyImageBase64 === 'function') {
+                    const prepared = await window.prepareToyImageBase64(toSave[i], {
+                        targetBytes: 1.9 * 1024 * 1024,
+                        hardLimitBytes: 5 * 1024 * 1024
+                    });
+                    finalBase64 = prepared.base64Data;
+                }
                 await window.toy.saveImageToAlbum({
-                    base64Data: toSave[i],
+                    base64Data: finalBase64,
                     hintMsg: `保存第 ${i + 1}/${toSave.length} 页学习报告`
                 });
             }
@@ -2264,7 +2272,10 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
             closeModal();
         } catch (albumErr) {
             console.error('[Toy saveImageToAlbum error]', albumErr);
-            const msg = albumErr && albumErr.message ? albumErr.message : '请检查相册写入权限';
+            const isOverLimit = albumErr && (albumErr.type === 'invalid_param' || albumErr.type === 'image_too_large');
+            const msg = isOverLimit
+                ? '单页报告图片体积超出相册保存限制，请减少导出页数或重试'
+                : (albumErr && albumErr.message ? albumErr.message : '请检查相册写入权限');
             if (typeof showToast === 'function') showToast(`保存相册失败: ${msg}`, 3500);
         }
     });

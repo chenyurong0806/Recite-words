@@ -396,6 +396,22 @@ if (typeof window !== 'undefined') {
     let _toyOffPageClose = null;
     let _toyResizeDebounceTimer = null;
     let _toyResizeListener = null;
+    let _toyPendingContainerMode = null;
+    let _toyPendingContainerModeResolvers = [];
+
+    function _checkPendingContainerModeMatch(state) {
+        if (!_toyPendingContainerMode || !state) return;
+        const target = _toyPendingContainerMode;
+        const oriOk = (target.orientation === undefined || target.orientation === 'auto' || state.orientation === target.orientation);
+        const immOk = (target.immersive === undefined || Boolean(state.immersive) === Boolean(target.immersive));
+        if (oriOk && immOk) {
+            _toyPendingContainerMode = null;
+            const resolvers = _toyPendingContainerModeResolvers.splice(0);
+            resolvers.forEach(fn => {
+                try { fn({ applied: true, state }); } catch (e) { }
+            });
+        }
+    }
 
     function applyToyContainerSafeArea(state) {
         if (!state || typeof state !== 'object' || typeof document === 'undefined') return;
@@ -439,6 +455,8 @@ if (typeof window !== 'undefined') {
             viewport: vp ? { width: Number(vp.width) || 0, height: Number(vp.height) || 0 } : null,
             safeArea: { top, right, bottom, left }
         };
+
+        _checkPendingContainerModeMatch(window.__toyContainerState);
 
         if (typeof window.syncHubAppBarCompactState === 'function') {
             requestAnimationFrame(() => {
@@ -537,12 +555,17 @@ if (typeof window !== 'undefined') {
                 window.addEventListener('orientationchange', _toyResizeListener, { passive: true });
             }
 
-            // 4. 页面卸载 / 关闭时调用 off() 取消监听
+            // 4. 页面卸载 / 关闭时尽力落盘云存储并取消监听
             if (typeof window.toy.onPageClose === 'function' && typeof window.toy.isSupport === 'function') {
                 const supClose = await window.toy.isSupport('onPageClose').catch(() => false);
                 if (supClose) {
                     try {
                         const offClose = window.toy.onPageClose(() => {
+                            try {
+                                if (typeof window.flushToyCloudStorage === 'function') {
+                                    window.flushToyCloudStorage();
+                                }
+                            } catch (e) { }
                             cleanupToySafeAreaAdapter();
                         });
                         if (typeof offClose === 'function') {
@@ -560,11 +583,266 @@ if (typeof window !== 'undefined') {
         }
     }
 
+    /* ==========================================================================
+       Toy 容器方向与沉浸态控制（setContainerMode）
+       - 严格遵循 SDK 规范：先确保 onContainerChange 已监听，再调用 setContainerMode
+       - 手机端横屏必须同时开启沉浸态（orientation: 'landscape', immersive: true）
+       ========================================================================== */
+    let _toyLocalDuelLandscapeActive = false;
+
+    async function requestToyContainerMode(mode, timeoutMs = 1800) {
+        if (!mode || typeof mode !== 'object') return { applied: false, unsupported: true };
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setContainerMode !== 'function') {
+            return { applied: false, unsupported: true };
+        }
+        try {
+            if (typeof window.toy.isSupport === 'function') {
+                const sup = await window.toy.isSupport('setContainerMode').catch(() => false);
+                if (!sup) return { applied: false, unsupported: true };
+            }
+            // 确保先注册 onContainerChange 监听，避免漏掉状态变更事件
+            await initToySafeAreaAdapter();
+
+            // 如果当前容器已经处于目标状态，直接视为已生效
+            const cur = window.__toyContainerState;
+            if (cur) {
+                const oriOk = (mode.orientation === undefined || mode.orientation === 'auto' || cur.orientation === mode.orientation);
+                const immOk = (mode.immersive === undefined || Boolean(cur.immersive) === Boolean(mode.immersive));
+                if (oriOk && immOk) {
+                    return { applied: true, state: cur };
+                }
+            }
+
+            const payload = {};
+            if (mode.orientation !== undefined) payload.orientation = mode.orientation;
+            if (mode.immersive !== undefined) payload.immersive = Boolean(mode.immersive);
+            if (Object.keys(payload).length === 0) return { applied: false, invalid: true };
+
+            _toyPendingContainerMode = payload;
+            const waitPromise = new Promise((resolve) => {
+                const timer = setTimeout(() => {
+                    const idx = _toyPendingContainerModeResolvers.indexOf(onMatch);
+                    if (idx >= 0) _toyPendingContainerModeResolvers.splice(idx, 1);
+                    if (_toyPendingContainerMode === payload) _toyPendingContainerMode = null;
+                    resolve({ applied: false, timeout: true });
+                }, timeoutMs);
+                const onMatch = (res) => {
+                    clearTimeout(timer);
+                    resolve(res);
+                };
+                _toyPendingContainerModeResolvers.push(onMatch);
+            });
+
+            await window.toy.setContainerMode(payload);
+            const result = await waitPromise;
+            return result;
+        } catch (e) {
+            _toyPendingContainerMode = null;
+            return { applied: false, error: e };
+        }
+    }
+
+    async function setLocalDuelLandscapeMode(enable) {
+        const shouldEnable = Boolean(enable);
+        if (shouldEnable === _toyLocalDuelLandscapeActive) return;
+        _toyLocalDuelLandscapeActive = shouldEnable;
+
+        if (typeof document !== 'undefined') {
+            document.documentElement.classList.toggle('local-duel-landscape-active', shouldEnable);
+        }
+
+        // 仅在 B站 App 支持 setContainerMode 时切换容器方向（Web 端或不支持时静默降级，不抛错）
+        if (typeof window !== 'undefined' && window.toy && typeof window.toy.setContainerMode === 'function') {
+            const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
+            if (devType === 'desktop') return;
+            if (shouldEnable) {
+                // 手机横屏必须同时开启沉浸态
+                await requestToyContainerMode({ orientation: 'landscape', immersive: true });
+            } else {
+                // 退出同屏对决恢复竖屏非沉浸态
+                await requestToyContainerMode({ orientation: 'portrait', immersive: false });
+            }
+            return;
+        }
+
+        // 非 B站 App 移动浏览器兜底：若支持 Screen Orientation API，尝试在全屏/可用时提示或恢复
+        try {
+            if (typeof screen !== 'undefined' && screen.orientation) {
+                if (shouldEnable && typeof screen.orientation.lock === 'function') {
+                    await screen.orientation.lock('landscape').catch(() => { });
+                } else if (!shouldEnable && typeof screen.orientation.unlock === 'function') {
+                    screen.orientation.unlock();
+                }
+            }
+        } catch (e) { }
+    }
+
+    /* ==========================================================================
+       Toy 图片 Base64 体积校验与自动压缩（适配 saveImageToAlbum / sharePicture）
+       - 文档口径：体积按 base64 字符串本身长度计算（含前缀与空白）
+       - saveImageToAlbum 上限 5MB（建议 <= 2MB）；sharePicture 上限 2MB
+       ========================================================================== */
+    async function prepareToyImageBase64(base64Data, options = {}) {
+        if (!base64Data || typeof base64Data !== 'string') {
+            throw new Error('图片数据无效');
+        }
+        const cleaned = base64Data.replace(/[\r\n\s]+/g, '');
+        const hardLimitBytes = Number(options.hardLimitBytes) || (5 * 1024 * 1024);
+        const targetBytes = Math.min(hardLimitBytes, Number(options.targetBytes) || (1.9 * 1024 * 1024));
+
+        if (cleaned.length <= targetBytes) {
+            return { base64Data: cleaned, compressed: false, byteLength: cleaned.length };
+        }
+
+        const dataUrl = cleaned.startsWith('data:') ? cleaned : ('data:image/png;base64,' + cleaned);
+        const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error('图片解码失败，无法压缩'));
+            image.src = dataUrl;
+        });
+
+        let curW = Math.max(1, img.naturalWidth || img.width || 1080);
+        let curH = Math.max(1, img.naturalHeight || img.height || 1920);
+        const qualities = [0.9, 0.82, 0.74, 0.64, 0.54];
+        let bestCandidate = cleaned;
+
+        for (let scalePass = 0; scalePass < 5; scalePass++) {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(curW));
+            canvas.height = Math.max(1, Math.round(curH));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) break;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            for (let q = 0; q < qualities.length; q++) {
+                const candidate = canvas.toDataURL('image/jpeg', qualities[q]);
+                if (candidate.length < bestCandidate.length) {
+                    bestCandidate = candidate;
+                }
+                if (candidate.length <= targetBytes) {
+                    return { base64Data: candidate, compressed: true, byteLength: candidate.length };
+                }
+            }
+
+            curW *= 0.82;
+            curH *= 0.82;
+        }
+
+        if (bestCandidate.length <= hardLimitBytes) {
+            return { base64Data: bestCandidate, compressed: true, byteLength: bestCandidate.length };
+        }
+        const err = new Error('图片体积过大，超出平台限制');
+        err.type = 'image_too_large';
+        throw err;
+    }
+
+    /* ==========================================================================
+       全站 UGC 文本安全合规检测（toy.checkInputSafety）
+       - 无需额外权限点，所有 Toy 直接可用
+       - 严格遵循三态语义：ok(passed=true) 放行；rejected 拦截；unavailable 严禁当作通过
+       - 非 Toy 环境或离线模式自动跳过，不阻塞本地/Web 正常使用
+       ========================================================================== */
+    let _toyCheckSafetySupportCached = null;
+
+    function _utf8ByteLength(str) {
+        try {
+            if (typeof TextEncoder !== 'undefined') {
+                return new TextEncoder().encode(str).length;
+            }
+        } catch (e) { }
+        return unescape(encodeURIComponent(str)).length;
+    }
+
+    async function checkTextSafetyWithToy(text, scene = 'general', options = {}) {
+        const raw = (text === null || text === undefined) ? '' : String(text);
+        const trimmed = raw.trim();
+        if (!trimmed) {
+            return { ok: true, skipped: true };
+        }
+
+        const byteLen = _utf8ByteLength(trimmed);
+        if (byteLen > 16384) {
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.tooLongMsg || '输入内容过长，请精简后再试');
+            }
+            return { ok: false, status: 'invalid_param' };
+        }
+
+        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+            return { ok: true, skipped: true };
+        }
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.checkInputSafety !== 'function') {
+            return { ok: true, skipped: true };
+        }
+
+        try {
+            if (_toyCheckSafetySupportCached === null && typeof window.toy.isSupport === 'function') {
+                _toyCheckSafetySupportCached = Boolean(await window.toy.isSupport('checkInputSafety').catch(() => false));
+            }
+            if (_toyCheckSafetySupportCached === false) {
+                return { ok: true, skipped: true };
+            }
+
+            // scene 仅允许 [A-Za-z0-9_.:-] 且 <= 64 字节
+            const safeScene = String(scene || 'general').replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64) || 'general';
+            const res = await window.toy.checkInputSafety({
+                text: trimmed,
+                scene: safeScene
+            });
+
+            if (res && res.passed === true && res.status === 'ok') {
+                return { ok: true, status: 'ok' };
+            }
+            if (res && res.status === 'rejected') {
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast(options.rejectedMsg || '输入内容包含不合规词汇，请修改后再试');
+                }
+                return { ok: false, status: 'rejected' };
+            }
+            // status === 'unavailable' 或未知状态：严禁当作通过
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
+            }
+            return { ok: false, status: (res && res.status) || 'unavailable' };
+        } catch (err) {
+            const errType = err && err.type ? String(err.type) : '';
+            const errCode = err && err.code !== undefined ? Number(err.code) : 0;
+            if (errType === 'unsupported') {
+                return { ok: true, skipped: true };
+            }
+            if (errType === 'http_error' && errCode === 307044) {
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast('内容检测请求过于频繁，请稍后再试');
+                }
+                return { ok: false, status: 'rate_limited' };
+            }
+            if (errType === 'not_logged_in' || errType === 'unauthorized') {
+                // 未登录 B站账号时无法调用安全检测：若在公共提交场景下提示登录
+                if (!options.silent && typeof showToast === 'function') {
+                    showToast(options.loginRequiredMsg || '请先登录 B站账号以完成内容安全校验');
+                }
+                return { ok: false, status: 'not_logged_in' };
+            }
+            if (!options.silent && typeof showToast === 'function') {
+                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
+            }
+            return { ok: false, status: 'unavailable' };
+        }
+    }
+
     window.initToySafeAreaAdapter = initToySafeAreaAdapter;
     window.refreshToySafeArea = refreshToySafeArea;
     window.cleanupToySafeAreaAdapter = cleanupToySafeAreaAdapter;
+    window.requestToyContainerMode = requestToyContainerMode;
+    window.setLocalDuelLandscapeMode = setLocalDuelLandscapeMode;
+    window.prepareToyImageBase64 = prepareToyImageBase64;
+    window.checkTextSafetyWithToy = checkTextSafetyWithToy;
 
     window.addEventListener('toy-sdk-ready', () => {
+        _toyCheckSafetySupportCached = null;
         initToySafeAreaAdapter();
     });
     window.addEventListener('DOMContentLoaded', () => {
@@ -1704,9 +1982,10 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         rank_data: rankData ? {
             rank: rankData.rank,
             rating: rankData.rating,
+            highestRank: Math.max(rankData.rank || 1, parseInt(rankData.highestRank, 10) || 1),
             isPromotionReady: rankData.isPromotionReady,
             battles: rankData.battles
-        } : { rank: 1, rating: 0, isPromotionReady: false, battles: {} },
+        } : { rank: 1, rating: 0, highestRank: 1, isPromotionReady: false, battles: {} },
         account_type: isBiliAccount ? 'bilibili' : 'cloud',
         isBili: isBiliAccount,
         ebbinghaus: ebbinghaus || {},
@@ -2069,7 +2348,15 @@ function restoreUserDataFromCloud(user, options = {}) {
         try {
             const localRank = safeParseJsonStorage(`vocab_rank_data_${u}`, null);
             const mergedRank = mergeRankObjects(localRank, ud.rank_data);
+            mergedRank.highestRank = Math.max(
+                parseInt(mergedRank.rank, 10) || 1,
+                parseInt(localRank && localRank.highestRank, 10) || 1,
+                parseInt(ud.rank_data && ud.rank_data.highestRank, 10) || 1
+            );
             safeWriteJsonStorage(`vocab_rank_data_${u}`, mergedRank);
+            if (mergedRank.highestRank >= 2 && typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                MailManager.ensureRankUpRewards(u, mergedRank.highestRank).catch(() => { });
+            }
         } catch (e) { }
     } else if (ud.level || user.level) {
         try {
@@ -2080,9 +2367,13 @@ function restoreUserDataFromCloud(user, options = {}) {
                 safeWriteJsonStorage(`vocab_rank_data_${u}`, {
                     rank: r,
                     rating: s,
+                    highestRank: r,
                     isPromotionReady: (r < 9 && s >= 100),
                     battles: { total: 0, wins: 0, losses: 0, draws: 0 }
                 });
+                if (r >= 2 && typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                    MailManager.ensureRankUpRewards(u, r).catch(() => { });
+                }
             }
         } catch (e) { }
     }
@@ -2536,6 +2827,148 @@ function safeJsonParse(str) {
     }
 }
 
+/* ==========================================================================
+   Toy 云存储合批防抖队列（遵守 SDK 频率限制与 307044 指数退避最佳实践）
+   - 合并短时间内多次 key 写入为单次批量 setCloudStorage
+   - 对未变化的 key 自动去重，零冗余请求
+   - 严格按 UTF-8 字节校验 key(≤128B, 非 __ 开头) 与 value(≤1024B)
+   - 命中 307044 限流时自动指数退避重试，避免放大限流
+   ========================================================================== */
+const ToyCloudStorageQueue = {
+    _pending: {},
+    _lastWritten: {},
+    _timer: null,
+    _flushing: false,
+    _retryCount: 0,
+    _maxRetries: 4,
+    _debounceMs: 650,
+    _baseBackoffMs: 2000,
+    _rateLimitToastAt: 0,
+
+    utf8ByteLength(str) {
+        const s = String(str === undefined || str === null ? '' : str);
+        try {
+            if (typeof TextEncoder !== 'undefined') {
+                return new TextEncoder().encode(s).length;
+            }
+        } catch (e) { }
+        return unescape(encodeURIComponent(s)).length;
+    },
+
+    isValidKey(key) {
+        if (!key || typeof key !== 'string') return false;
+        if (key.startsWith('__')) return false;
+        if (!/^[A-Za-z0-9_-]+$/.test(key)) return false;
+        return this.utf8ByteLength(key) <= 128;
+    },
+
+    enqueue(items) {
+        if (!items || typeof items !== 'object') return;
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setCloudStorage !== 'function') return;
+
+        let changed = false;
+        Object.keys(items).forEach((k) => {
+            if (!this.isValidKey(k)) return;
+            const v = String(items[k] === undefined || items[k] === null ? '' : items[k]);
+            if (this.utf8ByteLength(v) > 1024) return;
+            // 若和已成功写入或待写入的值完全一致，直接跳过
+            if (Object.prototype.hasOwnProperty.call(this._pending, k)) {
+                if (this._pending[k] === v) return;
+            } else if (Object.prototype.hasOwnProperty.call(this._lastWritten, k) && this._lastWritten[k] === v) {
+                return;
+            }
+            this._pending[k] = v;
+            changed = true;
+        });
+
+        if (changed) {
+            this._scheduleFlush(this._debounceMs);
+        }
+    },
+
+    _scheduleFlush(delayMs) {
+        if (this._timer) {
+            clearTimeout(this._timer);
+            this._timer = null;
+        }
+        this._timer = setTimeout(() => {
+            this._timer = null;
+            this.flush();
+        }, Math.max(0, Number(delayMs) || 0));
+    },
+
+    async flush() {
+        if (this._flushing) return;
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.setCloudStorage !== 'function') return;
+        const keys = Object.keys(this._pending);
+        if (keys.length === 0) return;
+
+        if (this._timer) {
+            clearTimeout(this._timer);
+            this._timer = null;
+        }
+
+        const batch = {};
+        keys.forEach((k) => {
+            batch[k] = this._pending[k];
+            delete this._pending[k];
+        });
+
+        this._flushing = true;
+        try {
+            await window.toy.setCloudStorage(batch);
+            Object.keys(batch).forEach((k) => {
+                this._lastWritten[k] = batch[k];
+            });
+            this._retryCount = 0;
+        } catch (err) {
+            const isRateLimited = Boolean(err && err.type === 'http_error' && Number(err.code) === 307044);
+            if (isRateLimited && this._retryCount < this._maxRetries) {
+                // 把本次未落盘的数据回合并（保留后续新写入的较新值）
+                Object.keys(batch).forEach((k) => {
+                    if (!Object.prototype.hasOwnProperty.call(this._pending, k)) {
+                        this._pending[k] = batch[k];
+                    }
+                });
+                const delay = this._baseBackoffMs * Math.pow(2, this._retryCount);
+                this._retryCount += 1;
+                const now = Date.now();
+                if (now - this._rateLimitToastAt > 15000 && typeof showToast === 'function') {
+                    this._rateLimitToastAt = now;
+                    showToast('云端存档请求较频繁，将在稍后自动重试');
+                }
+                this._scheduleFlush(delay);
+            } else {
+                // 其他错误（未登录 / 参数错误 / 重试耗尽）静默记录，不立即原样重试放大限流
+                this._retryCount = 0;
+                console.warn('[ToyCloudStorageQueue] setCloudStorage failed:', err);
+            }
+        } finally {
+            this._flushing = false;
+            if (Object.keys(this._pending).length > 0 && !this._timer) {
+                this._scheduleFlush(this._debounceMs);
+            }
+        }
+    }
+};
+
+if (typeof window !== 'undefined') {
+    window.ToyCloudStorageQueue = ToyCloudStorageQueue;
+    window.flushToyCloudStorage = () => {
+        try { ToyCloudStorageQueue.flush(); } catch (e) { }
+    };
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                ToyCloudStorageQueue.flush();
+            }
+        });
+    }
+    window.addEventListener('pagehide', () => {
+        ToyCloudStorageQueue.flush();
+    });
+}
+
 function getCookie(name) {
     try {
         if (typeof document === 'undefined' || !document.cookie) return null;
@@ -2627,48 +3060,52 @@ const SafeStorage = {
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.saveKV === 'function') {
             VocabOfflineDB.saveKV(key, strVal).catch(() => {});
         }
-        // 如果运行在 Toy 平台环境，实时同步关键账号与登录凭证（严格遵守 Toy value ≤ 1024 字节规范）
-        if (typeof window !== 'undefined' && window.toy && typeof window.toy.setCloudStorage === 'function') {
-            if (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name') {
-                try {
-                    const toyPayload = {};
-                    if (key === 'vocab_auth_session') {
-                        try {
-                            const p = JSON.parse(strVal);
-                            const compact = JSON.stringify({
-                                isLoggedIn: Boolean(p.isLoggedIn),
-                                type: p.type || 'cloud',
-                                username: p.username || '',
-                                openId: p.openId || ''
-                            });
-                            if (compact.length <= 1024) toyPayload['auth_session'] = compact;
-                        } catch (e) {
-                            if (strVal.length <= 1024) toyPayload['auth_session'] = strVal;
-                        }
-                    } else if (key === 'vocab_device_accounts') {
-                        try {
-                            const arr = JSON.parse(strVal);
-                            if (Array.isArray(arr)) {
-                                const compactArr = arr.slice(0, 5).map(a => ({
+        // 如果运行在 Toy 平台环境，将关键账号与登录凭证合批防抖写入云存储（遵守 value ≤ 1024 UTF-8 字节与防 307044 限流最佳实践）
+        if (typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
+            try {
+                const toyPayload = {};
+                if (key === 'vocab_auth_session') {
+                    try {
+                        const p = JSON.parse(strVal);
+                        const compact = JSON.stringify({
+                            isLoggedIn: Boolean(p.isLoggedIn),
+                            type: p.type || 'cloud',
+                            username: p.username || '',
+                            openId: p.openId || ''
+                        });
+                        toyPayload['auth_session'] = compact;
+                    } catch (e) {
+                        toyPayload['auth_session'] = strVal;
+                    }
+                } else if (key === 'vocab_device_accounts') {
+                    try {
+                        const arr = JSON.parse(strVal);
+                        if (Array.isArray(arr)) {
+                            // 逐步缩减条数直至满足 ≤ 1024 UTF-8 字节约束
+                            for (let take = Math.min(5, arr.length); take >= 1; take--) {
+                                const compactArr = arr.slice(0, take).map(a => ({
                                     username: a.username,
                                     type: a.type || 'cloud',
                                     hashedPassword: a.hashedPassword || '',
                                     lastLoginTime: a.lastLoginTime || Date.now()
                                 }));
                                 const compactStr = JSON.stringify(compactArr);
-                                if (compactStr.length <= 1024) toyPayload['device_accounts'] = compactStr;
+                                if (ToyCloudStorageQueue.utf8ByteLength(compactStr) <= 1024) {
+                                    toyPayload['device_accounts'] = compactStr;
+                                    break;
+                                }
                             }
-                        } catch (e) { }
-                    } else if (key === 'vocab_pk_user') {
-                        if (strVal.length <= 1024) toyPayload['current_user'] = strVal;
-                    } else if (key === 'vocab_guest_name') {
-                        if (strVal.length <= 1024) toyPayload['guest_id'] = strVal;
-                    }
-                    if (Object.keys(toyPayload).length > 0) {
-                        window.toy.setCloudStorage(toyPayload).catch(() => {});
-                    }
-                } catch (e) { }
-            }
+                        }
+                    } catch (e) { }
+                } else if (key === 'vocab_pk_user') {
+                    toyPayload['current_user'] = strVal;
+                } else if (key === 'vocab_guest_name') {
+                    toyPayload['guest_id'] = strVal;
+                }
+                if (Object.keys(toyPayload).length > 0) {
+                    ToyCloudStorageQueue.enqueue(toyPayload);
+                }
+            } catch (e) { }
         }
     },
 
@@ -2700,7 +3137,6 @@ const SafeStorage = {
 window.SafeStorage = SafeStorage;
 
 let localFolders = [];
-let folderTreeCollapseMap = {};
 
 const VocabOfflineDB = {
     dbName: 'VocabLocalBooksDB',
@@ -2977,11 +3413,16 @@ const VocabOfflineDB = {
  */
 
 // ==========================================================================
-// 1. 内存音频缓存池与发音上下文管理
+// 1. 内存音频缓存池与发音上下文管理 (手机端防打断后台音频混音引擎)
 // ==========================================================================
-const AudioCache = new Map(); // 缓存最近 60 个音频实例，实现 0 延迟二次秒播
+const AudioCache = new Map(); // 缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
+const WebAudioBufferCache = new Map(); // 缓存解码后的 Web Audio AudioBuffer，供手机端无打断混音秒播
+const OriginCorsSupportMap = new Map(); // 记录各音频源是否支持 CORS fetch，避免重复探测拖慢播放
 const MAX_CACHE_SIZE = 60;
 let currentActiveAudio = null;
+let currentActiveBufferSource = null;
+let sharedAudioContext = null;
+let isMobileAudioSessionPrimed = false;
 
 function isMobileAudioDevice() {
     if (typeof navigator === 'undefined') return false;
@@ -2991,27 +3432,196 @@ function isMobileAudioDevice() {
     return false;
 }
 
-// 手机端配置环境混音音频会话（ambient），避免播放单词发音时直接打断后台音乐/播客等音频内容
+function getSharedAudioContext() {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioContext) {
+        try {
+            sharedAudioContext = new AudioCtx({ latencyHint: 'interactive' });
+        } catch (e) {
+            try {
+                sharedAudioContext = new AudioCtx();
+            } catch (e2) {
+                return null;
+            }
+        }
+    }
+    return sharedAudioContext;
+}
+
+// 手机端配置环境混音音频会话（ambient），尽量避免播放单词发音时打断后台音乐/播客等音频内容
 function ensureMobileAmbientAudioSession() {
-    if (!isMobileAudioDevice()) return;
+    if (!isMobileAudioDevice()) return false;
+    let ambientApplied = false;
     try {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
             if (navigator.audioSession.type !== 'ambient') {
                 navigator.audioSession.type = 'ambient';
             }
+            ambientApplied = (navigator.audioSession.type === 'ambient');
+        }
+    } catch (e) { }
+    return ambientApplied;
+}
+
+// 在首次用户手势时以 ambient 模式预热 Web Audio 上下文，帮助 iOS/WebKit 锁定混音会话
+function primeMobileAmbientAudioOnGesture() {
+    if (!isMobileAudioDevice()) return;
+    ensureMobileAmbientAudioSession();
+    if (isMobileAudioSessionPrimed) return;
+    try {
+        const ctx = getSharedAudioContext();
+        if (ctx) {
+            if (ctx.state === 'suspended') {
+                ctx.resume().catch(() => { });
+            }
+            // 播放 1 帧静音采样以在当前手势内激活 ambient 音频会话，避免后续播放抢占后台音乐焦点
+            const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
+            const src = ctx.createBufferSource();
+            src.buffer = silentBuf;
+            src.connect(ctx.destination);
+            src.start(0);
+            isMobileAudioSessionPrimed = true;
         }
     } catch (e) { }
 }
 
+function releaseMobileMediaSessionState() {
+    if (!isMobileAudioDevice()) return;
+    try {
+        if (typeof navigator !== 'undefined' && navigator.mediaSession && 'playbackState' in navigator.mediaSession) {
+            navigator.mediaSession.playbackState = 'none';
+        }
+    } catch (e) { }
+}
+
+function stopCurrentWordPlayback() {
+    if (currentActiveBufferSource) {
+        try {
+            currentActiveBufferSource.onended = null;
+            currentActiveBufferSource.stop(0);
+            currentActiveBufferSource.disconnect();
+        } catch (e) { }
+        currentActiveBufferSource = null;
+    }
+    if (currentActiveAudio) {
+        try {
+            if (!currentActiveAudio.paused && !currentActiveAudio.ended) {
+                currentActiveAudio.pause();
+            }
+            currentActiveAudio.currentTime = 0;
+        } catch (e) { }
+        currentActiveAudio = null;
+    }
+}
+
+function setLruCache(map, key, value) {
+    if (map.size >= MAX_CACHE_SIZE && !map.has(key)) {
+        const oldestKey = map.keys().next().value;
+        map.delete(oldestKey);
+    }
+    map.set(key, value);
+}
+
+function getUrlOriginSafe(url) {
+    try {
+        return new URL(url, typeof window !== 'undefined' ? window.location.href : 'https://localhost').origin;
+    } catch (e) {
+        return '';
+    }
+}
+
+function playDecodedAudioBuffer(audioBuffer) {
+    const ctx = getSharedAudioContext();
+    if (!ctx || !audioBuffer) return false;
+    try {
+        ensureMobileAmbientAudioSession();
+        if (ctx.state === 'suspended') {
+            ctx.resume().catch(() => { });
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(ctx.destination);
+        currentActiveBufferSource = source;
+        source.onended = () => {
+            if (currentActiveBufferSource === source) {
+                currentActiveBufferSource = null;
+            }
+            try { source.disconnect(); } catch (e) { }
+        };
+        source.start(0);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * 手机端优先尝试 Web Audio API (AudioBufferSourceNode) 混音播放：
+ * 若目标音频源支持 CORS 或当前 WebView 允许跨域拉取，可实现 iOS/Android 双端完全不打断后台音频；
+ * 若环境或音频源不支持 CORS，立即记录并无缝降级至 ambient HTMLAudio / 原生语音。
+ */
+async function tryPlayMobileWebAudioMixing(url, cacheKey) {
+    if (!isMobileAudioDevice()) return false;
+    const ctx = getSharedAudioContext();
+    if (!ctx || typeof fetch !== 'function') return false;
+
+    if (cacheKey && WebAudioBufferCache.has(cacheKey)) {
+        return playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey));
+    }
+
+    const origin = getUrlOriginSafe(url);
+    if (origin && OriginCorsSupportMap.get(origin) === false) {
+        return false;
+    }
+
+    let timeoutId = null;
+    try {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        if (controller) {
+            timeoutId = setTimeout(() => controller.abort(), 2200);
+        }
+        const res = await fetch(url, {
+            mode: 'cors',
+            credentials: 'omit',
+            signal: controller ? controller.signal : undefined
+        });
+        if (timeoutId) clearTimeout(timeoutId);
+        if (!res || !res.ok || res.type === 'opaque') {
+            if (origin) OriginCorsSupportMap.set(origin, false);
+            return false;
+        }
+        const arrayBuf = await res.arrayBuffer();
+        if (!arrayBuf || arrayBuf.byteLength === 0) return false;
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        if (!decoded) return false;
+        if (origin) OriginCorsSupportMap.set(origin, true);
+        if (cacheKey) setLruCache(WebAudioBufferCache, cacheKey, decoded);
+        return playDecodedAudioBuffer(decoded);
+    } catch (e) {
+        if (timeoutId) clearTimeout(timeoutId);
+        // CORS 拦截在浏览器中表现为 TypeError，记录该源后后续发音零延迟直接走降级通道
+        if (origin && e && e.name !== 'AbortError') {
+            OriginCorsSupportMap.set(origin, false);
+        }
+        return false;
+    }
+}
+
 function createWordAudioElement(url) {
+    ensureMobileAmbientAudioSession();
     const audio = new Audio();
     audio.playsInline = true;
     try {
         audio.setAttribute('playsinline', '');
         audio.setAttribute('webkit-playsinline', '');
         audio.setAttribute('x-webkit-airplay', 'deny');
+        if ('disableRemotePlayback' in audio) {
+            audio.disableRemotePlayback = true;
+        }
     } catch (e) { }
-    audio.preload = isMobileAudioDevice() ? 'metadata' : 'auto';
+    audio.preload = isMobileAudioDevice() ? 'none' : 'auto';
     audio.src = url;
     return audio;
 }
@@ -3023,6 +3633,11 @@ if (typeof document !== 'undefined') {
             ensureMobileAmbientAudioSession();
         }
     });
+    document.addEventListener('pointerdown', primeMobileAmbientAudioOnGesture, { passive: true });
+    document.addEventListener('touchstart', primeMobileAmbientAudioOnGesture, { passive: true });
+}
+if (typeof window !== 'undefined') {
+    window.addEventListener('pageshow', ensureMobileAmbientAudioSession, { passive: true });
 }
 
 // ==========================================================================
@@ -3135,6 +3750,115 @@ function updatePronunciationSettingsChips() {
 // ==========================================================================
 // 5. 差异化播放总路由：支持英语单词、英语词组、中文
 // ==========================================================================
+let audioPlayRequestSeq = 0;
+
+function playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq) {
+    if (!Array.isArray(urls) || urls.length === 0) {
+        if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+        return;
+    }
+
+    const playAtIndex = (idx) => {
+        if (reqSeq !== audioPlayRequestSeq) return;
+        if (idx >= urls.length) {
+            if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+            return;
+        }
+        const url = urls[idx];
+        const audio = createWordAudioElement(url);
+        currentActiveAudio = audio;
+        let hasAdvanced = false;
+
+        const advance = () => {
+            if (hasAdvanced) return;
+            hasAdvanced = true;
+            if (currentActiveAudio === audio) currentActiveAudio = null;
+            releaseMobileMediaSessionState();
+            playAtIndex(idx + 1);
+        };
+
+        audio.onended = () => {
+            if (currentActiveAudio === audio) currentActiveAudio = null;
+            releaseMobileMediaSessionState();
+        };
+        audio.onerror = advance;
+
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.then === 'function') {
+            playPromise.then(() => {
+                if (reqSeq !== audioPlayRequestSeq) {
+                    try { audio.pause(); } catch (e) { }
+                    return;
+                }
+                if (cacheKey) setLruCache(AudioCache, cacheKey, audio);
+            }).catch(advance);
+        } else if (cacheKey) {
+            setLruCache(AudioCache, cacheKey, audio);
+        }
+    };
+
+    playAtIndex(0);
+}
+
+function playAudioUrlsWithDegradation({ urls, cacheKey, fallbackText = null, fallbackLang = 'en-US', fallbackRate = 0.95 }) {
+    const reqSeq = ++audioPlayRequestSeq;
+    const isMobile = isMobileAudioDevice();
+
+    // 1. 手机端优先命中 Web Audio Buffer 缓存，0ms 延迟且完全不打断后台音乐
+    if (isMobile && cacheKey && WebAudioBufferCache.has(cacheKey)) {
+        if (playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey))) {
+            return;
+        }
+    }
+
+    // 2. 命中 HTMLAudio 缓存（手机端会在播放前重新断言 ambient 混音会话）
+    if (cacheKey && AudioCache.has(cacheKey)) {
+        const cachedAudio = AudioCache.get(cacheKey);
+        try {
+            ensureMobileAmbientAudioSession();
+            cachedAudio.currentTime = 0;
+            currentActiveAudio = cachedAudio;
+            cachedAudio.onended = () => {
+                if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
+                releaseMobileMediaSessionState();
+            };
+            const p = cachedAudio.play();
+            if (p && typeof p.catch === 'function') {
+                p.catch(() => {
+                    if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
+                    releaseMobileMediaSessionState();
+                    if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+                });
+            }
+            return;
+        } catch (e) {
+            AudioCache.delete(cacheKey);
+        }
+    }
+
+    // 3. 手机端优先尝试 Web Audio API 混音通道（若支持 CORS/WebView 跨域则彻底不打断后台音频）
+    if (isMobile && Array.isArray(urls) && urls.length > 0) {
+        const firstOrigin = getUrlOriginSafe(urls[0]);
+        const corsBlocked = firstOrigin && OriginCorsSupportMap.get(firstOrigin) === false;
+        if (!corsBlocked && getSharedAudioContext() && typeof fetch === 'function') {
+            (async () => {
+                for (let i = 0; i < urls.length; i++) {
+                    if (reqSeq !== audioPlayRequestSeq) return;
+                    const played = await tryPlayMobileWebAudioMixing(urls[i], cacheKey);
+                    if (played) return;
+                }
+                if (reqSeq !== audioPlayRequestSeq) return;
+                // 环境/音频源不支持 Web Audio 混音时，平滑降级至 ambient HTMLAudio / 本地语音
+                playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
+            })();
+            return;
+        }
+    }
+
+    // 4. 标准播放 / 降级通道（iOS 17+ 仍受 ambient audioSession 保护，不打断后台音乐）
+    playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
+}
+
 function playWordAudio(rawText, type = null) {
     if (type !== 1 && type !== 2 && type !== '1' && type !== '2') {
         type = getDefaultPronunciationAccent();
@@ -3143,82 +3867,35 @@ function playWordAudio(rawText, type = null) {
     }
     if (!rawText) return;
     ensureMobileAmbientAudioSession();
+    primeMobileAmbientAudioOnGesture();
 
-    // 停止正在播放的实例
-    if (currentActiveAudio) {
-        try {
-            currentActiveAudio.pause();
-            currentActiveAudio.currentTime = 0;
-        } catch (e) { }
-        currentActiveAudio = null;
-    }
+    // 停止正在播放的单词发音实例（不影响后台其他应用音频）
+    stopCurrentWordPlayback();
 
     const cleanText = cleanAudioText(rawText);
     if (!cleanText) return;
 
     const category = detectAudioCategory(cleanText);
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode()) || (typeof navigator !== 'undefined' && !navigator.onLine) || window._isDeviceOfflineForce;
 
     // ----------------------------------------------------------------------
     // 场景 1：中文发音（文言实词、词条释义、例句）
-    // 策略：使用高质量线上音频源 (百度TTS / 有道词典接口)，配合内存缓存池
+    // 策略：使用高质量线上音频源 (百度TTS / 有道词典接口)，配合内存缓存池与手机端混音降级
     // ----------------------------------------------------------------------
     if (category === 'chinese') {
-        const cacheKey = `zh_${cleanText}`;
-        if (AudioCache.has(cacheKey)) {
-            const cachedAudio = AudioCache.get(cacheKey);
-            try {
-                cachedAudio.currentTime = 0;
-                currentActiveAudio = cachedAudio;
-                cachedAudio.onended = () => {
-                    if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-                };
-                cachedAudio.play().catch(() => {});
-                return;
-            } catch (e) {
-                AudioCache.delete(cacheKey);
-            }
+        if (isOffline) {
+            speakNative(cleanText, 'zh-CN', 0.95);
+            return;
         }
-
+        const cacheKey = `zh_${cleanText}`;
         const baiduUrl = `https://fanyi.baidu.com/gettts?lan=zh&text=${encodeURIComponent(cleanText)}&spd=5&source=web`;
         const youdaoUrl = `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanText)}&le=zh`;
-        const audio = createWordAudioElement(baiduUrl);
-        currentActiveAudio = audio;
-
-        audio.onended = () => {
-            if (currentActiveAudio === audio) currentActiveAudio = null;
-        };
-
-        let hasFallenBack = false;
-        audio.onerror = () => {
-            if (!hasFallenBack) {
-                hasFallenBack = true;
-                ensureMobileAmbientAudioSession();
-                const fallbackAudio = createWordAudioElement(youdaoUrl);
-                currentActiveAudio = fallbackAudio;
-                fallbackAudio.onended = () => {
-                    if (currentActiveAudio === fallbackAudio) currentActiveAudio = null;
-                };
-                fallbackAudio.play().then(() => {
-                    AudioCache.set(cacheKey, fallbackAudio);
-                }).catch(() => {});
-            }
-        };
-
-        audio.play().then(() => {
-            AudioCache.set(cacheKey, audio);
-        }).catch(() => {
-            if (!hasFallenBack) {
-                hasFallenBack = true;
-                ensureMobileAmbientAudioSession();
-                const fallbackAudio = createWordAudioElement(youdaoUrl);
-                currentActiveAudio = fallbackAudio;
-                fallbackAudio.onended = () => {
-                    if (currentActiveAudio === fallbackAudio) currentActiveAudio = null;
-                };
-                fallbackAudio.play().then(() => {
-                    AudioCache.set(cacheKey, fallbackAudio);
-                }).catch(() => {});
-            }
+        playAudioUrlsWithDegradation({
+            urls: [baiduUrl, youdaoUrl],
+            cacheKey,
+            fallbackText: cleanText,
+            fallbackLang: 'zh-CN',
+            fallbackRate: 0.95
         });
         return;
     }
@@ -3229,89 +3906,53 @@ function playWordAudio(rawText, type = null) {
     // ----------------------------------------------------------------------
     if (category === 'english_phrase') {
         const spokenPhrase = normalizePhraseForSpeech(cleanText);
-        const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode()) || (typeof navigator !== 'undefined' && !navigator.onLine) || window._isDeviceOfflineForce;
+        const lang = type === 1 ? 'en-GB' : 'en-US';
         if (isOffline) {
-            speakNative(spokenPhrase, type === 1 ? 'en-GB' : 'en-US', 0.92);
+            speakNative(spokenPhrase, lang, 0.92);
             return;
         }
-
-        // 有网环境下播放有道网络音频，加载失败时自动无缝回退到本地语音
+        const phraseKey = `phrase_${spokenPhrase.toLowerCase()}_type${type}`;
         const url = `https://dict.youdao.com/dictvoice?type=${type}&audio=${encodeURIComponent(spokenPhrase)}`;
-        playNetworkAudioFallback(url, spokenPhrase, type === 1 ? 'en-GB' : 'en-US');
+        playAudioUrlsWithDegradation({
+            urls: [url],
+            cacheKey: phraseKey,
+            fallbackText: spokenPhrase,
+            fallbackLang: lang,
+            fallbackRate: 0.92
+        });
         return;
     }
 
     // ----------------------------------------------------------------------
     // 场景 3：英语单词 (English Single Words)
-    // 策略：优先有道在线高保真人声，出错或无网络时无缝回退到本地语音
+    // 策略：优先有道在线高保真人声（手机端优先混音不打断后台音频），出错或无网络时无缝回退到本地语音
     // ----------------------------------------------------------------------
-    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode()) || (typeof navigator !== 'undefined' && !navigator.onLine) || window._isDeviceOfflineForce;
+    const lang = type === 1 ? 'en-GB' : 'en-US';
     if (isOffline) {
-        speakNative(cleanText, type === 1 ? 'en-GB' : 'en-US', 0.95);
+        speakNative(cleanText, lang, 0.95);
         return;
     }
 
     const wordKey = `${cleanText.toLowerCase()}_type${type}`;
-
-    // 命中缓存：直接 0 延迟秒播
-    if (AudioCache.has(wordKey)) {
-        const cachedAudio = AudioCache.get(wordKey);
-        try {
-            cachedAudio.currentTime = 0;
-            currentActiveAudio = cachedAudio;
-            cachedAudio.onended = () => {
-                if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-            };
-            cachedAudio.play().catch(() => {
-                speakNative(cleanText, type === 1 ? 'en-GB' : 'en-US', 0.95);
-            });
-            return;
-        } catch (e) {
-            AudioCache.delete(wordKey);
-        }
-    }
-
-    // 未命中缓存：在线环境下播放有道语音，失败或被拦截时可靠回退到原生语音
     const netUrl = `https://dict.youdao.com/dictvoice?type=${type}&audio=${encodeURIComponent(cleanText)}`;
-    const audio = createWordAudioElement(netUrl);
-    currentActiveAudio = audio;
-
-    audio.onended = () => {
-        if (currentActiveAudio === audio) currentActiveAudio = null;
-    };
-
-    audio.onerror = () => {
-        if (currentActiveAudio === audio) currentActiveAudio = null;
-        speakNative(cleanText, type === 1 ? 'en-GB' : 'en-US', 0.95);
-    };
-
-    audio.play().then(() => {
-        if (AudioCache.size >= MAX_CACHE_SIZE) {
-            const oldestKey = AudioCache.keys().next().value;
-            AudioCache.delete(oldestKey);
-        }
-        AudioCache.set(wordKey, audio);
-    }).catch(() => {
-        if (currentActiveAudio === audio) currentActiveAudio = null;
-        speakNative(cleanText, type === 1 ? 'en-GB' : 'en-US', 0.95);
+    playAudioUrlsWithDegradation({
+        urls: [netUrl],
+        cacheKey: wordKey,
+        fallbackText: cleanText,
+        fallbackLang: lang,
+        fallbackRate: 0.95
     });
 }
 
 function playNetworkAudioFallback(url, fallbackText = null, lang = 'en-US') {
     try {
         ensureMobileAmbientAudioSession();
-        const audio = createWordAudioElement(url);
-        currentActiveAudio = audio;
-        audio.onended = () => {
-            if (currentActiveAudio === audio) currentActiveAudio = null;
-        };
-        audio.onerror = () => {
-            if (currentActiveAudio === audio) currentActiveAudio = null;
-            if (fallbackText) speakNative(fallbackText, lang, 0.95);
-        };
-        audio.play().catch(() => {
-            if (currentActiveAudio === audio) currentActiveAudio = null;
-            if (fallbackText) speakNative(fallbackText, lang, 0.95);
+        playAudioUrlsWithDegradation({
+            urls: [url],
+            cacheKey: null,
+            fallbackText,
+            fallbackLang: lang,
+            fallbackRate: 0.95
         });
     } catch (e) {
         if (fallbackText) speakNative(fallbackText, lang, 0.95);
@@ -3446,20 +4087,7 @@ function getUniqueGuestName() {
             setCookie('vocab_pk_user', guestId, 365);
         }
     }
-    let isEmbedded = false;
-    try {
-        if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
-            isEmbedded = (window.self !== window.top);
-        }
-    } catch (e) {
-        isEmbedded = true;
-    }
-    if (typeof window !== 'undefined' && window.toy && typeof window.toy.setCloudStorage === 'function' && (isEmbedded || (typeof isBilibiliToy !== 'undefined' && isBilibiliToy))) {
-        try {
-            const p = window.toy.setCloudStorage({ 'guest_id': guestId });
-            if (p && typeof p.catch === 'function') p.catch(() => { });
-        } catch (e) { }
-    }
+    // guest_id 已由上方 SafeStorage.setItem('vocab_guest_name', guestId) 经 ToyCloudStorageQueue 合批防抖同步，避免重复消耗 Toy 云存储配额
     return guestId;
 }
 
@@ -3572,7 +4200,6 @@ let guestAvatar = '';
 let roomConfig = {
     duration: 60,
     winLead: 6,
-    gaugeStyle: 'tug',
     selectedBooks: ['books/高中/高中考纲.json']
 };
 
@@ -3885,6 +4512,13 @@ window.showAppConfirm = showConfirmModal;
 window.resolveAppConfirm = resolveAppConfirm;
 window.showAppPrompt = showAppPrompt;
 window.resolveAppPrompt = resolveAppPrompt;
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+window.escapeHtml = escapeHtml;
+
 /* --- End: core/state.js --- */
 
 /* --- Begin: managers/sync-manager.js --- */
@@ -4215,21 +4849,49 @@ const BookManager = {
     // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、翻译、其他)
     fallbackBooks: [
         { id: 'builtin_default', name: '默认词书', category: '内置', count: DEFAULT_WORDS.length, words: DEFAULT_WORDS, path: '', isCloud: false, syncStatus: 'downloaded' },
-        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 2391, path: 'books/高中/高中考纲.json', isCloud: true, size: 1298188, updatedAt: 1793433974940 },
-        { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149 },
-        { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, path: 'books/高中/高中考纲518词组.json'.replace('高中考纲518词组', '高中518词组'), isCloud: true, size: 43073, updatedAt: 1789277163781 },
-        { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899 },
-        { id: 'books/高中/高考阅读高频.json', name: '高考阅读高频', category: '高中', count: 688, path: 'books/高中/高考阅读高频.json', isCloud: true, size: 56600, updatedAt: 1790994126898 },
-        { id: 'books/初中/初中考纲词汇.json', name: '初中考纲词汇', category: '初中', count: 1741, path: 'books/初中/初中考纲词汇.json', isCloud: true, size: 203237, updatedAt: 1790866132727 },
-        { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054 },
-        { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794 },
-        { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567 },
-        { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781 },
-        { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755 },
-        { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192 },
-        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937 },
-        { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518 }
+        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, phraseCount: 1199, phraseRatio: 0.9992, wordDifficulty: 3.4, phraseBonus: 0.8, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149, stars: 4, difficulty: 4.2, difficultyLabel: '考纲词组' },
+        { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, phraseCount: 570, phraseRatio: 1, wordDifficulty: 2.6, phraseBonus: 0.8, path: 'books/高中/高中518词组.json', isCloud: true, size: 43073, updatedAt: 1789277163781, stars: 3.5, difficulty: 3.4, difficultyLabel: '高中短语' },
+        { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, phraseCount: 0, phraseRatio: 0, wordDifficulty: 3.0, phraseBonus: 0, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899, stars: 3, difficulty: 3.0, difficultyLabel: '高考真题' },
+        { id: 'books/高中/高考阅读高频.json', name: '高考阅读高频', category: '高中', count: 688, phraseCount: 4, phraseRatio: 0.0058, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/高中/高考阅读高频.json', isCloud: true, size: 56600, updatedAt: 1790994126898, stars: 3, difficulty: 2.8, difficultyLabel: '高考阅读' },
+        { id: 'books/初中/初中考纲词汇.json', name: '初中考纲词汇', category: '初中', count: 1741, phraseCount: 0, phraseRatio: 0, wordDifficulty: 1.8, phraseBonus: 0, path: 'books/初中/初中考纲词汇.json', isCloud: true, size: 203237, updatedAt: 1790866132727, stars: 2, difficulty: 1.8, difficultyLabel: '初中核心' },
+        { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, phraseCount: 347, phraseRatio: 1, wordDifficulty: 1.8, phraseBonus: 0.8, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054, stars: 2.5, difficulty: 2.6, difficultyLabel: '初中搭配' },
+        { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
+        { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
+        { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
+        { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
+        { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
+        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
+        { id: 'books/翻译/高三翻译.json', name: '高三翻译', category: '翻译', count: 309, phraseCount: 302, phraseRatio: 0.9773, wordDifficulty: 3.5, phraseBonus: 0.78, path: 'books/翻译/高三翻译.json', isCloud: true, size: 134984, updatedAt: 1794626226290, stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
+        { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, phraseCount: 6, phraseRatio: 0.002, wordDifficulty: 1.0, phraseBonus: 0, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518, stars: 1, difficulty: 1.0, difficultyLabel: '入门基础' }
     ],
+
+    // 词组占比与掌握度动态难度参数
+    PHRASE_DIFFICULTY_MAX_BONUS: 0.8,      // 100% 词组词书较同级纯单词词书额外 +0.8 难度（按词组占比线性加成，基础封顶 5.0）
+    MASTERY_DIFFICULTY_MAX_REDUCTION: 0.20, // 词书掌握度达 100% 时难度系数动态下调 20%（线性缩放 1.00× ~ 0.80×）
+    MIN_DYNAMIC_DIFFICULTY: 0.8,           // 动态调整后的最低难度下限
+    _phraseStatsCache: {},
+
+    // 科学难度分级字典：覆盖全部 15 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
+    // 包含词阶基准 wordDifficulty、词组占比 phraseRatio、词组加成 phraseBonus，并结合掌握度实时动态调整
+    // Doris 内部词书与用户本地自定义词书不在此表中（视为未划分星级）
+    BOOK_DIFFICULTY_MAP: {
+        'books/其他/基础词汇.json': { stars: 1, wordDifficulty: 1.0, phraseCount: 6, phraseRatio: 0.002, phraseBonus: 0, difficulty: 1.0, difficultyLabel: '入门基础', defaultCount: 2991 },
+        'books/初中/初中考纲词汇.json': { stars: 2, wordDifficulty: 1.8, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 1.8, difficultyLabel: '初中核心', defaultCount: 1741 },
+        'books/初中/初中考纲词组.json': { stars: 2.5, wordDifficulty: 1.8, phraseCount: 347, phraseRatio: 1, phraseBonus: 0.8, difficulty: 2.6, difficultyLabel: '初中搭配', defaultCount: 347 },
+        'books/实词/初中150实词.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '初中实词', defaultCount: 150 },
+        'books/高中/高考阅读高频.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 4, phraseRatio: 0.0058, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '高考阅读', defaultCount: 688 },
+        'books/高中/高考真题高频.json': { stars: 3, wordDifficulty: 3.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 3.0, difficultyLabel: '高考真题', defaultCount: 799 },
+        'books/高中/高中518词组.json': { stars: 3.5, wordDifficulty: 2.6, phraseCount: 570, phraseRatio: 1, phraseBonus: 0.8, difficulty: 3.4, difficultyLabel: '高中短语', defaultCount: 570 },
+        'books/翻译/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
+        'books/大学/四级词汇.json': { stars: 4, wordDifficulty: 4.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.0, difficultyLabel: '大学四级', defaultCount: 2607 },
+        'books/高中/高中考纲.json': { stars: 4, wordDifficulty: 3.8, phraseCount: 2187, phraseRatio: 0.3374, phraseBonus: 0.27, difficulty: 4.1, difficultyLabel: '高中全纲', defaultCount: 6481 },
+        'books/高中/高中考纲词组.json': { stars: 4, wordDifficulty: 3.4, phraseCount: 1199, phraseRatio: 0.9992, phraseBonus: 0.8, difficulty: 4.2, difficultyLabel: '考纲词组', defaultCount: 1200 },
+        'books/翻译/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 302, phraseRatio: 0.9773, phraseBonus: 0.78, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 309 },
+        'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
+        'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
+        'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
+    },
 
     // 旧版词书 ID / 路径映射至最新路径
     legacyBookMap: {
@@ -4404,6 +5066,7 @@ const BookManager = {
         this.availableBooks = fetchedBooks.map(item => {
             const id = (item.id || item.path).replace(/\\/g, '/');
             const pathStr = (item.path || id).replace(/\\/g, '/');
+            const diffMeta = this.BOOK_DIFFICULTY_MAP[id] || this.BOOK_DIFFICULTY_MAP[pathStr] || null;
             return {
                 id: id,
                 name: cleanBookName(item.name || item.title || id),
@@ -4412,6 +5075,13 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
+                phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
+                phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
+                wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
+                phraseBonus: diffMeta ? diffMeta.phraseBonus : ((typeof item.phraseBonus === 'number' && item.phraseBonus >= 0) ? item.phraseBonus : null),
+                stars: diffMeta ? diffMeta.stars : ((typeof item.stars === 'number' && item.stars > 0) ? item.stars : null),
+                difficulty: diffMeta ? diffMeta.difficulty : ((typeof item.difficulty === 'number' && item.difficulty > 0) ? item.difficulty : null),
+                difficultyLabel: (diffMeta && diffMeta.difficultyLabel) || item.difficultyLabel || '',
                 cdnUrl: `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodeURI(pathStr)}`,
                 downloadUrl: `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodeURI(pathStr)}`,
                 isCloud: true,
@@ -4431,6 +5101,9 @@ const BookManager = {
         } catch (e) { }
 
         if (banner) banner.style.display = 'none';
+        if (typeof updateAllBooksButtonVisibility === 'function') {
+            updateAllBooksButtonVisibility();
+        }
         return { success: true, books: this.availableBooks };
     },
 
@@ -4517,6 +5190,9 @@ const BookManager = {
                 if (target) target.syncStatus = 'downloaded';
                 if (!silent && typeof showToast === 'function') {
                     showToast(`《${bookMeta.name || bookId}》下载成功 (共${words.length}词)！`);
+                }
+                if (typeof updateAllBooksButtonVisibility === 'function') {
+                    updateAllBooksButtonVisibility();
                 }
                 if (typeof renderBookSelectorPage === 'function' && window.currentView === 'view-book-selector') {
                     renderBookSelectorPage();
@@ -5228,6 +5904,591 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
             (this.fallbackBooks || []).find(b => b && (b.id === bookId || b.path === bookId)) ||
             (window.customBooks || []).find(b => b && (b.id === bookId)) ||
             { id: bookId, name: cleanBookName(String(bookId).replace(/^.*\//, '').replace(/\.json$/i, '')), category: '高中' };
+    },
+
+    /**
+     * 判定单条词目在难度计算中是否属于英文词组（排除纯中文实词及 "a / an" 等斜杠并列单单词写法）
+     */
+    isPhraseEntryForDifficulty(item) {
+        if (!item) return false;
+        const rawName = (typeof item === 'string')
+            ? item
+            : (item.name || item.word || item.headWord || item.key || item.title || item.english || item.vocab || '');
+        const trimmed = String(rawName).trim();
+        if (!trimmed) return false;
+        if (/[\u4e00-\u9fff]/.test(trimmed) && !/[a-zA-Z]/.test(trimmed)) return false;
+        const rawNoParen = trimmed.replace(/\s*\([^)]*\)/g, '').trim();
+        if (rawNoParen.includes('...') || rawNoParen.includes('…')) return true;
+        if (rawNoParen.includes('/')) {
+            const segs = rawNoParen.split('/').map(s => s.trim()).filter(Boolean);
+            return segs.some(s => s.includes(' '));
+        }
+        if (rawNoParen.includes(' ')) return true;
+        return Boolean(item.itemType === 'phrase' || item.isPhrase === true);
+    },
+
+    /**
+     * 获取词书的词组数量与词组占比（优先按已缓存实际词条统计并缓存，未下载时回退至权威元数据）
+     */
+    getBookPhraseStats(bookOrId) {
+        if (!bookOrId) return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+        const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[rawId] : null;
+        const cachedWords = (isObj && Array.isArray(bookOrId.words) && bookOrId.words.length > 0)
+            ? bookOrId.words
+            : (this.bookCache && Array.isArray(this.bookCache[rawId]) && this.bookCache[rawId].length > 0 ? this.bookCache[rawId] : null);
+
+        if (cachedWords && cachedWords.length > 0) {
+            const cacheKey = `${rawId}::${cachedWords.length}`;
+            if (this._phraseStatsCache && this._phraseStatsCache[cacheKey]) {
+                return this._phraseStatsCache[cacheKey];
+            }
+            let phraseCount = 0;
+            for (let i = 0; i < cachedWords.length; i++) {
+                if (this.isPhraseEntryForDifficulty(cachedWords[i])) phraseCount++;
+            }
+            const totalCount = cachedWords.length;
+            const phraseRatio = totalCount > 0 ? Math.round((phraseCount / totalCount) * 10000) / 10000 : 0;
+            const stats = { phraseCount, totalCount, phraseRatio };
+            if (!this._phraseStatsCache) this._phraseStatsCache = {};
+            this._phraseStatsCache[cacheKey] = stats;
+            return stats;
+        }
+
+        if (mapInfo && typeof mapInfo.phraseRatio === 'number') {
+            const totalCount = (meta && typeof meta.count === 'number' && meta.count > 0) ? meta.count : (mapInfo.defaultCount || 0);
+            const phraseCount = (typeof mapInfo.phraseCount === 'number') ? mapInfo.phraseCount : Math.round(totalCount * mapInfo.phraseRatio);
+            return { phraseCount, totalCount, phraseRatio: Math.max(0, Math.min(1, mapInfo.phraseRatio)) };
+        }
+        if (meta && typeof meta.phraseRatio === 'number') {
+            const totalCount = (typeof meta.count === 'number' && meta.count > 0) ? meta.count : 0;
+            const phraseCount = (typeof meta.phraseCount === 'number') ? meta.phraseCount : Math.round(totalCount * meta.phraseRatio);
+            return { phraseCount, totalCount, phraseRatio: Math.max(0, Math.min(1, meta.phraseRatio)) };
+        }
+        return { phraseCount: 0, totalCount: 0, phraseRatio: 0 };
+    },
+
+    /**
+     * 获取当前用户对指定词书的实时掌握度（兼容英语词书 EbbinghausEngine 与文言实词 ShiCiEbbinghausEngine）
+     * @returns {{ masteryPercent: number, masteryRate: number, learned: number, mastered: number, total: number, isDownloaded: boolean }}
+     */
+    getBookMastery(bookOrId) {
+        const empty = { masteryPercent: 0, masteryRate: 0, learned: 0, mastered: 0, total: 0, isDownloaded: false };
+        if (!bookOrId) return empty;
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return empty;
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+        const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[rawId] : null;
+        const shiciCachedWords = (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache && Array.isArray(ShiCiManager.bookCache[rawId]))
+            ? ShiCiManager.bookCache[rawId]
+            : null;
+        const words = (isObj && Array.isArray(bookOrId.words) && bookOrId.words.length > 0)
+            ? bookOrId.words
+            : ((this.bookCache && Array.isArray(this.bookCache[rawId]) && this.bookCache[rawId].length > 0)
+                ? this.bookCache[rawId]
+                : (shiciCachedWords && shiciCachedWords.length > 0 ? shiciCachedWords : null));
+        const isDownloaded = Boolean(
+            (meta && meta.syncStatus === 'downloaded') ||
+            (words && words.length > 0)
+        );
+
+        const isShiCi = Boolean(
+            rawId.startsWith('books/实词/') ||
+            (meta && meta.category === '实词') ||
+            (typeof isBookShiCi === 'function' && isBookShiCi(meta || { id: rawId }))
+        );
+
+        if (isShiCi && typeof ShiCiEbbinghausEngine !== 'undefined' && typeof ShiCiEbbinghausEngine.getRecords === 'function') {
+            const shiciRecs = ShiCiEbbinghausEngine.getRecords() || {};
+            let learned = 0;
+            let mastered = 0;
+            let total = 0;
+            if (words && words.length > 0) {
+                total = words.length;
+                for (let i = 0; i < words.length; i++) {
+                    const w = words[i];
+                    const key = w && (w.word || w.name) ? String(w.word || w.name).trim() : '';
+                    if (!key) continue;
+                    if (typeof ShiCiEbbinghausEngine.isWordMastered === 'function' && ShiCiEbbinghausEngine.isWordMastered(key)) {
+                        learned++;
+                        mastered++;
+                    } else if (shiciRecs[key] && shiciRecs[key].stage >= 1) {
+                        learned++;
+                        if (shiciRecs[key].stage >= 5) mastered++;
+                    }
+                }
+            } else {
+                const normTarget = rawId.replace(/^books\//, '').replace(/\.json$/, '');
+                Object.values(shiciRecs).forEach(rec => {
+                    if (!rec || !rec.word) return;
+                    const recBook = rec.bookId ? String(rec.bookId).replace(/\\/g, '/') : '';
+                    const recNorm = recBook.replace(/^books\//, '').replace(/\.json$/, '');
+                    if (recBook !== rawId && (!recNorm || recNorm !== normTarget)) return;
+                    const key = String(rec.word).trim();
+                    if ((typeof ShiCiEbbinghausEngine.isWordMastered === 'function' && ShiCiEbbinghausEngine.isWordMastered(key)) || rec.stage >= 5) {
+                        learned++;
+                        mastered++;
+                    } else if (rec.stage >= 1) {
+                        learned++;
+                    }
+                });
+                total = (meta && typeof meta.count === 'number' && meta.count > 0)
+                    ? meta.count
+                    : (mapInfo && mapInfo.defaultCount ? mapInfo.defaultCount : 150);
+            }
+            let progressPercent = 0;
+            if (total > 0 && learned > 0) {
+                const rawPercent = (learned / total) * 100;
+                progressPercent = rawPercent < 1
+                    ? Math.max(0.1, Number(rawPercent.toFixed(1)))
+                    : Math.min(100, Math.round(rawPercent));
+            }
+            const masteryPercent = Math.min(100, Math.max(0, progressPercent));
+            return {
+                masteryPercent,
+                masteryRate: Math.round((masteryPercent / 100) * 10000) / 10000,
+                learned,
+                mastered,
+                total,
+                isDownloaded
+            };
+        }
+
+        if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.getBookProgress === 'function') {
+            const prog = EbbinghausEngine.getBookProgress(rawId, words) || {};
+            const masteryPercent = Math.min(100, Math.max(0, Number(prog.progressPercent) || 0));
+            return {
+                masteryPercent,
+                masteryRate: Math.round((masteryPercent / 100) * 10000) / 10000,
+                learned: Number(prog.learned) || 0,
+                mastered: Number(prog.mastered) || 0,
+                total: Number(prog.total) || ((meta && typeof meta.count === 'number') ? meta.count : 0),
+                isDownloaded
+            };
+        }
+
+        return empty;
+    },
+
+    /**
+     * 获取词书的科学难度星级与难度系数（未划分星级的词书如 Doris / 本地自定义词书返回 null）
+     * 动态融合：基础词阶难度（已提高实词难度）+ 词组占比加成 + 词书掌握度动态下调
+     * @param {object|string} bookOrId
+     * @param {{ applyMastery?: boolean }} [options]
+     * @returns {{ stars: number, baseStars: number, difficulty: number, baseDifficulty: number, wordDifficulty: number, phraseCount: number, phraseRatio: number, phraseBonus: number, masteryPercent: number, masteryRate: number, masteryFactor: number, masteryDelta: number, difficultyLabel: string } | null}
+     */
+    getBookDifficulty(bookOrId, options = {}) {
+        if (!bookOrId) return null;
+        const opts = (options && typeof options === 'object') ? options : {};
+        const applyMastery = opts.applyMastery !== false;
+        const isObj = (typeof bookOrId === 'object');
+        let rawId = isObj ? (bookOrId.id || bookOrId.path || '') : String(bookOrId);
+        if (!rawId) return null;
+        rawId = rawId.replace(/\\/g, '/');
+        if (this.legacyBookMap && this.legacyBookMap[rawId]) {
+            rawId = this.legacyBookMap[rawId];
+        }
+
+        // 本地自定义、内置默认与 Doris 内部词书一律视为未划分星级
+        if (rawId === 'builtin_default' || rawId.startsWith('custom_') || rawId.startsWith('doris_') || rawId.includes('/Doris/')) {
+            return null;
+        }
+        if (isObj && (bookOrId.isDoris || bookOrId.category === 'Doris' || bookOrId.isCloud === false)) {
+            return null;
+        }
+
+        let baseWordDifficulty = null;
+        let fallbackBaseDifficulty = null;
+        let difficultyLabel = '';
+
+        // 优先命中内置权威难度表
+        if (this.BOOK_DIFFICULTY_MAP && this.BOOK_DIFFICULTY_MAP[rawId]) {
+            const m = this.BOOK_DIFFICULTY_MAP[rawId];
+            baseWordDifficulty = (typeof m.wordDifficulty === 'number' && m.wordDifficulty > 0) ? m.wordDifficulty : null;
+            fallbackBaseDifficulty = m.difficulty;
+            difficultyLabel = m.difficultyLabel || '';
+        } else {
+            // 兜底检查词书对象或云端元数据上的 stars & difficulty 字段（仅允许非 Doris 云端公开词书）
+            const meta = isObj ? bookOrId : this.getBookMeta(rawId);
+            if (meta && !meta.isDoris && meta.category !== 'Doris' && meta.isCloud !== false) {
+                if (typeof meta.stars === 'number' && meta.stars > 0 && typeof meta.difficulty === 'number' && meta.difficulty > 0) {
+                    baseWordDifficulty = (typeof meta.wordDifficulty === 'number' && meta.wordDifficulty > 0) ? meta.wordDifficulty : null;
+                    fallbackBaseDifficulty = meta.difficulty;
+                    difficultyLabel = meta.difficultyLabel || '';
+                }
+            }
+        }
+
+        if (fallbackBaseDifficulty === null && baseWordDifficulty === null) {
+            return null;
+        }
+
+        // 根据词组占比计算词组难度加成（词组拼装较单词选择难度更高）
+        const phraseStats = this.getBookPhraseStats(bookOrId);
+        const phraseRatio = Math.max(0, Math.min(1, Number(phraseStats.phraseRatio) || 0));
+        const phraseCount = Number(phraseStats.phraseCount) || 0;
+        const phraseBonus = Math.round(phraseRatio * this.PHRASE_DIFFICULTY_MAX_BONUS * 100) / 100;
+
+        let baseDifficulty;
+        if (baseWordDifficulty !== null) {
+            baseDifficulty = Math.min(5.0, Math.round((baseWordDifficulty + phraseBonus) * 10) / 10);
+        } else {
+            baseDifficulty = Math.min(5.0, Math.round(Number(fallbackBaseDifficulty) * 10) / 10);
+        }
+        const wordDifficulty = baseWordDifficulty !== null ? baseWordDifficulty : baseDifficulty;
+        const baseStars = Math.max(1, Math.min(5, Math.round(baseDifficulty * 2) / 2));
+
+        // 根据词书掌握度动态调整难度系数：掌握度越高，对玩家而言越熟悉，难度系数越低（0%->1.00×，100%->0.80×）
+        let masteryPercent = 0;
+        let masteryRate = 0;
+        let masteryFactor = 1.0;
+        let difficulty = baseDifficulty;
+        let stars = baseStars;
+
+        if (applyMastery) {
+            const mastery = this.getBookMastery(bookOrId);
+            masteryPercent = mastery.masteryPercent;
+            masteryRate = mastery.masteryRate;
+            if (masteryRate > 0) {
+                masteryFactor = Math.round((1 - this.MASTERY_DIFFICULTY_MAX_REDUCTION * masteryRate) * 1000) / 1000;
+                difficulty = Math.max(this.MIN_DYNAMIC_DIFFICULTY, Math.round((baseDifficulty * masteryFactor + 1e-9) * 100) / 100);
+                stars = Math.max(1, Math.min(5, Math.round(difficulty * 2) / 2));
+            }
+        }
+
+        const masteryDelta = Math.round((difficulty - baseDifficulty) * 100) / 100;
+        return {
+            stars,
+            baseStars,
+            difficulty,
+            baseDifficulty,
+            wordDifficulty,
+            phraseCount,
+            phraseRatio,
+            phraseBonus,
+            masteryPercent,
+            masteryRate,
+            masteryFactor,
+            masteryDelta,
+            difficultyLabel
+        };
+    },
+
+    /**
+     * 判断词书是否已划分星级（排位赛仅允许已划星词书）
+     */
+    hasBookStarRating(bookOrId) {
+        return this.getBookDifficulty(bookOrId, { applyMastery: false }) !== null;
+    },
+
+    /**
+     * 获取指定段位 (1~9段) 对应的基准推荐难度系数 (1.0 ~ 5.0，每段递进 0.5)
+     */
+    getExpectedDifficultyForRank(rank = 1) {
+        const r = Math.max(1, Math.min(9, parseInt(rank, 10) || 1));
+        return Math.round((1.0 + (r - 1) * 0.5) * 100) / 100;
+    },
+
+    /**
+     * 根据用户选择的词书列表计算综合难度（按各词书实际词量加权平均，防混选小词书刷分，自动融合词组占比与掌握度动态修正）
+     */
+    computeRankedBooksDifficulty(bookIds = [], options = {}) {
+        const list = Array.isArray(bookIds) ? bookIds : [];
+        let weightedSum = 0;
+        let baseWeightedSum = 0;
+        let masteryWeightedSum = 0;
+        let phraseWeightedSum = 0;
+        let totalWeight = 0;
+        let validBookCount = 0;
+        const seen = new Set();
+
+        list.forEach(rawId => {
+            if (!rawId) return;
+            const normId = (this.legacyBookMap && this.legacyBookMap[rawId]) ? this.legacyBookMap[rawId] : String(rawId).replace(/\\/g, '/');
+            if (seen.has(normId)) return;
+            seen.add(normId);
+
+            const diff = this.getBookDifficulty(normId, options);
+            if (!diff) return;
+
+            const meta = this.getBookMeta(normId);
+            const mapInfo = this.BOOK_DIFFICULTY_MAP ? this.BOOK_DIFFICULTY_MAP[normId] : null;
+            const rawCount = (meta && typeof meta.count === 'number' && meta.count > 0)
+                ? meta.count
+                : (this.bookCache[normId] ? this.bookCache[normId].length : (mapInfo ? mapInfo.defaultCount : 300));
+            const weight = Math.max(50, Number(rawCount) || 300);
+
+            weightedSum += weight * diff.difficulty;
+            baseWeightedSum += weight * diff.baseDifficulty;
+            masteryWeightedSum += weight * (diff.masteryPercent || 0);
+            phraseWeightedSum += weight * (diff.phraseRatio || 0);
+            totalWeight += weight;
+            validBookCount++;
+        });
+
+        if (validBookCount === 0 || totalWeight <= 0) {
+            return {
+                validBookCount: 0,
+                totalWords: 0,
+                combinedDifficulty: null,
+                combinedBaseDifficulty: null,
+                combinedStars: null,
+                avgMasteryPercent: 0,
+                avgPhraseRatio: 0
+            };
+        }
+
+        const combinedDifficulty = Math.round((weightedSum / totalWeight) * 100) / 100;
+        const combinedBaseDifficulty = Math.round((baseWeightedSum / totalWeight) * 100) / 100;
+        const combinedStars = Math.max(1, Math.min(5, Math.round(combinedDifficulty * 2) / 2));
+        const avgMasteryPercent = Math.round((masteryWeightedSum / totalWeight) * 10) / 10;
+        const avgPhraseRatio = Math.round((phraseWeightedSum / totalWeight) * 1000) / 1000;
+        return {
+            validBookCount,
+            totalWords: totalWeight,
+            combinedDifficulty,
+            combinedBaseDifficulty,
+            combinedStars,
+            avgMasteryPercent,
+            avgPhraseRatio
+        };
+    },
+
+    /**
+     * 结合已选词书综合难度、用户当前段位、对手/AI段位、对战模式及（人机模式下的）词性释义展示方式，计算排位赛最终等级分倍率
+     * 规则：
+     * 1. 词书难度系数 bookFactor：
+     *    - 段位基准难度 D_expected = 1.0 + (rank - 1) * 0.5 (1段=1.0, 5段=3.0, 9段=5.0)
+     *    - 低段挑战高难词书 (ΔD >= 0)：每高 1.0 难度 +14%，满星/高阶词书(>=4.5)额外微调，上限 1.50×
+     *    - 高段选择简单词书 (ΔD < 0)：随段位提升略增防刷分斜率 (0.16 ~ 0.24)，下限 0.45×
+     * 2. 对手/AI段位系数 opponentFactor：
+     *    - 段位差 ΔR = oppoRank - userRank
+     *    - 挑战高段 (+1段 1.15×, +2段 1.28×, +3段 1.39×, 上限 1.40×)
+     *    - 对阵低段 (-1段 0.85×, -2段 0.72×, -3段 0.61×, 下限 0.60×)
+     * 3. 对战类型系数 modeFactor：
+     *    - 已匹配真人对手排位：1.05×（真人实时竞技加成）
+     *    - 人机对战 / 尚未确定对手：1.00×
+     * 4. 词性及释义展示系数 meaningFactor（仅排位人机对战生效，玩家间对战不影响）：
+     *    - 展示所有词性及释义 ('all')：1.00×
+     *    - 随机抽取一个词性及释义 ('random')：1.10×（信息量更少、难度更高）
+     * 最终倍率 = clamp(bookFactor * opponentFactor * modeFactor * meaningFactor, 0.35, 1.85)
+     */
+    calculateRankedRatingMultiplier(bookIds = [], userRank = 1, options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {};
+        const rank = Math.max(1, Math.min(9, parseInt(userRank, 10) || 1));
+        const expectedDifficulty = this.getExpectedDifficultyForRank(rank);
+        const diffRes = this.computeRankedBooksDifficulty(bookIds);
+
+        const parsedOppo = parseInt(opts.oppoRank, 10);
+        const oppoKnown = opts.oppoKnown !== undefined
+            ? Boolean(opts.oppoKnown && !isNaN(parsedOppo))
+            : (opts.oppoRank !== undefined && opts.oppoRank !== null && !isNaN(parsedOppo));
+        const oppoRank = oppoKnown ? Math.max(1, Math.min(9, parsedOppo)) : rank;
+        const isAi = Boolean(opts.isAi);
+        const rankDiff = oppoKnown ? (oppoRank - rank) : 0;
+        const meaningMode = (opts.meaningMode === 'random') ? 'random' : 'all';
+
+        // 2. 对手/AI段位差系数
+        let opponentFactor = 1.0;
+        if (oppoKnown && rankDiff > 0) {
+            opponentFactor = Math.round((1.0 + Math.min(0.40, rankDiff * 0.15 - Math.max(0, rankDiff - 1) * 0.02)) * 100) / 100;
+        } else if (oppoKnown && rankDiff < 0) {
+            const absDiff = Math.abs(rankDiff);
+            opponentFactor = Math.round(Math.max(0.60, 1.0 - Math.min(0.40, absDiff * 0.15 - Math.max(0, absDiff - 1) * 0.02)) * 100) / 100;
+        }
+
+        // 3. 对战模式系数（已确定真人对手享 +5% 竞技加成，人机或未定对手为 1.00×）
+        const modeFactor = (!isAi && oppoKnown) ? 1.05 : 1.0;
+
+        // 4. 词性及释义展示系数（仅排位人机对战生效，玩家间对战不影响）
+        const meaningFactor = (isAi && meaningMode === 'random') ? 1.10 : 1.0;
+
+        if (diffRes.validBookCount === 0 || diffRes.combinedDifficulty === null) {
+            return {
+                rank,
+                oppoRank,
+                oppoKnown,
+                isAi,
+                rankDiff,
+                meaningMode,
+                expectedDifficulty,
+                combinedDifficulty: null,
+                combinedBaseDifficulty: null,
+                combinedStars: null,
+                avgMasteryPercent: 0,
+                avgPhraseRatio: 0,
+                difficultyDelta: 0,
+                bookFactor: 1.0,
+                opponentFactor,
+                modeFactor,
+                meaningFactor,
+                multiplier: 1.0,
+                tierStatus: 'empty',
+                tierLabel: '请选择词书',
+                breakdownParts: [],
+                breakdownText: '选择词书后计算倍率',
+                validBookCount: 0,
+                totalWords: 0
+            };
+        }
+
+        // 1. 词书难度 × 用户段位系数
+        const delta = Math.round((diffRes.combinedDifficulty - expectedDifficulty) * 100) / 100;
+        let rawBookFactor = 1.0;
+        if (delta >= 0) {
+            const highTierBonus = diffRes.combinedDifficulty >= 4.5
+                ? (0.03 + (diffRes.combinedDifficulty - 4.5) * 0.04)
+                : 0;
+            rawBookFactor = Math.min(1.50, 1.0 + delta * 0.14 + highTierBonus);
+        } else {
+            const penaltySlope = 0.16 + (rank - 1) * 0.01;
+            rawBookFactor = Math.max(0.45, 1.0 + delta * penaltySlope);
+        }
+        const bookFactor = Math.round(rawBookFactor * 100) / 100;
+
+        // 综合最终倍率
+        const rawMultiplier = bookFactor * opponentFactor * modeFactor * meaningFactor;
+        const multiplier = Math.round(Math.max(0.35, Math.min(1.85, rawMultiplier)) * 100) / 100;
+
+        let tierStatus = 'balanced';
+        let tierLabel = '与段位匹配';
+        const pct = Math.round((multiplier - 1) * 100);
+        if (multiplier >= 1.04) {
+            tierStatus = 'boost';
+            if (bookFactor >= 1.05 && opponentFactor >= 1.05) {
+                tierLabel = `双重越级 +${pct}%`;
+            } else if (opponentFactor >= 1.05 && bookFactor < 1.05) {
+                tierLabel = `高段挑战 +${pct}%`;
+            } else if (bookFactor >= 1.05 && delta > 0) {
+                tierLabel = `越级挑战 +${pct}%`;
+            } else if (bookFactor >= 1.03) {
+                tierLabel = `高难加成 +${pct}%`;
+            } else if (isAi && meaningFactor > 1.0) {
+                tierLabel = `随机释义 +${pct}%`;
+            } else {
+                tierLabel = `竞技加成 +${pct}%`;
+            }
+        } else if (multiplier <= 0.96) {
+            tierStatus = 'penalty';
+            if (bookFactor <= 0.95 && opponentFactor <= 0.95) {
+                tierLabel = `双项偏低 ${pct}%`;
+            } else if (opponentFactor <= 0.95 && bookFactor > 0.95) {
+                tierLabel = `对手偏低 ${pct}%`;
+            } else {
+                tierLabel = `难度偏低 ${pct}%`;
+            }
+        }
+
+        const breakdownParts = [`词书 ${bookFactor.toFixed(2)}×`];
+        if (oppoKnown) {
+            breakdownParts.push(`${isAi ? 'AI' : '对手'} ${opponentFactor.toFixed(2)}×`);
+        } else {
+            breakdownParts.push('待定对手');
+        }
+        if (isAi) {
+            breakdownParts.push(meaningMode === 'random' ? `随机释义 ${meaningFactor.toFixed(2)}×` : '全释义 1.00×');
+        }
+        if (modeFactor > 1.0) {
+            breakdownParts.push(`真人 ${modeFactor.toFixed(2)}×`);
+        }
+
+        return {
+            rank,
+            oppoRank,
+            oppoKnown,
+            isAi,
+            rankDiff,
+            meaningMode,
+            expectedDifficulty,
+            combinedDifficulty: diffRes.combinedDifficulty,
+            combinedBaseDifficulty: diffRes.combinedBaseDifficulty,
+            combinedStars: diffRes.combinedStars,
+            avgMasteryPercent: diffRes.avgMasteryPercent,
+            avgPhraseRatio: diffRes.avgPhraseRatio,
+            difficultyDelta: delta,
+            bookFactor,
+            opponentFactor,
+            modeFactor,
+            meaningFactor,
+            multiplier,
+            tierStatus,
+            tierLabel,
+            breakdownParts,
+            breakdownText: breakdownParts.join(' · '),
+            validBookCount: diffRes.validBookCount,
+            totalWords: diffRes.totalWords
+        };
+    },
+
+    /**
+     * 渲染排位赛独立「倍率信息列」UI（用于房间设置、专属房间预设、发起对战、人机对战设置）
+     */
+    renderRankedMultiplierRow(containerOrId, bookIds = [], isRanked = false, options = {}) {
+        const container = (typeof containerOrId === 'string')
+            ? document.getElementById(containerOrId)
+            : containerOrId;
+        if (!container) return;
+
+        if (!isRanked) {
+            container.hidden = true;
+            container.style.display = 'none';
+            container.innerHTML = '';
+            return;
+        }
+
+        const userRank = (typeof LevelManager !== 'undefined' && typeof currentUser !== 'undefined')
+            ? LevelManager.getUserLevel(currentUser)
+            : 1;
+        const info = this.calculateRankedRatingMultiplier(bookIds, userRank, options);
+        const pillClass = info.tierStatus === 'boost'
+            ? 'is-boost'
+            : (info.tierStatus === 'penalty' ? 'is-penalty' : (info.tierStatus === 'balanced' ? 'is-balanced' : 'is-empty'));
+        const esc = (typeof escapeHtml === 'function')
+            ? escapeHtml
+            : (s) => String(s || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+        const multStr = info.combinedDifficulty !== null ? `${info.multiplier.toFixed(2)}×` : '--';
+        const estBadge = (!info.oppoKnown && info.combinedDifficulty !== null)
+            ? '<span class="ranked-mult-row-est">预估</span>'
+            : '';
+        const masteryHint = (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty)
+            ? `（基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}%）`
+            : '';
+        const metaText = info.combinedDifficulty !== null
+            ? `综合难度 ${info.combinedDifficulty.toFixed(2)}${masteryHint} · ${info.breakdownText}`
+            : '请选择词书以计算排位倍率';
+
+        container.hidden = false;
+        container.style.display = '';
+        container.className = `ranked-multiplier-row ${pillClass}${options && options.compact ? ' is-compact' : ''}`;
+        container.innerHTML = `
+            <div class="ranked-mult-row-main">
+                <div class="ranked-mult-row-title-line">
+                    <span class="material-symbols-rounded ranked-mult-row-icon" aria-hidden="true">speed</span>
+                    <span class="ranked-mult-row-title">等级分倍率</span>
+                    ${estBadge}
+                </div>
+                <div class="ranked-mult-row-meta">${esc(metaText)}</div>
+            </div>
+            <div class="ranked-mult-row-right">
+                <span class="ranked-mult-row-value ${pillClass}">${multStr}</span>
+                <span class="ranked-multiplier-pill ${pillClass}">${esc(info.tierLabel)}</span>
+            </div>
+        `;
     }
 };
 
@@ -5628,9 +6889,6 @@ const ElectronManager = {
             }
             if (typeof renderBookSelectorPage === 'function') {
                 renderBookSelectorPage();
-            }
-            if (typeof renderSingleBookList === 'function') {
-                renderSingleBookList();
             }
             if (typeof renderLocalDuelBookChips === 'function') {
                 renderLocalDuelBookChips();
@@ -6586,6 +7844,40 @@ const DailyStudyTracker = {
             clearInterval(this._sessionTickTimer);
             this._sessionTickTimer = null;
         }
+        // 学习/练习会话结算离开时，若为 B站授权用户则增量同步每日/每周刷词数到官方排行榜
+        if (!keepRunning && typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.syncStudyWordCounts === 'function') {
+            try { window.OfficialLeaderboardManager.syncStudyWordCounts(); } catch (e) { }
+        }
+    },
+    getDayWordCount(logEntry) {
+        if (!logEntry || typeof logEntry !== 'object') return 0;
+        return Math.max(0, Math.round(
+            (Number(logEntry.learned) || 0) +
+            (Number(logEntry.reviewed) || 0) +
+            (Number(logEntry.dictation) || 0) +
+            (Number(logEntry.shici) || 0)
+        ));
+    },
+    getTodayWordCount() {
+        const logs = this.getLogs();
+        return this.getDayWordCount(logs[this.getTodayStr()]);
+    },
+    getCurrentWeekWordCount() {
+        const logs = this.getLogs();
+        const now = new Date();
+        // 按中国/ISO 周习惯（周一至周日）统计本周累计刷词量
+        const dayOfWeek = now.getDay(); // 0=周日, 1=周一 ... 6=周六
+        const diffToMonday = dayOfWeek === 0 ? 6 : (dayOfWeek - 1);
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
+        let sum = 0;
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+            const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            if (logs[ds]) {
+                sum += this.getDayWordCount(logs[ds]);
+            }
+        }
+        return sum;
     },
     formatDuration(seconds, compact = false) {
         const sec = Math.max(0, Math.round(seconds || 0));
@@ -7495,6 +8787,39 @@ const LevelManager = {
     MAX_RANK: 9,
     MAX_RATING: Infinity, // 等级分无上限，到达9段后可以继续增加
 
+    // 升段奖励配置（1段为初始段位不发放；每个段位奖励每账号仅发放一次）
+    RANK_UP_REWARDS: {
+        2: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        3: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        4: [{ item_type: 'rank_double', item_name: '排位翻倍卡', count: 1, days: 30 }],
+        5: [{ item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 }],
+        6: [{ item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 }],
+        7: [
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 },
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 1, days: 30 }
+        ],
+        8: [
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 1, days: 30 },
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 1, days: 30 }
+        ],
+        9: [
+            { item_type: 'tier_protect', item_name: '段位保护卡', count: 2, days: 30 },
+            { item_type: 'rank_protect', item_name: '排位保护卡', count: 3, days: 30 },
+            { item_type: 'rank_double', item_name: '排位翻倍卡', count: 3, days: 30 }
+        ]
+    },
+
+    getRankUpRewardItems(rank) {
+        const r = parseInt(rank, 10) || 1;
+        return this.RANK_UP_REWARDS[r] || [];
+    },
+
+    getRankUpRewardText(rank) {
+        const items = this.getRankUpRewardItems(rank);
+        if (!items.length) return '';
+        return items.map(it => `${it.item_name}×${it.count}`).join('、');
+    },
+
     // 检查是否为游客
     isGuestUser(username) {
         if (!username) return true;
@@ -7570,10 +8895,12 @@ const LevelManager = {
         const tierMax = data.rank * 100;
         const isPromotionReady = (!isMaxRank && data.rating >= tierMax);
 
+        const highestRank = Math.max(data.rank, parseInt(data.highestRank, 10) || 1);
         return {
             isGuest: false,
             rank: data.rank,
             rating: data.rating,
+            highestRank: highestRank,
             isMaxRank: isMaxRank,
             isPromotionReady: isPromotionReady,
             battles: data.battles || { total: 0, wins: 0, losses: 0, draws: 0 },
@@ -7646,7 +8973,9 @@ const LevelManager = {
         userRating = 0,
         oppoRank = 1,
         oppoRating = 50,
-        username = ''
+        username = '',
+        selectedBooks = [],
+        meaningMode = 'all'
     } = {}) {
         const u = username || (typeof currentUser !== 'undefined' ? currentUser : '');
 
@@ -7762,14 +9091,39 @@ const LevelManager = {
         // 双方分差（限制在 [-300, 300] 内，避免段位悬殊时产生极端分值）
         const rawDiff = oppoRating - userRating;
         const ratingDiff = Math.max(-300, Math.min(300, rawDiff));
+        // 剥离段位差后的同段位内细微等级分差，避免与 opponentFactor 重复计算
+        const withinTierDiff = Math.max(-100, Math.min(100, rawDiff - (oppoRank - userRank) * 100));
+
+        // 结合词书综合难度、用户段位、对手/AI段位、对战模式及（人机模式下的）词性释义展示方式计算最终等级分倍率
+        let difficultyInfo = null;
+        let difficultyMultiplier = 1.0;
+        let hasUnifiedMultiplier = false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function' && Array.isArray(selectedBooks) && selectedBooks.length > 0) {
+            const calc = BookManager.calculateRankedRatingMultiplier(selectedBooks, userRank, {
+                oppoRank,
+                isAi,
+                oppoKnown: true,
+                meaningMode: isAi ? (meaningMode || 'all') : 'all'
+            });
+            if (calc && calc.combinedDifficulty !== null) {
+                difficultyInfo = calc;
+                difficultyMultiplier = calc.multiplier;
+                hasUnifiedMultiplier = true;
+            }
+        }
+        const multSuffix = (difficultyInfo && difficultyMultiplier !== 1.0)
+            ? `（综合倍率 ${difficultyMultiplier.toFixed(2)}×：${difficultyInfo.breakdownText}）`
+            : '';
 
         if (playerWin) {
-            // 基础加分：根据双方分差自适应浮动 [12, 36]
-            const baseGain = Math.max(12, Math.min(36, Math.round(20 + ratingDiff * 0.08)));
+            // 基础加分：若已启用综合倍率（已含对手/AI段位差），仅以段内分差微调基础分 [17, 23]；否则回退旧版分差逻辑 [12, 36]
+            const baseGain = hasUnifiedMultiplier
+                ? Math.max(17, Math.min(23, Math.round(20 + withinTierDiff * 0.03)))
+                : Math.max(12, Math.min(36, Math.round(20 + ratingDiff * 0.08)));
             // 随段位提升放慢加分速度 (1段 100% 速度，逐步递减至 9段 40% 速度)
             const rankSlowdownFactor = Math.max(0.40, 1.0 - (userRank - 1) * 0.075);
-            // 最终单局胜场加分严格限制在 [5, 40]
-            let winGain = Math.max(5, Math.min(40, Math.round(baseGain * rankSlowdownFactor)));
+            // 结合最终倍率计算单局胜场加分（限制在 [2, 60]）
+            let winGain = Math.max(2, Math.min(60, Math.round(baseGain * rankSlowdownFactor * difficultyMultiplier)));
 
             // 检查排位翻倍卡：使用后下一次排位赛赢了获取的等级分翻倍
             let usedCard = null;
@@ -7801,13 +9155,15 @@ const LevelManager = {
                 isDemoted: false,
                 isPromotionMatch: false,
                 usedProtectionCard: usedCard,
+                difficultyInfo: difficultyInfo,
+                difficultyMultiplier: difficultyMultiplier,
                 reason: usedCard === 'rank_double'
                     ? (isPromoted
-                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)`
-                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！`)
+                        ? `排位胜利，触发【排位翻倍卡】等级分翻倍！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
+                        : `排位胜利，触发【排位翻倍卡】等级分翻倍，获得 +${winGain} 分！${multSuffix}`)
                     : (isPromoted
-                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)`
-                        : `排位胜利，获得 +${winGain} 分！`)
+                        ? `排位胜利！成功升至 ${newRank}段 (+${winGain}分)${multSuffix}`
+                        : `排位胜利，获得 +${winGain} 分！${multSuffix}`)
             };
         } else {
             // 战败处理：检查排位保护道具（优先级：排位保护卡 ＞ 段位保护卡）
@@ -7827,12 +9183,21 @@ const LevelManager = {
                     isDemoted: false,
                     isPromotionMatch: false,
                     usedProtectionCard: 'rank_protect',
+                    difficultyInfo: difficultyInfo,
+                    difficultyMultiplier: difficultyMultiplier,
                     reason: '排位战败，触发【排位保护卡】免除扣分！(-0分)'
                 };
             }
 
-            // 战败扣分：根据双方分差自适应浮动 [6, 26]
-            const baseLoss = Math.max(6, Math.min(26, Math.round(15 - ratingDiff * 0.08)));
+            // 战败扣分：越级挑战（高倍率）适度减免扣分，低难低段（低倍率）适度加重扣分
+            let baseLoss;
+            if (hasUnifiedMultiplier) {
+                const rawBaseLoss = Math.max(12, Math.min(18, Math.round(15 - withinTierDiff * 0.03)));
+                const lossModifier = Math.max(0.75, Math.min(1.35, 1 / Math.sqrt(Math.max(0.35, difficultyMultiplier))));
+                baseLoss = Math.round(rawBaseLoss * lossModifier);
+            } else {
+                baseLoss = Math.max(6, Math.min(26, Math.round(15 - ratingDiff * 0.08)));
+            }
             // 最终单局败场扣分严格限制在 [4, 30]
             const lossDeduct = Math.max(4, Math.min(30, Math.min(userRating, baseLoss)));
 
@@ -7866,6 +9231,8 @@ const LevelManager = {
                         isDemoted: false,
                         isPromotionMatch: false,
                         usedProtectionCard: 'tier_protect',
+                        difficultyInfo: difficultyInfo,
+                        difficultyMultiplier: difficultyMultiplier,
                         reason: actualDelta === 0
                             ? `排位战败，触发【段位保护卡】不掉段！(当前：${newRank}段 ${newRating}分)`
                             : `排位战败，触发【段位保护卡】不掉段！-${Math.abs(actualDelta)} 分(当前：${newRank}段 ${newRating}分)`
@@ -7886,9 +9253,11 @@ const LevelManager = {
                 isPromoted: false,
                 isDemoted: isDemoted,
                 isPromotionMatch: false,
+                difficultyInfo: difficultyInfo,
+                difficultyMultiplier: difficultyMultiplier,
                 reason: isDemoted
-                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)`
-                    : `排位战败，扣除 ${actualLoss} 分`
+                    ? `排位战败，降至 ${newRank}段 (-${actualLoss}分)${multSuffix}`
+                    : `排位战败，扣除 ${actualLoss} 分${multSuffix}`
             };
         }
     },
@@ -7925,14 +9294,32 @@ const LevelManager = {
             }
         }
 
+        const prevHighestRank = Math.max(
+            parseInt(current.highestRank, 10) || 1,
+            parseInt(current.rank, 10) || 1
+        );
+        const highestRank = Math.max(prevHighestRank, matchResult.newRank || 1);
+        const isFirstTimeReachRank = Boolean(matchResult.isPromoted && matchResult.newRank > prevHighestRank);
+        if (isFirstTimeReachRank) {
+            matchResult.rankUpRewardText = this.getRankUpRewardText(matchResult.newRank);
+        }
+
         const updatedData = {
             rank: matchResult.newRank,
             rating: matchResult.newRating,
+            highestRank: highestRank,
             isPromotionReady: (matchResult.newRank < this.MAX_RANK && matchResult.newRating >= this.MAX_RATING),
             battles: battles
         };
 
         this.saveUserRankData(u, updatedData);
+
+        // 若当前操作的是 B站授权用户且为排位赛，同步最新排位段位总分到官方排行榜
+        if (matchResult && matchResult.isRanked && u === (typeof currentUser !== 'undefined' ? currentUser : u)) {
+            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitRankRating === 'function') {
+                window.OfficialLeaderboardManager.submitRankRating(matchResult.newRating).catch(() => { });
+            }
+        }
 
         if (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.isLoggedIn) {
             currentUserProfile.level = matchResult.newRank;
@@ -7940,8 +9327,19 @@ const LevelManager = {
             currentUserProfile.user_data.rank_data = updatedData;
         }
 
-        // 同步至 Supabase 云端
-        await this.syncUserLevelCloud(u);
+        // 同步至 Supabase 云端；若发生升段则立即强制同步并触发升段奖励邮件发放与邮箱刷新
+        if (matchResult && matchResult.isPromoted && matchResult.newRank >= 2) {
+            if (typeof syncAllUserDataToCloud === 'function') {
+                await syncAllUserDataToCloud(u, { force: true, silent: true }).catch(() => { });
+            } else {
+                await this.syncUserLevelCloud(u);
+            }
+            if (typeof MailManager !== 'undefined' && typeof MailManager.ensureRankUpRewards === 'function') {
+                MailManager.ensureRankUpRewards(u, highestRank, { force: true, showToastOnNew: true }).catch(() => { });
+            }
+        } else {
+            await this.syncUserLevelCloud(u);
+        }
 
         // 刷新 Hub 与 Profile 界面展示
         if (typeof updateHub === 'function') {
@@ -8833,35 +10231,137 @@ window.LevelManager = LevelManager;
 /**
  * 活动系统管理器 (ActivityManager)
  * Module: assets/js/managers/activity-manager.js
- * 
+ *
  * 核心功能：
- * 1. 首页“活动”入口状态与未读数徽标管理（仅在支持该活动的平台显示，离线模式不显示）
- * 2. 平台活动过滤：关注和互动两个活动仅在 Toy 平台显示
- * 3. 简化活动详情弹窗 UI，打开后自动更新任务完成情况
- * 4. 简化任务列表：未完成显示“前往”或当前进度，完成显示“领取奖励”，领完显示“已领取”
- * 5. 活动 1: 关注作者 B 站账号 (Toy平台，一次性，通过 toy.getAuthorRelation() 检测，奖励段位保护卡)
- * 6. 活动 2: 给最新视频互动 (Toy平台，周期任务，点赞收藏奖排位保护卡，投币奖排位保护卡，最新视频变化时动态更新)
+ * 1. 首页“活动”入口状态与未读数徽标管理（离线模式不显示）
+ * 2. 平台活动过滤：关注和视频互动活动仅在 Toy 平台显示
+ * 3. 活动中心页面 (#view-activity) 与独立活动详情页面 (#view-activity-detail)
+ * 4. 活动 1: 关注 up 主 (Toy平台，一次性，通过 toy.getAuthorRelation() 检测，奖励段位保护卡)
+ * 5. 活动 2: 视频互动 (Toy平台，动态通过 toy.getAuthorVideoRange() 拉取作者所有含“词迹”二字的视频，
+ *            通过 toy.getVideoUserActions() 批量核验，每个视频的点赞/收藏/投币均可独立领取排位翻倍卡)
  */
+
+function openActivityView() {
+    if (typeof window === 'undefined' || !window.ActivityManager) return;
+    if (!window.ActivityManager.isAvailable()) {
+        if (typeof showToast === 'function') showToast('离线模式下无法查看活动');
+        return;
+    }
+    window.ActivityManager.markAllActivitiesAsRead();
+    const badgeEl = document.getElementById('hub-activity-unread-badge');
+    if (badgeEl) badgeEl.style.display = 'none';
+    const appBarBadgeEl = document.getElementById('hub-appbar-activity-unread-badge');
+    if (appBarBadgeEl) appBarBadgeEl.style.display = 'none';
+
+    window.ActivityManager.renderActivitiesView();
+    if (typeof switchView === 'function') {
+        switchView('view-activity');
+    }
+    if (window.ActivityManager.canDetectTasks()) {
+        window.ActivityManager.refreshAllActivityStates({ silent: true }).catch(() => { });
+    }
+}
+
+function exitActivityView() {
+    if (typeof switchView === 'function') {
+        switchView('view-hub', { direction: 'back' });
+    }
+    if (typeof window !== 'undefined' && window.ActivityManager) {
+        window.ActivityManager.updateBadge();
+    }
+}
+
+function openActivityDetailView(activityId) {
+    if (typeof window !== 'undefined' && window.ActivityManager) {
+        window.ActivityManager.openDetailView(activityId);
+    }
+}
+
+function exitActivityDetailView() {
+    if (typeof window !== 'undefined' && window.ActivityManager) {
+        window.ActivityManager.closeDetailView();
+    } else if (typeof switchView === 'function') {
+        switchView('view-activity', { direction: 'back' });
+    }
+}
+
+function openActivityModal() {
+    return openActivityView();
+}
 
 (function (window) {
     'use strict';
 
     const AUTHOR_MID = '1569750390';
-    const DEFAULT_VIDEO_BVID = 'BV1ieH96NERu';
+    const RELATED_VIDEO_KEYWORD = '词迹';
+    const VIDEO_CACHE_TTL_MS = 3 * 60 * 1000; // 3 分钟内复用已拉取视频列表，手动刷新可强制更新
+    const VIDEO_RANGE_WINDOW_SEC = 365 * 86400;
+    const VIDEO_RANGE_MAX_WINDOWS = 3; // 向前回溯最多 3 年
+    const VIDEO_RANGE_MAX_PAGES_PER_WINDOW = 20;
+
+    function safeEscapeHtml(str) {
+        if (typeof escapeHtml === 'function') return escapeHtml(str);
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatVideoDuration(sec) {
+        const total = Math.max(0, Math.floor(Number(sec) || 0));
+        if (!total) return '';
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        if (h > 0) {
+            return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+        return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function formatPublishDate(unixSec) {
+        const ts = Number(unixSec) || 0;
+        if (!ts) return '';
+        try {
+            const d = new Date(ts * 1000);
+            if (isNaN(d.getTime())) return '';
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function normalizeCoverUrl(url) {
+        if (!url || typeof url !== 'string') return '';
+        const trimmed = url.trim();
+        if (trimmed.startsWith('//')) return 'https:' + trimmed;
+        if (trimmed.startsWith('http://')) return trimmed.replace(/^http:\/\//i, 'https://');
+        return trimmed;
+    }
 
     const ActivityManager = {
         _activities: [],
         _records: {},
         _readActivityIds: new Set(),
         _hasNotifiedCompleted: {},
+        _activeDetailId: null,
+        _relatedVideos: [],
+        _videosLoadedAt: 0,
+        _isLoadingVideos: false,
+        _videosLoadError: '',
+        _isRefreshing: false,
 
-        // 检查环境是否允许活动系统（离线模式不显示）
         isAvailable() {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
             return true;
         },
 
-        // 判断当前是否处于 B站 Toy 平台
         isToyPlatform() {
             return Boolean(
                 (typeof isBilibiliToy !== 'undefined' && isBilibiliToy) ||
@@ -8869,7 +10369,6 @@ window.LevelManager = LevelManager;
             );
         },
 
-        // 检查当前用户是否为游客模式
         isGuest() {
             const u = this.getCurrentUsername();
             if (!u) return true;
@@ -8879,15 +10378,23 @@ window.LevelManager = LevelManager;
             return u.startsWith('游客') || u === 'guest';
         },
 
-        // 判断当前环境是否支持任务核验（支持 Toy App 与 Toy 浏览器网页端）
         canDetectTasks() {
             if (this.isGuest()) return false;
             if (typeof window === 'undefined') return false;
             return Boolean(
                 window.toy && (
                     typeof window.toy.getAuthorRelation === 'function' ||
-                    typeof window.toy.getVideoUserActions === 'function'
+                    typeof window.toy.getVideoUserActions === 'function' ||
+                    typeof window.toy.getAuthorVideoRange === 'function'
                 )
+            );
+        },
+
+        canFetchAuthorVideos() {
+            return Boolean(
+                typeof window !== 'undefined' &&
+                window.toy &&
+                typeof window.toy.getAuthorVideoRange === 'function'
             );
         },
 
@@ -8913,47 +10420,10 @@ window.LevelManager = LevelManager;
             return '';
         },
 
-        // 获取当前关联视频 BVID (支持 URL 查询参数、配置或默认视频)
-        getAssociatedVideoBvid() {
-            try {
-                if (typeof window !== 'undefined' && window.location && window.location.search) {
-                    const params = new URLSearchParams(window.location.search);
-                    const bvidParam = params.get('bvid') || params.get('bv');
-                    if (bvidParam) return bvidParam.trim();
-                }
-            } catch (e) { }
-
-            if (typeof window !== 'undefined' && window.toyAssociatedVideo) {
-                return String(window.toyAssociatedVideo).trim();
-            }
-
-            try {
-                const stored = localStorage.getItem('vocab_toy_associated_bvid');
-                if (stored) return stored.trim();
-            } catch (e) { }
-
-            return DEFAULT_VIDEO_BVID;
-        },
-
-        setAssociatedVideoBvid(bvid) {
-            if (!bvid) return;
-            const cleanBvid = bvid.trim();
-            try {
-                localStorage.setItem('vocab_toy_associated_bvid', cleanBvid);
-            } catch (e) { }
-            this.checkAssociatedVideoChange(cleanBvid);
-        },
-
-        // 初始化活动系统
         async init() {
             this.loadState();
             this.initActivitiesList();
             this.updateBadge();
-
-            // 记录当前关联视频，不在此处自动调用 SDK 检测，避免一进网页就弹出 App 提示
-            const currentBvid = this.getAssociatedVideoBvid();
-            this._records.lastCheckedBvid = currentBvid;
-            this.saveState();
         },
 
         loadState() {
@@ -8971,6 +10441,18 @@ window.LevelManager = LevelManager;
             } catch (e) {
                 this._readActivityIds = new Set();
             }
+
+            try {
+                const rawVideos = localStorage.getItem('vocab_activity_related_videos_v2');
+                if (rawVideos) {
+                    const parsed = JSON.parse(rawVideos);
+                    if (Array.isArray(parsed)) {
+                        this._relatedVideos = parsed.filter(v => v && v.bvid && String(v.title || '').includes(RELATED_VIDEO_KEYWORD));
+                    }
+                }
+            } catch (e) {
+                this._relatedVideos = [];
+            }
         },
 
         saveState() {
@@ -8981,22 +10463,30 @@ window.LevelManager = LevelManager;
             } catch (e) { }
         },
 
+        saveRelatedVideosCache() {
+            try {
+                localStorage.setItem('vocab_activity_related_videos_v2', JSON.stringify(this._relatedVideos || []));
+            } catch (e) { }
+        },
+
         initActivitiesList() {
             this._activities = [
                 {
                     id: 'act_bili_follow',
-                    title: '关注 up 主',
+                    title: '关注作者 B 站账号',
                     type: 'once',
                     typeLabel: '一次性',
                     icon: 'person_add',
+                    theme: 'primary',
                     platform: 'toy',
-                    summary: '关注 up 主，即可领取一张【段位保护卡】！',
+                    rewardPreview: '段位保护卡 ×1',
+                    summary: '关注作者 B 站账号，即可领取【段位保护卡】！',
                     tasks: [
                         {
                             taskId: 'task_follow_author',
-                            title: '关注 up 主',
+                            title: '关注作者 B 站账号',
                             rewardType: 'tier_protect',
-                            rewardDesc: '段位保护卡 ×1 (1个月有效)'
+                            rewardDesc: '段位保护卡 ×1 (30天有效)'
                         }
                     ]
                 },
@@ -9005,34 +10495,35 @@ window.LevelManager = LevelManager;
                     title: '视频互动',
                     type: 'periodic',
                     typeLabel: '长期任务',
-                    icon: 'thumb_up',
+                    icon: 'play_arrow',
+                    theme: 'primary',
                     platform: 'toy',
-                    summary: '给作者最新点赞、收藏、投币，即可领取【排位翻倍卡】！',
+                    rewardPreview: '排位翻倍卡 ×1 / 项',
+                    summary: '给相关视频点赞、收藏、投币，每个视频均可独立领奖！',
                     tasks: [
                         {
                             taskId: 'task_video_like',
-                            title: '给最新视频点赞',
+                            title: '点赞视频',
                             rewardType: 'rank_double',
-                            rewardDesc: '排位翻倍卡 ×1 (1个月有效)'
+                            rewardDesc: '排位翻倍卡 ×1 (30天有效)'
                         },
                         {
                             taskId: 'task_video_fav',
-                            title: '给最新视频收藏',
+                            title: '收藏视频',
                             rewardType: 'rank_double',
-                            rewardDesc: '排位翻倍卡 ×1 (1个月有效)'
+                            rewardDesc: '排位翻倍卡 ×1 (30天有效)'
                         },
                         {
                             taskId: 'task_video_coin',
-                            title: '给最新视频投币',
+                            title: '投币视频',
                             rewardType: 'rank_double',
-                            rewardDesc: '排位翻倍卡 ×1 (1个月有效)'
+                            rewardDesc: '排位翻倍卡 ×1 (30天有效)'
                         }
                     ]
                 }
             ];
         },
 
-        // 判断该活动是否支持当前平台运行
         isActivitySupported(act) {
             if (!act) return false;
             const isToy = this.isToyPlatform();
@@ -9043,26 +10534,144 @@ window.LevelManager = LevelManager;
             return true;
         },
 
-        // 获取当前平台支持的活动列表（若活动不支持此平台，则不要在此平台中显示）
         getAvailableActivities() {
             return this._activities.filter(act => this.isActivitySupported(act));
         },
 
-        // 检查关联视频变动
-        async checkAssociatedVideoChange(bvid) {
-            const prevBvid = this._records.lastCheckedBvid || '';
-            if (bvid && bvid !== prevBvid) {
-                this._records.lastCheckedBvid = bvid;
-                this.saveState();
-
-                // 关联视频变化时，在 Toy 环境且非游客时静默更新检测
-                if (this.canDetectTasks()) {
-                    await this.detectVideoInteractionTasks(bvid, true);
-                }
+        _ensureVideoRecord(bvid) {
+            if (!this._records.videoTasks) this._records.videoTasks = {};
+            if (!this._records.videoTasks[bvid]) {
+                this._records.videoTasks[bvid] = {
+                    likeCompleted: false,
+                    likeClaimed: false,
+                    favCompleted: false,
+                    favClaimed: false,
+                    coinCompleted: false,
+                    coinClaimed: false,
+                    isLiked: false,
+                    isFavorited: false,
+                    coinCount: 0
+                };
             }
+            return this._records.videoTasks[bvid];
         },
 
-        // 检测关注作者任务完成情况（支持 B 站 App 与 Toy 浏览器网页端）
+        /**
+         * 动态拉取当前 Toy 作者的所有公开视频，并筛选出标题含“词迹”二字的视频（不写死任何链接/BVID）
+         */
+        async fetchRelatedAuthorVideos(forceRefresh = false) {
+            if (!this.canFetchAuthorVideos()) {
+                this._videosLoadError = '当前环境暂不支持自动获取作者视频列表';
+                return this._relatedVideos;
+            }
+
+            const nowMs = Date.now();
+            if (!forceRefresh && this._videosLoadedAt > 0 && (nowMs - this._videosLoadedAt) < VIDEO_CACHE_TTL_MS && this._relatedVideos.length > 0) {
+                return this._relatedVideos;
+            }
+
+            if (this._isLoadingVideos) {
+                return this._relatedVideos;
+            }
+
+            this._isLoadingVideos = true;
+            this._videosLoadError = '';
+            this._rerenderIfDetailActive('act_bili_video_interaction');
+
+            try {
+                if (typeof window.toy.isSupport === 'function') {
+                    const supported = await window.toy.isSupport('getAuthorVideoRange').catch(() => true);
+                    if (supported === false) {
+                        this._videosLoadError = '当前客户端版本暂不支持获取作者视频';
+                        return this._relatedVideos;
+                    }
+                }
+
+                const seen = new Map();
+                const nowSec = Math.floor(Date.now() / 1000);
+                let anyWindowSucceeded = false;
+
+                for (let w = 0; w < VIDEO_RANGE_MAX_WINDOWS; w++) {
+                    const winEnd = nowSec - w * VIDEO_RANGE_WINDOW_SEC;
+                    const winStart = winEnd - VIDEO_RANGE_WINDOW_SEC;
+                    if (winEnd <= 0) break;
+
+                    let cursorStart = (w === 0) ? undefined : Math.max(1, winStart);
+                    let pages = 0;
+
+                    while (pages < VIDEO_RANGE_MAX_PAGES_PER_WINDOW) {
+                        pages++;
+                        const req = cursorStart !== undefined
+                            ? { start: cursorStart, end: winEnd }
+                            : { end: winEnd };
+
+                        let res;
+                        try {
+                            res = await window.toy.getAuthorVideoRange(req);
+                            anyWindowSucceeded = true;
+                        } catch (winErr) {
+                            console.warn('[ActivityManager] getAuthorVideoRange window error:', winErr);
+                            break;
+                        }
+
+                        const items = (res && Array.isArray(res.items))
+                            ? res.items
+                            : (res && res.data && Array.isArray(res.data.items) ? res.data.items : []);
+
+                        items.forEach(v => {
+                            if (!v || !v.bvid) return;
+                            const bvid = String(v.bvid).trim();
+                            if (!bvid) return;
+                            seen.set(bvid, {
+                                aid: v.aid || 0,
+                                bvid,
+                                title: String(v.title || '').trim(),
+                                cover: normalizeCoverUrl(v.cover || ''),
+                                publishTime: Number(v.publishTime) || 0,
+                                duration: Number(v.duration) || 0,
+                                stat: v.stat || null,
+                                isCooperation: Boolean(v.isCooperation)
+                            });
+                        });
+
+                        const hasMore = Boolean(res && (res.hasMore || (res.data && res.data.hasMore)));
+                        if (!hasMore || items.length === 0) break;
+
+                        const lastPub = Number(items[items.length - 1].publishTime) || 0;
+                        if (!lastPub || (cursorStart !== undefined && lastPub < cursorStart)) break;
+                        if (cursorStart !== undefined && lastPub === cursorStart) {
+                            cursorStart = lastPub + 1;
+                            if (cursorStart > winEnd) break;
+                        } else {
+                            cursorStart = lastPub;
+                        }
+                    }
+                }
+
+                if (!anyWindowSucceeded && seen.size === 0) {
+                    this._videosLoadError = '暂时无法获取作者视频列表，请稍后点击刷新重试';
+                } else {
+                    const matched = Array.from(seen.values())
+                        .filter(v => v.title.includes(RELATED_VIDEO_KEYWORD))
+                        .sort((a, b) => (b.publishTime || 0) - (a.publishTime || 0));
+
+                    this._relatedVideos = matched;
+                    this._videosLoadedAt = Date.now();
+                    this.saveRelatedVideosCache();
+                }
+            } catch (e) {
+                console.warn('[ActivityManager] fetchRelatedAuthorVideos error:', e);
+                this._videosLoadError = '获取视频列表失败，请稍后重试';
+            } finally {
+                this._isLoadingVideos = false;
+                this._rerenderIfDetailActive('act_bili_video_interaction');
+                this._rerenderIfListActive();
+                this.updateBadge();
+            }
+
+            return this._relatedVideos;
+        },
+
         async detectFollowTask() {
             if (!this.canDetectTasks()) return false;
 
@@ -9072,7 +10681,6 @@ window.LevelManager = LevelManager;
             try {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.getAuthorRelation === 'function') {
                     const res = await window.toy.getAuthorRelation();
-                    // 兼容 Toy App 与 Toy 浏览器网页端多种返回格式
                     let isFollowing = false;
                     if (res) {
                         if (res === true) {
@@ -9102,7 +10710,7 @@ window.LevelManager = LevelManager;
                         record.completed = true;
                         this._records.act_bili_follow = record;
                         this.saveState();
-                        this.notifyTaskStatusChange('关注作者 B 站账号');
+                        this.notifyTaskStatusChange('关注 up 主');
                         this.updateBadge();
                     }
                     return isFollowing;
@@ -9113,142 +10721,195 @@ window.LevelManager = LevelManager;
             return false;
         },
 
-        // 检测关联视频互动任务完成情况（支持 B 站 App 与 Toy 浏览器网页端）
-        async detectVideoInteractionTasks(targetBvid = null, notifyOnUpdate = false) {
-            if (!this.canDetectTasks()) return;
-
-            const bvid = targetBvid || this.getAssociatedVideoBvid();
-            if (!this._records.videoTasks) this._records.videoTasks = {};
-            if (!this._records.videoTasks[bvid]) {
-                this._records.videoTasks[bvid] = {
-                    likeCompleted: false,
-                    likeClaimed: false,
-                    favCompleted: false,
-                    favClaimed: false,
-                    coinCompleted: false,
-                    coinClaimed: false,
-                    isLiked: false,
-                    isFavorited: false,
-                    coinCount: 0
-                };
+        /**
+         * 批量检测所有含“词迹”的相关视频互动状态（点赞/收藏/投币），支持按 50 条分批请求
+         */
+        async detectVideoInteractionTasks(targetBvids = null, notifyOnUpdate = false, forceFetchList = false) {
+            if (forceFetchList || (!targetBvids && (this._relatedVideos.length === 0 || (Date.now() - this._videosLoadedAt) >= VIDEO_CACHE_TTL_MS))) {
+                await this.fetchRelatedAuthorVideos(forceFetchList);
             }
 
-            const videoRec = this._records.videoTasks[bvid];
+            if (!this.canDetectTasks()) return;
+            if (!window.toy || typeof window.toy.getVideoUserActions !== 'function') return;
+
+            let bvids = [];
+            if (typeof targetBvids === 'string' && targetBvids.trim()) {
+                bvids = [targetBvids.trim()];
+            } else if (Array.isArray(targetBvids) && targetBvids.length > 0) {
+                bvids = targetBvids.map(x => String(x || '').trim()).filter(Boolean);
+            } else {
+                bvids = (this._relatedVideos || []).map(v => v.bvid).filter(Boolean);
+            }
+
+            if (bvids.length === 0) return;
+
+            const aidToBvid = new Map();
+            (this._relatedVideos || []).forEach(v => {
+                if (v && v.aid && v.bvid) aidToBvid.set(Number(v.aid), v.bvid);
+            });
+
+            let stateChanged = false;
+            let newlyCompletedCount = 0;
 
             try {
-                if (typeof window.toy !== 'undefined' && typeof window.toy.getVideoUserActions === 'function') {
+                // SDK 单次最多 50 个视频
+                for (let i = 0; i < bvids.length; i += 50) {
+                    const chunk = bvids.slice(i, i + 50);
                     const res = await window.toy.getVideoUserActions({
-                        videos: [{ bvid: bvid }]
+                        videos: chunk.map(bvid => ({ bvid }))
                     });
 
-                    // 兼容 Toy App 与 Toy 浏览器网页端多种 items 结构
                     const items = (res && Array.isArray(res.items))
                         ? res.items
                         : (res && res.data && Array.isArray(res.data.items)
                             ? res.data.items
                             : (res && Array.isArray(res.data) ? res.data : null));
 
-                    if (items && items.length > 0) {
-                        const item = items[0];
+                    if (!items || items.length === 0) continue;
+
+                    items.forEach((item, idx) => {
+                        if (!item) return;
+                        if (item.status && item.status !== 'ok') return;
+
+                        const resolvedBvid = String(
+                            item.bvid ||
+                            (item.ref && item.ref.bvid) ||
+                            (item.aid ? aidToBvid.get(Number(item.aid)) : '') ||
+                            chunk[idx] ||
+                            ''
+                        ).trim();
+                        if (!resolvedBvid) return;
+
+                        const videoRec = this._ensureVideoRecord(resolvedBvid);
                         const isLiked = Boolean(item.liked || item.isLiked || item.is_liked);
                         const isFavorited = Boolean(item.favorited || item.isFavorited || item.is_favorited);
-                        const coinCount = parseInt(item.coinCount || item.coin_count || item.coins || 0) || 0;
+                        const coinCount = parseInt(item.coinCount || item.coin_count || item.coins || 0, 10) || 0;
+
+                        if (videoRec.isLiked !== isLiked || videoRec.isFavorited !== isFavorited || videoRec.coinCount !== coinCount) {
+                            stateChanged = true;
+                        }
 
                         videoRec.isLiked = isLiked;
                         videoRec.isFavorited = isFavorited;
                         videoRec.coinCount = coinCount;
 
-                        let stateChanged = false;
-
-                        // 任务1: 点赞
-                        if (isLiked) {
-                            if (!videoRec.likeCompleted) {
-                                videoRec.likeCompleted = true;
-                                stateChanged = true;
-                                if (notifyOnUpdate && !videoRec.likeClaimed) {
-                                    this.notifyTaskStatusChange('给最新视频点赞');
-                                }
-                            }
+                        if (isLiked && !videoRec.likeCompleted) {
+                            videoRec.likeCompleted = true;
+                            stateChanged = true;
+                            if (!videoRec.likeClaimed) newlyCompletedCount++;
                         }
-
-                        // 任务2: 收藏
-                        if (isFavorited) {
-                            if (!videoRec.favCompleted) {
-                                videoRec.favCompleted = true;
-                                stateChanged = true;
-                                if (notifyOnUpdate && !videoRec.favClaimed) {
-                                    this.notifyTaskStatusChange('给最新视频收藏');
-                                }
-                            }
+                        if (isFavorited && !videoRec.favCompleted) {
+                            videoRec.favCompleted = true;
+                            stateChanged = true;
+                            if (!videoRec.favClaimed) newlyCompletedCount++;
                         }
-
-                        // 任务3: 投币
-                        if (coinCount > 0) {
-                            if (!videoRec.coinCompleted) {
-                                videoRec.coinCompleted = true;
-                                stateChanged = true;
-                                if (notifyOnUpdate && !videoRec.coinClaimed) {
-                                    this.notifyTaskStatusChange('给最新视频投币');
-                                }
-                            }
+                        if (coinCount > 0 && !videoRec.coinCompleted) {
+                            videoRec.coinCompleted = true;
+                            stateChanged = true;
+                            if (!videoRec.coinClaimed) newlyCompletedCount++;
                         }
-
-                            this.saveState();
-                            if (stateChanged) {
-                                this.updateBadge();
-                                if (document.getElementById('view-activity') && document.getElementById('view-activity').classList.contains('active')) {
-                                    this.renderActivitiesView();
-                                }
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[ActivityManager] detectVideoInteractionTasks error:', e);
+                    });
                 }
+
+                this.saveState();
+                if (notifyOnUpdate && newlyCompletedCount > 0) {
+                    this.notifyTaskStatusChange(`视频互动（新增 ${newlyCompletedCount} 项可领取）`);
+                }
+                if (stateChanged) {
+                    this.updateBadge();
+                    this._rerenderIfListActive();
+                    this._rerenderIfDetailActive('act_bili_video_interaction');
+                }
+            } catch (e) {
+                console.warn('[ActivityManager] detectVideoInteractionTasks error:', e);
+            }
         },
 
-        // 任务状态发生更新时的醒目提醒
+        async refreshAllActivityStates({ silent = false, forceFetchList = false } = {}) {
+            if (this._isRefreshing) return;
+            this._isRefreshing = true;
+            try {
+                const avail = this.getAvailableActivities();
+                const tasks = [];
+                if (avail.some(a => a.id === 'act_bili_follow')) {
+                    tasks.push(this.detectFollowTask());
+                }
+                if (avail.some(a => a.id === 'act_bili_video_interaction')) {
+                    tasks.push(this.detectVideoInteractionTasks(null, !silent, forceFetchList));
+                }
+                await Promise.allSettled(tasks);
+                this.updateBadge();
+                this._rerenderIfListActive();
+                if (this._activeDetailId) {
+                    this._rerenderIfDetailActive(this._activeDetailId);
+                }
+            } finally {
+                this._isRefreshing = false;
+            }
+        },
+
         notifyTaskStatusChange(taskName) {
             const now = Date.now();
             if (this._hasNotifiedCompleted[taskName] && now - this._hasNotifiedCompleted[taskName] < 60000) {
                 return;
             }
             this._hasNotifiedCompleted[taskName] = now;
-
             if (typeof showToast === 'function') {
-                showToast(`活动任务【${taskName}】已完成，快去领取奖励吧！`, 4500);
+                showToast(`活动任务【${taskName}】已完成，快去领取奖励吧！`, 4000);
             }
         },
 
-        // 领取活动任务奖励
-        async claimActivityTaskReward(activityId, taskId) {
+        _getVideoStatsSummary() {
+            const videos = this._relatedVideos || [];
+            let totalTasks = 0;
+            let claimedTasks = 0;
+            let claimableTasks = 0;
+
+            videos.forEach(v => {
+                const vt = (this._records.videoTasks && this._records.videoTasks[v.bvid]) || {};
+                const likeDone = Boolean(vt.likeCompleted || vt.isLiked);
+                const favDone = Boolean(vt.favCompleted || vt.isFavorited);
+                const coinDone = Boolean(vt.coinCompleted || (vt.coinCount > 0));
+
+                totalTasks += 3;
+                if (vt.likeClaimed) claimedTasks++;
+                else if (likeDone) claimableTasks++;
+
+                if (vt.favClaimed) claimedTasks++;
+                else if (favDone) claimableTasks++;
+
+                if (vt.coinClaimed) claimedTasks++;
+                else if (coinDone) claimableTasks++;
+            });
+
+            return {
+                videoCount: videos.length,
+                totalTasks,
+                claimedTasks,
+                claimableTasks
+            };
+        },
+
+        async claimActivityTaskReward(activityId, taskId, bvid = null) {
             if (this.isGuest()) {
-                if (typeof showToast === 'function') {
-                    showToast('登录账号才可以参与活动！');
-                }
+                if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
                 return;
             }
-
             const u = this.getCurrentUsername();
             if (!u) {
                 if (typeof showToast === 'function') showToast('登录账号才可以领取奖励！');
                 return;
             }
 
-            const act = this._activities.find(a => a.id === activityId);
-            if (!act) return;
-
-            const bvid = this.getAssociatedVideoBvid();
-
             if (activityId === 'act_bili_follow') {
-                const r = this._records.act_bili_follow || {};
+                const r = this._records.act_bili_follow || { completed: false, claimed: false };
                 if (r.claimed) {
                     if (typeof showToast === 'function') showToast('该奖励已经领取过了');
                     return;
                 }
                 if (!r.completed) {
                     if (!this.isBiliAppEnv()) {
-                        if (typeof showToast === 'function') showToast('请前往 App 内操作');
+                        if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内操作');
                         return;
                     }
                     const isFollow = await this.detectFollowTask();
@@ -9269,149 +10930,147 @@ window.LevelManager = LevelManager;
                 this.renderActivityDetail(activityId);
                 this.renderActivitiesView();
                 this.updateBadge();
+                if (typeof showToast === 'function') showToast('领取成功！已发放【段位保护卡 ×1】', 3600);
+                return;
+            }
 
-                if (typeof showToast === 'function') {
-                    showToast('领取成功！', 4000);
-                }
-            } else if (activityId === 'act_bili_video_interaction') {
-                if (!this._records.videoTasks) this._records.videoTasks = {};
-                if (!this._records.videoTasks[bvid]) {
-                    this._records.videoTasks[bvid] = {
-                        likeCompleted: false,
-                        likeClaimed: false,
-                        favCompleted: false,
-                        favClaimed: false,
-                        coinCompleted: false,
-                        coinClaimed: false
-                    };
-                }
-                const vt = this._records.videoTasks[bvid];
-
-                // 1. 点赞任务
-                if (taskId === 'task_video_like') {
-                    if (vt.likeClaimed) {
-                        if (typeof showToast === 'function') showToast('该任务奖励已领取');
-                        return;
-                    }
-                    if (!vt.likeCompleted) {
-                        if (!this.isBiliAppEnv()) {
-                            if (typeof showToast === 'function') showToast('请前往 App 内操作');
-                            return;
-                        }
-                        await this.detectVideoInteractionTasks(bvid);
-                        if (!vt.likeCompleted) {
-                            if (typeof showToast === 'function') showToast('请点赞后重试');
-                            return;
-                        }
-                    }
-
-                    vt.likeClaimed = true;
-                    this.saveState();
-
-                    if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                        await ItemManager.grantItem(u, 'rank_double', 30);
-                    }
-
-                    this.renderActivityDetail(activityId);
-                    this.renderActivitiesView();
-                    this.updateBadge();
-
-                    if (typeof showToast === 'function') {
-                        showToast('领取成功！', 4000);
-                    }
-                }
-                // 2. 收藏任务
-                else if (taskId === 'task_video_fav') {
-                    if (vt.favClaimed) {
-                        if (typeof showToast === 'function') showToast('该任务奖励已领取');
-                        return;
-                    }
-                    if (!vt.favCompleted) {
-                        if (!this.isBiliAppEnv()) {
-                            if (typeof showToast === 'function') showToast('请前往 App 内操作');
-                            return;
-                        }
-                        await this.detectVideoInteractionTasks(bvid);
-                        if (!vt.favCompleted) {
-                            if (typeof showToast === 'function') showToast('请收藏后重试');
-                            return;
-                        }
-                    }
-
-                    vt.favClaimed = true;
-                    this.saveState();
-
-                    if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                        await ItemManager.grantItem(u, 'rank_double', 30);
-                    }
-
-                    this.renderActivityDetail(activityId);
-                    this.renderActivitiesView();
-                    this.updateBadge();
-
-                    if (typeof showToast === 'function') {
-                        showToast('领取成功！', 4000);
-                    }
-                }
-                // 3. 投币任务
-                else if (taskId === 'task_video_coin') {
-                    if (vt.coinClaimed) {
-                        if (typeof showToast === 'function') showToast('该任务奖励已领取');
-                        return;
-                    }
-                    if (!vt.coinCompleted) {
-                        if (!this.isBiliAppEnv()) {
-                            if (typeof showToast === 'function') showToast('请前往 App 内操作');
-                            return;
-                        }
-                        await this.detectVideoInteractionTasks(bvid);
-                        if (!vt.coinCompleted) {
-                            if (typeof showToast === 'function') showToast('请投币支持后重试');
-                            return;
-                        }
-                    }
-
-                    vt.coinClaimed = true;
-                    this.saveState();
-
-                    if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                        await ItemManager.grantItem(u, 'rank_double', 30);
-                    }
-
-                    this.renderActivityDetail(activityId);
-                    this.renderActivitiesView();
-                    this.updateBadge();
-
-                    if (typeof showToast === 'function') {
-                        showToast('领取成功！', 4000);
-                    }
-                }
-                // 兼容旧 task_video_like_fav
-                else if (taskId === 'task_video_like_fav') {
-                    if (vt.likeClaimed && vt.favClaimed) {
-                        if (typeof showToast === 'function') showToast('该任务奖励已领取');
-                        return;
-                    }
-                    vt.likeClaimed = true;
-                    vt.favClaimed = true;
-                    this.saveState();
-                    if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                        await ItemManager.grantItem(u, 'rank_double', 30);
-                    }
-                    this.renderActivityDetail(activityId);
-                    this.renderActivitiesView();
-                    this.updateBadge();
-                    if (typeof showToast === 'function') showToast('领取成功！', 4000);
+            if (activityId === 'act_bili_video_interaction') {
+                const actionMap = {
+                    task_video_like: 'like',
+                    task_video_fav: 'fav',
+                    task_video_coin: 'coin',
+                    like: 'like',
+                    fav: 'fav',
+                    coin: 'coin'
+                };
+                const actionKey = actionMap[taskId];
+                if (actionKey && bvid) {
+                    await this.claimVideoTaskReward(bvid, actionKey);
                 }
             }
         },
 
-        // 执行前往动作
-        doActivityAction(action) {
+        async claimVideoTaskReward(bvid, actionKey) {
+            if (!bvid || !actionKey) return;
             if (this.isGuest()) {
-                if (typeof showToast === 'function') {
-                    showToast('请登录账号后参与活动！');
+                if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
+                return;
+            }
+            const u = this.getCurrentUsername();
+            if (!u) {
+                if (typeof showToast === 'function') showToast('登录账号才可以领取奖励！');
+                return;
+            }
+
+            const vt = this._ensureVideoRecord(bvid);
+            const metaMap = {
+                like: { completedKey: 'likeCompleted', claimedKey: 'likeClaimed', flagCheck: () => Boolean(vt.likeCompleted || vt.isLiked), tip: '请给该视频点赞后重试', label: '点赞' },
+                fav: { completedKey: 'favCompleted', claimedKey: 'favClaimed', flagCheck: () => Boolean(vt.favCompleted || vt.isFavorited), tip: '请收藏该视频后重试', label: '收藏' },
+                coin: { completedKey: 'coinCompleted', claimedKey: 'coinClaimed', flagCheck: () => Boolean(vt.coinCompleted || vt.coinCount > 0), tip: '请给该视频投币后重试', label: '投币' }
+            };
+            const meta = metaMap[actionKey];
+            if (!meta) return;
+
+            if (vt[meta.claimedKey]) {
+                if (typeof showToast === 'function') showToast('该视频此项奖励已领取');
+                return;
+            }
+
+            if (!meta.flagCheck()) {
+                if (!this.isBiliAppEnv()) {
+                    if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内核验');
+                    return;
                 }
+                await this.detectVideoInteractionTasks([bvid], false, false);
+                if (!meta.flagCheck()) {
+                    if (typeof showToast === 'function') showToast(meta.tip);
+                    return;
+                }
+            }
+
+            vt[meta.completedKey] = true;
+            vt[meta.claimedKey] = true;
+            this.saveState();
+
+            if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                await ItemManager.grantItem(u, 'rank_double', 30);
+            }
+
+            this.renderActivityDetail('act_bili_video_interaction');
+            this.renderActivitiesView();
+            this.updateBadge();
+
+            if (typeof showToast === 'function') {
+                showToast(`领取成功！已发放【排位翻倍卡 ×1】`, 3500);
+            }
+        },
+
+        async claimAllReadyVideoRewards() {
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('登录账号才可以领取奖励！');
+                return;
+            }
+            const u = this.getCurrentUsername();
+            if (!u) return;
+
+            let claimedCount = 0;
+            for (const v of (this._relatedVideos || [])) {
+                const vt = this._ensureVideoRecord(v.bvid);
+                const actions = [
+                    { ready: Boolean(vt.likeCompleted || vt.isLiked), claimedKey: 'likeClaimed', compKey: 'likeCompleted' },
+                    { ready: Boolean(vt.favCompleted || vt.isFavorited), claimedKey: 'favClaimed', compKey: 'favCompleted' },
+                    { ready: Boolean(vt.coinCompleted || vt.coinCount > 0), claimedKey: 'coinClaimed', compKey: 'coinCompleted' }
+                ];
+                for (const a of actions) {
+                    if (a.ready && !vt[a.claimedKey]) {
+                        vt[a.compKey] = true;
+                        vt[a.claimedKey] = true;
+                        claimedCount++;
+                        if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                            await ItemManager.grantItem(u, 'rank_double', 30);
+                        }
+                    }
+                }
+            }
+
+            if (claimedCount === 0) {
+                if (typeof showToast === 'function') showToast('当前暂无可领取的视频互动奖励');
+                return;
+            }
+
+            this.saveState();
+            this.renderActivityDetail('act_bili_video_interaction');
+            this.renderActivitiesView();
+            this.updateBadge();
+            if (typeof showToast === 'function') {
+                showToast(`一键领取成功！共获得【排位翻倍卡 ×${claimedCount}】`, 4000);
+            }
+        },
+
+        openVideo(bvid) {
+            if (!bvid) return;
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
+                return;
+            }
+            const cleanBvid = String(bvid).trim();
+            if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
+                try {
+                    window.toy.navigate({
+                        type: 'video',
+                        id: cleanBvid
+                    });
+                    return;
+                } catch (e) {
+                    console.warn('[Toy] navigate to video failed:', e);
+                }
+            }
+            window.open(`https://www.bilibili.com/video/${encodeURIComponent(cleanBvid)}/`, '_blank');
+        },
+
+        doActivityAction(action, payload = null) {
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
                 return;
             }
 
@@ -9431,50 +11090,36 @@ window.LevelManager = LevelManager;
                 return;
             }
 
-            if (action === 'open_video') {
-                const bvid = this.getAssociatedVideoBvid();
-                if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
-                    try {
-                        window.toy.navigate({
-                            type: 'video',
-                            id: String(bvid)
-                        });
-                        return;
-                    } catch (e) {
-                        console.warn('[Toy] navigate to video failed:', e);
-                    }
-                }
-                window.open(`https://www.bilibili.com/video/${bvid}`, '_blank');
-                return;
+            if (action === 'open_video' && payload) {
+                this.openVideo(payload);
             }
         },
 
-        // 计算未读与待领取提醒数量（仅计算当前平台可用的活动）
         getUnreadAndPendingCount() {
             if (!this.isAvailable()) return 0;
             let count = 0;
-
-            const bvid = this.getAssociatedVideoBvid();
             const availActivities = this.getAvailableActivities();
 
             availActivities.forEach(act => {
-                // 1. 新活动未读
                 if (!this._readActivityIds.has(act.id)) {
                     count++;
                 }
 
-                // 2. 有已达成待领取的任务
                 if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow;
                     if (r && r.completed && !r.claimed) {
                         count++;
                     }
                 } else if (act.id === 'act_bili_video_interaction') {
-                    const vt = this._records.videoTasks && this._records.videoTasks[bvid];
-                    if (vt) {
-                        if ((vt.likeCompleted || vt.isLiked) && !vt.likeClaimed) count++;
-                        if ((vt.favCompleted || vt.isFavorited) && !vt.favClaimed) count++;
-                        if ((vt.coinCompleted || (vt.coinCount > 0)) && !vt.coinClaimed) count++;
+                    if (this._relatedVideos && this._relatedVideos.length > 0) {
+                        count += this._getVideoStatsSummary().claimableTasks;
+                    } else if (this._records.videoTasks) {
+                        Object.values(this._records.videoTasks).forEach(vt => {
+                            if (!vt) return;
+                            if ((vt.likeCompleted || vt.isLiked) && !vt.likeClaimed) count++;
+                            if ((vt.favCompleted || vt.isFavorited) && !vt.favClaimed) count++;
+                            if ((vt.coinCompleted || (vt.coinCount > 0)) && !vt.coinClaimed) count++;
+                        });
                     }
                 }
             });
@@ -9482,7 +11127,6 @@ window.LevelManager = LevelManager;
             return count;
         },
 
-        // 更新首页活动图标右上角的徽标及卡片显示
         updateBadge() {
             const badgeEl = document.getElementById('hub-activity-unread-badge');
             const appBarBadgeEl = document.getElementById('hub-appbar-activity-unread-badge');
@@ -9501,7 +11145,6 @@ window.LevelManager = LevelManager;
 
             const availActivities = this.getAvailableActivities();
 
-            // 非离线模式下，按首页布局设置决定展示活动卡片或顶栏收起图标
             if (entryCard) {
                 entryCard.style.display = isCollapsed ? 'none' : 'flex';
             }
@@ -9522,14 +11165,12 @@ window.LevelManager = LevelManager;
             });
         },
 
-        // 标记某活动为已读
         markActivityAsRead(activityId) {
             this._readActivityIds.add(activityId);
             this.saveState();
             this.updateBadge();
         },
 
-        // 点击进入活动页面即标记所有可用活动已读并清除未读红点
         markAllActivitiesAsRead() {
             const avail = this.getAvailableActivities();
             avail.forEach(act => this._readActivityIds.add(act.id));
@@ -9537,7 +11178,23 @@ window.LevelManager = LevelManager;
             this.updateBadge();
         },
 
-        // 渲染活动主页面
+        _rerenderIfListActive() {
+            const viewEl = document.getElementById('view-activity');
+            if (viewEl && viewEl.classList.contains('active')) {
+                this.renderActivitiesView();
+            }
+        },
+
+        _rerenderIfDetailActive(activityId = null) {
+            const detailView = document.getElementById('view-activity-detail');
+            if (detailView && detailView.classList.contains('active') && this._activeDetailId) {
+                if (!activityId || this._activeDetailId === activityId) {
+                    this.renderActivityDetail(this._activeDetailId);
+                }
+            }
+        },
+
+        // 渲染美化后的活动主页面 (#view-activity)
         renderActivitiesView() {
             const listEl = document.getElementById('activity-list-container');
             if (!listEl) return;
@@ -9545,112 +11202,178 @@ window.LevelManager = LevelManager;
             const availActivities = this.getAvailableActivities();
             if (availActivities.length === 0) {
                 listEl.innerHTML = `
-                    <div class="card" style="text-align:center; padding:60px 16px; border-radius:var(--md-shape-l); background:var(--md-sys-color-surface-container-low); border:1px solid var(--md-sys-color-outline-variant);">
-                        <span class="material-symbols-rounded" style="font-size:52px; color:var(--md-sys-color-outline); opacity:0.5;">campaign</span>
-                        <h4 style="margin:12px 0 4px; font-weight:700; color:var(--md-sys-color-on-surface);">暂无进行中的活动</h4>
+                    <div class="activity-empty-state">
+                        <div class="activity-empty-icon">
+                            <span class="material-symbols-rounded" aria-hidden="true">campaign</span>
+                        </div>
+                        <h4>暂无进行中的活动</h4>
+                        <p>当前平台暂未开放专属活动，敬请期待～</p>
                     </div>
                 `;
                 return;
             }
 
-            const bvid = this.getAssociatedVideoBvid();
+            // 计算总待领取奖励数量用于顶部横幅提示
+            let totalClaimable = 0;
+            availActivities.forEach(act => {
+                if (act.id === 'act_bili_follow') {
+                    const r = this._records.act_bili_follow || {};
+                    if (r.completed && !r.claimed) totalClaimable++;
+                } else if (act.id === 'act_bili_video_interaction') {
+                    totalClaimable += this._getVideoStatsSummary().claimableTasks;
+                }
+            });
+
+            const bannerHtml = `
+                <section class="activity-center-banner">
+                    <div class="activity-center-banner-content">
+                        <h4>完成任务，赢取排位道具</h4>
+                        <p>奖励领取后将自动存放到「我 → 我的道具」中。</p>
+                    </div>
+                    ${totalClaimable > 0 ? `
+                        <div class="activity-center-banner-pill is-ready">
+                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                            <span>${totalClaimable} 项奖励可领</span>
+                        </div>
+                    ` : `
+                        <div class="activity-center-banner-pill">
+                            <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                            <span>${availActivities.length} 个活动进行中</span>
+                        </div>
+                    `}
+                </section>
+            `;
 
             const cardsHtml = availActivities.map(act => {
-                const isRead = this._readActivityIds.has(act.id);
                 let statusBadge = '';
                 let claimableNotice = false;
+                let metaHint = '';
+                let progressBarHtml = '';
 
                 if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow || {};
                     if (r.claimed) {
-                        statusBadge = `<span class="badge" style="background:#f1f5f9; color:#64748b; font-weight:700;">已参与并领取</span>`;
+                        statusBadge = `<span class="activity-status-pill is-done">已完成</span>`;
+                        metaHint = '奖励已发放至道具背包';
                     } else if (r.completed) {
-                        statusBadge = `<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">可领取奖励</span>`;
+                        statusBadge = `<span class="activity-status-pill is-claimable">可领取奖励</span>`;
+                        metaHint = '已关注作者，点击立即领取';
                         claimableNotice = true;
                     } else {
-                        statusBadge = `<span class="badge" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); font-weight:700;">${act.typeLabel}</span>`;
+                        statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        metaHint = '';
                     }
                 } else if (act.id === 'act_bili_video_interaction') {
-                    const vt = (this._records.videoTasks && this._records.videoTasks[bvid]) || {};
-                    const isLikeDone = Boolean(vt.likeCompleted || vt.isLiked);
-                    const isFavDone = Boolean(vt.favCompleted || vt.isFavorited);
-                    const isCoinDone = Boolean(vt.coinCompleted || (vt.coinCount > 0));
-
-                    const hasClaimable = (isLikeDone && !vt.likeClaimed) || (isFavDone && !vt.favClaimed) || (isCoinDone && !vt.coinClaimed);
-                    const allClaimed = vt.likeClaimed && vt.favClaimed && vt.coinClaimed;
-
-                    if (allClaimed) {
-                        statusBadge = `<span class="badge" style="background:#f1f5f9; color:#64748b; font-weight:700;">本期已领完</span>`;
-                    } else if (hasClaimable) {
-                        statusBadge = `<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">有奖励待领</span>`;
-                        claimableNotice = true;
+                    const stats = this._getVideoStatsSummary();
+                    if (stats.videoCount > 0) {
+                        const pct = stats.totalTasks > 0 ? Math.round((stats.claimedTasks / stats.totalTasks) * 100) : 0;
+                        metaHint = `已发现 ${stats.videoCount} 个“词迹”视频 · 已领 ${stats.claimedTasks}/${stats.totalTasks}`;
+                        progressBarHtml = `
+                            <div class="activity-card-progress">
+                                <div class="activity-card-progress-track">
+                                    <div class="activity-card-progress-fill" style="width:${pct}%;"></div>
+                                </div>
+                                <span class="activity-card-progress-pct">${pct}%</span>
+                            </div>
+                        `;
+                        if (stats.claimedTasks >= stats.totalTasks && stats.totalTasks > 0) {
+                            statusBadge = `<span class="activity-status-pill is-done">全部已领</span>`;
+                        } else if (stats.claimableTasks > 0) {
+                            statusBadge = `<span class="activity-status-pill is-claimable">${stats.claimableTasks} 项可领</span>`;
+                            claimableNotice = true;
+                        } else {
+                            statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        }
                     } else {
-                        statusBadge = `<span class="badge" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); font-weight:700;">${act.typeLabel}</span>`;
+                        statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        metaHint = '';
                     }
                 }
 
                 return `
-                    <div class="card activity-item-card clickable" onclick="ActivityManager.openDetailModal('${act.id}')" style="padding:16px 20px; border-radius:var(--md-shape-l); background:var(--md-sys-color-surface); border:1.5px solid ${claimableNotice ? '#86efac' : 'var(--md-sys-color-outline-variant)'}; display:flex; align-items:center; justify-content:space-between; gap:16px; cursor:pointer; position:relative; overflow:hidden; transition:all 0.2s ease;">
-                        <div style="display:flex; align-items:center; gap:14px; flex:1; min-width:0;">
-                            <div style="width:48px; height:48px; border-radius:14px; background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                <span class="material-symbols-rounded" style="font-size:26px;">${act.icon}</span>
-                            </div>
-                            <div style="flex:1; min-width:0;">
-                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                                    <h3 style="margin:0; font-size:1.05rem; font-weight:700; color:var(--md-sys-color-on-surface);">${act.title}</h3>
-                                    ${statusBadge}
-                                </div>
-                                <p style="margin:4px 0 0; font-size:0.83rem; color:var(--md-sys-color-on-surface-variant); line-height:1.4;">${act.summary}</p>
-                            </div>
+                    <article class="activity-item-card ${claimableNotice ? 'has-claimable' : ''}">
+                        <div class="activity-item-icon-box">
+                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
                         </div>
-
-                        <div style="display:flex; align-items:center; gap:4px; font-size:0.85rem; font-weight:700; color:var(--md-sys-color-primary); flex-shrink:0;">
-                            <span></span>
-                            <span class="material-symbols-rounded entry-card-arrow" style="font-size:16px;">arrow_forward</span>
+                        <div class="activity-item-body">
+                            <div class="activity-item-title-row">
+                                <h3 class="activity-item-title">
+                                    <button type="button" class="activity-card-stretched-btn" onclick="ActivityManager.openDetailView('${act.id}')">
+                                        ${safeEscapeHtml(act.title)}
+                                    </button>
+                                </h3>
+                                ${statusBadge}
+                            </div>
+                            <p class="activity-item-summary">${safeEscapeHtml(act.summary)}</p>
+                            <div class="activity-item-meta-row">
+                                <span class="activity-reward-chip">
+                                    <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                                    <span>${safeEscapeHtml(act.rewardPreview)}</span>
+                                </span>
+                                ${metaHint ? `<span class="activity-meta-hint">${safeEscapeHtml(metaHint)}</span>` : ''}
+                            </div>
+                            ${progressBarHtml}
                         </div>
-                    </div>
+                        <div class="activity-item-arrow-col" aria-hidden="true">
+                            <span class="material-symbols-rounded">arrow_forward</span>
+                        </div>
+                    </article>
                 `;
             }).join('');
 
-            listEl.innerHTML = cardsHtml;
+            listEl.innerHTML = `${bannerHtml}<div class="activity-cards-stack">${cardsHtml}</div>`;
         },
 
-        // 打开活动详情弹窗（自动更新任务完成情况）
-        openDetailModal(activityId) {
+        // 在新页面中打开活动详情 (#view-activity-detail)
+        openDetailView(activityId) {
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
 
+            this._activeDetailId = activityId;
             this.markActivityAsRead(activityId);
+
+            const titleEl = document.getElementById('activity-detail-page-title');
+            if (titleEl) titleEl.textContent = act.title || '活动详情';
+
             this.renderActivityDetail(activityId);
-            const modal = document.getElementById('modal-activity-detail');
-            if (modal) {
-                modal.dataset.activityId = activityId;
-                modal.classList.add('active');
+
+            if (typeof switchView === 'function') {
+                switchView('view-activity-detail', { direction: 'forward' });
             }
 
-            // 打开详情时，如果在 Toy 环境且非游客环境下自动触发检测并刷新
-            if (this.canDetectTasks()) {
-                if (activityId === 'act_bili_follow') {
-                    this.detectFollowTask().then(() => {
-                        this.renderActivityDetail(activityId);
-                    });
-                } else if (activityId === 'act_bili_video_interaction') {
-                    this.detectVideoInteractionTasks().then(() => {
-                        this.renderActivityDetail(activityId);
-                    });
+            if (activityId === 'act_bili_follow') {
+                if (this.canDetectTasks()) {
+                    this.detectFollowTask().then(() => this._rerenderIfDetailActive(activityId));
                 }
+            } else if (activityId === 'act_bili_video_interaction') {
+                this.fetchRelatedAuthorVideos(false).then(() => {
+                    if (this.canDetectTasks()) {
+                        return this.detectVideoInteractionTasks(null, false, false);
+                    }
+                }).then(() => {
+                    this._rerenderIfDetailActive(activityId);
+                }).catch(() => { });
             }
+        },
+
+        closeDetailView() {
+            this._activeDetailId = null;
+            this.renderActivitiesView();
+            if (typeof switchView === 'function') {
+                switchView('view-activity', { direction: 'back' });
+            }
+            this.updateBadge();
+        },
+
+        // 兼容旧调用别名
+        openDetailModal(activityId) {
+            return this.openDetailView(activityId);
         },
 
         closeDetailModal() {
-            const modal = document.getElementById('modal-activity-detail');
-            if (modal) {
-                delete modal.dataset.activityId;
-                modal.classList.remove('active');
-            }
+            return this.closeDetailView();
         },
 
-        // 渲染优化的活动详情内容 (自适应手机端与宽屏)
         renderActivityDetail(activityId) {
             const container = document.getElementById('activity-detail-content');
             if (!container) return;
@@ -9658,200 +11381,333 @@ window.LevelManager = LevelManager;
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
 
-            const bvid = this.getAssociatedVideoBvid();
             const isGuestUser = this.isGuest();
 
             let guestNoticeHtml = '';
             if (isGuestUser) {
                 guestNoticeHtml = `
-                    <div style="margin-bottom:12px; padding:10px 14px; background:#fff7ed; border:1px solid #fed7aa; border-radius:var(--md-shape-m); font-size:0.82rem; color:#c2410c; display:flex; align-items:center; gap:8px;">
-                        <span class="material-symbols-rounded" style="font-size:18px; flex-shrink:0;">lock</span>
+                    <div class="activity-guest-banner">
+                        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
                         <span>当前为游客模式，仅支持浏览活动。请登录账号后参与任务并领取奖励！</span>
                     </div>
                 `;
             }
-
-            // 单个任务卡片自适应渲染器（上下层结构，解决移动端文字挤压换行问题）
-            const renderTaskCard = ({
-                title,
-                rewardType, // 'rank_double' | 'tier_protect'
-                rewardName,
-                rewardCount,
-                progressText,
-                isCompleted,
-                isClaimed,
-                onClaimCode,
-                onActionCode,
-                hintText
-            }) => {
-                const isPurple = (rewardType === 'rank_double');
-                const rewardColor = isPurple ? '#7e22ce' : '#b45309';
-                const rewardBg = isPurple ? 'rgba(126, 34, 206, 0.08)' : 'rgba(180, 83, 9, 0.08)';
-                const rewardBorder = isPurple ? 'rgba(126, 34, 206, 0.18)' : 'rgba(180, 83, 9, 0.18)';
-
-                let tagHtml = '';
-                let buttonHtml = '';
-                let statusHint = hintText || '';
-
-                if (isClaimed) {
-                    tagHtml = `<span style="font-size:0.72rem; font-weight:700; color:var(--md-sys-color-outline); background:var(--md-sys-color-surface-container-high); padding:2px 8px; border-radius:99px; white-space:nowrap; flex-shrink:0;">已完成</span>`;
-                    statusHint = `<span style="color:var(--md-sys-color-outline);">奖励已发放至背包</span>`;
-                    buttonHtml = `
-                        <button type="button" class="btn btn-tonal btn-sm" disabled style="opacity:0.65; height:32px; padding:0 14px; cursor:default; border-radius:var(--md-shape-full);">
-                            <span class="material-symbols-rounded" style="font-size:15px;">check</span>
-                            <span>已领取</span>
-                        </button>
-                    `;
-                } else if (isCompleted) {
-                    tagHtml = `<span style="font-size:0.72rem; font-weight:700; color:#15803d; background:#dcfce7; padding:2px 8px; border-radius:99px; white-space:nowrap; flex-shrink:0;">可领取</span>`;
-                    statusHint = `<span style="color:#15803d; font-weight:600;">已达成！快领取奖励吧</span>`;
-                    buttonHtml = `
-                        <button type="button" class="btn btn-filled btn-sm" onclick="${onClaimCode}" style="background:#16a34a; color:#fff; font-weight:700; height:32px; padding:0 14px; border-radius:var(--md-shape-full); box-shadow:0 2px 8px rgba(22,163,74,0.3); display:inline-flex; align-items:center; gap:4px;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">redeem</span>
-                            <span>领取奖励</span>
-                        </button>
-                    `;
-                } else {
-                    if (progressText) {
-                        tagHtml = `<span style="font-size:0.72rem; font-weight:700; color:var(--md-sys-color-primary); background:var(--md-sys-color-primary-container); padding:2px 8px; border-radius:99px; white-space:nowrap; flex-shrink:0;">进度 ${progressText}</span>`;
-                    } else {
-                        tagHtml = `<span style="font-size:0.72rem; font-weight:700; color:#0284c7; background:#e0f2fe; padding:2px 8px; border-radius:99px; white-space:nowrap; flex-shrink:0;">一次性</span>`;
-                    }
-                    if (!statusHint) {
-                        statusHint = `<span style="color:var(--md-sys-color-outline);">需要前往B站完成</span>`;
-                    }
-                    buttonHtml = `
-                        <button type="button" class="btn btn-filled btn-sm" onclick="${onActionCode}" style="height:32px; padding:0 14px; border-radius:var(--md-shape-full); display:inline-flex; align-items:center; gap:4px;">
-                            <span>前往</span>
-                            <span class="material-symbols-rounded" style="font-size:14px;">open_in_new</span>
-                        </button>
-                    `;
-                }
-
-                return `
-                    <div class="activity-task-card">
-                        <div class="activity-task-card-header">
-                            <div class="activity-task-card-title">${title}</div>
-                            ${tagHtml}
-                        </div>
-                        <div>
-                            <div class="activity-task-reward-pill" style="color:${rewardColor}; background:${rewardBg}; border:1px solid ${rewardBorder};">
-                                <span class="material-symbols-rounded" style="font-size:15px; flex-shrink:0;">featured_seasonal_and_gifts</span>
-                                <span style="font-weight:600; line-height:1.2;">奖励：${rewardName} ×${rewardCount}</span>
-                            </div>
-                        </div>
-                        <div class="activity-task-card-footer">
-                            <div class="activity-task-hint-text">${statusHint}</div>
-                            <div style="flex-shrink:0;">${buttonHtml}</div>
-                        </div>
-                    </div>
-                `;
-            };
-
-            let tasksHtml = '';
 
             if (act.id === 'act_bili_follow') {
                 const r = this._records.act_bili_follow || {};
                 const isCompleted = Boolean(r.completed);
                 const isClaimed = Boolean(r.claimed);
 
-                tasksHtml = renderTaskCard({
-                    title: '关注作者 B 站官方账号',
-                    rewardType: 'tier_protect',
-                    rewardName: '段位保护卡',
-                    rewardCount: 1,
-                    progressText: '',
-                    isCompleted: isCompleted,
-                    isClaimed: isClaimed,
-                    onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_follow', 'task_follow_author')`,
-                    onActionCode: `ActivityManager.doActivityAction('follow_author')`,
-                    hintText: isCompleted ? '' : '<span style="color:var(--md-sys-color-outline);">需要前往B站完成</span>'
-                });
-            } else if (act.id === 'act_bili_video_interaction') {
-                const vt = (this._records.videoTasks && this._records.videoTasks[bvid]) || {};
+                container.innerHTML = `
+                    ${guestNoticeHtml}
+                    ${this._renderSingleTaskCard({
+                        icon: act.icon || 'person_add',
+                        title: '关注作者 B 站账号',
+                        typeLabel: act.typeLabel || '一次性',
+                        subtitle: '关注作者 B 站账号，即可领取【段位保护卡】！',
+                        rewardType: 'tier_protect',
+                        rewardName: '段位保护卡',
+                        rewardCount: 1,
+                        rewardNote: '30天有效期',
+                        isCompleted,
+                        isClaimed,
+                        onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_follow', 'task_follow_author')`,
+                        onActionCode: `ActivityManager.doActivityAction('follow_author')`,
+                        actionLabel: '前往关注'
+                    })}
+                `;
+                return;
+            }
 
-                // 任务1：点赞（进度类，target: 1）
-                const likeProgress = (vt.likeCompleted || vt.isLiked) ? 1 : 0;
-                const isLikeCompleted = vt.likeCompleted || vt.isLiked;
-                const isLikeClaimed = Boolean(vt.likeClaimed);
+            let heroMetaHtml = '';
+            let bodyHtml = '';
 
-                const task1Html = renderTaskCard({
-                    title: '给最新视频点赞',
-                    rewardType: 'rank_double',
-                    rewardName: '排位翻倍卡',
-                    rewardCount: 1,
-                    progressText: `${likeProgress}/1`,
-                    isCompleted: isLikeCompleted,
-                    isClaimed: isLikeClaimed,
-                    onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_video_interaction', 'task_video_like')`,
-                    onActionCode: `ActivityManager.doActivityAction('open_video')`,
-                    hintText: isLikeCompleted ? '' : '<span style="color:var(--md-sys-color-outline);">需要前往B站完成</span>'
-                });
+            if (act.id === 'act_bili_video_interaction') {
+                const stats = this._getVideoStatsSummary();
 
-                // 任务2：收藏（进度类，target: 1）
-                const favProgress = (vt.favCompleted || vt.isFavorited) ? 1 : 0;
-                const isFavCompleted = vt.favCompleted || vt.isFavorited;
-                const isFavClaimed = Boolean(vt.favClaimed);
-
-                const task2Html = renderTaskCard({
-                    title: '给最新视频收藏',
-                    rewardType: 'rank_double',
-                    rewardName: '排位翻倍卡',
-                    rewardCount: 1,
-                    progressText: `${favProgress}/1`,
-                    isCompleted: isFavCompleted,
-                    isClaimed: isFavClaimed,
-                    onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_video_interaction', 'task_video_fav')`,
-                    onActionCode: `ActivityManager.doActivityAction('open_video')`,
-                    hintText: isFavCompleted ? '' : '<span style="color:var(--md-sys-color-outline);">需要前往B站完成</span>'
-                });
-
-                // 任务3：投币（进度类，target: 1）
-                const coinProgress = (vt.coinCount && vt.coinCount > 0) ? 1 : 0;
-                const isTask3Completed = vt.coinCompleted || coinProgress >= 1;
-                const isTask3Claimed = Boolean(vt.coinClaimed);
-
-                const task3Html = renderTaskCard({
-                    title: '给最新视频投币',
-                    rewardType: 'rank_double',
-                    rewardName: '排位翻倍卡',
-                    rewardCount: 1,
-                    progressText: `${coinProgress}/1`,
-                    isCompleted: isTask3Completed,
-                    isClaimed: isTask3Claimed,
-                    onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_video_interaction', 'task_video_coin')`,
-                    onActionCode: `ActivityManager.doActivityAction('open_video')`,
-                    hintText: isTask3Completed ? '' : '<span style="color:var(--md-sys-color-outline);">需要前往B站完成</span>'
-                });
-
-                tasksHtml = `
-                    <div style="display:flex; flex-direction:column; gap:10px;">
-                        ${task1Html}
-                        ${task2Html}
-                        ${task3Html}
+                heroMetaHtml = `
+                    <div class="activity-detail-hero-stats">
+                        <span class="activity-hero-stat-pill">
+                            <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                            <span>共 ${stats.videoCount} 个相关视频</span>
+                        </span>
+                        <span class="activity-hero-stat-pill">
+                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                            <span>已领 ${stats.claimedTasks} / ${stats.totalTasks} 项</span>
+                        </span>
+                        ${stats.claimableTasks > 0 ? `
+                            <button type="button" class="activity-claim-all-btn" onclick="ActivityManager.claimAllReadyVideoRewards()">
+                                <span class="material-symbols-rounded" aria-hidden="true">done_all</span>
+                                <span>一键领取 (${stats.claimableTasks})</span>
+                            </button>
+                        ` : ''}
                     </div>
                 `;
+
+                bodyHtml = this._renderVideoInteractionList();
             }
 
             container.innerHTML = `
-                <div style="margin-bottom:14px;">
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-                        <h3 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--md-sys-color-on-surface);">${act.title}</h3>
-                        <span class="badge" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); font-weight:700; font-size:0.75rem;">${act.typeLabel}</span>
+                <section class="activity-detail-hero">
+                    <div class="activity-detail-hero-top">
+                        <div class="activity-detail-hero-icon">
+                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
+                        </div>
+                        <div class="activity-detail-hero-info">
+                            <div class="activity-detail-hero-title-row">
+                                <h3>${safeEscapeHtml(act.title)}</h3>
+                                <span class="activity-detail-type-badge">${safeEscapeHtml(act.typeLabel)}</span>
+                            </div>
+                            <p>${safeEscapeHtml(act.summary)}</p>
+                        </div>
                     </div>
-                    <div style="font-size:0.83rem; color:var(--md-sys-color-outline); margin-top:4px; line-height:1.45;">${act.summary}</div>
-                </div>
+                    ${heroMetaHtml}
+                </section>
 
                 ${guestNoticeHtml}
 
-                <div style="margin-top:14px;">
-                    ${tasksHtml}
+                <div class="activity-detail-body">
+                    ${bodyHtml}
                 </div>
             `;
         },
 
-        // 手动或点击触发重新核验并刷新详情
-        async detectAndRefresh(activityId) {
+        _renderSingleTaskCard({
+            icon,
+            title,
+            typeLabel,
+            subtitle,
+            rewardType,
+            rewardName,
+            rewardCount,
+            rewardNote,
+            isCompleted,
+            isClaimed,
+            onClaimCode,
+            onActionCode,
+            actionLabel
+        }) {
+            let statusTag = '';
+            let hintText = '';
+            let btnHtml = '';
+
+            if (isClaimed) {
+                statusTag = `<span class="activity-status-pill is-done">已领取</span>`;
+                hintText = '奖励已发放至「我 → 我的道具」';
+                btnHtml = `
+                    <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                        <span class="material-symbols-rounded" aria-hidden="true">check</span>
+                        <span>已领取</span>
+                    </button>
+                `;
+            } else if (isCompleted) {
+                statusTag = `<span class="activity-status-pill is-claimable">可领取</span>`;
+                hintText = '已核验关注，点击右侧领取奖励';
+                btnHtml = `
+                    <button type="button" class="btn btn-filled btn-sm activity-btn-claim" onclick="${onClaimCode}">
+                        <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                        <span>领取奖励</span>
+                    </button>
+                `;
+            } else {
+                statusTag = `<span class="activity-status-pill is-tag">待完成</span>`;
+                hintText = '若未自动更新，可点击右上角「刷新状态」';
+                btnHtml = `
+                    <button type="button" class="btn btn-filled btn-sm activity-btn-go" onclick="${onActionCode}">
+                        <span>${safeEscapeHtml(actionLabel || '前往')}</span>
+                        <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>
+                    </button>
+                `;
+            }
+
+            return `
+                <article class="activity-task-card ${isCompleted && !isClaimed ? 'is-ready' : ''}">
+                    <div class="activity-task-card-header">
+                        <div class="activity-task-title-wrap">
+                            <span class="activity-detail-hero-icon">
+                                <span class="material-symbols-rounded" aria-hidden="true">${icon || 'check_circle'}</span>
+                            </span>
+                            <div class="activity-task-title-block">
+                                <div class="activity-detail-hero-title-row">
+                                    <h3 class="activity-task-card-title">${safeEscapeHtml(title)}</h3>
+                                    ${typeLabel ? `<span class="activity-detail-type-badge">${safeEscapeHtml(typeLabel)}</span>` : ''}
+                                </div>
+                                ${subtitle ? `<p class="activity-task-card-sub">${safeEscapeHtml(subtitle)}</p>` : ''}
+                            </div>
+                        </div>
+                        ${statusTag}
+                    </div>
+                    <div class="activity-task-reward-strip">
+                        <span class="activity-reward-chip">
+                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                            <span>${safeEscapeHtml(rewardName)} ×${rewardCount}</span>
+                        </span>
+                        ${rewardNote ? `<span class="activity-task-reward-note">${safeEscapeHtml(rewardNote)}</span>` : ''}
+                    </div>
+                    <div class="activity-task-card-footer">
+                        <div class="activity-task-hint-text ${isCompleted && !isClaimed ? 'is-ready' : ''}">${safeEscapeHtml(hintText)}</div>
+                        <div style="flex-shrink:0;">${btnHtml}</div>
+                    </div>
+                </article>
+            `;
+        },
+
+        _renderVideoInteractionList() {
+            if (this._isLoadingVideos && this._relatedVideos.length === 0) {
+                return `
+                    <div class="activity-video-loading">
+                        <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
+                        <div>正在获取相关视频...</div>
+                    </div>
+                `;
+            }
+
+            if (this._relatedVideos.length === 0) {
+                const msg = this._videosLoadError || `暂未检测到标题包含“${RELATED_VIDEO_KEYWORD}”的视频`;
+                return `
+                    <div class="activity-empty-state compact">
+                        <div class="activity-empty-icon">
+                            <span class="material-symbols-rounded" aria-hidden="true">search_off</span>
+                        </div>
+                        <h4>暂无匹配的“词迹”视频</h4>
+                        <p>${safeEscapeHtml(msg)}</p>
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="ActivityManager.detectAndRefresh('act_bili_video_interaction')">
+                            <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+                            <span>重新获取</span>
+                        </button>
+                    </div>
+                `;
+            }
+
+            const renderActionSlot = (bvid, actionKey, iconName, label, isDone, isClaimed) => {
+                const safeBvid = safeEscapeHtml(bvid);
+                let stateClass = 'is-pending';
+                let btnHtml = '';
+
+                if (isClaimed) {
+                    stateClass = 'is-claimed';
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-claimed" disabled>
+                            <span class="material-symbols-rounded" aria-hidden="true">check_circle</span>
+                            <span>已领取</span>
+                        </button>
+                    `;
+                } else if (isDone) {
+                    stateClass = 'is-claimable';
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-claim" onclick="ActivityManager.claimVideoTaskReward('${safeBvid}', '${actionKey}')">
+                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                            <span>领取 ×1</span>
+                        </button>
+                    `;
+                } else {
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-go" onclick="ActivityManager.openVideo('${safeBvid}')">
+                            <span>去${label}</span>
+                            <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>
+                        </button>
+                    `;
+                }
+
+                return `
+                    <div class="activity-video-action-slot ${stateClass}">
+                        <div class="activity-slot-top">
+                            <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">${iconName}</span>
+                            <span class="activity-slot-label">${label}</span>
+                        </div>
+                        <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                        ${btnHtml}
+                    </div>
+                `;
+            };
+
+            const cards = this._relatedVideos.map(video => {
+                const vt = (this._records.videoTasks && this._records.videoTasks[video.bvid]) || {};
+                const likeDone = Boolean(vt.likeCompleted || vt.isLiked);
+                const favDone = Boolean(vt.favCompleted || vt.isFavorited);
+                const coinDone = Boolean(vt.coinCompleted || (vt.coinCount > 0));
+
+                const claimedCount = (vt.likeClaimed ? 1 : 0) + (vt.favClaimed ? 1 : 0) + (vt.coinClaimed ? 1 : 0);
+                const claimableCount =
+                    ((likeDone && !vt.likeClaimed) ? 1 : 0) +
+                    ((favDone && !vt.favClaimed) ? 1 : 0) +
+                    ((coinDone && !vt.coinClaimed) ? 1 : 0);
+
+                let badgeHtml = '';
+                if (claimedCount === 3) {
+                    badgeHtml = `<span class="activity-status-pill is-done">已领完 3/3</span>`;
+                } else if (claimableCount > 0) {
+                    badgeHtml = `<span class="activity-status-pill is-claimable">${claimableCount} 项可领</span>`;
+                } else {
+                    badgeHtml = `<span class="activity-status-pill is-tag">已领 ${claimedCount}/3</span>`;
+                }
+
+                const pubDate = formatPublishDate(video.publishTime);
+                const durText = formatVideoDuration(video.duration);
+                const safeBvid = safeEscapeHtml(video.bvid);
+                const safeTitle = safeEscapeHtml(video.title);
+                const coverUrl = normalizeCoverUrl(video.cover);
+
+                return `
+                    <article class="activity-video-card ${claimableCount > 0 ? 'has-claimable' : ''} ${claimedCount === 3 ? 'all-claimed' : ''}">
+                        <div class="activity-video-head">
+                            <button type="button" class="activity-video-cover-btn" onclick="ActivityManager.openVideo('${safeBvid}')" title="前往观看：${safeTitle}">
+                                ${coverUrl ? `
+                                    <img src="${safeEscapeHtml(coverUrl)}" alt="" referrerpolicy="no-referrer" loading="lazy"
+                                         onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                                ` : ''}
+                                <div class="activity-video-cover-fallback" style="${coverUrl ? 'display:none;' : 'display:flex;'}">
+                                    <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                                </div>
+                                ${durText ? `<span class="activity-video-duration">${safeEscapeHtml(durText)}</span>` : ''}
+                            </button>
+
+                            <div class="activity-video-meta">
+                                <div class="activity-video-title-row">
+                                    <h4 class="activity-video-title" onclick="ActivityManager.openVideo('${safeBvid}')">${safeTitle}</h4>
+                                </div>
+                                <div class="activity-video-subrow">
+                                    ${pubDate ? `<span class="activity-video-date">${safeEscapeHtml(pubDate)}</span>` : ''}
+                                    <span class="activity-video-bvid">${safeBvid}</span>
+                                    ${badgeHtml}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="activity-video-actions-grid">
+                            ${renderActionSlot(video.bvid, 'like', 'thumb_up', '点赞', likeDone, Boolean(vt.likeClaimed))}
+                            ${renderActionSlot(video.bvid, 'fav', 'star', '收藏', favDone, Boolean(vt.favClaimed))}
+                            ${renderActionSlot(video.bvid, 'coin', 'workspace_premium', '投币', coinDone, Boolean(vt.coinClaimed))}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            return `
+                <div class="activity-video-cards-stack">
+                    ${cards}
+                </div>
+            `;
+        },
+
+        async detectAndRefresh(activityId = null) {
+            const targetId = activityId || this._activeDetailId;
+            if (!targetId) return;
+
+            if (targetId === 'act_bili_video_interaction') {
+                if (typeof showToast === 'function') showToast('正在同步视频与互动状态...');
+                await this.fetchRelatedAuthorVideos(true);
+                if (this.canDetectTasks()) {
+                    await this.detectVideoInteractionTasks(null, true, false);
+                } else if (this.isGuest() && typeof showToast === 'function') {
+                    showToast('已刷新视频列表，登录账号后可核验互动奖励');
+                }
+                this.renderActivityDetail(targetId);
+                this.renderActivitiesView();
+                this.updateBadge();
+                return;
+            }
+
             if (!this.canDetectTasks()) {
                 if (typeof showToast === 'function') {
                     if (this.isGuest()) showToast('游客模式无法核验任务');
@@ -9859,44 +11715,34 @@ window.LevelManager = LevelManager;
                 }
                 return;
             }
-            if (typeof showToast === 'function') {
-                showToast('正在核验任务完成状态...');
-            }
-            if (activityId === 'act_bili_follow') {
+            if (typeof showToast === 'function') showToast('正在核验任务完成状态...');
+            if (targetId === 'act_bili_follow') {
                 await this.detectFollowTask();
-            } else if (activityId === 'act_bili_video_interaction') {
-                await this.detectVideoInteractionTasks(null, true);
             }
-            this.renderActivityDetail(activityId);
-        },
-
-        // 手动测试或切换关联视频
-        promptChangeVideo() {
-            const current = this.getAssociatedVideoBvid();
-            const input = window.prompt('请输入新的关联视频 BV 号（如 BV1ieH96NERu）：', current);
-            if (input && input.trim() && input.trim() !== current) {
-                this.setAssociatedVideoBvid(input.trim());
-                this.renderActivityDetail('act_bili_video_interaction');
-                if (typeof showToast === 'function') {
-                    showToast(`已切换关联视频为 ${input.trim()}，任务状态已重置更新！`);
-                }
-            }
+            this.renderActivityDetail(targetId);
+            this.renderActivitiesView();
+            this.updateBadge();
         }
     };
 
     window.ActivityManager = ActivityManager;
+    window.openActivityView = openActivityView;
+    window.exitActivityView = exitActivityView;
+    window.openActivityDetailView = openActivityDetailView;
+    window.exitActivityDetailView = exitActivityDetailView;
+    window.openActivityModal = openActivityModal;
+    ActivityManager.openActivityModal = openActivityView;
 
-    // 窗口聚焦或切回前台时若详情弹窗处于打开状态，自动触发状态刷新（Toy 环境且非游客）
-    if (typeof window !== 'undefined') {
+    try {
         const handleAutoDetect = () => {
-            const modal = document.getElementById('modal-activity-detail');
-            if (modal && modal.classList.contains('active') && modal.dataset.activityId) {
-                const actId = modal.dataset.activityId;
+            const detailView = document.getElementById('view-activity-detail');
+            if (detailView && detailView.classList.contains('active') && ActivityManager._activeDetailId) {
+                const actId = ActivityManager._activeDetailId;
                 if (ActivityManager.canDetectTasks()) {
                     if (actId === 'act_bili_follow') {
-                        ActivityManager.detectFollowTask().then(() => ActivityManager.renderActivityDetail(actId));
+                        ActivityManager.detectFollowTask().then(() => ActivityManager._rerenderIfDetailActive(actId));
                     } else if (actId === 'act_bili_video_interaction') {
-                        ActivityManager.detectVideoInteractionTasks().then(() => ActivityManager.renderActivityDetail(actId));
+                        ActivityManager.detectVideoInteractionTasks(null, true, false).then(() => ActivityManager._rerenderIfDetailActive(actId));
                     }
                 }
             }
@@ -9908,33 +11754,7 @@ window.LevelManager = LevelManager;
                 handleAutoDetect();
             }
         });
-    }
-
-    // 全局快捷打开活动页面
-    window.openActivityView = function () {
-        if (!ActivityManager.isAvailable()) {
-            if (typeof showToast === 'function') showToast('离线模式下无法查看活动');
-            return;
-        }
-        // 点击进入活动页面即标记全部已读并清除未读红点
-        ActivityManager.markAllActivitiesAsRead();
-        const badgeEl = document.getElementById('hub-activity-unread-badge');
-        if (badgeEl) badgeEl.style.display = 'none';
-
-        ActivityManager.renderActivitiesView();
-        if (typeof switchView === 'function') {
-            switchView('view-activity');
-        }
-    };
-    window.openActivityModal = window.openActivityView;
-    ActivityManager.openActivityModal = window.openActivityView;
-
-    window.exitActivityView = function () {
-        if (typeof switchView === 'function') {
-            switchView('view-hub', { direction: 'back' });
-        }
-        ActivityManager.updateBadge();
-    };
+    } catch (e) { }
 
 })(window);
 
@@ -9976,6 +11796,91 @@ window.LevelManager = LevelManager;
         _claimingIds: new Set(),    // 正在领取的事务锁
         _currentUsername: null,
         _isFetching: false,
+        _lastCheckedRankRewardKey: '',
+
+        // 解析邮件中的全部附件道具（兼容新版多道具 reward_items JSON 数组与旧版单道具字段）
+        getMailRewardItems(mail) {
+            if (!mail) return [];
+            let rawItems = mail.reward_items;
+            if (typeof rawItems === 'string' && rawItems.trim()) {
+                try {
+                    rawItems = JSON.parse(rawItems);
+                } catch (e) {
+                    rawItems = null;
+                }
+            }
+            if (Array.isArray(rawItems) && rawItems.length > 0) {
+                return rawItems
+                    .filter(it => it && it.item_type)
+                    .map(it => {
+                        const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
+                        return {
+                            item_type: String(it.item_type),
+                            item_name: it.item_name || (def && def.name) || (it.item_type === 'rank_protect' ? '排位保护卡' : (it.item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')),
+                            count: Math.max(1, parseInt(it.count, 10) || 1),
+                            days: Math.max(1, parseInt(it.days, 10) || parseInt(mail.reward_days, 10) || 30)
+                        };
+                    });
+            }
+            if (mail.reward_item_type) {
+                const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[mail.reward_item_type] : null;
+                return [{
+                    item_type: String(mail.reward_item_type),
+                    item_name: mail.reward_item_name || (def && def.name) || (mail.reward_item_type === 'rank_protect' ? '排位保护卡' : (mail.reward_item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')),
+                    count: Math.max(1, parseInt(mail.reward_item_count, 10) || 1),
+                    days: Math.max(1, parseInt(mail.reward_days, 10) || 30)
+                }];
+            }
+            return [];
+        },
+
+        formatMailRewardSummary(mail) {
+            const items = this.getMailRewardItems(mail);
+            if (!items.length) return '';
+            return items.map(it => `${it.item_name} ×${it.count}`).join('、');
+        },
+
+        /**
+         * 检查并触发升段奖励自动发放/历史补发（调用 Supabase RPC issue_rank_up_rewards，幂等防重）
+         */
+        async ensureRankUpRewards(username, currentRank, options = {}) {
+            if (!this.isAvailable()) return 0;
+            const user = this.getCurrentUser();
+            const u = username || (user.isLoggedIn ? user.username : '');
+            if (!u || String(u).startsWith('游客')) return 0;
+
+            const rank = parseInt(currentRank, 10) || ((typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(u) : 1);
+            if (rank < 2) return 0;
+
+            const checkKey = `${u}:${rank}`;
+            if (!options.force && this._lastCheckedRankRewardKey === checkKey) {
+                return 0;
+            }
+
+            try {
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('issue_rank_up_rewards', {
+                        p_username: u
+                    });
+                    if (!error) {
+                        this._lastCheckedRankRewardKey = checkKey;
+                        const issuedCount = parseInt(data, 10) || 0;
+                        if (issuedCount > 0) {
+                            await this.fetchMails(true);
+                            if (options.showToastOnNew && typeof showToast === 'function') {
+                                showToast('🎉 升段奖励已发放到邮箱，请注意查收！', 4500);
+                            }
+                        }
+                        return issuedCount;
+                    } else {
+                        console.warn('[MailManager] issue_rank_up_rewards rpc warning:', error.message || error);
+                    }
+                }
+            } catch (e) {
+                console.warn('[MailManager] ensureRankUpRewards exception:', e);
+            }
+            return 0;
+        },
 
         // 检查环境是否允许邮件系统（离线模式不显示）
         isAvailable() {
@@ -10020,6 +11925,10 @@ window.LevelManager = LevelManager;
             }
             this.updateBadge();
             if (this.isAvailable() && user.isLoggedIn && user.username) {
+                const curRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(user.username) : 1;
+                if (curRank >= 2) {
+                    await this.ensureRankUpRewards(user.username, curRank);
+                }
                 await this.fetchMails(true);
             }
         },
@@ -10028,6 +11937,7 @@ window.LevelManager = LevelManager;
         resetForUser(username) {
             const u = (username && !String(username).startsWith('游客')) ? String(username).trim() : '';
             this._currentUsername = u;
+            this._lastCheckedRankRewardKey = '';
             this._mails = [];
             this._mailStatusMap = {};
             this._deletedMailIds = new Set();
@@ -10313,7 +12223,7 @@ window.LevelManager = LevelManager;
         // 获取待领取附件的邮件数量
         getUnclaimedCount() {
             if (!this.isAvailable()) return 0;
-            return this._mails.filter(m => m.reward_item_type && !m.is_claimed).length;
+            return this._mails.filter(m => this.getMailRewardItems(m).length > 0 && !m.is_claimed).length;
         },
 
         // 更新未读徽标
@@ -10369,7 +12279,9 @@ window.LevelManager = LevelManager;
             const html = this._mails.map(mail => {
                 const idStr = String(mail.id);
                 const isRead = Boolean(mail.is_read);
-                const hasReward = Boolean(mail.reward_item_type);
+                const rewardItems = this.getMailRewardItems(mail);
+                const hasReward = rewardItems.length > 0;
+                const rewardSummaryText = hasReward ? this.formatMailRewardSummary(mail) : '';
                 const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr)));
 
                 // 格式化时间
@@ -10413,9 +12325,9 @@ window.LevelManager = LevelManager;
                         </div>
 
                         ${hasReward ? `
-                            <div style="background:${isClaimed ? '#f1f5f9' : '#f0fdf4'}; border:1px solid ${isClaimed ? '#cbd5e1' : '#bbf7d0'}; border-radius:var(--md-shape-s); padding:5px 10px; display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:${isClaimed ? '#64748b' : '#166534'}; font-weight:600; width:fit-content;">
-                                <span class="material-symbols-rounded" style="font-size:16px; color:${isClaimed ? '#94a3b8' : '#16a34a'};">${isClaimed ? 'check_circle' : 'featured_seasonal_and_gifts'}</span>
-                                <span>${isClaimed ? '' : '可领取：'}${mail.reward_item_name || ((typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS && ItemManager.DEFINITIONS[mail.reward_item_type]?.name) || '道具')} ×${mail.reward_item_count || 1}${isClaimed ? '（已领取）' : ''}</span>
+                            <div style="background:${isClaimed ? '#f1f5f9' : '#f0fdf4'}; border:1px solid ${isClaimed ? '#cbd5e1' : '#bbf7d0'}; border-radius:var(--md-shape-s); padding:5px 10px; display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:${isClaimed ? '#64748b' : '#166534'}; font-weight:600; width:fit-content; max-width:100%; flex-wrap:wrap;">
+                                <span class="material-symbols-rounded" style="font-size:16px; color:${isClaimed ? '#94a3b8' : '#16a34a'}; flex-shrink:0;">${isClaimed ? 'check_circle' : 'featured_seasonal_and_gifts'}</span>
+                                <span>${isClaimed ? '' : '可领取：'}${rewardSummaryText}${isClaimed ? '（已领取）' : ''}</span>
                             </div>
                         ` : ''}
 
@@ -10481,30 +12393,39 @@ window.LevelManager = LevelManager;
                 }
             }
 
-            const hasReward = Boolean(mail.reward_item_type);
+            const rewardItems = this.getMailRewardItems(mail);
+            const hasReward = rewardItems.length > 0;
             const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(String(mail.id))));
 
             let rewardHtml = '';
             if (hasReward) {
-                const itemName = mail.reward_item_name || ((typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS && ItemManager.DEFINITIONS[mail.reward_item_type]?.name) || (mail.reward_item_type === 'rank_protect' ? '排位保护卡' : (mail.reward_item_type === 'rank_double' ? '排位翻倍卡' : '段位保护卡')));
-                const itemCount = mail.reward_item_count || 1;
-                const days = mail.reward_days || 30;
+                const itemsListHtml = rewardItems.map(it => {
+                    const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
+                    const iconName = (def && def.icon) ? def.icon : 'featured_seasonal_and_gifts';
+                    const iconBg = (def && def.bgColor) ? def.bgColor : '#dcfce7';
+                    const iconColor = (def && def.color) ? def.color : '#15803d';
+                    return `
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <div style="width:40px; height:40px; border-radius:11px; background:${iconBg}; color:${iconColor}; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                                <span class="material-symbols-rounded" style="font-size:22px;">${iconName}</span>
+                            </div>
+                            <div>
+                                <div style="font-weight:700; font-size:0.93rem; color:#166534;">
+                                    【${it.item_name}】×${it.count}
+                                </div>
+                                <div style="font-size:0.76rem; color:#15803d; margin-top:1px;">
+                                    领取后 ${it.days} 天内有效
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
 
                 rewardHtml = `
                     <div style="margin-top:20px; padding:14px 16px; background:#f0fdf4; border:1.5px solid #86efac; border-radius:var(--md-shape-m);">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                            <div style="display:flex; align-items:center; gap:12px;">
-                                <div style="width:44px; height:44px; border-radius:12px; background:#dcfce7; color:#15803d; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                    <span class="material-symbols-rounded" style="font-size:26px;">featured_seasonal_and_gifts</span>
-                                </div>
-                                <div>
-                                    <div style="font-weight:700; font-size:0.95rem; color:#166534;">
-                                        【${itemName}】×${itemCount}
-                                    </div>
-                                    <div style="font-size:0.78rem; color:#15803d; margin-top:2px;">
-                                        领取后 ${days} 天内有效
-                                    </div>
-                                </div>
+                            <div style="display:flex; flex-direction:column; gap:10px;">
+                                ${itemsListHtml}
                             </div>
                             <div>
                                 ${isClaimed ? `
@@ -10515,7 +12436,7 @@ window.LevelManager = LevelManager;
                                 ` : `
                                     <button type="button" class="btn btn-filled btn-sm" onclick="MailManager.claimMailReward('${mail.id}')" style="background:#16a34a; color:#fff; font-weight:700; box-shadow:0 2px 8px rgba(22,163,74,0.3);">
                                         <span class="material-symbols-rounded" style="font-size:16px;">redeem</span>
-                                        <span>立即领取</span>
+                                        <span>${rewardItems.length > 1 ? '一键领取全部' : '立即领取'}</span>
                                     </button>
                                 `}
                             </div>
@@ -10560,7 +12481,7 @@ window.LevelManager = LevelManager;
             }
 
             // 若有未领取的道具，弹出确认
-            if (mail.reward_item_type && !mail.is_claimed) {
+            if (this.getMailRewardItems(mail).length > 0 && !mail.is_claimed) {
                 const confirmed = window.confirm('该邮件内含有未领取的奖励，删除后将无法领取。确定要删除吗？');
                 if (!confirmed) return;
             }
@@ -10610,7 +12531,8 @@ window.LevelManager = LevelManager;
                 return;
             }
 
-            if (!mail.reward_item_type) {
+            const rewardItems = this.getMailRewardItems(mail);
+            if (rewardItems.length === 0) {
                 if (typeof showToast === 'function') showToast('此邮件无附件道具');
                 return;
             }
@@ -10645,15 +12567,15 @@ window.LevelManager = LevelManager;
             this.renderMailboxView();
             this.updateBadge();
 
-            const itemType = mail.reward_item_type;
-            const days = mail.reward_days || 30;
-            const count = mail.reward_item_count || 1;
-
             try {
-                // 4. 调用道具管理器发放道具
+                // 4. 调用道具管理器批量发放全部附件道具
                 if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                    for (let i = 0; i < count; i++) {
-                        await ItemManager.grantItem(user.username, itemType, days);
+                    for (const reward of rewardItems) {
+                        const count = reward.count || 1;
+                        const days = reward.days || 30;
+                        for (let i = 0; i < count; i++) {
+                            await ItemManager.grantItem(user.username, reward.item_type, days);
+                        }
                     }
                 }
 
@@ -10661,7 +12583,7 @@ window.LevelManager = LevelManager;
                 await this._syncStatusToCloud(idStr, { is_claimed: true, claimed_at: nowIso });
 
                 if (typeof showToast === 'function') {
-                    showToast('领取成功！', 4500);
+                    showToast('领取成功！已存入我的道具', 4500);
                 }
             } catch (e) {
                 console.error('[MailManager] claimMailReward error:', e);
@@ -10992,254 +12914,6 @@ function handleGlobalVirtualKeyPress(key) {
 }
 
 /* --- End: components/virtual-keyboard.js --- */
-
-/* --- Begin: components/folder-tree.js --- */
-/**
- * 文件夹分类树状选词书组件
- * Module: assets/js/components/folder-tree.js
- */
-
-/* ==========================================================================
-   4. 文件夹树形选词书组件 (完全修复：按分类分组、默认收起、英语与实词隔离、云端与未归类严格隔离)
-   ========================================================================== */
-function renderBookFolderTree(containerId, options = {}) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    const selectedIds = options.selectedIds || [];
-    const onToggleFn = options.onToggle || 'toggleSingleBook';
-    const isSingle = options.isSingleSelect || false;
-    const mode = options.mode || 'single';
-    const isReadOnly = options.isReadOnly || (mode === 'room' && !isHost);
-    const filterType = options.filterType || (mode === 'shici' ? 'shici' : 'english');
-
-    const isDuel = (mode === 'ai_duel' || mode === 'local_duel');
-    const isMultiplayer = (mode === 'room' || mode === 'preset' || mode === 'invite');
-    const excludeLocal = options.excludeLocal || isMultiplayer || (mode === 'ai_duel');
-    const canFetchCloud = !!BookManager.cloudFetchSuccess;
-    const hasSelection = Array.isArray(selectedIds) && selectedIds.length > 0;
-    // 人机对战、同屏对决：默认内置词书仅在无法获取云端词书和未选择任何词书时显示
-    const hideBuiltin = (isDuel || isMultiplayer) && (canFetchCloud || hasSelection);
-
-    let allBooks = BookManager.availableBooks.length > 0 ? BookManager.availableBooks : BookManager.fallbackBooks;
-    if (hideBuiltin) {
-        allBooks = allBooks.filter(b => b.id !== 'builtin_default');
-    }
-
-    const bookMatches = (b) => (filterType === 'all' ? true : (filterType === 'shici' ? isShiCiBook(b) : isEnglishBook(b)));
-
-    const isSupportedForMode = (b) => {
-        if (mode === 'riddle') {
-            if (typeof isWordleSupportedBook === 'function') {
-                return isWordleSupportedBook(b);
-            }
-        }
-        return true;
-    };
-
-    // 云端词书：包括 Worker/GitHub 云端词书以及从云端下载到本地持久化的词书（过滤掉 GaoKao3500 重复项）
-    const cloudBooks = allBooks.filter(b => (b.isCloud || !String(b.id).startsWith('custom_')) && b.id !== 'GaoKao3500' && bookMatches(b) && isSupportedForMode(b));
-    // 本地词书：用户自主导入的本地词书 (远程联机、人机对战禁止选择本地词书)
-    const localCustomBooks = excludeLocal ? [] : (window.customBooks || []).filter(b => !b.isCloud && String(b.id).startsWith('custom_') && bookMatches(b) && isSupportedForMode(b));
-
-    if (cloudBooks.length === 0 && localCustomBooks.length === 0) {
-        container.innerHTML = `
-                    <div style="text-align:center; padding:36px 16px; color:var(--md-sys-color-outline);">
-                        <span class="material-symbols-rounded" style="font-size:36px; opacity:0.5;">menu_book</span>
-                        <p style="margin-top:8px; font-size:0.92rem;">暂无${filterType === 'shici' ? '实词' : '英语'}词书</p>
-                    </div>
-                `;
-        return;
-    }
-
-    let html = '<div class="book-tree-container">';
-
-    // 1. 云端词书分类 (按 category 分组展示：Doris、考纲、其他等，默认收起)
-    if (cloudBooks.length > 0) {
-        const categories = {};
-        cloudBooks.forEach(b => {
-            const cat = b.category || '云端精选';
-            if (!categories[cat]) categories[cat] = [];
-            categories[cat].push(b);
-        });
-        const catOrder = ['高中', '初中', '大学', '实词', '翻译', '其他', 'Doris'];
-        const catNames = Object.keys(categories).sort((a, b) => {
-            let idxA = catOrder.indexOf(a);
-            let idxB = catOrder.indexOf(b);
-            if (idxA === -1) idxA = 99;
-            if (idxB === -1) idxB = 99;
-            return idxA - idxB;
-        });
-        if (catNames.length > 1) {
-            catNames.forEach(cat => {
-                const booksInCat = categories[cat];
-                const folderKey = `${containerId}_cloud_${cat}`;
-                const isCollapsed = folderTreeCollapseMap[folderKey] !== false;
-                const catSelectedCount = booksInCat.filter(b => isBookIdSelected(selectedIds, b.id)).length;
-                const safeCatId = encodeURIComponent(cat).replace(/%/g, '_');
-                html += `
-                        <div class="tree-folder ${isCollapsed ? 'collapsed' : ''}" id="${containerId}-folder-cloud-${safeCatId}">
-                            <div class="tree-folder-header" onclick="toggleTreeFolderCollapse('${containerId}-folder-cloud-${safeCatId}', '${folderKey}')">
-                                <div class="tree-folder-left">
-                                    <span class="material-symbols-rounded tree-folder-icon">cloud</span>
-                                    <span class="tree-folder-name">${escapeHtml(cat)}</span>
-                                    <span class="tree-folder-badge">${catSelectedCount}/${booksInCat.length} 本</span>
-                                </div>
-                                <div class="tree-folder-right">
-                                    <span class="material-symbols-rounded tree-folder-chevron">expand_more</span>
-                                </div>
-                            </div>
-                            <div class="tree-folder-body">
-                                ${booksInCat.map(b => renderTreeBookItem(b, selectedIds, onToggleFn, isSingle, isReadOnly)).join('')}
-                            </div>
-                        </div>
-                        `;
-            });
-        } else {
-            const defaultCollapsed = (localCustomBooks.length > 0);
-            const isCollapsed = folderTreeCollapseMap[`${containerId}_cloud`] !== undefined
-                ? folderTreeCollapseMap[`${containerId}_cloud`]
-                : defaultCollapsed;
-            const cloudSelectedCount = cloudBooks.filter(b => isBookIdSelected(selectedIds, b.id)).length;
-
-            html += `
-                    <div class="tree-folder ${isCollapsed ? 'collapsed' : ''}" id="${containerId}-folder-cloud">
-                        <div class="tree-folder-header" onclick="toggleTreeFolderCollapse('${containerId}-folder-cloud', '${containerId}_cloud')">
-                            <div class="tree-folder-left">
-                                <span class="material-symbols-rounded tree-folder-icon">cloud</span>
-                                <span class="tree-folder-name">云端词书</span>
-                                <span class="tree-folder-badge">${cloudSelectedCount}/${cloudBooks.length} 本</span>
-                            </div>
-                            <div class="tree-folder-right">
-                                <span class="material-symbols-rounded tree-folder-chevron">expand_more</span>
-                            </div>
-                        </div>
-                        <div class="tree-folder-body">
-                            ${cloudBooks.map(b => renderTreeBookItem(b, selectedIds, onToggleFn, isSingle, isReadOnly)).join('')}
-                        </div>
-                    </div>
-                    `;
-        }
-    }
-
-    // 2. 自建文件夹分类 (默认收起)
-    localFolders.forEach(folder => {
-        const booksInFolder = localCustomBooks.filter(b => b.folderId === folder.id);
-        if (booksInFolder.length === 0) return;
-        const folderKey = `${containerId}_folder_${folder.id}`;
-        const isCollapsed = folderTreeCollapseMap[folderKey] !== false;
-        const folderSelectedCount = booksInFolder.filter(b => isBookIdSelected(selectedIds, b.id)).length;
-
-        html += `
-                <div class="tree-folder ${isCollapsed ? 'collapsed' : ''}" id="${containerId}-folder-${folder.id}">
-                    <div class="tree-folder-header" onclick="toggleTreeFolderCollapse('${containerId}-folder-${folder.id}', '${folderKey}')">
-                        <div class="tree-folder-left">
-                            <span class="material-symbols-rounded tree-folder-icon">folder</span>
-                            <span class="tree-folder-name">${escapeHtml(folder.name)}</span>
-                            <span class="tree-folder-badge">${folderSelectedCount}/${booksInFolder.length} 本</span>
-                        </div>
-                        <div class="tree-folder-right">
-                            <span class="material-symbols-rounded tree-folder-chevron">expand_more</span>
-                        </div>
-                    </div>
-                    <div class="tree-folder-body">
-                        ${booksInFolder.map(b => renderTreeBookItem(b, selectedIds, onToggleFn, isSingle, isReadOnly)).join('')}
-                    </div>
-                </div>
-                `;
-    });
-
-    // 3. 未归类本地词书分类 (统一样式：带折叠箭头与复选框条目)
-    const uncatBooks = localCustomBooks.filter(b => !b.folderId || !localFolders.some(f => f.id === b.folderId));
-    if (uncatBooks.length > 0) {
-        const folderKey = `${containerId}_uncat`;
-        const isCollapsed = folderTreeCollapseMap[folderKey] !== false;
-        const uncatSelectedCount = uncatBooks.filter(b => isBookIdSelected(selectedIds, b.id)).length;
-
-        html += `
-                <div class="tree-folder ${isCollapsed ? 'collapsed' : ''}" id="${containerId}-folder-uncat">
-                    <div class="tree-folder-header" onclick="toggleTreeFolderCollapse('${containerId}-folder-uncat', '${folderKey}')">
-                        <div class="tree-folder-left">
-                            <span class="material-symbols-rounded tree-folder-icon" style="color:var(--md-sys-color-secondary);">folder_open</span>
-                            <span class="tree-folder-name">未归类</span>
-                            <span class="tree-folder-badge" style="background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-on-surface);">${uncatSelectedCount}/${uncatBooks.length} 本</span>
-                        </div>
-                        <div class="tree-folder-right">
-                            <span class="material-symbols-rounded tree-folder-chevron">expand_more</span>
-                        </div>
-                    </div>
-                    <div class="tree-folder-body">
-                        ${uncatBooks.map(b => renderTreeBookItem(b, selectedIds, onToggleFn, isSingle, isReadOnly)).join('')}
-                    </div>
-                </div>
-                `;
-    }
-
-    html += '</div>';
-    container.innerHTML = html;
-}
-
-function renderTreeBookItem(b, selectedIds, onToggleFn, isSingle, isReadOnly = false) {
-    const isSel = isBookIdSelected(selectedIds, b.id);
-    const displayName = escapeHtml(cleanBookName(b.rawName || b.name));
-    const clickHandler = isReadOnly ? '' : `onclick="${onToggleFn}('${b.id}')"`;
-    const cursorStyle = isReadOnly ? 'cursor:default;' : '';
-
-    const prog = (window.EbbinghausEngine && typeof EbbinghausEngine.getBookProgress === 'function')
-        ? EbbinghausEngine.getBookProgress(b.id, b.words)
-        : { total: b.count || 0, learned: 0, due: 0, mastered: 0, progressPercent: 0 };
-
-    const countText = prog.total ? `共${prog.total}词` : (b.count ? `共${b.count}词` : '多词');
-
-    const supportsFilter = (typeof doesBookSupportFilter === 'function' && doesBookSupportFilter(b));
-    const studyFilter = supportsFilter ? (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(b.id) : null) : null;
-    const hasActiveFilter = Boolean(studyFilter && !studyFilter.isAll);
-    const filterSummary = supportsFilter && typeof getBookFilterSummaryText === 'function' ? getBookFilterSummaryText(b.id) : '';
-
-    return `
-            <div class="tree-book-item ${isSel ? 'selected' : ''}" ${clickHandler} style="${cursorStyle}">
-                <div class="tree-book-info" style="flex:1; min-width:0;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                        <span class="tree-book-name" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${displayName}</span>
-                        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                            ${supportsFilter ? `
-                                <button type="button" class="book-card-section-btn ${hasActiveFilter ? 'has-filter' : ''}" style="padding:1px 6px; font-size:0.68rem;" onclick="event.stopPropagation(); if (typeof toggleBookSectionFilterDropdown === 'function') toggleBookSectionFilterDropdown(event, '${escapeHtml(b.id)}');" title="设置学习板块与类型">
-                                    <span class="material-symbols-rounded" style="font-size:12px;">tune</span>
-                                    <span class="book-card-section-summary" style="max-width:80px;">${escapeHtml(filterSummary)}</span>
-                                </button>
-                            ` : ''}
-                            <span class="tree-book-count">${countText}</span>
-                        </div>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:8px; margin-top:5px;">
-                        <div class="book-progress-mini" style="flex:1; height:4px;">
-                            <div class="book-progress-mini-fill" style="width:${prog.progressPercent}%;"></div>
-                        </div>
-                        <span style="font-size:0.72rem; font-weight:700; color:var(--md-sys-color-primary); flex-shrink:0;">${prog.progressPercent}%</span>
-                        ${prog.due > 0 ? `<span style="font-size:0.68rem; font-weight:700; background:var(--md-sys-color-primary-container, #e0f2fe); color:var(--md-sys-color-primary, #0284c7); border:1px solid rgba(2, 132, 199, 0.2); padding:1px 6px; border-radius:9999px; flex-shrink:0;">待复习: ${prog.due}</span>` : ''}
-                    </div>
-                </div>
-                <div class="tree-book-check" style="margin-left:8px; flex-shrink:0;">
-                    ${isSel ? '<span class="material-symbols-rounded" style="font-size:16px; color:white;">check</span>' : ''}
-                </div>
-            </div>
-        `;
-}
-
-function toggleTreeFolderCollapse(elemId, folderKey) {
-    const el = document.getElementById(elemId);
-    if (!el) return;
-    const isCollapsed = el.classList.toggle('collapsed');
-    folderTreeCollapseMap[folderKey] = isCollapsed;
-}
-
-function escapeHtml(str) {
-    if (!str) return '';
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-
-/* --- End: components/folder-tree.js --- */
 
 /* --- Begin: components/md3-select.js --- */
 /**
@@ -11937,9 +13611,12 @@ function closeAvatarCropperModal() {
         if (_cachedIsBiliApp !== null) return _cachedIsBiliApp;
         if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
             try {
-                const hasAlbum = await window.toy.isSupport('saveImageToAlbum');
-                const hasShare = await window.toy.isSupport('share');
-                if (hasAlbum || hasShare) {
+                const [hasAlbum, hasSharePic, hasShare] = await Promise.all([
+                    window.toy.isSupport('saveImageToAlbum').catch(() => false),
+                    window.toy.isSupport('sharePicture').catch(() => false),
+                    window.toy.isSupport('share').catch(() => false)
+                ]);
+                if (hasAlbum || hasSharePic || hasShare) {
                     _cachedIsBiliApp = true;
                     return true;
                 }
@@ -11954,6 +13631,26 @@ function closeAvatarCropperModal() {
         }
         _cachedIsBiliApp = false;
         return false;
+    }
+
+    async function checkCanSharePictureDirect() {
+        if (typeof window !== 'undefined' && window.toy && typeof window.toy.sharePicture === 'function') {
+            try {
+                if (typeof window.toy.isSupport === 'function') {
+                    const sup = await window.toy.isSupport('sharePicture').catch(() => false);
+                    if (sup) return 'toy_picture';
+                }
+            } catch (e) { }
+        }
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
+                const probeFile = new File([new Uint8Array([0])], 'poster.png', { type: 'image/png' });
+                if (navigator.canShare({ files: [probeFile] })) {
+                    return 'web_file';
+                }
+            }
+        } catch (e) { }
+        return '';
     }
 
     function isBilibiliAppSync() {
@@ -12486,8 +14183,16 @@ function closeAvatarCropperModal() {
             try {
                 const supported = await window.toy.isSupport('saveImageToAlbum');
                 if (supported && typeof window.toy.saveImageToAlbum === 'function') {
+                    let safeBase64 = base64Data;
+                    if (typeof window.prepareToyImageBase64 === 'function') {
+                        const prepared = await window.prepareToyImageBase64(base64Data, {
+                            targetBytes: 1.9 * 1024 * 1024,
+                            hardLimitBytes: 5 * 1024 * 1024
+                        });
+                        safeBase64 = prepared.base64Data;
+                    }
                     await window.toy.saveImageToAlbum({
-                        base64Data: base64Data,
+                        base64Data: safeBase64,
                         hintMsg: '保存海报需要相册访问权限'
                     });
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地相册！');
@@ -12495,7 +14200,10 @@ function closeAvatarCropperModal() {
                 }
             } catch (e) {
                 console.error('[Toy saveImageToAlbum error]', e);
-                const msg = e && e.message ? e.message : '相册保存失败';
+                const isOverLimit = e && (e.type === 'invalid_param' || e.type === 'image_too_large');
+                const msg = isOverLimit
+                    ? '海报图片体积过大，超出保存限制'
+                    : (e && e.message ? e.message : '相册保存失败');
                 if (typeof showToast === 'function') showToast(`保存失败: ${msg}`);
                 return false;
             }
@@ -12504,14 +14212,71 @@ function closeAvatarCropperModal() {
         return downloadPosterImage(base64Data);
     }
 
+    function base64ToBlobFile(base64Data, filename = '词迹海报.png') {
+        const parts = String(base64Data || '').split(';base64,');
+        const contentType = (parts[0] && parts[0].includes(':') ? parts[0].split(':')[1] : '') || 'image/png';
+        const ext = contentType.includes('jpeg') ? 'jpg' : 'png';
+        const raw = window.atob(parts[1] || parts[0]);
+        const arr = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+        const safeName = filename.replace(/\.(png|jpg|jpeg)$/i, '') + '.' + ext;
+        return new File([arr], safeName, { type: contentType });
+    }
+
+    let _isSharingPoster = false;
+
     async function sharePosterViaToy(base64Data) {
-        if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
-            try {
-                const supported = await window.toy.isSupport('share');
+        if (!base64Data) {
+            if (typeof showToast === 'function') showToast('请先生成海报');
+            return false;
+        }
+        if (_isSharingPoster) return false;
+        _isSharingPoster = true;
+
+        try {
+            // 1. 优先使用 B站 App 原生 sharePicture 直接分享海报原图（严格控制在 2MB base64 上限内）
+            if (typeof window !== 'undefined' && window.toy && typeof window.toy.sharePicture === 'function') {
+                const canSharePic = (typeof window.toy.isSupport === 'function')
+                    ? await window.toy.isSupport('sharePicture').catch(() => false)
+                    : false;
+                if (canSharePic) {
+                    let safeBase64 = base64Data;
+                    if (typeof window.prepareToyImageBase64 === 'function') {
+                        const prepared = await window.prepareToyImageBase64(base64Data, {
+                            targetBytes: 1.85 * 1024 * 1024,
+                            hardLimitBytes: 2 * 1024 * 1024
+                        });
+                        safeBase64 = prepared.base64Data;
+                    }
+                    await window.toy.sharePicture({ base64Data: safeBase64 });
+                    if (typeof showToast === 'function') showToast('已拉起原生原图分享面板');
+                    return true;
+                }
+            }
+
+            // 2. 支持原生文件分享的现代浏览器（如手机 Safari / Chrome）：直接分享原图 File
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && typeof File !== 'undefined') {
+                try {
+                    const posterFile = base64ToBlobFile(base64Data, `${_currentPosterTitle || '词迹海报'}.png`);
+                    if (navigator.canShare({ files: [posterFile] })) {
+                        await navigator.share({
+                            title: _currentPosterTitle || '词迹海报',
+                            files: [posterFile]
+                        });
+                        return true;
+                    }
+                } catch (webFileErr) {
+                    if (webFileErr && webFileErr.name === 'AbortError') return false;
+                }
+            }
+
+            // 3. 兼容旧版 B站 App 客户端兜底：拉起 Toy 链接分享
+            if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
+                const supported = await window.toy.isSupport('share').catch(() => false);
                 if (supported && typeof window.toy.share === 'function') {
                     try {
                         await window.toy.share({ path: 'index.html' });
-                        if (typeof showToast === 'function') showToast('已拉起分享面板');
+                        if (typeof showToast === 'function') showToast('当前客户端暂不支持直接分享原图，已切换为链接分享');
                         return true;
                     } catch (err1) {
                         await window.toy.share({ path: '' });
@@ -12519,24 +14284,20 @@ function closeAvatarCropperModal() {
                         return true;
                     }
                 }
-            } catch (e) {
-                console.warn('[Toy share error]', e);
             }
-        }
 
-        if (typeof navigator !== 'undefined' && navigator.share) {
-            try {
-                await navigator.share({
-                    title: '词迹',
-                    text: '让背词更有趣！',
-                    url: (typeof window !== 'undefined' && window.location && window.location.href) || 'https://www.bilibili.com/toy/cyr/index.html'
-                });
-                return true;
-            } catch (e) { }
+            if (typeof showToast === 'function') showToast('当前环境暂不支持一键分享原图，请先保存或长按图片发送给好友');
+            return false;
+        } catch (e) {
+            console.warn('[Toy sharePicture error]', e);
+            const isOverLimit = e && (e.type === 'invalid_param' || e.type === 'image_too_large');
+            if (typeof showToast === 'function') {
+                showToast(isOverLimit ? '海报体积超出 2MB 分享上限，请保存相册后发送' : '拉起分享失败，请稍后重试或保存相册后发送');
+            }
+            return false;
+        } finally {
+            setTimeout(() => { _isSharingPoster = false; }, 500);
         }
-
-        if (typeof showToast === 'function') showToast('请在 B站 App 内使用直接分享，或保存图片后发送给好友');
-        return false;
     }
 
     /* ==========================================================================
@@ -13876,9 +15637,14 @@ function closeAvatarCropperModal() {
         if (titleEl) titleEl.innerText = title;
         if (img) img.src = dataUrl;
 
-        // 根据平台环境动态决定功能按钮：已移除B站分享功能。B站 App 展示“保存到相册”，普通网页展示“下载海报”
-        const isBiliApp = await checkIsBilibiliApp();
-        if (btnShare) btnShare.style.display = 'none';
+        // 根据平台环境动态决定功能按钮：支持原生原图分享时显示“分享原图”，B站 App 显示“保存到相册”，普通网页显示“下载海报”
+        const [isBiliApp, sharePicMode] = await Promise.all([
+            checkIsBilibiliApp(),
+            checkCanSharePictureDirect()
+        ]);
+        if (btnShare) {
+            btnShare.style.display = sharePicMode ? 'inline-flex' : 'none';
+        }
         if (btnSaveAlbum) btnSaveAlbum.style.display = isBiliApp ? 'inline-flex' : 'none';
         if (btnDownload) btnDownload.style.display = isBiliApp ? 'none' : 'inline-flex';
 
@@ -14441,6 +16207,13 @@ async function handleLocalRegister() {
         return showToast('用户名不能以“游客”开头');
     }
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(username, 'local_username', {
+            rejectedMsg: '该用户名包含不合规内容，请换一个试试'
+        });
+        if (!safety.ok) return;
+    }
+
     const accounts = getLocalAccounts();
     if (accounts.some(a => a.username === username)) {
         return showToast(`本地账号“${username}”已存在，请直接登录`);
@@ -14842,6 +16615,13 @@ async function handleCloudRegister() {
         return;
     }
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(username, 'register_username', {
+            rejectedMsg: '该用户名不能使用，请换一个试试'
+        });
+        if (!safety.ok) return;
+    }
+
     const origRegBtnHtml = regBtn ? regBtn.innerHTML : '';
     if (regBtn) {
         regBtn.disabled = true;
@@ -15224,7 +17004,7 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
         // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
         shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
     } else {
-        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-mailbox'];
+        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;
     }
 
@@ -15527,14 +17307,20 @@ function switchView(viewId, options = {}) {
             resetAllGameAlertsAndFeedback();
         }
 
-        // 学习时长计时器管理：进入学习/练习视图时开启计时，离开时结算保存
+        // 学习时长计时器管理：进入学习/练习视图时开启计时，离开时结算保存（在线模式同屏对决不保存游玩数据）
+        const isOnlineLocalDuel = (viewId === 'view-local-duel') && !(typeof isOfflineMode === 'function' && isOfflineMode());
         const studyTimerViews = ['view-single', 'view-shici', 'view-dictation', 'view-riddle', 'view-game', 'view-local-duel'];
         if (window.DailyStudyTracker) {
-            if (studyTimerViews.includes(viewId)) {
+            if (studyTimerViews.includes(viewId) && !isOnlineLocalDuel) {
                 window.DailyStudyTracker.startSessionTimer();
             } else {
                 window.DailyStudyTracker.flushSessionTimer(false);
             }
+        }
+
+        // 同屏双人 PK 自动切换横屏沉浸态，离开该视图时自动恢复竖屏
+        if (typeof window.setLocalDuelLandscapeMode === 'function') {
+            window.setLocalDuelLandscapeMode(viewId === 'view-local-duel').catch(() => { });
         }
 
         const targetSubKey = (viewId === 'view-me')
@@ -15761,7 +17547,8 @@ function syncHubDndUI() {
         dndBtn.title = isDnd ? '免打扰已开启：点击恢复在线' : '开启免打扰：隐藏在线状态并拒收邀请';
     }
     if (dndIcon) {
-        dndIcon.innerText = isDnd ? 'do_not_disturb_on' : 'do_not_disturb_off';
+        dndIcon.innerText = 'notifications_off';
+        dndIcon.classList.toggle('filled', isDnd);
     }
 }
 window.syncHubDndUI = syncHubDndUI;
@@ -16116,6 +17903,8 @@ function updateHub() {
     applyHomeLayoutConfig();
     checkNetworkStatus();
     updateHubResumeButtons();
+    if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
+    if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
 
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
     const btnDailyWordle = document.getElementById('btn-hub-daily-wordle');
@@ -16319,7 +18108,6 @@ async function loadCustomBook(e) {
     // 立即刷新所有相关词书列表
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
     if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (typeof renderLocalDuelBookChips === 'function') renderLocalDuelBookChips();
     else if (typeof updateLocalDuelBookSummaryUI === 'function') updateLocalDuelBookSummaryUI();
@@ -16483,6 +18271,10 @@ function isEnglishBook(b) {
             targetViewId = (typeof bookContentState !== 'undefined' && bookContentState && bookContentState.previousView) ? bookContentState.previousView : 'view-manage-books';
         } else if (currViewId === 'view-riddle-history') {
             targetViewId = (typeof riddleHistoryPreviousView !== 'undefined' && riddleHistoryPreviousView) ? riddleHistoryPreviousView : 'view-riddle';
+        } else if (currViewId === 'view-activity-detail') {
+            targetViewId = 'view-activity';
+        } else if (currViewId === 'view-activity') {
+            targetViewId = 'view-hub';
         } else if (currViewId === 'view-auth') {
             targetViewId = window.__authReturnMeSubview ? 'view-me' : ((window.previousView && window.previousView !== 'view-auth') ? window.previousView : 'view-hub');
         } else if (window.previousView && window.previousView !== currViewId) {
@@ -16892,12 +18684,234 @@ function isEnglishBook(b) {
 let bookSelectorMode = 'single';
 let bookSelectorActiveCategory = '我的';
 let bookSelectorPreviousView = 'view-hub';
+let bookSelectorInitialSelectedSnapshot = new Set();
+
+function captureBookSelectorInitialSortSnapshot() {
+    const snap = new Set();
+    const allBooks = (typeof getAllUniqueBooks === 'function') ? getAllUniqueBooks() : [];
+    allBooks.forEach(b => {
+        if (b && b.id && isBookIdSelectedInCurrentMode(b.id)) {
+            snap.add(String(b.id));
+        }
+    });
+    bookSelectorInitialSelectedSnapshot = snap;
+}
 
 let manageBooksActiveCategory = '我的';
 let manageBooksPreviousView = 'view-book-selector';
 let activeActionBookId = null;
 
 const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '翻译', '其他', 'Doris'];
+
+/**
+ * 判断当前选择词书模式是否处于排位赛模式
+ */
+function isBookSelectorRankedMode(mode = bookSelectorMode) {
+    if (mode === 'ai_duel') {
+        return typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.matchType === 'ranked';
+    }
+    if (mode === 'room') {
+        return typeof roomConfig !== 'undefined' && roomConfig && roomConfig.matchType === 'ranked';
+    }
+    if (mode === 'preset') {
+        return typeof activeEditingPreset !== 'undefined' && activeEditingPreset && activeEditingPreset.matchType === 'ranked';
+    }
+    if (mode === 'invite') {
+        return typeof activeInviteRules !== 'undefined' && activeInviteRules && activeInviteRules.matchType === 'ranked';
+    }
+    return false;
+}
+window.isBookSelectorRankedMode = isBookSelectorRankedMode;
+
+function getSelectedBookIdsForCurrentMode(mode = bookSelectorMode) {
+    if (mode === 'single') return Array.isArray(singleSelectedBookIds) ? singleSelectedBookIds : [];
+    if (mode === 'shici') return (typeof shiciConfig !== 'undefined' && Array.isArray(shiciConfig.selectedBooks)) ? shiciConfig.selectedBooks : [];
+    if (mode === 'riddle') return (typeof riddleConfig !== 'undefined' && Array.isArray(riddleConfig.selectedBooks)) ? riddleConfig.selectedBooks : [];
+    if (mode === 'dictation') return (typeof dictationConfig !== 'undefined' && Array.isArray(dictationConfig.selectedBooks)) ? dictationConfig.selectedBooks : [];
+    if (mode === 'room') return (typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : [];
+    if (mode === 'preset') return (typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) ? activeEditingPreset.selectedBooks : [];
+    if (mode === 'invite') return (typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) ? activeInviteRules.selectedBooks : [];
+    if (mode === 'ai_duel') return (typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [];
+    if (mode === 'local_duel') return (typeof localDuelConfig !== 'undefined' && Array.isArray(localDuelConfig.selectedBooks)) ? localDuelConfig.selectedBooks : [];
+    return [];
+}
+
+function getDifficultyTierClass(difficulty) {
+    const d = Number(difficulty) || 1;
+    if (d <= 2.0) return 'diff-easy';
+    if (d <= 3.0) return 'diff-mid';
+    if (d <= 4.0) return 'diff-hard';
+    return 'diff-expert';
+}
+
+function renderDifficultyStarsHtml(stars) {
+    const val = Math.max(0, Math.min(5, Number(stars) || 0));
+    const full = Math.floor(val);
+    const hasHalf = (val - full) >= 0.25 && (val - full) < 0.75;
+    const roundUpFull = (val - full) >= 0.75 ? full + 1 : full;
+    const empty = Math.max(0, 5 - roundUpFull - (hasHalf ? 1 : 0));
+    let html = '';
+    for (let i = 0; i < roundUpFull; i++) {
+        html += '<span class="book-star-icon is-full" aria-hidden="true"></span>';
+    }
+    if (hasHalf) {
+        html += '<span class="book-star-icon is-half" aria-hidden="true"></span>';
+    }
+    for (let i = 0; i < empty; i++) {
+        html += '<span class="book-star-icon is-empty" aria-hidden="true"></span>';
+    }
+    return html;
+}
+window.renderDifficultyStarsHtml = renderDifficultyStarsHtml;
+
+/**
+ * 获取当前排位选词书场景下的对手/AI段位上下文，用于统一计算等级分倍率
+ */
+function getRankedOpponentContextForMode(mode = bookSelectorMode) {
+    if (mode === 'ai_duel') {
+        const aiRank = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.aiRank)
+            ? Math.max(1, Math.min(9, parseInt(aiDuelConfig.aiRank, 10) || 1))
+            : null;
+        const meaningMode = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.meaningMode === 'random')
+            ? 'random'
+            : 'all';
+        return {
+            oppoRank: aiRank,
+            isAi: true,
+            oppoKnown: aiRank !== null,
+            meaningMode
+        };
+    }
+    if (mode === 'room') {
+        const hostMode = (typeof isHost !== 'undefined') ? Boolean(isHost) : true;
+        if (hostMode) {
+            const hasGuest = (typeof guestName !== 'undefined' && Boolean(guestName));
+            const gRank = (typeof guestRank !== 'undefined') ? parseInt(guestRank, 10) : NaN;
+            return {
+                oppoRank: (hasGuest && !isNaN(gRank)) ? Math.max(1, Math.min(9, gRank)) : null,
+                isAi: false,
+                oppoKnown: Boolean(hasGuest && !isNaN(gRank))
+            };
+        } else {
+            const hasHost = (typeof hostName !== 'undefined' && Boolean(hostName));
+            const hRank = (typeof hostRank !== 'undefined') ? parseInt(hostRank, 10) : NaN;
+            return {
+                oppoRank: (hasHost && !isNaN(hRank)) ? Math.max(1, Math.min(9, hRank)) : null,
+                isAi: false,
+                oppoKnown: Boolean(hasHost && !isNaN(hRank))
+            };
+        }
+    }
+    if (mode === 'invite') {
+        if (typeof activeInviteTarget !== 'undefined' && activeInviteTarget && typeof globalLobbyChannel !== 'undefined' && globalLobbyChannel && typeof globalLobbyChannel.presenceState === 'function') {
+            try {
+                const state = globalLobbyChannel.presenceState() || {};
+                const pres = state[activeInviteTarget] && state[activeInviteTarget][0];
+                const tRank = pres ? parseInt(pres.rank || pres.level, 10) : NaN;
+                if (!isNaN(tRank) && tRank >= 1 && tRank <= 9) {
+                    return { oppoRank: tRank, isAi: false, oppoKnown: true };
+                }
+            } catch (e) { }
+        }
+        return { oppoRank: null, isAi: false, oppoKnown: false };
+    }
+    return { oppoRank: null, isAi: false, oppoKnown: false };
+}
+window.getRankedOpponentContextForMode = getRankedOpponentContextForMode;
+
+function renderRankedDifficultyBanner() {
+    const banner = document.getElementById('ranked-book-difficulty-banner');
+    if (!banner) return;
+    if (!isBookSelectorRankedMode()) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+        return;
+    }
+
+    const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
+    const selectedIds = getSelectedBookIdsForCurrentMode();
+    const oppoCtx = getRankedOpponentContextForMode(bookSelectorMode);
+    const info = (typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function')
+        ? BookManager.calculateRankedRatingMultiplier(selectedIds, userRank, oppoCtx)
+        : { rank: userRank, oppoRank: userRank, oppoKnown: false, isAi: false, rankDiff: 0, expectedDifficulty: 1.0, combinedDifficulty: null, combinedStars: null, multiplier: 1.0, tierStatus: 'empty', tierLabel: '请选择词书', breakdownText: '选择词书后计算倍率', validBookCount: 0 };
+
+    const multStr = info.combinedDifficulty !== null ? `${info.multiplier.toFixed(2)}×` : '--';
+    const combStr = info.combinedDifficulty !== null ? info.combinedDifficulty.toFixed(2) : '--';
+    const pillClass = info.tierStatus === 'boost'
+        ? 'is-boost'
+        : (info.tierStatus === 'penalty' ? 'is-penalty' : (info.tierStatus === 'balanced' ? 'is-balanced' : 'is-empty'));
+
+    const vsChipHtml = info.oppoKnown
+        ? `<span class="ranked-diff-vs-chip">vs ${info.oppoRank}段${info.isAi ? ' AI' : ''}</span>`
+        : '';
+    let rankSubText = `基准难度 ${info.expectedDifficulty.toFixed(1)}`;
+    if (info.oppoKnown) {
+        if (info.rankDiff > 0) rankSubText += ` · 高${info.rankDiff}段`;
+        else if (info.rankDiff < 0) rankSubText += ` · 低${Math.abs(info.rankDiff)}段`;
+        else rankSubText += ` · 同段对决`;
+    } else {
+        rankSubText += ' · 待定对手';
+    }
+    const multSubText = info.combinedDifficulty !== null
+        ? (info.breakdownText || '胜场按倍率结算')
+        : '胜场按倍率结算';
+
+    let diffSubText = '未选择星级词书';
+    if (info.validBookCount > 0) {
+        if (info.avgMasteryPercent > 0 && info.combinedBaseDifficulty !== null && info.combinedDifficulty < info.combinedBaseDifficulty) {
+            diffSubText = `基础 ${info.combinedBaseDifficulty.toFixed(2)} · 掌握度 ${Math.round(info.avgMasteryPercent)}% 动态调整`;
+        } else if (info.avgPhraseRatio >= 0.05) {
+            diffSubText = `按 ${info.validBookCount} 本词量加权 · 词组占比 ${Math.round(info.avgPhraseRatio * 100)}%`;
+        } else {
+            diffSubText = `按 ${info.validBookCount} 本词量加权`;
+        }
+    }
+
+    banner.className = `ranked-difficulty-banner ${pillClass}`;
+    banner.style.display = 'block';
+    banner.innerHTML = `
+        <div class="ranked-diff-metrics-row">
+            <div class="ranked-diff-metric-item">
+                <span class="ranked-diff-metric-label">
+                    <span class="material-symbols-rounded" aria-hidden="true">military_tech</span>
+                    <span>${info.oppoKnown ? '对阵段位' : '当前段位'}</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span>${info.rank}段</span>
+                    ${vsChipHtml}
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(rankSubText)}</span>
+            </div>
+            <div class="ranked-diff-metric-item">
+                <span class="ranked-diff-metric-label">
+                    <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+                    <span>综合难度</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span>${combStr}</span>
+                    ${info.combinedStars ? `<span class="book-card-diff-stars" title="${info.combinedStars}星">${renderDifficultyStarsHtml(info.combinedStars)}</span>` : ''}
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(diffSubText)}</span>
+            </div>
+            <div class="ranked-diff-metric-item is-multiplier">
+                <span class="ranked-diff-metric-label">
+                    <span class="ranked-diff-mult-icon ${pillClass}" aria-hidden="true"></span>
+                    <span>等级分倍率</span>
+                </span>
+                <div class="ranked-diff-metric-value">
+                    <span class="ranked-diff-mult-num ${pillClass}">${multStr}</span>
+                    <span class="ranked-multiplier-pill ${pillClass}">${escapeHtml(info.tierLabel)}</span>
+                </div>
+                <span class="ranked-diff-metric-sub">${escapeHtml(multSubText)}</span>
+            </div>
+        </div>
+        <div class="ranked-diff-note">
+            <span class="material-symbols-rounded" aria-hidden="true">info</span>
+            <span>${info.isAi ? '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与AI段位及词性释义展示方式实时计算倍率。' : '仅支持云端已评星词书，综合词书基础难度（含实词与词组占比加成）、词书掌握度动态修正、用户与对手段位及对战模式实时计算倍率。'}</span>
+        </div>
+    `;
+}
+window.renderRankedDifficultyBanner = renderRankedDifficultyBanner;
 
 /**
  * 根据页面模式获取允许展示的词书分类
@@ -16969,6 +18983,9 @@ function getCategoriesForMode(mode) {
     if (mode === 'dictation') {
         cats = cats.filter(c => c !== '实词');
     }
+    if (isBookSelectorRankedMode(mode)) {
+        cats = cats.filter(c => c !== '本地' && c !== 'Doris');
+    }
     return cats;
 }
 window.getCategoriesForMode = getCategoriesForMode;
@@ -16980,6 +18997,20 @@ function openBookSelectorPage(mode = 'single') {
     if (typeof clearRiddleAnimationClasses === 'function') clearRiddleAnimationClasses();
     bookSelectorMode = mode;
     bookSelectorPreviousView = currentView || 'view-hub';
+    const isRanked = isBookSelectorRankedMode(mode);
+
+    // 排位赛模式：提前剔除已选中列表里所有未划分星级的词书
+    if (isRanked && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+        if (mode === 'ai_duel' && typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) {
+            aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'room' && typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) {
+            roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'preset' && typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) {
+            activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        } else if (mode === 'invite' && typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) {
+            activeInviteRules.selectedBooks = activeInviteRules.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+        }
+    }
 
     const displayCategories = getCategoriesForMode(mode);
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
@@ -16987,8 +19018,15 @@ function openBookSelectorPage(mode = 'single') {
     } else if (mode === 'shici') {
         bookSelectorActiveCategory = '实词';
     } else {
-        const myBooks = getMyDownloadedAndLocalBooks();
-        if (myBooks && myBooks.length > 0) {
+        let myBooks = getMyDownloadedAndLocalBooks();
+        if (isRanked && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            myBooks = myBooks.filter(b => BookManager.hasBookStarRating(b));
+        }
+        if (myBooks && myBooks.length > 0 && !isRanked) {
+            bookSelectorActiveCategory = '我的';
+        } else if (isRanked && displayCategories.includes('全部')) {
+            bookSelectorActiveCategory = '全部';
+        } else if (myBooks && myBooks.length > 0) {
             bookSelectorActiveCategory = '我的';
         } else if (displayCategories.includes('全部')) {
             bookSelectorActiveCategory = '全部';
@@ -17005,14 +19043,15 @@ function openBookSelectorPage(mode = 'single') {
         'shici': '选择词书 (背实词)',
         'riddle': '选择词书 (Wordle)',
         'dictation': '选择词书 (英语默写)',
-        'room': '选择词书 (远程联机)',
-        'preset': '选择词书 (房间预设)',
-        'invite': '选择词书 (对战规则)',
-        'ai_duel': '选择词书 (人机对战)',
+        'room': isRanked ? '选择词书 (联机排位)' : '选择词书 (远程联机)',
+        'preset': isRanked ? '选择词书 (排位预设)' : '选择词书 (房间预设)',
+        'invite': isRanked ? '选择词书 (排位规则)' : '选择词书 (对战规则)',
+        'ai_duel': isRanked ? '选择词书 (人机排位)' : '选择词书 (人机对战)',
         'local_duel': '选择词书 (同屏对决)'
     };
     if (titleEl) titleEl.textContent = modeNames[mode] || '选择词书';
 
+    captureBookSelectorInitialSortSnapshot();
     renderBookSelectorCategoryTabs();
     renderBookSelectorPage();
     switchView('view-book-selector');
@@ -17431,9 +19470,15 @@ function renderLocalFolderTree(containerId, options = {}) {
     if (!isManageMode) {
         if (mode === 'shici') {
             booksForTree = booksForTree.filter(b => typeof isShiCiBook === 'function' && isShiCiBook(b));
-        } else if (['single', 'dictation', 'riddle'].includes(mode)) {
+        } else if (mode === 'riddle') {
+            booksForTree = booksForTree.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)) && !isWordleUnsupportedBook(b));
+        } else if (['single', 'dictation'].includes(mode)) {
             booksForTree = booksForTree.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)));
         }
+        if (isBookSelectorRankedMode(mode) && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            booksForTree = booksForTree.filter(b => BookManager.hasBookStarRating(b));
+        }
+        renderRankedDifficultyBanner();
     }
 
     let diskFolders = window.localDiskFolders;
@@ -17449,13 +19494,13 @@ function renderLocalFolderTree(containerId, options = {}) {
             if (!Array.isArray(arr) || arr.length <= 1) return arr;
             const sel = [];
             const unsel = [];
-            arr.forEach(b => (isBookIdSelectedInCurrentMode(b.id) ? sel : unsel).push(b));
+            arr.forEach(b => (bookSelectorInitialSelectedSnapshot.has(String(b.id)) ? sel : unsel).push(b));
             return sel.concat(unsel);
         };
         const sortFolderNodeBooks = (node) => {
             if (!node) return;
             if (Array.isArray(node.books)) node.books = sortSelectedFirst(node.books);
-            if (Array.isArray(node.children)) node.children.forEach(sortFolderNodeBooks);
+            if (Array.isArray(node.subfolders)) node.subfolders.forEach(sortFolderNodeBooks);
         };
         if (Array.isArray(tree.rootFolders)) tree.rootFolders.forEach(sortFolderNodeBooks);
         tree.uncatBooks = sortSelectedFirst(tree.uncatBooks);
@@ -17792,6 +19837,13 @@ async function createLocalCategoryPath(pathName) {
     const clean = (pathName || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim();
     if (!clean) return;
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(clean, 'book_folder_name', {
+            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
+
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.createCategory(clean);
         if (res) {
@@ -17816,6 +19868,13 @@ async function createLocalCategoryPath(pathName) {
 
 async function renameLocalCategoryPath(oldPath, newPath) {
     if (!oldPath || !newPath || oldPath === newPath) return;
+
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newPath, 'book_folder_rename', {
+            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
 
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.renameCategory(oldPath, newPath);
@@ -18083,14 +20142,27 @@ function renderBookSelectorPage() {
 
     // 强模式隔离：
     // 实词词书不要出现在背单词(single)、英语默写(dictation)、Wordle(riddle)的选择词书页面中
-    if (bookSelectorMode === 'single' || bookSelectorMode === 'dictation' || bookSelectorMode === 'riddle') {
+    // Wordle 模式进一步将所有不支持的词书（如词组、翻译、实词等）直接从列表移除
+    // 排位赛模式：移除所有未划分星级的词书（Doris / 本地自定义等）
+    const isRankedSelector = isBookSelectorRankedMode();
+    if (bookSelectorMode === 'riddle') {
+        booksToDisplay = booksToDisplay.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)) && !isWordleUnsupportedBook(b));
+    } else if (bookSelectorMode === 'single' || bookSelectorMode === 'dictation') {
         booksToDisplay = booksToDisplay.filter(b => !(typeof isShiCiBook === 'function' && isShiCiBook(b)));
     } else if (bookSelectorMode === 'shici') {
         // 英语词书不要出现在背实词(shici)的选择词书页面中
         booksToDisplay = booksToDisplay.filter(b => (typeof isShiCiBook === 'function' && isShiCiBook(b)));
     }
+    if (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+        booksToDisplay = booksToDisplay.filter(b => BookManager.hasBookStarRating(b));
+    }
 
-    const totalSelectedCount = allBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
+    renderRankedDifficultyBanner();
+
+    const countableBooks = (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function')
+        ? allBooks.filter(b => BookManager.hasBookStarRating(b))
+        : allBooks;
+    const totalSelectedCount = countableBooks.filter(b => isBookIdSelectedInCurrentMode(b.id)).length;
     if (summaryChip) {
         if (bookSelectorActiveCategory === '我的') {
             summaryChip.textContent = `共 ${booksToDisplay.length} 本 · 已选 ${totalSelectedCount} 本`;
@@ -18157,11 +20229,11 @@ function renderBookSelectorPage() {
         return;
     }
 
-    // 选择词书页面：将已选择的词书排在最前面（保持其余相对顺序）
+    // 选择词书页面：仅依据打开页面时的初始选中快照排一次序，选择词书后不立刻移到顶部
     const selectedBooksList = [];
     const unselectedBooksList = [];
     booksToDisplay.forEach(b => {
-        if (isBookIdSelectedInCurrentMode(b.id)) {
+        if (bookSelectorInitialSelectedSnapshot.has(String(b.id))) {
             selectedBooksList.push(b);
         } else {
             unselectedBooksList.push(b);
@@ -18298,22 +20370,29 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const isSelected = isManageMode ? false : isBookIdSelectedInCurrentMode(b.id);
     const gradient = getProceduralBookGradient(b.name, b.category);
     const coverUrl = (b.cover && typeof b.cover === 'string' && b.cover.trim()) ? b.cover.trim() : null;
-    const isBlockedForWordle = (bookSelectorMode === 'riddle' && isWordleUnsupportedBook(b));
+    const isBlockedForWordle = (!isManageMode && bookSelectorMode === 'riddle' && isWordleUnsupportedBook(b));
+    const isRankedSelector = (!isManageMode && isBookSelectorRankedMode());
+    const diffInfo = (isRankedSelector && typeof BookManager !== 'undefined' && typeof BookManager.getBookDifficulty === 'function')
+        ? BookManager.getBookDifficulty(b)
+        : null;
 
-    // 选择词书与管理词书页面均支持设置学习范围
-    const hasSections = doesBookSupportSections(b);
-    const hasTypes = doesBookSupportTypes(b);
-    const studyFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
+    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围
+    const hasSections = isRankedSelector ? false : doesBookSupportSections(b);
+    const hasTypes = isRankedSelector ? false : doesBookSupportTypes(b);
+    const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
     const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
     const secSummary = hasSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
 
-    // 计算词书掌握度
+    // 计算词书掌握度（与 BookManager.getBookMastery 保持一致）
     let prog = { progressPercent: 0, learned: 0, due: 0, mastered: 0 };
     if (isBookShiCi(b) && typeof ShiCiEbbinghausEngine !== 'undefined') {
         const shiciRecs = ShiCiEbbinghausEngine.getRecords();
-        const words = b.words || (BookManager.bookCache ? BookManager.bookCache[b.id] : null) || [];
+        const words = b.words
+            || (BookManager.bookCache ? BookManager.bookCache[b.id] : null)
+            || (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache ? ShiCiManager.bookCache[b.id] : null)
+            || [];
         let learned = 0, mastered = 0;
         words.forEach(w => {
             if (!w || !w.word) return;
@@ -18328,8 +20407,33 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
         prog = EbbinghausEngine.getBookProgress(b.id, b.words);
     }
 
-    const isDownloaded = (b.syncStatus === 'downloaded' || (b.words && b.words.length > 0) || (BookManager.bookCache[b.id] && BookManager.bookCache[b.id].length > 0));
+    const isDownloaded = (
+        b.syncStatus === 'downloaded' ||
+        (b.words && b.words.length > 0) ||
+        (BookManager.bookCache[b.id] && BookManager.bookCache[b.id].length > 0) ||
+        (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache && ShiCiManager.bookCache[b.id] && ShiCiManager.bookCache[b.id].length > 0)
+    );
     const isUpdateAvailable = (b.syncStatus === 'update_available');
+
+    // 拼接难度徽标提示（含词组占比加成与掌握度动态调整详情）
+    let diffPillTitle = '';
+    let isMasteryReduced = false;
+    if (diffInfo) {
+        const parts = [];
+        if (diffInfo.difficultyLabel) parts.push(diffInfo.difficultyLabel);
+        parts.push(`${diffInfo.stars}星`);
+        if (diffInfo.phraseBonus > 0 && diffInfo.phraseRatio > 0) {
+            parts.push(`含${Math.round(diffInfo.phraseRatio * 100)}%词组(+${diffInfo.phraseBonus.toFixed(2)})`);
+        }
+        if (diffInfo.masteryPercent > 0 && diffInfo.difficulty < diffInfo.baseDifficulty) {
+            isMasteryReduced = true;
+            parts.push(`基础难度 ${diffInfo.baseDifficulty.toFixed(1)}`);
+            parts.push(`掌握度 ${Math.round(diffInfo.masteryPercent)}% 动态降至 ${diffInfo.difficulty.toFixed(2)}`);
+        } else {
+            parts.push(`难度系数 ${diffInfo.difficulty.toFixed(1)}`);
+        }
+        diffPillTitle = parts.join(' · ');
+    }
 
     // 更多操作按钮 (在管理词书模式下展现)
     const showMoreAction = isManageMode;
@@ -18369,10 +20473,15 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                     </div>
                 </div>
 
-                <!-- 第二行：筛选下拉按钮 / 词数与下载状态 -->
-                <div class="book-card-mid-row">
+                <!-- 第二行：排位赛显示难度系数与星级 / 非排位赛显示筛选下拉按钮 + 下载状态 -->
+                <div class="book-card-mid-row${isRankedSelector && diffInfo ? ' has-difficulty-pill' : ''}">
                     <div class="book-card-filters-slot">
-                        ${(hasSections || hasTypes) ? `
+                        ${isRankedSelector && diffInfo ? `
+                            <span class="book-card-difficulty-pill ${getDifficultyTierClass(diffInfo.difficulty)}" title="${escapeHtml(diffPillTitle)}">
+                                <span class="book-card-diff-stars">${renderDifficultyStarsHtml(diffInfo.stars)}</span>
+                                <span class="book-card-diff-coeff">难度 ${diffInfo.difficulty.toFixed(1)}${isMasteryReduced ? '↓' : ''}</span>
+                            </span>
+                        ` : ((hasSections || hasTypes) ? `
                             ${hasSections ? `
                                 <button type="button" class="book-card-filter-btn ${hasActiveSecFilter ? 'has-filter' : ''}"
                                     onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}')"
@@ -18389,7 +20498,7 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                                     <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
                                 </button>
                             ` : ''}
-                        ` : ''}
+                        ` : '')}
                     </div>
 
                     <div class="book-card-count-slot">
@@ -18437,6 +20546,12 @@ function handleManageBookCardClick(event, bookId) {
  */
 async function handleBookCardClick(bookId) {
     const bookMeta = BookManager.getBookMeta(bookId);
+    if (isBookSelectorRankedMode() && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function' && !BookManager.hasBookStarRating(bookMeta)) {
+        if (typeof showToast === 'function') {
+            showToast('排位赛仅支持已划分星级的云端词书');
+        }
+        return;
+    }
     if (bookSelectorMode === 'riddle' && isWordleUnsupportedBook(bookMeta)) {
         if (typeof showToast === 'function') {
             showToast('该词书不支持 Wordle 模式');
@@ -20299,7 +22414,8 @@ async function promptCreateAndMoveBook() {
 function clearAllSelectedBooksInCurrentMode() {
     if (bookSelectorMode === 'single') {
         singleSelectedBookIds = [];
-        localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
+        if (typeof saveSingleSelectedBookIds === 'function') saveSingleSelectedBookIds();
+        else localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
         const badge = document.getElementById('single-book-badge');
         if (badge) badge.innerText = '未选择';
         if (currentUser) {
@@ -20309,6 +22425,7 @@ function clearAllSelectedBooksInCurrentMode() {
         }
         if (typeof updateHubResumeButtons === 'function') updateHubResumeButtons();
         if (typeof updateSingleProgressStatusUI === 'function') updateSingleProgressStatusUI();
+        if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
         if (typeof singleState !== 'undefined' && singleState) {
             singleState.pool = [];
             singleState.currentIdx = 0;
@@ -20324,6 +22441,7 @@ function clearAllSelectedBooksInCurrentMode() {
             localStorage.removeItem(`shici_review_progress_${currentUser}`);
         }
         if (typeof updateShiCiProgressStatusUI === 'function') updateShiCiProgressStatusUI();
+        if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
     } else if (bookSelectorMode === 'riddle') {
         if (typeof riddleConfig !== 'undefined') {
             riddleConfig.selectedBooks = [];
@@ -20553,7 +22671,8 @@ async function handleBookSelectorToggle(bookId) {
             singleSelectedBookIds = singleSelectedBookIds.filter(id => id !== 'builtin_default');
         }
 
-        localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
+        if (typeof saveSingleSelectedBookIds === 'function') saveSingleSelectedBookIds();
+        else localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
         const badge = document.getElementById('single-book-badge');
         if (badge) badge.innerText = bookMeta.name;
 
@@ -20564,6 +22683,7 @@ async function handleBookSelectorToggle(bookId) {
         }
         if (typeof updateHubResumeButtons === 'function') updateHubResumeButtons();
         if (typeof updateSingleProgressStatusUI === 'function') updateSingleProgressStatusUI();
+        if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
         if (typeof singleState !== 'undefined' && singleState) {
             singleState.pool = [];
             singleState.currentIdx = 0;
@@ -20591,6 +22711,7 @@ async function handleBookSelectorToggle(bookId) {
             localStorage.removeItem(`shici_review_progress_${currentUser}`);
         }
         if (typeof updateShiCiProgressStatusUI === 'function') updateShiCiProgressStatusUI();
+        if (typeof updateShiCiSelectedSummary === 'function') updateShiCiSelectedSummary();
     } else if (bookSelectorMode === 'riddle') {
         if (isWordleUnsupportedBook(bookMeta)) {
             showToast('该词书不支持 Wordle，请选择其他单词词书');
@@ -20818,6 +22939,10 @@ async function toggleBookSectionDropdown(event, bookId) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
     }
+    if (window.currentView === 'view-book-selector' && isBookSelectorRankedMode()) {
+        if (typeof showToast === 'function') showToast('排位赛模式禁止筛选词书分类和类型');
+        return;
+    }
     closeBookTypeDropdown();
     closeBookActionMenu();
 
@@ -20985,7 +23110,6 @@ function applyBookSectionDropdown() {
 
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
     if (typeof renderMeRecentBookCard === 'function') renderMeRecentBookCard();
 
     if (typeof showToast === 'function') {
@@ -21004,6 +23128,10 @@ async function toggleBookTypeDropdown(event, bookId) {
     if (event) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
+    }
+    if (window.currentView === 'view-book-selector' && isBookSelectorRankedMode()) {
+        if (typeof showToast === 'function') showToast('排位赛模式禁止筛选词书分类和类型');
+        return;
     }
     closeBookSectionDropdown();
     closeBookActionMenu();
@@ -21262,55 +23390,76 @@ function toggleBookContentDisplayMode() {
 window.toggleBookContentDisplayMode = toggleBookContentDisplayMode;
 
 /**
- * 一键更新全部词书：检查并更新所有已下载云端词书
+ * 一键更新全部词书：检查并更新所有有新版本的已下载云端词书
  */
+let _isUpdatingAllBooks = false;
 async function handleUpdateAllBooks() {
-    if (typeof BookManager === 'undefined') return;
-    if (typeof showToast === 'function') showToast('正在检查全部词书更新...');
-    try {
-        await BookManager.fetchBookList();
-    } catch (e) { }
-
-    const candidates = (BookManager.availableBooks || []).filter(b => b && b.isCloud && b.syncStatus === 'update_available');
-    if (candidates.length === 0) {
-        if (typeof showToast === 'function') showToast('暂无需要更新的词书');
+    if (typeof BookManager === 'undefined' || _isUpdatingAllBooks) return;
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        if (typeof showToast === 'function') showToast('离线模式下无法更新云端词书');
         return;
     }
 
-    let updatedCount = 0;
-    for (let i = 0; i < candidates.length; i++) {
-        const b = candidates[i];
+    _isUpdatingAllBooks = true;
+    const btns = Array.from(document.querySelectorAll('.btn-update-all-books'));
+    btns.forEach(btn => { btn.disabled = true; });
+
+    try {
+        if (typeof showToast === 'function') showToast('正在检查全部词书更新...');
         try {
-            if (typeof showToast === 'function') showToast(`正在更新《${b.name}》(${i + 1}/${candidates.length})...`);
-            await BookManager.downloadBook(b.id);
-            updatedCount++;
+            await BookManager.fetchBookList();
         } catch (e) { }
-    }
 
-    if (typeof EbbinghausEngine !== 'undefined' && EbbinghausEngine.invalidateProgressCache) {
-        EbbinghausEngine.invalidateProgressCache();
-    }
+        const candidates = (BookManager.availableBooks || []).filter(b => b && b.isCloud && b.syncStatus === 'update_available');
+        if (candidates.length === 0) {
+            if (typeof showToast === 'function') showToast('暂无需要更新的词书');
+            return;
+        }
 
-    if (typeof showToast === 'function') showToast(`词书更新完成，共更新 ${updatedCount} 本词书`);
-    if (typeof updateAllBooksButtonVisibility === "function") updateAllBooksButtonVisibility();
+        let updatedCount = 0;
+        for (let i = 0; i < candidates.length; i++) {
+            const b = candidates[i];
+            try {
+                if (typeof showToast === 'function') showToast(`正在更新《${b.name}》(${i + 1}/${candidates.length})...`);
+                const ok = await BookManager.downloadBook(b.id, true);
+                if (ok) updatedCount++;
+            } catch (e) { }
+        }
 
-    if (typeof currentView !== 'undefined') {
-        if (currentView === 'view-book-selector' && typeof renderBookSelectorPage === 'function') {
-            renderBookSelectorPage();
-        } else if (currentView === 'view-manage-books' && typeof renderManageBooksPage === 'function') {
-            renderManageBooksPage();
+        if (typeof EbbinghausEngine !== 'undefined' && EbbinghausEngine.invalidateProgressCache) {
+            EbbinghausEngine.invalidateProgressCache();
+        }
+
+        if (typeof showToast === 'function') showToast(`词书更新完成，共更新 ${updatedCount} 本词书`);
+    } finally {
+        _isUpdatingAllBooks = false;
+        btns.forEach(btn => { btn.disabled = false; });
+        if (typeof updateAllBooksButtonVisibility === 'function') updateAllBooksButtonVisibility();
+
+        if (typeof currentView !== 'undefined') {
+            if (currentView === 'view-book-selector' && typeof renderBookSelectorPage === 'function') {
+                renderBookSelectorPage();
+            } else if (currentView === 'view-manage-books' && typeof renderManageBooksPage === 'function') {
+                renderManageBooksPage();
+            }
         }
     }
 }
 window.handleUpdateAllBooks = handleUpdateAllBooks;
 
 function updateAllBooksButtonVisibility() {
-    const hasUpdates = Boolean(
-        typeof BookManager !== "undefined" && Array.isArray(BookManager.availableBooks) &&
-        BookManager.availableBooks.some(b => b && b.isCloud && b.syncStatus === "update_available")
-    );
-    document.querySelectorAll(".btn-update-all-books").forEach(btn => {
-        btn.style.display = hasUpdates ? "inline-flex" : "none";
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const updateList = (!isOffline && typeof BookManager !== 'undefined' && Array.isArray(BookManager.availableBooks))
+        ? BookManager.availableBooks.filter(b => b && b.isCloud && b.syncStatus === 'update_available')
+        : [];
+    const updateCount = updateList.length;
+    const hasUpdates = updateCount > 0;
+    document.querySelectorAll('.btn-update-all-books').forEach(btn => {
+        btn.style.display = hasUpdates ? 'inline-flex' : 'none';
+        const labelEl = btn.querySelector('.btn-update-all-books-label');
+        if (labelEl) {
+            labelEl.textContent = hasUpdates ? `更新全部 (${updateCount})` : '更新全部';
+        }
     });
 }
 window.updateAllBooksButtonVisibility = updateAllBooksButtonVisibility;
@@ -21319,17 +23468,33 @@ window.updateAllBooksButtonVisibility = updateAllBooksButtonVisibility;
 
 /* --- Begin: views/leaderboard.js --- */
 /**
- * 风云排行榜视图 (用户等级榜 & 今日/历史 Wordle 竞速榜)
+ * 风云排行榜视图（官方排行榜 & 第三方排行榜完全独立）
  * Module: assets/js/views/leaderboard.js
  */
 
-let leaderboardActiveTab = 'level'; // 'level' | 'wordle'
+let leaderboardSource = 'thirdparty'; // 'official' | 'thirdparty'
+let leaderboardActiveTab = 'level'; // 第三方排行榜子 Tab: 'level' | 'wordle'
+let officialLeaderboardSubTab = 'rank'; // 官方排行榜子 Tab: 'rank' | 'wordle' | 'words'
+let officialLeaderboardPeriodMap = {
+    rank: 'all',
+    wordle: 'day',
+    words: 'day' // 'day' -> board 3 (每日刷词榜), 'week' -> board 4 (每周刷词榜)
+};
 let leaderboardPreviousView = 'view-hub';
 let wordleLeaderboardDate = (new Date()).toISOString().slice(0, 10);
 let wordleLeaderboardSort = 'time'; // 'time' | 'attempts'
 let _leaderboardPromptInFlight = false;
 let _leaderboardVisibilityUpdating = false;
 let _leaderboardVisibilityPendingTarget = null;
+
+function isBiliAuthorizedLeaderboardUser() {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+    const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+        ? currentUserProfile
+        : (typeof window !== 'undefined' ? window.currentUserProfile : null);
+    return Boolean(profile && profile.isLoggedIn && profile.type === 'bilibili');
+}
+window.isBiliAuthorizedLeaderboardUser = isBiliAuthorizedLeaderboardUser;
 
 function isOnlineLoggedInLeaderboardUser(username = null) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
@@ -21492,6 +23657,11 @@ window.setUserLeaderboardVisibility = setUserLeaderboardVisibility;
 function updateLeaderboardVisibilityToggleUI() {
     const btn = document.getElementById('btn-lb-visibility-toggle');
     if (!btn) return;
+    // 仅在“第三方排行榜”中显示 Supabase 在榜显示开关，与官方排行榜完全独立
+    if (leaderboardSource !== 'thirdparty') {
+        btn.style.display = 'none';
+        return;
+    }
     const u = typeof currentUser !== 'undefined' ? currentUser : '';
     if (!isOnlineLoggedInLeaderboardUser(u)) {
         btn.style.display = 'none';
@@ -21549,8 +23719,8 @@ async function maybePromptLeaderboardOptIn(reason = 'first_open') {
     _leaderboardPromptInFlight = true;
     try {
         const msg = reason === 'rating_change'
-            ? '你的排位等级分已更新！是否希望在排行榜中显示你的成绩？（之后可随时在排行榜页面切换显示或隐藏）'
-            : '欢迎来到排行榜！新注册账号默认不上榜，是否希望在排行榜中显示自己？（之后可随时在排行榜页面切换显示或隐藏）';
+            ? '你的排位等级分已更新！是否希望在排行榜中显示你的成绩？（之后可随时切换显示或隐藏）'
+            : '欢迎来到排行榜！是否希望在排行榜中显示自己？（之后可随时切换显示或隐藏）';
 
         let confirmed = false;
         if (typeof showAppConfirm === 'function') {
@@ -21570,12 +23740,80 @@ async function maybePromptLeaderboardOptIn(reason = 'first_open') {
 }
 window.maybePromptLeaderboardOptIn = maybePromptLeaderboardOptIn;
 
+function updateLeaderboardSourceHeaderUI() {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
+    const canShowSourceTabs = !isOffline && isBiliAuth;
+    const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
+    const offTab = document.getElementById('tab-lb-source-official');
+    const tpTab = document.getElementById('tab-lb-source-thirdparty');
+    const offIcon = document.getElementById('tab-lb-source-official-icon');
+    const offTag = document.getElementById('tab-lb-source-official-tag');
+    const offPanel = document.getElementById('lb-source-official-panel');
+    const tpPanel = document.getElementById('lb-source-thirdparty-panel');
+
+    if (!canShowSourceTabs && leaderboardSource !== 'thirdparty') {
+        leaderboardSource = 'thirdparty';
+    }
+
+    if (sourceTabsRow) {
+        sourceTabsRow.hidden = !canShowSourceTabs;
+        sourceTabsRow.style.display = canShowSourceTabs ? 'flex' : 'none';
+    }
+
+    if (offTab) {
+        offTab.style.display = canShowSourceTabs ? 'inline-flex' : 'none';
+        offTab.classList.add('is-official');
+        offTab.classList.remove('is-locked');
+        offTab.classList.toggle('active', leaderboardSource === 'official');
+        offTab.setAttribute('aria-selected', leaderboardSource === 'official' ? 'true' : 'false');
+    }
+    if (offIcon) {
+        offIcon.innerText = 'verified';
+    }
+    if (offTag) {
+        offTag.innerText = 'B站专属';
+    }
+    if (tpTab) {
+        tpTab.classList.toggle('active', leaderboardSource === 'thirdparty');
+        tpTab.setAttribute('aria-selected', leaderboardSource === 'thirdparty' ? 'true' : 'false');
+    }
+    if (offPanel) {
+        offPanel.hidden = (!canShowSourceTabs || leaderboardSource !== 'official');
+    }
+    if (tpPanel) {
+        tpPanel.hidden = (canShowSourceTabs && leaderboardSource !== 'thirdparty');
+    }
+    updateLeaderboardVisibilityToggleUI();
+}
+
+function switchLeaderboardSource(source) {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
+    const target = (isOffline || !isBiliAuth || source !== 'official') ? 'thirdparty' : 'official';
+    leaderboardSource = target;
+    updateLeaderboardSourceHeaderUI();
+
+    if (target === 'official') {
+        renderOfficialLeaderboardView();
+    } else {
+        switchLeaderboardTab(leaderboardActiveTab);
+    }
+}
+
+function goBiliAuthFromLeaderboard() {
+    if (typeof switchView === 'function') {
+        switchView('view-auth');
+    }
+}
+
 function openLeaderboardView(tab = 'level') {
     leaderboardPreviousView = (typeof currentView !== 'undefined' && currentView !== 'view-leaderboard') ? currentView : 'view-hub';
-    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+    if (isOffline) {
         tab = 'level';
     }
-    leaderboardActiveTab = tab;
+    leaderboardActiveTab = (tab === 'wordle') ? 'wordle' : 'level';
     wordleLeaderboardDate = (new Date()).toISOString().slice(0, 10);
 
     // 在今日wordle中打开排行榜时暂停计时
@@ -21583,23 +23821,41 @@ function openLeaderboardView(tab = 'level') {
         stopDailyTimer();
     }
 
-    updateLeaderboardVisibilityToggleUI();
-    switchLeaderboardTab(leaderboardActiveTab);
+    // 只有 B站授权用户可以查看官方排行榜；非 B站授权用户默认且强制进入第三方排行榜
+    const canViewOfficial = isBiliAuthorizedLeaderboardUser() &&
+        typeof window !== 'undefined' && window.toy && typeof window.toy.getRankList === 'function';
+
+    if (canViewOfficial) {
+        leaderboardSource = 'official';
+        officialLeaderboardSubTab = (tab === 'wordle') ? 'wordle' : 'rank';
+    } else {
+        leaderboardSource = 'thirdparty';
+    }
+
+    updateLeaderboardSourceHeaderUI();
+    if (leaderboardSource === 'official') {
+        renderOfficialLeaderboardView();
+    } else {
+        switchLeaderboardTab(leaderboardActiveTab);
+    }
+
     if (typeof switchView === 'function') {
         switchView('view-leaderboard');
     }
 
-    setTimeout(() => {
-        maybePromptLeaderboardOptIn('first_open');
-    }, 320);
+    if (leaderboardSource === 'thirdparty') {
+        setTimeout(() => {
+            maybePromptLeaderboardOptIn('first_open');
+        }, 320);
+    }
 }
 
 function exitLeaderboardView() {
     if (typeof switchView === 'function') {
         switchView(leaderboardPreviousView || 'view-hub', { direction: 'back' });
     }
-    // 退出排行榜返回正在进行的今日wordle时，恢复计时
-    if (leaderboardPreviousView === 'view-riddle' && typeof isDailyWordleMode !== 'undefined' && isDailyWordleMode && typeof riddleState !== 'undefined' && !riddleState.gameOver) {
+    // 退出排行榜返回正在进行的今日wordle时，恢复计时（若仍在等待点击开始/继续挑战则保持暂停）
+    if (leaderboardPreviousView === 'view-riddle' && typeof isDailyWordleMode !== 'undefined' && isDailyWordleMode && typeof riddleState !== 'undefined' && !riddleState.gameOver && !(typeof isDailyWordleWaitingStart !== 'undefined' && isDailyWordleWaitingStart)) {
         if (typeof startDailyTimer === 'function') {
             startDailyTimer();
         }
@@ -21620,10 +23876,18 @@ function switchLeaderboardTab(tab) {
     if (isOffline) {
         if (tabWordleBtn) tabWordleBtn.style.display = 'none';
         if (wordleSection) wordleSection.style.display = 'none';
+    } else if (tabWordleBtn) {
+        tabWordleBtn.style.display = '';
     }
 
-    if (tabLevelBtn) tabLevelBtn.classList.toggle('active', tab === 'level');
-    if (tabWordleBtn) tabWordleBtn.classList.toggle('active', tab === 'wordle');
+    if (tabLevelBtn) {
+        tabLevelBtn.classList.toggle('active', tab === 'level');
+        tabLevelBtn.setAttribute('aria-selected', tab === 'level' ? 'true' : 'false');
+    }
+    if (tabWordleBtn) {
+        tabWordleBtn.classList.toggle('active', tab === 'wordle');
+        tabWordleBtn.setAttribute('aria-selected', tab === 'wordle' ? 'true' : 'false');
+    }
 
     if (levelSection) levelSection.style.display = (tab === 'level') ? 'block' : 'none';
     if (wordleSection && !isOffline) wordleSection.style.display = (tab === 'wordle') ? 'block' : 'none';
@@ -22437,6 +24701,602 @@ async function renderWordleLeaderboard() {
     }).join('');
 }
 
+/* ==========================================================================
+   B站官方排行榜管理器（Toy JS SDK 原生排行榜）
+   - 严格隔离：仅向 B站授权用户展示，且只收集 B站授权用户的成绩数据
+   - 榜位分配（1~5）：
+       board 1: 排位段位总分榜（all / month / week）
+       board 2: Wordle 极速榜（负秒数存储，用时越短分数越大、排名越靠前；day / week / month / all）
+       board 3: 每日刷词榜（day，当日累计刷词数）
+       board 4: 每周刷词榜（week，本周累计刷词数）
+   - 遵循频率限制最佳实践：结算时事件上报、去重防重复提交、本地缓存列表、手动刷新、307044 退避
+   ========================================================================== */
+const OFFICIAL_LEADERBOARD_BOARDS = {
+    RANK: 1,
+    WORDLE: 2,
+    DAILY_WORDS: 3,
+    WEEKLY_WORDS: 4
+};
+
+const OFFICIAL_PERIOD_OPTIONS = {
+    rank: [
+        { key: 'all', label: '总榜' },
+        { key: 'month', label: '月榜' },
+        { key: 'week', label: '周榜' }
+    ],
+    wordle: [
+        { key: 'day', label: '今日极速' },
+        { key: 'week', label: '本周极速' },
+        { key: 'month', label: '本月极速' },
+        { key: 'all', label: '历史极速' }
+    ],
+    words: [
+        { key: 'day', label: '每日刷词榜' },
+        { key: 'week', label: '每周刷词榜' }
+    ]
+};
+
+const OfficialLeaderboardManager = {
+    BOARDS: OFFICIAL_LEADERBOARD_BOARDS,
+    CACHE_TTL_MS: 60 * 1000,
+    _readCache: {}, // `${board}:${period}` -> { list, mine, fetchedAt }
+    _rateLimitUntil: 0,
+    _backoffStep: 0,
+    _isLoading: false,
+    _isSyncing: false,
+    _supportCache: {},
+
+    isBiliAuthorizedUser() {
+        return isBiliAuthorizedLeaderboardUser();
+    },
+
+    async isAbilitySupported(name) {
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy[name] !== 'function') return false;
+        if (Object.prototype.hasOwnProperty.call(this._supportCache, name)) {
+            return this._supportCache[name];
+        }
+        try {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = Boolean(await window.toy.isSupport(name).catch(() => false));
+                this._supportCache[name] = ok;
+                return ok;
+            }
+            this._supportCache[name] = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    _getDateKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+
+    _getWeekKey() {
+        const now = new Date();
+        const day = now.getDay();
+        const diff = day === 0 ? 6 : (day - 1);
+        const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
+        return `W_${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+    },
+
+    _getSubmittedMap() {
+        const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+        if (!u) return {};
+        try {
+            const raw = localStorage.getItem(`vocab_off_lb_sent_${u}`);
+            return raw ? JSON.parse(raw) : {};
+        } catch (e) {
+            return {};
+        }
+    },
+
+    _saveSubmittedMap(map) {
+        const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+        if (!u) return;
+        try {
+            localStorage.setItem(`vocab_off_lb_sent_${u}`, JSON.stringify(map));
+        } catch (e) { }
+    },
+
+    _invalidateBoardCache(board) {
+        Object.keys(this._readCache).forEach(k => {
+            if (k.startsWith(`${board}:`)) {
+                delete this._readCache[k];
+            }
+        });
+    },
+
+    _handleRateLimit(err) {
+        const isRL = Boolean(err && err.type === 'http_error' && Number(err.code) === 307044);
+        if (isRL) {
+            const delay = Math.min(30000, 3000 * Math.pow(2, this._backoffStep));
+            this._backoffStep = Math.min(4, this._backoffStep + 1);
+            this._rateLimitUntil = Date.now() + delay;
+        }
+        return isRL;
+    },
+
+    async submitScoreSafe(board, rawScore, dedupKey, options = {}) {
+        // 严格门禁：只收集 B站授权用户的数据
+        if (!this.isBiliAuthorizedUser()) {
+            return { skipped: true, reason: 'not_bili_user' };
+        }
+        if (Date.now() < this._rateLimitUntil && !options.ignoreCooldown) {
+            return { skipped: true, reason: 'rate_limit_cooldown' };
+        }
+        const ok = await this.isAbilitySupported('submitScore');
+        if (!ok) {
+            return { skipped: true, reason: 'unsupported' };
+        }
+
+        const score = Math.max(-16777216, Math.min(16777215, Math.round(Number(rawScore))));
+        if (!Number.isFinite(score)) {
+            return { skipped: true, reason: 'invalid_score' };
+        }
+
+        const sentMap = this._getSubmittedMap();
+        if (!options.force && dedupKey && Object.prototype.hasOwnProperty.call(sentMap, dedupKey)) {
+            const prevScore = Number(sentMap[dedupKey]);
+            // SDK submitScore 只保留历史最高分：若未超过上次已上报值，跳过以节省全站共享配额
+            if (Number.isFinite(prevScore) && score <= prevScore) {
+                return { skipped: true, reason: 'not_improved', score: prevScore };
+            }
+        }
+
+        try {
+            const res = await window.toy.submitScore({ board, score });
+            this._backoffStep = 0;
+            if (dedupKey) {
+                sentMap[dedupKey] = score;
+                this._saveSubmittedMap(sentMap);
+            }
+            this._invalidateBoardCache(board);
+            return { ok: true, score: (res && typeof res.score === 'number') ? res.score : score };
+        } catch (err) {
+            const isRL = this._handleRateLimit(err);
+            console.warn(`[OfficialLeaderboard] submitScore(board=${board}) failed:`, err);
+            return { ok: false, rateLimited: isRL, error: err };
+        }
+    },
+
+    async submitRankRating(rating, options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        const val = Math.max(0, Math.round(Number(rating) || 0));
+        if (val <= 0 && !options.allowZero) return { skipped: true };
+        return this.submitScoreSafe(this.BOARDS.RANK, val, 'rank_all', options);
+    },
+
+    async submitWordleSpeed(elapsedSeconds, options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        const sec = Math.max(1, Math.min(16777215, Math.round(Number(elapsedSeconds) || 0)));
+        if (!Number.isFinite(sec) || sec <= 0) return { skipped: true };
+        // 利用 SDK 负分特性：用时越短，负分越大（如 -18 > -45），排序越靠前
+        const negScore = -sec;
+        return this.submitScoreSafe(this.BOARDS.WORDLE, negScore, `wordle_${this._getDateKey()}`, options);
+    },
+
+    async syncStudyWordCounts(options = {}) {
+        if (!this.isBiliAuthorizedUser()) return { skipped: true };
+        if (typeof DailyStudyTracker === 'undefined') return { skipped: true };
+        const todayCount = (typeof DailyStudyTracker.getTodayWordCount === 'function')
+            ? DailyStudyTracker.getTodayWordCount()
+            : 0;
+        const weekCount = (typeof DailyStudyTracker.getCurrentWeekWordCount === 'function')
+            ? DailyStudyTracker.getCurrentWeekWordCount()
+            : 0;
+
+        const results = {};
+        if (todayCount > 0) {
+            results.daily = await this.submitScoreSafe(
+                this.BOARDS.DAILY_WORDS,
+                todayCount,
+                `words_day_${this._getDateKey()}`,
+                options
+            );
+        }
+        if (weekCount > 0) {
+            results.weekly = await this.submitScoreSafe(
+                this.BOARDS.WEEKLY_WORDS,
+                weekCount,
+                `words_week_${this._getWeekKey()}`,
+                options
+            );
+        }
+        return results;
+    },
+
+    async syncAllMyScores(showFeedback = false) {
+        if (!this.isBiliAuthorizedUser()) {
+            if (showFeedback && typeof showToast === 'function') {
+                showToast('仅 B站授权用户可同步官方排行榜成绩');
+            }
+            return false;
+        }
+        if (this._isSyncing) return false;
+        this._isSyncing = true;
+
+        const syncBtn = document.getElementById('btn-lb-official-sync');
+        if (syncBtn) syncBtn.disabled = true;
+
+        try {
+            const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+            let submittedAny = false;
+            let hitRateLimit = false;
+
+            // 1. 排位段位总分
+            if (typeof LevelManager !== 'undefined' && u) {
+                const rankData = LevelManager.getUserRankData(u);
+                if (rankData && rankData.rating > 0) {
+                    const r1 = await this.submitRankRating(rankData.rating, { force: showFeedback });
+                    if (r1 && r1.ok) submittedAny = true;
+                    if (r1 && r1.rateLimited) hitRateLimit = true;
+                }
+            }
+
+            // 2. 今日 Wordle 极速成绩（若今日已猜出）
+            if (!hitRateLimit && u) {
+                try {
+                    const raw = localStorage.getItem(`vocab_wordle_history_${u}`);
+                    if (raw) {
+                        const hist = JSON.parse(raw);
+                        const todayRec = hist && hist[this._getDateKey()];
+                        if (todayRec && todayRec.isWon && Number(todayRec.timeSpent) > 0) {
+                            const r2 = await this.submitWordleSpeed(todayRec.timeSpent, { force: showFeedback });
+                            if (r2 && r2.ok) submittedAny = true;
+                            if (r2 && r2.rateLimited) hitRateLimit = true;
+                        }
+                    }
+                } catch (e) { }
+            }
+
+            // 3. 每日 / 每周刷词数
+            if (!hitRateLimit) {
+                const r3 = await this.syncStudyWordCounts({ force: showFeedback });
+                if (r3 && ((r3.daily && r3.daily.ok) || (r3.weekly && r3.weekly.ok))) submittedAny = true;
+                if (r3 && ((r3.daily && r3.daily.rateLimited) || (r3.weekly && r3.weekly.rateLimited))) hitRateLimit = true;
+            }
+
+            if (showFeedback && typeof showToast === 'function') {
+                if (hitRateLimit) {
+                    showToast('同步请求较频繁，请稍后再试');
+                } else if (submittedAny) {
+                    showToast('已将最新成绩同步至官方排行榜！');
+                    renderOfficialLeaderboardView(true);
+                } else {
+                    showToast('暂无新的更高成绩需要同步');
+                }
+            }
+            return submittedAny;
+        } finally {
+            this._isSyncing = false;
+            if (syncBtn) syncBtn.disabled = false;
+        }
+    },
+
+    resolveActiveBoardAndPeriod() {
+        const sub = officialLeaderboardSubTab;
+        const period = officialLeaderboardPeriodMap[sub] || 'all';
+        if (sub === 'rank') {
+            return { board: this.BOARDS.RANK, period, subTab: 'rank' };
+        }
+        if (sub === 'wordle') {
+            return { board: this.BOARDS.WORDLE, period, subTab: 'wordle' };
+        }
+        // 每日刷词榜 -> board 3 (day)；每周刷词榜 -> board 4 (week)
+        if (period === 'week') {
+            return { board: this.BOARDS.WEEKLY_WORDS, period: 'week', subTab: 'words' };
+        }
+        return { board: this.BOARDS.DAILY_WORDS, period: 'day', subTab: 'words' };
+    },
+
+    async fetchBoardData(board, period, forceRefresh = false) {
+        if (!this.isBiliAuthorizedUser()) {
+            return { blocked: true };
+        }
+        const cacheKey = `${board}:${period}`;
+        const cached = this._readCache[cacheKey];
+        if (!forceRefresh && cached && (Date.now() - cached.fetchedAt < this.CACHE_TTL_MS)) {
+            return cached;
+        }
+        if (Date.now() < this._rateLimitUntil) {
+            return { error: 'rate_limited', list: cached ? cached.list : [], mine: cached ? cached.mine : null };
+        }
+
+        const [canList, canMine] = await Promise.all([
+            this.isAbilitySupported('getRankList'),
+            this.isAbilitySupported('getMyRank')
+        ]);
+        if (!canList) {
+            return { unsupported: true };
+        }
+
+        try {
+            const [listRes, mineRes] = await Promise.all([
+                window.toy.getRankList({ board, period, limit: 50 }),
+                canMine
+                    ? window.toy.getMyRank({ board, period }).catch(() => ({ ranked: false, rank: 0, score: 0 }))
+                    : Promise.resolve({ ranked: false, rank: 0, score: 0 })
+            ]);
+            this._backoffStep = 0;
+            const entry = {
+                list: Array.isArray(listRes) ? listRes : [],
+                mine: mineRes || { ranked: false, rank: 0, score: 0 },
+                fetchedAt: Date.now()
+            };
+            this._readCache[cacheKey] = entry;
+            return entry;
+        } catch (err) {
+            const isRL = this._handleRateLimit(err);
+            return {
+                error: isRL ? 'rate_limited' : 'fetch_failed',
+                message: (err && err.message) ? err.message : '',
+                list: cached ? cached.list : [],
+                mine: cached ? cached.mine : null
+            };
+        }
+    }
+};
+
+function formatOfficialScoreDisplay(subTab, period, score) {
+    const num = Number(score) || 0;
+    if (subTab === 'rank') {
+        const tier = (typeof LevelManager !== 'undefined' && typeof LevelManager.getRankFromRating === 'function')
+            ? LevelManager.getRankFromRating(num)
+            : Math.min(9, Math.max(1, Math.ceil(num / 100) || 1));
+        return `${tier}段 · ${num}分`;
+    }
+    if (subTab === 'wordle') {
+        const sec = Math.max(1, Math.abs(Math.round(num)));
+        const mins = Math.floor(sec / 60);
+        const rem = sec % 60;
+        return mins > 0 ? `${mins}分${String(rem).padStart(2, '0')}秒` : `${sec}秒`;
+    }
+    return `${Math.max(0, Math.round(num))} 词`;
+}
+
+function renderOfficialPeriodChips() {
+    const bar = document.getElementById('lb-official-period-bar');
+    if (!bar) return;
+    const opts = OFFICIAL_PERIOD_OPTIONS[officialLeaderboardSubTab] || [];
+    const activePeriod = officialLeaderboardPeriodMap[officialLeaderboardSubTab] || (opts[0] && opts[0].key) || 'all';
+    bar.innerHTML = opts.map(opt => {
+        const isActive = opt.key === activePeriod;
+        return `
+            <button type="button" class="lb-period-chip ${isActive ? 'active' : ''}" onclick="switchOfficialLeaderboardPeriod('${opt.key}')">
+                ${escapeHtml(opt.label)}
+            </button>
+        `;
+    }).join('');
+}
+
+function updateOfficialSubTabsUI() {
+    const map = {
+        rank: document.getElementById('tab-lb-off-rank'),
+        wordle: document.getElementById('tab-lb-off-wordle'),
+        words: document.getElementById('tab-lb-off-words')
+    };
+    Object.keys(map).forEach(k => {
+        const btn = map[k];
+        if (!btn) return;
+        const active = (k === officialLeaderboardSubTab);
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    renderOfficialPeriodChips();
+}
+
+function switchOfficialLeaderboardSubTab(subTab) {
+    if (!['rank', 'wordle', 'words'].includes(subTab)) return;
+    officialLeaderboardSubTab = subTab;
+    updateOfficialSubTabsUI();
+    renderOfficialLeaderboardView(false);
+}
+
+function switchOfficialLeaderboardPeriod(period) {
+    officialLeaderboardPeriodMap[officialLeaderboardSubTab] = period;
+    renderOfficialPeriodChips();
+    renderOfficialLeaderboardView(false);
+}
+
+async function refreshOfficialLeaderboardManual() {
+    const icon = document.getElementById('lb-official-refresh-icon');
+    if (icon) icon.classList.add('rotating');
+    try {
+        await renderOfficialLeaderboardView(true);
+    } finally {
+        if (icon) icon.classList.remove('rotating');
+    }
+}
+
+async function syncMyOfficialLeaderboardScores(showFeedback = true) {
+    return OfficialLeaderboardManager.syncAllMyScores(showFeedback);
+}
+
+async function renderOfficialLeaderboardView(forceRefresh = false) {
+    const contentEl = document.getElementById('lb-official-content');
+    const myRankEl = document.getElementById('lb-official-my-rank');
+    const listEl = document.getElementById('lb-official-list');
+
+    const isBiliAuth = OfficialLeaderboardManager.isBiliAuthorizedUser();
+    if (!isBiliAuth) {
+        if (contentEl) contentEl.style.display = 'none';
+        leaderboardSource = 'thirdparty';
+        updateLeaderboardSourceHeaderUI();
+        switchLeaderboardTab(leaderboardActiveTab);
+        return;
+    }
+
+    if (contentEl) contentEl.style.display = 'block';
+    updateOfficialSubTabsUI();
+
+    if (!listEl) return;
+    const { board, period, subTab } = OfficialLeaderboardManager.resolveActiveBoardAndPeriod();
+
+    listEl.innerHTML = `
+        <div style="text-align:center; padding:36px; color:var(--md-sys-color-outline);">
+            <span class="material-symbols-rounded rotating" style="font-size:32px; color:#fb7299;">sync</span>
+            <p style="margin-top:8px; font-size:0.9rem;">正在加载 B站官方排行榜...</p>
+        </div>
+    `;
+    if (myRankEl) myRankEl.style.display = 'none';
+
+    const data = await OfficialLeaderboardManager.fetchBoardData(board, period, forceRefresh);
+
+    // 异步返回后若用户已切走面板或切走子榜单，避免脏写
+    const currentResolved = OfficialLeaderboardManager.resolveActiveBoardAndPeriod();
+    if (leaderboardSource !== 'official' || currentResolved.board !== board || currentResolved.period !== period) {
+        return;
+    }
+
+    if (data.unsupported) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.45;">cloud_off</span>
+                <p style="margin-top:8px; font-weight:600;">当前环境暂不支持 B站官方排行榜接口</p>
+                <p style="margin-top:4px; font-size:0.82rem;">请在 B站 App 或 B站 Toy 正式页面打开查看，或切换至第三方排行榜</p>
+            </div>
+        `;
+        return;
+    }
+
+    if (data.error === 'rate_limited' && (!data.list || data.list.length === 0)) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; color:#f59e0b;">hourglass_top</span>
+                <p style="margin-top:8px; font-weight:600;">官方榜单请求较频繁，请稍后点击右上角“刷新”</p>
+            </div>
+        `;
+        return;
+    }
+
+    if (data.error && (!data.list || data.list.length === 0)) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:36px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.45;">error_outline</span>
+                <p style="margin-top:8px; font-weight:600;">官方排行榜加载失败，请稍后重试</p>
+            </div>
+        `;
+        return;
+    }
+
+    // 渲染“我的官方排名”横幅（严格用 mine.ranked 判断是否上榜，不能用 score）
+    if (myRankEl) {
+        const mine = data.mine || { ranked: false, rank: 0, score: 0 };
+        const myName = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '我';
+        const periodLabel = ((OFFICIAL_PERIOD_OPTIONS[subTab] || []).find(o => o.key === period) || {}).label || '';
+        const boardTitle = subTab === 'rank' ? '排位段位总分榜' : (subTab === 'wordle' ? 'Wordle 极速榜' : periodLabel);
+
+        myRankEl.style.display = 'flex';
+        myRankEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:14px 18px; border-radius:18px; background:linear-gradient(135deg, #fdf2f8, #fce7f3); color:#9d174d; margin-bottom:14px; border:1px solid rgba(251, 114, 153, 0.28);';
+
+        if (mine.ranked) {
+            myRankEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                    <div style="min-width:40px; height:40px; padding:0 8px; border-radius:9999px; background:#fb7299; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.98rem; flex-shrink:0;">
+                        #${mine.rank}
+                    </div>
+                    <div style="min-width:0;">
+                        <div style="font-weight:800; font-size:0.96rem; color:#831843;">我的官方排名 · ${escapeHtml(boardTitle)}</div>
+                        <div style="font-size:0.8rem; color:#9d174d; margin-top:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                            <span>${escapeHtml(myName)}</span>
+                            ${LEADERBOARD_BILI_BADGE_HTML}
+                        </div>
+                    </div>
+                </div>
+                <div style="font-size:1.02rem; font-weight:800; color:#be185d; flex-shrink:0;">
+                    ${escapeHtml(formatOfficialScoreDisplay(subTab, period, mine.score))}
+                </div>
+            `;
+        } else {
+            const hintText = subTab === 'rank'
+                ? '完成排位赛或点击“同步成绩”即可上榜'
+                : (subTab === 'wordle' ? '通关今日 Wordle 即可角逐极速榜' : '完成一轮背词/复习/默写即可上榜');
+            myRankEl.innerHTML = `
+                <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+                    <div style="width:40px; height:40px; border-radius:50%; background:rgba(251, 114, 153, 0.18); color:#be185d; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:0.88rem; flex-shrink:0;">
+                        未上榜
+                    </div>
+                    <div style="min-width:0;">
+                        <div style="font-weight:800; font-size:0.94rem; color:#831843;">暂未进入本周期 ${escapeHtml(boardTitle)}</div>
+                        <div style="font-size:0.78rem; color:#9d174d; margin-top:2px;">${hintText}</div>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    const list = Array.isArray(data.list) ? data.list : [];
+    if (list.length === 0) {
+        listEl.innerHTML = `
+            <div style="text-align:center; padding:42px 20px; color:var(--md-sys-color-outline);">
+                <span class="material-symbols-rounded" style="font-size:40px; opacity:0.4; color:#fb7299;">emoji_events</span>
+                <p style="margin-top:8px; font-weight:600;">本周期官方榜单虚位以待</p>
+                <p style="margin-top:4px; font-size:0.82rem;">点击上方“同步成绩”或完成挑战，抢占榜首吧！</p>
+            </div>
+        `;
+        return;
+    }
+
+    const myNick = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+    const mineObj = data.mine || {};
+
+    listEl.innerHTML = list.map((item) => {
+        const rank = Number(item.rank) || 0;
+        let rankBadge = '';
+        if (rank === 1) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#eab308; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else if (rank === 2) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#94a3b8; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else if (rank === 3) {
+            rankBadge = `<span class="material-symbols-rounded" style="color:#d97706; font-size:26px;" aria-hidden="true">workspace_premium</span>`;
+        } else {
+            rankBadge = `<span style="font-weight:800; font-size:0.95rem; color:#64748b; width:26px; text-align:center;">${rank}</span>`;
+        }
+
+        let avatarSrc = (item.avatar && typeof item.avatar === 'string') ? item.avatar.trim() : '';
+        if (avatarSrc.startsWith('//')) avatarSrc = 'https:' + avatarSrc;
+
+        const isMe = Boolean(mineObj.ranked && mineObj.rank === rank) || Boolean(myNick && item.nickname === myNick);
+        const scoreStr = formatOfficialScoreDisplay(subTab, period, item.score);
+
+        return `
+            <div class="lb-user-row ${isMe ? 'is-me' : ''}" style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-radius:16px; margin-bottom:10px; background:${isMe ? '#fff5f8' : '#f8fafc'}; border:${isMe ? '1.5px solid #fb7299' : '1px solid #e2e8f0'}; transition:all 0.2s ease;">
+                <div style="display:flex; align-items:center; gap:14px; min-width:0; flex:1;">
+                    <div style="width:28px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                        ${rankBadge}
+                    </div>
+                    <div style="position:relative; width:42px; height:42px; border-radius:50%; overflow:hidden; background:#e2e8f0; flex-shrink:0; display:flex; align-items:center; justify-content:center;">
+                        <span class="material-symbols-rounded" style="font-size:24px; color:#94a3b8;" aria-hidden="true">person</span>
+                        ${avatarSrc ? `<img src="${escapeHtml(avatarSrc)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none';" style="position:absolute; width:100%; height:100%; object-fit:cover;">` : ''}
+                    </div>
+                    <div style="min-width:0; flex:1;">
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <span style="font-weight:700; font-size:1.02rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#0f172a;">${escapeHtml(item.nickname || 'B站用户')}</span>
+                            ${LEADERBOARD_BILI_BADGE_HTML}
+                            ${isMe ? `<span style="font-size:0.72rem; background:#fce7f3; color:#be185d; padding:1px 7px; border-radius:9999px; font-weight:700;">我</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                    ${subTab === 'wordle' ? `<span class="badge" style="background:#fef3c7; color:#b45309; font-size:0.74rem; font-weight:700; padding:3px 8px; border-radius:9999px;">极速</span>` : ''}
+                    <span style="font-size:1.02rem; font-weight:800; color:${subTab === 'wordle' ? '#d94673' : '#0f172a'};">${escapeHtml(scoreStr)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+window.OfficialLeaderboardManager = OfficialLeaderboardManager;
+window.switchLeaderboardSource = switchLeaderboardSource;
+window.switchOfficialLeaderboardSubTab = switchOfficialLeaderboardSubTab;
+window.switchOfficialLeaderboardPeriod = switchOfficialLeaderboardPeriod;
+window.refreshOfficialLeaderboardManual = refreshOfficialLeaderboardManual;
+window.syncMyOfficialLeaderboardScores = syncMyOfficialLeaderboardScores;
+window.renderOfficialLeaderboardView = renderOfficialLeaderboardView;
+window.goBiliAuthFromLeaderboard = goBiliAuthFromLeaderboard;
+
 window.openLeaderboardView = openLeaderboardView;
 window.exitLeaderboardView = exitLeaderboardView;
 window.switchLeaderboardTab = switchLeaderboardTab;
@@ -22476,12 +25336,14 @@ function syncFormalInputLetters() {
 }
 
 function focusFormalTile(col) {
+    if (isDailyWordleWaitingStart) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     col = Math.max(0, Math.min(len - 1, col));
     handleFormalTileFocus(col);
 }
 
 function handleFormalTileFocus(col) {
+    if (isDailyWordleWaitingStart) return;
     activeFormalCol = col;
     activeRiddleDraft = null;
     document.querySelectorAll('.riddle-draft-tile').forEach(t => t.classList.remove('active-draft-tile'));
@@ -22495,7 +25357,7 @@ function handleFormalTileFocus(col) {
 }
 
 function applyFormalLetterInput(col, char) {
-    if (riddleState.gameOver || riddleState.isSubmitting) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver || riddleState.isSubmitting) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     const isLower = (typeof riddleConfig !== 'undefined' && riddleConfig.letterCase === 'lower');
     if (!Array.isArray(riddleCurrentLetters) || riddleCurrentLetters.length !== len) {
@@ -22540,7 +25402,7 @@ function applyFormalLetterInput(col, char) {
 }
 
 function applyFormalBackspace(col) {
-    if (riddleState.gameOver || riddleState.isSubmitting) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver || riddleState.isSubmitting) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     if (!Array.isArray(riddleCurrentLetters) || riddleCurrentLetters.length !== len) {
         riddleCurrentLetters = new Array(len).fill('');
@@ -22611,6 +25473,11 @@ function initRiddleDraftRows() {
 }
 
 function addRiddleDraftRow() {
+    if (isDailyWordleWaitingStart) {
+        const label = document.getElementById('btn-daily-wordle-begin-text')?.innerText || '开始挑战';
+        if (typeof showToast === 'function') showToast(`请先点击“${label}”`);
+        return;
+    }
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : (riddleConfig && riddleConfig.wordLength ? riddleConfig.wordLength : 5);
     riddleDraftRows.push(new Array(len).fill(''));
     renderRiddleDraftRows();
@@ -22852,8 +25719,78 @@ try {
 } catch (e) { }
 
 let isDailyWordleMode = false;
+let isDailyWordleWaitingStart = false;
 let dailyWordleTimerId = null;
 let dailyWordleElapsedSeconds = 0;
+
+const RIDDLE_TIMER_RUNNING_ICON_HTML = '<span class="material-symbols-rounded" style="font-size:16px;">timer</span>';
+const RIDDLE_TIMER_PAUSED_ICON_HTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><line x1="9.75" y1="8.75" x2="9.75" y2="15.25" stroke-width="2.1"/><line x1="14.25" y1="8.75" x2="14.25" y2="15.25" stroke-width="2.1"/></svg>';
+
+function updateRiddleTimerIcon(isRunning) {
+    const iconSlot = document.getElementById('riddle-daily-timer-icon');
+    if (iconSlot) {
+        iconSlot.innerHTML = isRunning ? RIDDLE_TIMER_RUNNING_ICON_HTML : RIDDLE_TIMER_PAUSED_ICON_HTML;
+    }
+    const timerBox = document.getElementById('riddle-daily-timer-box');
+    if (timerBox) {
+        timerBox.classList.toggle('is-paused', !isRunning);
+    }
+}
+
+function setDailyWordleWaitingUI(waiting, options = {}) {
+    isDailyWordleWaitingStart = Boolean(waiting);
+    const stage = document.getElementById('riddle-grid-stage');
+    const grid = document.getElementById('riddle-grid');
+    const overlay = document.getElementById('riddle-grid-blur-overlay');
+    const keyboard = document.getElementById('riddle-keyboard');
+    const draftSection = document.getElementById('riddle-draft-section');
+    const bottomActions = document.getElementById('riddle-bottom-actions');
+    const btnTextEl = document.getElementById('btn-daily-wordle-begin-text');
+    const timerBox = document.getElementById('riddle-daily-timer-box');
+
+    if (stage) {
+        stage.classList.toggle('is-blurred', isDailyWordleWaitingStart);
+    }
+    if (grid) {
+        grid.inert = isDailyWordleWaitingStart;
+    }
+    if (overlay) {
+        overlay.hidden = !isDailyWordleWaitingStart;
+    }
+    if (keyboard) {
+        keyboard.hidden = isDailyWordleWaitingStart;
+        keyboard.inert = isDailyWordleWaitingStart;
+    }
+    if (draftSection) {
+        draftSection.hidden = isDailyWordleWaitingStart;
+    }
+    if (bottomActions) {
+        bottomActions.hidden = isDailyWordleWaitingStart;
+    }
+    if (isDailyWordleWaitingStart) {
+        stopDailyTimer();
+        if (btnTextEl) {
+            btnTextEl.innerText = options.isResume ? '继续挑战' : '开始挑战';
+        }
+        if (isDailyWordleMode && timerBox) {
+            timerBox.style.display = 'inline-flex';
+        }
+    } else if (isDailyWordleMode && timerBox) {
+        timerBox.style.display = 'inline-flex';
+    }
+}
+
+function beginDailyWordleChallenge() {
+    if (!isDailyWordleMode || !isDailyWordleWaitingStart) return;
+    setDailyWordleWaitingUI(false);
+
+    const timerText = document.getElementById('riddle-daily-timer-text');
+    if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+    saveDailyWordleProgress();
+    startDailyTimer();
+}
+window.beginDailyWordleChallenge = beginDailyWordleChallenge;
 
 function formatDailyTimer(seconds) {
     const m = Math.floor(seconds / 60);
@@ -22863,6 +25800,7 @@ function formatDailyTimer(seconds) {
 
 function startDailyTimer() {
     stopDailyTimer();
+    updateRiddleTimerIcon(true);
     const timerText = document.getElementById('riddle-daily-timer-text');
     if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
     dailyWordleTimerId = setInterval(() => {
@@ -22882,6 +25820,7 @@ function stopDailyTimer() {
         clearInterval(dailyWordleTimerId);
         dailyWordleTimerId = null;
     }
+    updateRiddleTimerIcon(false);
 }
 
 function saveDailyWordleProgress() {
@@ -22995,6 +25934,12 @@ function confirmExitRiddle() {
         const banner = document.getElementById('riddle-tutorial-banner');
         if (banner) banner.style.display = 'none';
     }
+    if (isDailyWordleWaitingStart) {
+        stopDailyTimer();
+        setDailyWordleWaitingUI(false);
+        switchView('view-hub', { direction: 'back' });
+        return;
+    }
     if (isDailyWordleMode) {
         stopDailyTimer();
         saveDailyWordleProgress();
@@ -23043,7 +25988,6 @@ function updateRiddleCaseUI() {
 let riddleInitialSettings = null;
 
 function openRiddleSettings() {
-    folderTreeCollapseMap = {};
     const modal = document.getElementById('modal-riddle-settings');
     if (!modal) return;
 
@@ -23067,7 +26011,6 @@ function openRiddleSettings() {
     if (timerGroup) timerGroup.style.display = isDailyWordleMode ? 'none' : 'block';
     if (historyGroup) historyGroup.style.display = isDailyWordleMode ? 'none' : 'block';
 
-    renderRiddleBookChips();
     updateRiddleSettingsChips();
     updateRiddleSettingsFooterButtons();
     modal.classList.add('active');
@@ -23198,45 +26141,6 @@ function closeRiddleSettingsModalDirectly() {
 
 function closeRiddleSettings() {
     cancelRiddleSettings();
-}
-
-function toggleRiddleBook(bookId) {
-    if (!Array.isArray(riddleConfig.selectedBooks)) {
-        riddleConfig.selectedBooks = [riddleConfig.bookId || 'books/高中/高中考纲.json'];
-    }
-    const hasIt = isBookIdSelected(riddleConfig.selectedBooks, bookId);
-    if (hasIt) {
-        if (riddleConfig.selectedBooks.length <= 1) {
-            showToast('至少保留一本词书！');
-            return;
-        }
-        riddleConfig.selectedBooks = toggleBookIdInList(riddleConfig.selectedBooks, bookId);
-    } else {
-        riddleConfig.selectedBooks.push(bookId);
-    }
-    riddleConfig.bookId = riddleConfig.selectedBooks[0] || 'books/高中/高中考纲.json';
-    renderRiddleBookChips();
-    updateRiddleSettingsFooterButtons();
-}
-
-async function renderRiddleBookChips() {
-    const container = document.getElementById('chips-riddle-books');
-    if (!container) return;
-    if (typeof isWordleSupportedBook === 'function') {
-        riddleConfig.selectedBooks = (riddleConfig.selectedBooks || []).filter(id => {
-            const b = BookManager.getBookMeta(id) || { id: id };
-            return isWordleSupportedBook(b);
-        });
-        if (riddleConfig.selectedBooks.length === 0) {
-            riddleConfig.selectedBooks = ['books/高中/高中考纲.json'];
-        }
-        riddleConfig.bookId = riddleConfig.selectedBooks[0];
-    }
-    renderBookFolderTree('chips-riddle-books', {
-        selectedIds: riddleConfig.selectedBooks,
-        onToggle: 'toggleRiddleBook',
-        mode: 'riddle'
-    });
 }
 
 function formatRiddleLengthBadge(val) {
@@ -23606,6 +26510,7 @@ function startWordleTutorial() {
     riddleConfig.attempts = 6;
     riddleConfig.enableTimer = false;
     isDailyWordleMode = false;
+    setDailyWordleWaitingUI(false);
     stopDailyTimer();
     dailyWordleElapsedSeconds = 0;
 
@@ -23735,6 +26640,7 @@ window.finishTutorialGuidance = finishTutorialGuidance;
 
 async function startWordRiddleGame(forceNew = false) {
     isDailyWordleMode = false;
+    setDailyWordleWaitingUI(false);
     stopDailyTimer();
     dailyWordleElapsedSeconds = 0;
 
@@ -24198,24 +27104,43 @@ async function startDailyWordleGame() {
 
             const topBookName = document.getElementById('riddle-top-book-name');
             if (topBookName) topBookName.innerText = '高中考纲';
-            initRiddleDraftRows();
+            if (riddleState.gameOver) {
+                setDailyWordleWaitingUI(false);
+                initRiddleDraftRows();
+                const hintBox = document.getElementById('riddle-hint-box');
+                if (hintBox) hintBox.style.display = 'none';
+
+                renderRiddleBoard();
+                renderRiddleKeyboard();
+
+                const timerText = document.getElementById('riddle-daily-timer-text');
+                if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+                stopDailyTimer();
+                switchView('view-riddle');
+                restoreRiddleViewOverlays();
+                return;
+            }
+
+            // 未完成的今日挑战：直接展示游戏页但模糊棋盘，等待点击“开始挑战/继续挑战”后恢复并开始计时
+            const hasStartedBefore = (riddleState.attempts && riddleState.attempts.length > 0) || restoredElapsed > 0;
+            resetAllGameAlertsAndFeedback();
             const hintBox = document.getElementById('riddle-hint-box');
             if (hintBox) hintBox.style.display = 'none';
+            const resbox = document.getElementById('riddle-result-box');
+            if (resbox) resbox.style.display = 'none';
 
+            initRiddleDraftRows();
             renderRiddleBoard();
             renderRiddleKeyboard();
 
             const timerText = document.getElementById('riddle-daily-timer-text');
             if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
 
-            if (riddleState.gameOver) {
-                stopDailyTimer();
-            } else {
-                startDailyTimer();
-            }
-
+            setDailyWordleWaitingUI(true, {
+                isResume: hasStartedBefore
+            });
             switchView('view-riddle');
-            restoreRiddleViewOverlays();
             return;
         }
 
@@ -24255,20 +27180,25 @@ async function startDailyWordleGame() {
         };
 
         dailyWordleElapsedSeconds = 0;
-        saveDailyWordleProgress();
 
         resetAllGameAlertsAndFeedback();
         const topBookName = document.getElementById('riddle-top-book-name');
         if (topBookName) topBookName.innerText = '高中考纲';
-        initRiddleDraftRows();
         const hintBox = document.getElementById('riddle-hint-box');
         if (hintBox) hintBox.style.display = 'none';
         const resbox = document.getElementById('riddle-result-box');
         if (resbox) resbox.style.display = 'none';
 
+        initRiddleDraftRows();
         renderRiddleBoard();
         renderRiddleKeyboard();
-        startDailyTimer();
+
+        const timerText = document.getElementById('riddle-daily-timer-text');
+        if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+        setDailyWordleWaitingUI(true, {
+            isResume: false
+        });
 
         switchView('view-riddle');
     } finally {
@@ -24482,6 +27412,11 @@ function renderRiddleKeyboard() {
 }
 
 function handleRiddleVirtualKey(key) {
+    if (isDailyWordleWaitingStart) {
+        const label = document.getElementById('btn-daily-wordle-begin-text')?.innerText || '开始挑战';
+        if (typeof showToast === 'function') showToast(`请先点击“${label}”`);
+        return;
+    }
     let draftTarget = null;
     const activeEl = document.activeElement;
     if (activeEl && activeEl.classList.contains('riddle-draft-tile')) {
@@ -24542,6 +27477,7 @@ function handleRiddleVirtualKey(key) {
 window.addEventListener('keydown', (e) => {
     const riddleView = document.getElementById('view-riddle');
     if (!riddleView || !riddleView.classList.contains('active')) return;
+    if (isDailyWordleWaitingStart) return;
 
     const activeEl = document.activeElement;
     if (activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
@@ -24633,7 +27569,7 @@ function handleRiddleBackspace() {
 }
 
 function submitRiddleRow() {
-    if (riddleState.gameOver) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver) return;
     syncFormalInputLetters();
     const len = riddleState.targetLength;
     const isLower = (typeof riddleConfig !== 'undefined' && riddleConfig.letterCase === 'lower');
@@ -24748,6 +27684,9 @@ function submitRiddleRow() {
             stopDailyTimer();
             saveDailyWordleProgress();
             recordDailyWordleFinish(true);
+            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitWordleSpeed === 'function') {
+                window.OfficialLeaderboardManager.submitWordleSpeed(dailyWordleElapsedSeconds).catch(() => { });
+            }
         } else {
             stopDailyTimer();
             recordNormalWordleHistory(true);
@@ -25164,36 +28103,9 @@ window.selectRiddleChallengeMode = selectRiddleChallengeMode;
    5. 学习练习模式核心控制 (免二次确认、进度保存与断点恢复)
    ========================================================================== */
 function openSingleBookSelector() {
-    // 每次打开弹窗时，重置所有分类文件夹默认收起
-    folderTreeCollapseMap = {};
-    const modal = document.getElementById('modal-single-books');
-    if (modal) {
-        modal.classList.add('active');
-        renderSingleBookList();
+    if (typeof openBookSelectorPage === 'function') {
+        openBookSelectorPage('single');
     }
-}
-
-function closeSingleBookSelector() {
-    const modal = document.getElementById('modal-single-books');
-    if (modal) modal.classList.remove('active');
-}
-
-function renderSingleBookList() {
-    const listEl = document.getElementById('single-book-list');
-    if (!listEl) return;
-
-    if (!Array.isArray(singleSelectedBookIds)) {
-        singleSelectedBookIds = ['books/高中/高中考纲.json'];
-    }
-
-    renderBookFolderTree('single-book-list', {
-        selectedIds: singleSelectedBookIds,
-        onToggle: 'toggleSingleBook',
-        isSingleSelect: false,
-        mode: 'single'
-    });
-
-    updateSingleSelectedSummary();
 }
 
 function saveSingleSelectedBookIds() {
@@ -25207,28 +28119,12 @@ function saveSingleSelectedBookIds() {
     }
 }
 
-function toggleSingleBook(bookId) {
-    singleSelectedBookIds = toggleBookIdInList(singleSelectedBookIds, bookId);
-    saveSingleSelectedBookIds();
-    renderSingleBookList();
-}
-
-function selectAllSingleBooks(selectAll) {
-    if (selectAll) {
-        const allBooks = BookManager.availableBooks.length > 0 ? BookManager.availableBooks : BookManager.fallbackBooks;
-        singleSelectedBookIds = allBooks.filter(b => b.id !== 'GaoKao3500').map(b => b.id);
-    } else {
-        singleSelectedBookIds = [];
-    }
-    saveSingleSelectedBookIds();
-    renderSingleBookList();
-}
-
 async function refreshBooksFromWorker(notify = false) {
     if (notify) showToast('正在获取词书...');
     const res = await BookManager.fetchBookList();
-    renderSingleBookList();
-    renderRoomBookChips();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
+    if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (notify) {
         if (res.success) {
             showToast(`成功同步 ${res.books.length} 本云端词书！`);
@@ -25239,16 +28135,7 @@ async function refreshBooksFromWorker(notify = false) {
 }
 
 function updateSingleSelectedSummary() {
-    const count = (singleSelectedBookIds || []).length;
-    const summary = document.getElementById('single-selected-summary');
-    if (summary) {
-        summary.innerText = count > 0 ? `已勾选 ${count} 本词书` : '未勾选任何词书';
-        summary.style.color = count > 0 ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-error)';
-    }
-    const startBtn = document.getElementById('btn-start-single-quiz');
-    if (startBtn) {
-        startBtn.disabled = (count === 0);
-    }
+    const count = Array.isArray(singleSelectedBookIds) ? singleSelectedBookIds.length : 0;
     const hubLearnBtn = document.getElementById('btn-hub-learn');
     if (hubLearnBtn) {
         hubLearnBtn.disabled = (count === 0);
@@ -25256,122 +28143,17 @@ function updateSingleSelectedSummary() {
 }
 
 function openShiCiBookSelector() {
-    folderTreeCollapseMap = {};
-    const modal = document.getElementById('modal-shici-books');
-    if (modal) {
-        modal.classList.add('active');
-        renderShiCiBookList();
+    if (typeof openBookSelectorPage === 'function') {
+        openBookSelectorPage('shici');
     }
-}
-
-function closeShiCiBookSelector() {
-    const modal = document.getElementById('modal-shici-books');
-    if (modal) modal.classList.remove('active');
-    saveShiCiState();
-    updateHubShiCiBadge();
-}
-
-function renderShiCiBookList() {
-    const listEl = document.getElementById('shici-book-list');
-    if (!listEl) return;
-
-    loadShiCiSettings();
-    if (!shiciConfig.selectedBooks || !Array.isArray(shiciConfig.selectedBooks) || shiciConfig.selectedBooks.length === 0) {
-        shiciConfig.selectedBooks = ['books/实词/高中300实词.json'];
-    } else {
-        shiciConfig.selectedBooks = shiciConfig.selectedBooks.map(b => b === 'books/实词/实词.json' ? 'books/实词/高中300实词.json' : b);
-    }
-
-    renderBookFolderTree('shici-book-list', {
-        selectedIds: shiciConfig.selectedBooks,
-        onToggle: 'toggleShiCiBook',
-        isSingleSelect: false,
-        mode: 'shici',
-        filterType: 'shici'
-    });
-
-    updateShiCiSelectedSummary();
-}
-
-function toggleShiCiBook(bookId) {
-    loadShiCiSettings();
-    if (!Array.isArray(shiciConfig.selectedBooks)) shiciConfig.selectedBooks = [];
-    shiciConfig.selectedBooks = toggleBookIdInList(shiciConfig.selectedBooks, bookId);
-    saveShiCiState();
-    renderShiCiBookList();
-    updateShiCiSelectedSummary();
-    updateHubShiCiBadge();
-}
-
-function selectAllShiCiBooks(selectAll) {
-    loadShiCiSettings();
-    const allBooks = BookManager.availableBooks.length > 0 ? BookManager.availableBooks : BookManager.fallbackBooks;
-    const shiciBooks = allBooks.filter(b => isShiCiBook(b)).concat((window.customBooks || []).filter(b => isShiCiBook(b)));
-    if (selectAll) {
-        shiciConfig.selectedBooks = shiciBooks.map(b => b.id);
-    } else {
-        shiciConfig.selectedBooks = [];
-    }
-    saveShiCiState();
-    renderShiCiBookList();
-    updateShiCiSelectedSummary();
-    updateHubShiCiBadge();
 }
 
 function updateShiCiSelectedSummary() {
-    const el = document.getElementById('shici-selected-books-summary');
-    if (el) {
-        const count = Array.isArray(shiciConfig.selectedBooks) ? shiciConfig.selectedBooks.length : 0;
-        el.innerText = count > 0 ? `已勾选 ${count} 本实词词书` : '未勾选实词词书';
-        el.style.color = count > 0 ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-error)';
-    }
     const learnBtn = document.getElementById('btn-hub-shici-learn');
     if (learnBtn) {
-        const count = Array.isArray(shiciConfig.selectedBooks) ? shiciConfig.selectedBooks.length : 0;
+        const count = (typeof shiciConfig !== 'undefined' && Array.isArray(shiciConfig.selectedBooks)) ? shiciConfig.selectedBooks.length : 0;
         learnBtn.disabled = (count === 0);
     }
-}
-
-function loadCustomShiCiBook(event) {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-    Array.from(files).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                if (!Array.isArray(data)) throw new Error('实词词书必须是包含实词条目的JSON数组');
-                const bookId = 'custom_shici_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                const bookName = file.name.replace(/\.json$/i, '');
-                const newBook = {
-                    id: bookId,
-                    name: bookName,
-                    rawName: bookName,
-                    category: '实词',
-                    type: 'shici',
-                    isShiCi: true,
-                    isCloud: false,
-                    count: data.length,
-                    words: data
-                };
-                window.customBooks = window.customBooks || [];
-                window.customBooks.push(newBook);
-                localStorage.setItem('vocab_custom_books', JSON.stringify(window.customBooks));
-                loadShiCiSettings();
-                if (!Array.isArray(shiciConfig.selectedBooks)) shiciConfig.selectedBooks = [];
-                shiciConfig.selectedBooks.push(bookId);
-                saveShiCiState();
-                renderShiCiBookList();
-                updateShiCiSelectedSummary();
-                updateHubShiCiBadge();
-                showToast(`已成功导入实词词书《${bookName}》`);
-            } catch (err) {
-                alert('导入实词词书失败: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
-    });
-    event.target.value = '';
 }
 
 const DEFAULT_SINGLE_CONFIG = {
@@ -26249,7 +29031,9 @@ async function startSingleLearning() {
     try {
         if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
             showToast('请至少选择一本词书！');
-            openSingleBookSelector();
+            if (typeof openBookSelectorPage === 'function') {
+                openBookSelectorPage('single');
+            }
             return;
         }
         const words = await BookManager.loadMultipleBooks(singleSelectedBookIds);
@@ -26601,12 +29385,10 @@ async function startSingleReview(specificBookId = null) {
 async function startSinglePlayerFromSelectedBooks() {
     if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
         showToast('请至少选择一本词书！');
+        if (typeof openBookSelectorPage === 'function') {
+            openBookSelectorPage('single');
+        }
         return;
-    }
-    const btn = document.getElementById('btn-start-single-quiz');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="btn-label-text">正在加载题库...</span>';
     }
 
     try {
@@ -26636,7 +29418,6 @@ async function startSinglePlayerFromSelectedBooks() {
             return;
         }
 
-        closeSingleBookSelector();
         dictionary = words;
         const batchSize = singleConfig.learnBatch || 10;
         const targets = (singleConfig.order === 'random')
@@ -26646,11 +29427,6 @@ async function startSinglePlayerFromSelectedBooks() {
         startSinglePlayerWithPool(pool, '单人练习');
     } catch (err) {
         alert('加载词书失败：' + err.message);
-    } finally {
-        if (btn) {
-            btn.disabled = (!singleSelectedBookIds || singleSelectedBookIds.length === 0);
-            btn.innerHTML = '<span class="material-symbols-rounded">play_arrow</span><span class="btn-label-text">开始练习</span>';
-        }
     }
 }
 
@@ -29388,7 +32164,6 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
     renderMeRecentBookCard();
     if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
     if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
 }
 window.handleMeScopeOptionChange = handleMeScopeOptionChange;
 
@@ -30293,6 +33068,13 @@ async function confirmUpdateUsername() {
         return;
     }
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newName, 'edit_username', {
+            rejectedMsg: '这个用户名不能使用，请换一个试试'
+        });
+        if (!safety.ok) return;
+    }
+
     try {
         await supabaseUpdateUsername(currentUser, newName);
         const oldName = currentUser;
@@ -30532,20 +33314,6 @@ window.closeDeleteAccountModal = closeDeleteAccountModal;
 window.confirmDeleteAccount = confirmDeleteAccount;
 
 
-// ----------------- 词书选择“确定”按钮 -----------------
-function confirmSingleBookSelection() {
-    if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
-        showToast('请至少选择一本词书！');
-        return;
-    }
-    closeSingleBookSelector();
-    updateHub();
-    if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.updateDueBadge === 'function') {
-        EbbinghausEngine.updateDueBadge();
-    }
-    showToast('已确认选择词书');
-}
-
 // ----------------- 复习词书多选过滤 -----------------
 function getReviewSelectedBookIds() {
     if (!currentUser) return [];
@@ -30607,6 +33375,12 @@ async function confirmCreateCustomBook() {
         showToast('请输入词书名称！');
         if (nameInput) nameInput.focus();
         return;
+    }
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(name, 'custom_book_name', {
+            rejectedMsg: '词书名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
     }
     const bookId = 'custom_' + Date.now();
     const newBook = {
@@ -30787,14 +33561,23 @@ function getExistingDuelBookIdSet(options = {}) {
         ? BookManager.availableBooks
         : ((typeof BookManager !== 'undefined' && Array.isArray(BookManager.fallbackBooks)) ? BookManager.fallbackBooks : []);
 
+    const isStarred = (b) => {
+        if (!b || !b.id) return false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            return BookManager.hasBookStarRating(b);
+        }
+        const s = String(b.id);
+        return !s.startsWith('custom_') && s !== 'builtin_default' && !s.startsWith('doris_') && !s.includes('/Doris/');
+    };
+
     baseList.forEach(b => {
         if (!b || !b.id) return;
-        if (excludeLocal && (String(b.id).startsWith('custom_') || b.id === 'builtin_default')) return;
+        if (excludeLocal && !isStarred(b)) return;
         idSet.add(b.id);
         if (b.path) idSet.add(b.path);
     });
 
-    if (typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
+    if (!excludeLocal && typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
         BookManager.dorisBooks.forEach(b => {
             if (!b || !b.id) return;
             idSet.add(b.id);
@@ -30810,6 +33593,50 @@ function getExistingDuelBookIdSet(options = {}) {
     }
 
     return idSet;
+}
+
+function getRoomOpponentContextForMultiplier() {
+    const hostMode = Boolean(isHost);
+    if (hostMode) {
+        const hasGuest = Boolean(guestName);
+        const gRank = parseInt(guestRank, 10);
+        return {
+            oppoRank: (hasGuest && !isNaN(gRank)) ? Math.max(1, Math.min(9, gRank)) : null,
+            isAi: false,
+            oppoKnown: Boolean(hasGuest && !isNaN(gRank))
+        };
+    } else {
+        const hasHost = Boolean(hostName);
+        const hRank = parseInt(hostRank, 10);
+        return {
+            oppoRank: (hasHost && !isNaN(hRank)) ? Math.max(1, Math.min(9, hRank)) : null,
+            isAi: false,
+            oppoKnown: Boolean(hasHost && !isNaN(hRank))
+        };
+    }
+}
+
+function getInviteOpponentContextForMultiplier() {
+    if (activeInviteTarget && globalLobbyChannel && typeof globalLobbyChannel.presenceState === 'function') {
+        try {
+            const state = globalLobbyChannel.presenceState() || {};
+            const pres = state[activeInviteTarget] && state[activeInviteTarget][0];
+            const tRank = pres ? parseInt(pres.rank || pres.level, 10) : NaN;
+            if (!isNaN(tRank) && tRank >= 1 && tRank <= 9) {
+                return { oppoRank: tRank, isAi: false, oppoKnown: true };
+            }
+        } catch (e) { }
+    }
+    return { oppoRank: null, isAi: false, oppoKnown: false };
+}
+
+function formatDuelBookSummaryWithDifficulty(books, isRanked, prefix = '已选', oppoContext = null) {
+    const list = Array.isArray(books) ? books : [];
+    const count = list.length;
+    if (count === 0) {
+        return isRanked ? '未选择词书 (仅限已评星词书)' : '未选择词书';
+    }
+    return `${prefix} ${count} 本词书`;
 }
 
 function getFallbackExistingDuelBookId(existingIds) {
@@ -30881,7 +33708,6 @@ function getDefaultRoomPreset(user) {
         mode: 'lead',
         duration: 120,
         winLead: 6,
-        gaugeStyle: 'tug',
         matchType: matchType,
         meaningMode: 'all',
         selectedBooks: books
@@ -31022,11 +33848,6 @@ function renderPresetChips() {
         }
     });
 
-    document.querySelectorAll('#preset-chips-gauge .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (activeEditingPreset.gaugeStyle || 'tug'));
-    });
-
     document.querySelectorAll('#preset-chips-meaning-mode .md3-chip').forEach(el => {
         const val = el.getAttribute('data-meaning-mode');
         el.classList.toggle('selected', val === (activeEditingPreset.meaningMode || 'all'));
@@ -31059,12 +33880,10 @@ function selectPresetMatchType(val) {
         activeEditingPreset.winLead = 6;
         if (Array.isArray(activeEditingPreset.selectedBooks)) {
             const beforeCount = activeEditingPreset.selectedBooks.length;
-            activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
-            if (activeEditingPreset.selectedBooks.length === 0) {
-                activeEditingPreset.selectedBooks = ['books/高中/高中考纲.json'];
-            }
-            if (activeEditingPreset.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+            const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, { excludeLocal: true });
+            activeEditingPreset.selectedBooks = sanitized.books;
+            if (sanitized.removedCount > 0 || activeEditingPreset.selectedBooks.length !== beforeCount) {
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -31091,13 +33910,6 @@ function selectPresetLead(val) {
 }
 window.selectPresetLead = selectPresetLead;
 
-function selectPresetGauge(val) {
-    if (!activeEditingPreset) return;
-    activeEditingPreset.gaugeStyle = val;
-    renderPresetChips();
-}
-window.selectPresetGauge = selectPresetGauge;
-
 function selectPresetMeaningMode(val) {
     if (!activeEditingPreset) return;
     activeEditingPreset.meaningMode = val === 'random' ? 'random' : 'all';
@@ -31112,13 +33924,26 @@ function updatePresetBookSummaryUI() {
     const titleEl = document.getElementById('preset-selected-book-title');
     const summaryEl = document.getElementById('preset-selected-book-summary');
     if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选');
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('preset-ranked-multiplier-row', books, isRanked, {
+            isAi: false,
+            oppoKnown: false,
+            compact: true
+        });
+    }
 }
 
 async function saveRoomPreset() {
     if (!activeEditingPreset) return;
     const nameInput = document.getElementById('preset-room-name-input');
     const nameVal = (nameInput ? nameInput.value : '').trim();
+    if (nameVal && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(nameVal, 'room_preset_name', {
+            rejectedMsg: '房间名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
     activeEditingPreset.name = nameVal || `${currentUser}的房间`;
     activeEditingPreset.capacity = 2;
     const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, {
@@ -31329,6 +34154,7 @@ function kickPlayerFromRoom(targetUser) {
     guestName = '';
     guestAvatar = '';
     refreshRoomPlayerCards();
+    updateRoomBookSummaryUI();
     showToast(`已将玩家【${targetUser}】移出房间`);
     if (roomCode) {
         sbClient.from('rooms').update({ player_count: 1, status: 'waiting' }).eq('code', roomCode).then(() => {}).catch(() => {});
@@ -31401,13 +34227,6 @@ function changeRuleLead(leads) {
     broadcastRuleChange();
 }
 window.changeRuleLead = changeRuleLead;
-
-function changeRuleGaugeStyle(style) {
-    if (!isHost) return;
-    roomConfig.gaugeStyle = style;
-    renderRuleChips();
-    broadcastRuleChange();
-}
 
 function changeRuleMeaningMode(mode) {
     if (!isHost) return;
@@ -31493,26 +34312,30 @@ function updateRoomBookSummaryUI() {
     const summaryEl = document.getElementById('room-selected-books-summary');
     const selectBtn = document.getElementById('btn-room-select-books');
     const isRanked = roomConfig && roomConfig.matchType === 'ranked';
+    const roomOppoCtx = getRoomOpponentContextForMultiplier();
 
     if (!isHost) {
         const names = roomConfig.selectedBookNames || [];
         if (names.length > 0) {
             if (titleEl) titleEl.innerText = names.join(', ');
-            if (summaryEl) summaryEl.innerText = `房主已选 ${names.length} 本词书`;
+            if (summaryEl) summaryEl.innerText = books.length > 0 ? formatDuelBookSummaryWithDifficulty(books, isRanked, '房主已选', roomOppoCtx) : `房主已选 ${names.length} 本词书`;
         } else if (books.length > 0) {
             if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-            if (summaryEl) summaryEl.innerText = `房主已选 ${books.length} 本词书`;
+            if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '房主已选', roomOppoCtx);
         } else {
             if (titleEl) titleEl.innerText = '等待房主选定词书...';
             if (summaryEl) summaryEl.innerText = '房主尚未选书';
         }
         if (selectBtn) selectBtn.style.display = 'none';
-        return;
+    } else {
+        if (selectBtn) selectBtn.style.display = 'inline-flex';
+        if (titleEl) titleEl.innerText = getBookNamesSummary(books);
+        if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选', roomOppoCtx);
     }
 
-    if (selectBtn) selectBtn.style.display = 'inline-flex';
-    if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('room-ranked-multiplier-row', books, isRanked, roomOppoCtx);
+    }
 }
 
 function renderRoomBookChips() {
@@ -31542,12 +34365,10 @@ function changeRuleMatchType(type) {
         roomConfig.winLead = 6;
         if (Array.isArray(roomConfig.selectedBooks)) {
             const beforeCount = roomConfig.selectedBooks.length;
-            roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
-            if (roomConfig.selectedBooks.length === 0) {
-                roomConfig.selectedBooks = ['books/高中/高中考纲.json'];
-            }
-            if (roomConfig.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+            const sanitized = sanitizeDuelPresetBooks(roomConfig.selectedBooks, { excludeLocal: true });
+            roomConfig.selectedBooks = sanitized.books;
+            if (sanitized.removedCount > 0 || roomConfig.selectedBooks.length !== beforeCount) {
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -31662,20 +34483,6 @@ function renderRuleChips() {
                 el.style.cursor = 'pointer';
                 el.style.opacity = '1';
             }
-        }
-    });
-
-    document.querySelectorAll('#chips-gauge-style .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (roomConfig.gaugeStyle || 'tug'));
-        if (!isHost) {
-            el.classList.add('disabled');
-            el.style.pointerEvents = 'none';
-            el.style.cursor = 'default';
-        } else {
-            el.classList.remove('disabled');
-            el.style.pointerEvents = 'auto';
-            el.style.cursor = 'pointer';
         }
     });
 
@@ -31984,8 +34791,10 @@ function refreshRoomPlayerCards() {
     }
 }
 
-// 修复：发送聊天消息时严格附带 roomCode
-function sendRoomChatMessage() {
+// 修复：发送聊天消息时严格附带 roomCode，并接入 Toy 文本安全合规拦截
+let _isSendingRoomChat = false;
+async function sendRoomChatMessage() {
+    if (_isSendingRoomChat) return;
     const input = document.getElementById('room-chat-input');
     if (!input) return;
     const text = (input.value || '').trim();
@@ -31994,16 +34803,27 @@ function sendRoomChatMessage() {
         showToast('未连接到房间');
         return;
     }
-    const msgPayload = {
-        roomCode: roomCode, // 携带当前房间码
-        sender: currentUser || (isHost ? '房主' : '挑战者'),
-        text: text,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isHost: isHost
-    };
-    safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
-    appendRoomChatMessage(msgPayload, true);
-    input.value = '';
+    _isSendingRoomChat = true;
+    try {
+        if (typeof window.checkTextSafetyWithToy === 'function') {
+            const safety = await window.checkTextSafetyWithToy(text, 'room_chat', {
+                rejectedMsg: '聊天消息包含不合规内容，无法发送'
+            });
+            if (!safety.ok) return;
+        }
+        const msgPayload = {
+            roomCode: roomCode, // 携带当前房间码
+            sender: currentUser || (isHost ? '房主' : '挑战者'),
+            text: text,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isHost: isHost
+        };
+        safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
+        appendRoomChatMessage(msgPayload, true);
+        input.value = '';
+    } finally {
+        _isSendingRoomChat = false;
+    }
 }
 
 // 修复：接收聊天时严格校验 roomCode，杜绝串房间
@@ -32081,6 +34901,7 @@ function connectSupabaseChannel(code) {
                 guestReady = false;
                 showToast(`玩家${guestName}已就位！`);
                 refreshRoomPlayerCards();
+                updateRoomBookSummaryUI();
                 if (isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     hostRank = myRankData.rank;
@@ -32116,6 +34937,7 @@ function connectSupabaseChannel(code) {
             if (payload.config) roomConfig = payload.config;
             renderRuleChips();
             refreshRoomPlayerCards();
+            updateRoomBookSummaryUI();
         })
         .on('broadcast', { event: 'rule_update' }, ({ payload }) => {
             if (!isHost && payload.config) {
@@ -32143,6 +34965,7 @@ function connectSupabaseChannel(code) {
                 guestName = '';
                 guestReady = false;
                 refreshRoomPlayerCards();
+                updateRoomBookSummaryUI();
             }
         })
         .on('broadcast', { event: 'host_closed_and_kick' }, () => {
@@ -32207,6 +35030,7 @@ function connectSupabaseChannel(code) {
                         guestName = '';
                         guestReady = false;
                         refreshRoomPlayerCards();
+                        updateRoomBookSummaryUI();
                     } else if (!isHost && p.key === hostName) {
                         alert('房主已断开连接并离开房间，您已被移出房间。');
                         cleanUpAndBackToHub();
@@ -32345,7 +35169,13 @@ async function startOnlineGame() {
     }
 
     try {
-        const words = await BookManager.loadMultipleBooks(roomConfig.selectedBooks);
+        const isRankedRoom = (roomConfig.matchType === 'ranked');
+        if (isRankedRoom) {
+            const sanitized = sanitizeDuelPresetBooks(roomConfig.selectedBooks, { excludeLocal: true });
+            roomConfig.selectedBooks = sanitized.books;
+        }
+        // 排位赛严格禁用词书分类/类型筛选，始终加载所选词书完整词库
+        const words = await BookManager.loadMultipleBooks(roomConfig.selectedBooks, !isRankedRoom);
         const sharedPool = generateShuffledPoolFromWords(words, 80, roomConfig.meaningMode || 'all');
         const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
         hostRank = myRankData.rank;
@@ -32480,27 +35310,16 @@ function handleRemoteGameStart(payload) {
         if (myScoreEl) myScoreEl.innerText = '0';
         if (oppoScoreEl) oppoScoreEl.innerText = '0';
 
-        const gaugeStyle = roomConfig.gaugeStyle || 'tug';
         const isTimed = (roomConfig.mode === 'timed');
         const modeBadgeTxt = (roomConfig.matchType === 'friendly') ? '【友谊赛】' : '【排位赛】';
         const ruleSummaryText = isTimed ? `${modeBadgeTxt} 限时抢分 (${Math.round((roomConfig.duration || 120) / 60)}分钟)` : `${modeBadgeTxt} 领先 ${roomConfig.winLead || 6} 题胜出`;
 
-        const snakeWrap = document.getElementById('arena-gauge-snake-wrap');
         const tugWrap = document.getElementById('arena-gauge-tug-wrap');
-
-        if (gaugeStyle === 'tug') {
-            if (snakeWrap) snakeWrap.style.display = 'none';
-            if (tugWrap) tugWrap.style.display = 'flex';
-            const ruleSum = document.getElementById('arena-tug-rule-summary');
-            if (ruleSum) ruleSum.innerText = ruleSummaryText;
-            const timerEl = document.getElementById('arena-tug-timer');
-            if (timerEl) timerEl.style.display = isTimed ? 'inline-block' : 'none';
-        } else {
-            if (snakeWrap) snakeWrap.style.display = 'flex';
-            if (tugWrap) tugWrap.style.display = 'none';
-            const ruleSum = document.getElementById('arena-rule-summary');
-            if (ruleSum) ruleSum.innerText = ruleSummaryText;
-        }
+        if (tugWrap) tugWrap.style.display = 'flex';
+        const ruleSum = document.getElementById('arena-tug-rule-summary');
+        if (ruleSum) ruleSum.innerText = ruleSummaryText;
+        const timerEl = document.getElementById('arena-tug-timer');
+        if (timerEl) timerEl.style.display = isTimed ? 'inline-block' : 'none';
 
         const poolData = Array.isArray(payload.pool) && payload.pool.length > 0 ? payload.pool : [];
         const playerPool = [...poolData];
@@ -32511,12 +35330,12 @@ function handleRemoteGameStart(payload) {
         renderQuestion(p1State);
 
         timeLeft = roomConfig.duration || 120;
-        renderSnakeRing();
+        renderArenaGauge();
         clearInterval(gameTimer);
         if (isTimed) {
             gameTimer = setInterval(() => {
                 timeLeft--;
-                renderSnakeRing();
+                renderArenaGauge();
                 if (timeLeft <= 0) {
                     clearInterval(gameTimer);
                     const diff = p1State.score - p2State.score;
@@ -32545,7 +35364,7 @@ function handleRemoteGameStart(payload) {
 function handleRemoteScoreUpdate(payload) {
     p2State.score = payload.score;
     document.getElementById('arena-oppo-score').innerText = `${payload.score}`;
-    renderSnakeRing();
+    renderArenaGauge();
     checkOnlineWinCondition();
 }
 
@@ -32987,11 +35806,11 @@ function checkArenaPhraseAnswer() {
         spawnParticles(window.innerWidth / 2, window.innerHeight / 2, '#146C2E');
 
         if (gameMode === 'online') {
-            renderSnakeRing();
+            renderArenaGauge();
             sendThrottledScoreSync(realtimeChannel, { score: p1State.score, user: currentUser });
             if (checkOnlineWinCondition()) return;
         } else if (gameMode === 'ai_duel') {
-            renderSnakeRing();
+            renderArenaGauge();
             if (checkAiDuelWinCondition()) return;
         }
 
@@ -33266,11 +36085,11 @@ function handleAnswer(idx, clickX, clickY) {
     document.getElementById('arena-my-score').innerText = `${state.score}`;
 
     if (gameMode === 'online') {
-        renderSnakeRing();
+        renderArenaGauge();
         sendThrottledScoreSync(realtimeChannel, { score: p1State.score, user: currentUser });
         if (checkOnlineWinCondition()) return;
     } else if (gameMode === 'ai_duel') {
-        renderSnakeRing();
+        renderArenaGauge();
         if (checkAiDuelWinCondition()) return;
     }
 
@@ -33356,84 +36175,12 @@ function spawnParticles(x, y, color) {
     }
 }
 
-function drawDualEnergyRing(cvs, p1Score, p2Score, winLead, isP1Host, centerText) {
-    if (!cvs) return;
-    const cCtx = cvs.getContext('2d');
-    if (!cCtx) return;
-    cCtx.clearRect(0, 0, cvs.width, cvs.height);
-    const cx = cvs.width / 2;
-    const cy = cvs.height / 2;
-    const radius = (cvs.width / 2) - 16;
-    const strokeWidth = 11;
-
-    cCtx.beginPath();
-    cCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-    cCtx.strokeStyle = '#E1E2E8';
-    cCtx.lineWidth = strokeWidth;
-    cCtx.stroke();
-
-    const lead = winLead || 6;
-    const diff = p1Score - p2Score;
-    const p1Units = Math.max(0, Math.min(lead * 2, lead + diff));
-    const p1Ratio = p1Units / (lead * 2);
-
-    const startAngle = -Math.PI / 2;
-    const p1EndAngle = startAngle + (Math.PI * 2 * p1Ratio);
-
-    if (p1Ratio > 0) {
-        cCtx.beginPath();
-        cCtx.arc(cx, cy, radius, startAngle, p1EndAngle);
-        cCtx.strokeStyle = isP1Host ? '#B3261E' : '#006874';
-        cCtx.lineWidth = strokeWidth;
-        cCtx.lineCap = 'round';
-        cCtx.stroke();
-    }
-
-    if (p1Ratio < 1) {
-        cCtx.beginPath();
-        cCtx.arc(cx, cy, radius, p1EndAngle, startAngle + (Math.PI * 2));
-        cCtx.strokeStyle = isP1Host ? '#006874' : '#B3261E';
-        cCtx.lineWidth = strokeWidth;
-        cCtx.lineCap = 'round';
-        cCtx.stroke();
-    }
-
-    if (centerText) {
-        cCtx.fillStyle = '#191C20';
-        cCtx.font = '700 16px "Roboto Mono", monospace';
-        cCtx.textAlign = 'center';
-        cCtx.textBaseline = 'middle';
-        cCtx.fillText(centerText, cx, cy);
-    }
-}
-
-function renderSnakeRing() {
+function renderArenaGauge() {
     let m = Math.floor(timeLeft / 60), s = timeLeft % 60;
     const timerStr = `${m}:${s.toString().padStart(2, '0')}`;
-
-    const cvs = document.getElementById('snakeCanvas');
-    if (cvs) {
-        if (gameMode === 'single') {
-            const cCtx = cvs.getContext('2d');
-            cCtx.clearRect(0, 0, cvs.width, cvs.height);
-            cCtx.beginPath();
-            cCtx.arc(cvs.width / 2, cvs.height / 2, 48, 0, Math.PI * 2);
-            cCtx.strokeStyle = '#E1E2E8';
-            cCtx.lineWidth = 11;
-            cCtx.stroke();
-            cCtx.fillStyle = '#191C20';
-            cCtx.font = '700 16px "Roboto Mono", monospace';
-            cCtx.textAlign = 'center';
-            cCtx.textBaseline = 'middle';
-            cCtx.fillText(`Lv.${p1State.score}`, cvs.width / 2, cvs.height / 2);
-        } else {
-            const winLead = (gameMode === 'ai_duel') ? (aiDuelConfig.winLead || 6) : (roomConfig.winLead || 6);
-            drawDualEnergyRing(cvs, p1State.score, p2State.score, winLead, isHost || gameMode === 'ai_duel', timerStr);
-        }
-    }
-
     updateArenaTugGauge(timerStr);
 }
+window.renderArenaGauge = renderArenaGauge;
 
 function updateArenaTugGauge(timerStr) {
     const fillP1 = document.getElementById('arena-tug-p1');
@@ -33538,6 +36285,43 @@ function renderMatchResultBadgeHtml(matchResult) {
         `;
     }
 
+    let difficultyBadgeHtml = '';
+    if (matchResult.difficultyInfo && matchResult.difficultyInfo.combinedDifficulty !== null) {
+        const dInfo = matchResult.difficultyInfo;
+        const mVal = Number(dInfo.multiplier || 1).toFixed(2);
+        const pillCls = dInfo.tierStatus === 'boost'
+            ? 'is-boost'
+            : (dInfo.tierStatus === 'penalty' ? 'is-penalty' : 'is-balanced');
+        const vsLabel = dInfo.oppoKnown
+            ? `${dInfo.rank}段 vs ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
+            : `${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}`;
+        const detailMeta = dInfo.breakdownText
+            ? `${vsLabel} · ${escapeHtml(dInfo.breakdownText)}`
+            : `${vsLabel}`;
+        const masteryHint = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
+            ? ` · 掌握度 ${Math.round(dInfo.avgMasteryPercent)}%（基础 ${dInfo.combinedBaseDifficulty.toFixed(2)}）`
+            : '';
+        difficultyBadgeHtml = `
+            <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.78rem; padding:7px 10px; border-radius:var(--md-shape-s, 8px); background:var(--md-sys-color-surface-container-low, rgba(0,0,0,0.03));">
+                <div style="display:flex; flex-direction:column; gap:2px; text-align:left; color:var(--md-sys-color-on-surface-variant);">
+                    <span>词书综合难度 <strong>${dInfo.combinedDifficulty.toFixed(2)}</strong>（${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}${masteryHint}）</span>
+                    <span style="font-size:0.72rem; color:var(--md-sys-color-outline);">${detailMeta}</span>
+                </div>
+                <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
+            </div>
+        `;
+    }
+
+    let rankUpMailNoticeHtml = '';
+    if (isPromoted && matchResult.rankUpRewardText) {
+        rankUpMailNoticeHtml = `
+            <div style="margin-top:8px; padding:7px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:var(--md-shape-s, 8px); font-size:0.78rem; color:#166534; font-weight:600; display:flex; align-items:center; gap:6px;">
+                <span class="material-symbols-rounded" style="font-size:16px; color:#16a34a; flex-shrink:0;">mark_email_unread</span>
+                <span>升段奖励【${matchResult.rankUpRewardText}】已发放至邮箱！</span>
+            </div>
+        `;
+    }
+
     return `
         <div style="margin-top:14px; padding:14px; background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m);">
             ${protectionNotice}
@@ -33550,6 +36334,8 @@ function renderMatchResultBadgeHtml(matchResult) {
                     ${deltaText}
                 </div>
             </div>
+            ${difficultyBadgeHtml}
+            ${rankUpMailNoticeHtml}
             <div style="margin-top:10px;">
                 <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--md-sys-color-outline); margin-bottom:4px;">
                     <span>等级分</span>
@@ -33620,6 +36406,13 @@ function endGame(msg, broadcastToPeer) {
             : (currentMatchOppoRank || 1);
         const oppoRating = isAi ? ((oppoRank - 1) * 100 + 50) : (currentMatchOppoRating !== undefined ? currentMatchOppoRating : 50);
 
+        const matchSelectedBooks = isAi
+            ? ((typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [])
+            : ((typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : []);
+        const matchMeaningMode = isAi
+            ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.meaningMode === 'random') ? 'random' : 'all')
+            : 'all';
+
         matchResult = LevelManager.calculateMatchResult({
             isRanked,
             isAi,
@@ -33629,7 +36422,9 @@ function endGame(msg, broadcastToPeer) {
             userRating: myRankData.rating,
             oppoRank,
             oppoRating,
-            username: currentUser
+            username: currentUser,
+            selectedBooks: matchSelectedBooks,
+            meaningMode: matchMeaningMode
         });
 
         LevelManager.applyMatchResult(currentUser, matchResult);
@@ -33899,6 +36694,13 @@ async function applyForfeitPenalty() {
         ? ((oppoRank - 1) * 100 + 50)
         : (typeof currentMatchOppoRating !== 'undefined' ? currentMatchOppoRating : 50);
 
+    const matchSelectedBooks = isAi
+        ? ((typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [])
+        : ((typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : []);
+    const matchMeaningMode = isAi
+        ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.meaningMode === 'random') ? 'random' : 'all')
+        : 'all';
+
     const matchResult = LevelManager.calculateMatchResult({
         isRanked: true,
         isAi,
@@ -33908,7 +36710,9 @@ async function applyForfeitPenalty() {
         userRating: myRankData.rating,
         oppoRank,
         oppoRating,
-        username: currentUser
+        username: currentUser,
+        selectedBooks: matchSelectedBooks,
+        meaningMode: matchMeaningMode
     });
 
     await LevelManager.applyMatchResult(currentUser, matchResult);
@@ -35043,11 +37847,6 @@ function renderInviteRuleChips() {
         }
     });
 
-    document.querySelectorAll('#invite-chips-gauge .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (activeInviteRules.gaugeStyle || 'tug'));
-    });
-
     document.querySelectorAll('#invite-chips-meaning-mode .md3-chip').forEach(el => {
         const val = el.getAttribute('data-meaning-mode');
         el.classList.toggle('selected', val === (activeInviteRules.meaningMode || 'all'));
@@ -35065,23 +37864,26 @@ function updateInvitePresetSummaryUI() {
     if (presetNameEl) {
         presetNameEl.innerText = `专属房间预设：《${customName}》`;
     }
-    const gaugeName = activeInviteRules.gaugeStyle === 'snake' ? '盘龙' : '拔河';
     const bookSummary = getBookNamesSummary(activeInviteRules.selectedBooks);
-    const modeTxt = activeInviteRules.matchType === 'friendly' ? '友谊赛' : '排位赛';
+    const isRanked = activeInviteRules.matchType !== 'friendly';
+    const modeTxt = isRanked ? '排位赛' : '友谊赛';
     const durSec = activeInviteRules.duration || 120;
     const durTxt = durSec < 60 ? `${durSec} 秒` : `${Math.round(durSec / 60)} 分钟`;
     const ruleTxt = activeInviteRules.mode === 'timed' ? `限时: ${durTxt}` : `领先: ${activeInviteRules.winLead || 6} 题`;
 
     const elMode = document.getElementById('create-invite-summary-mode');
     const elRule = document.getElementById('create-invite-summary-rule');
-    const elGauge = document.getElementById('create-invite-summary-gauge');
     const elBook = document.getElementById('create-invite-summary-book');
     if (elMode) elMode.innerText = modeTxt;
     if (elRule) elRule.innerText = ruleTxt;
-    if (elGauge) elGauge.innerText = gaugeName;
     if (elBook) {
         elBook.innerText = bookSummary;
         elBook.title = bookSummary;
+    }
+
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        const oppoCtx = Object.assign({}, getInviteOpponentContextForMultiplier(), { compact: true });
+        BookManager.renderRankedMultiplierRow('invite-preset-ranked-multiplier-row', activeInviteRules.selectedBooks || [], isRanked, oppoCtx);
     }
 }
 window.updateInvitePresetSummaryUI = updateInvitePresetSummaryUI;
@@ -35151,13 +37953,6 @@ function selectInviteRuleLead(val) {
 }
 window.selectInviteRuleLead = selectInviteRuleLead;
 
-function selectInviteRuleGauge(val) {
-    if (!activeInviteRules) return;
-    activeInviteRules.gaugeStyle = val;
-    renderInviteRuleChips();
-}
-window.selectInviteRuleGauge = selectInviteRuleGauge;
-
 function selectInviteRuleMeaningMode(val) {
     if (!activeInviteRules) return;
     activeInviteRules.meaningMode = val === 'random' ? 'random' : 'all';
@@ -35171,8 +37966,12 @@ function updateInviteBookSummaryUI() {
     const isRanked = activeInviteRules.matchType === 'ranked';
     const titleEl = document.getElementById('invite-selected-book-title');
     const summaryEl = document.getElementById('invite-selected-book-summary');
+    const oppoCtx = getInviteOpponentContextForMultiplier();
     if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选', oppoCtx);
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('invite-ranked-multiplier-row', books, isRanked, Object.assign({}, oppoCtx, { compact: true }));
+    }
     updateInvitePresetSummaryUI();
 }
 
@@ -35197,7 +37996,15 @@ async function confirmAndSendMatchInvite() {
 
     const roomNameInput = document.getElementById('create-invite-room-name');
     const customName = (roomNameInput ? roomNameInput.value : '').trim();
-    if (customName) activeInviteRules.name = customName;
+    if (customName) {
+        if (typeof window.checkTextSafetyWithToy === 'function') {
+            const safety = await window.checkTextSafetyWithToy(customName, 'invite_room_name', {
+                rejectedMsg: '房间名称包含不合规内容，请修改后再发起邀请'
+            });
+            if (!safety.ok) return;
+        }
+        activeInviteRules.name = customName;
+    }
 
     const isLogged = isCurrentUserLoggedIn();
     let finalRoomCode = '';
@@ -35229,7 +38036,6 @@ async function confirmAndSendMatchInvite() {
         capacity: 2,
         duration: activeInviteRules.duration || 60,
         winLead: activeInviteRules.winLead || 6,
-        gaugeStyle: activeInviteRules.gaugeStyle || 'tug',
         matchType: effectiveMatchType,
         meaningMode: activeInviteRules.meaningMode || 'all',
         targetUser: activeInviteTarget,
@@ -35553,7 +38359,6 @@ function handleReceivedMatchInvite(payload) {
     const roomEl = document.getElementById('invite-room-name-display');
     const timeEl = document.getElementById('invite-rule-time');
     const leadEl = document.getElementById('invite-rule-lead');
-    const gaugeEl = document.getElementById('invite-rule-gauge');
     const bookEl = document.getElementById('invite-rule-book');
     const countdownEl = document.getElementById('invite-countdown');
     const avatarImg = document.getElementById('invite-from-avatar-img');
@@ -35572,7 +38377,6 @@ function handleReceivedMatchInvite(payload) {
     if (rowLead) rowLead.style.display = (cfg.mode === 'timed') ? 'none' : 'flex';
     if (timeEl) timeEl.innerText = `${Math.round((cfg.duration || 120) / 60)} 分钟`;
     if (leadEl) leadEl.innerText = `领先 ${cfg.winLead || 6} 题`;
-    if (gaugeEl) gaugeEl.innerText = cfg.gaugeStyle === 'snake' ? '盘龙' : '拔河';
     if (bookEl) bookEl.innerText = payload.bookNames || getBookNamesSummary(cfg.selectedBooks);
 
     let avatarUrl = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
@@ -35996,7 +38800,6 @@ async function fetchOnlineRoomsList(manual = false) {
         const cfg = r.config || {};
         const modeTxt = (cfg.matchType === 'friendly') ? '友谊赛' : '排位赛';
         const ruleTxt = (cfg.mode === 'timed') ? `${Math.round((cfg.duration || 120) / 60)}分钟` : `领先${cfg.winLead || 6}题`;
-        const gaugeText = cfg.gaugeStyle === 'snake' ? '盘龙' : '拔河';
         const bookText = getBookNamesSummary(cfg.selectedBooks || ['books/高中/高中考纲.json']);
 
         return `
@@ -36017,7 +38820,7 @@ async function fetchOnlineRoomsList(manual = false) {
                             <span class="material-symbols-rounded" style="font-size:15px; color:var(--md-sys-color-primary);">badge</span>
                             <span>房主：<strong>${escapeHtml(r.host)}</strong></span>
                         </span>
-                        <span style="color:var(--md-sys-color-outline); font-size:0.78rem;">${modeTxt} · ${ruleTxt} · ${gaugeText}</span>
+                        <span style="color:var(--md-sys-color-outline); font-size:0.78rem;">${modeTxt} · ${ruleTxt}</span>
                     </div>
                     <div style="font-size:0.78rem; color:var(--md-sys-color-outline); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                         词书：${escapeHtml(bookText)}
@@ -36166,9 +38969,12 @@ try {
         if (!Array.isArray(aiDuelConfig.selectedBooks)) {
             aiDuelConfig.selectedBooks = [];
         }
-        // 仅在排位赛时过滤掉本地自定义词书，友谊赛允许使用
+        // 仅在排位赛时过滤掉本地自定义词书，友谊赛允许使用；排位人机强制不限时 + 领先6题 + 智能速度
         if (aiDuelConfig.matchType === 'ranked') {
             aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+            aiDuelConfig.mode = 'lead';
+            aiDuelConfig.winLead = 6;
+            aiDuelConfig.speedMode = 'smart';
         }
         if (typeof aiDuelConfig.aiRank !== 'number') {
             aiDuelConfig.aiRank = 1;
@@ -36178,16 +38984,29 @@ try {
 } catch (e) { }
 
 function selectAiRule(rule) {
+    if (aiDuelConfig.matchType === 'ranked' && rule !== 'lead') {
+        showToast('排位模式下规则固定为不限时');
+        return;
+    }
     aiDuelConfig.mode = rule;
     if (aiDuelConfig.matchType === 'ranked') {
-        if (rule === 'lead') {
-            aiDuelConfig.winLead = 6;
-        } else if (rule === 'timed') {
-            aiDuelConfig.duration = 120;
-        }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
     }
     updateAiDuelSettingsChips();
     localStorage.setItem('vocab_ai_duel_config', JSON.stringify(aiDuelConfig));
+}
+
+function filterAiRankedStarredBooks(bookIds) {
+    if (!Array.isArray(bookIds)) return [];
+    return bookIds.filter(id => {
+        if (!id) return false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            return BookManager.hasBookStarRating(id);
+        }
+        const s = String(id);
+        return !s.startsWith('custom_') && s !== 'builtin_default' && !s.startsWith('doris_') && !s.includes('/Doris/');
+    });
 }
 
 function selectAiMatchType(type) {
@@ -36207,18 +39026,14 @@ function selectAiMatchType(type) {
             aiDuelConfig.aiRank = userRank;
         }
         aiDuelConfig.speedMode = 'smart';
-        if (aiDuelConfig.mode === 'lead') {
-            aiDuelConfig.winLead = 6;
-        } else if (aiDuelConfig.mode === 'timed') {
-            aiDuelConfig.duration = 120;
-        }
-        // 排位赛限制仅限云端词书 (仅在非离线模式下限制，离线模式允许使用本地词书)
-        const isOffline = typeof isOfflineMode === 'function' && isOfflineMode();
-        if (!isOffline && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        // 排位赛仅支持已划分星级的云端词书
+        if (Array.isArray(aiDuelConfig.selectedBooks)) {
             const beforeCount = aiDuelConfig.selectedBooks.length;
-            aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+            aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
             if (aiDuelConfig.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -36251,6 +39066,7 @@ function handleAiDifficultySliderChange(val) {
         updateMd3SliderUI('ai-difficulty-slider');
     }
     updateAiDuelSliderHint();
+    updateAiDuelBookSummaryUI();
     localStorage.setItem('vocab_ai_duel_config', JSON.stringify(aiDuelConfig));
 }
 window.handleAiDifficultySliderChange = handleAiDifficultySliderChange;
@@ -36277,15 +39093,15 @@ function openAiDuelSettings() {
         aiDuelConfig.matchType = 'friendly';
     }
 
-    // 仅在非离线模式排位赛过滤本地词书，离线模式或友谊赛允许使用本地词书
-    if (!isOffline && aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+    // 排位赛仅允许已划分星级的云端词书
+    if (aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     if (!Array.isArray(aiDuelConfig.selectedBooks)) {
         aiDuelConfig.selectedBooks = [];
     }
 
-    // 初始化段位：如果在排位赛，限制在玩家段位 ±1 段以内
+    // 初始化段位：如果在排位赛，限制在玩家段位 ±1 段以内，并强制不限时 + 领先6题
     const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
     if (aiDuelConfig.matchType === 'ranked') {
         const minR = Math.max(1, userRank - 1);
@@ -36293,6 +39109,9 @@ function openAiDuelSettings() {
         if (aiDuelConfig.aiRank < minR || aiDuelConfig.aiRank > maxR) {
             aiDuelConfig.aiRank = userRank;
         }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        aiDuelConfig.speedMode = 'smart';
     }
 
     updateAiDuelBookSummaryUI();
@@ -36311,9 +39130,9 @@ function updateAiDuelBookSummaryUI() {
     if (!aiDuelConfig) return;
     if (!Array.isArray(aiDuelConfig.selectedBooks)) aiDuelConfig.selectedBooks = [];
     
-    // 仅排位赛过滤本地词书
+    // 仅排位赛过滤未划分星级的词书
     if (aiDuelConfig.matchType === 'ranked') {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     const allBooks = (typeof getAllUniqueBooks === 'function')
         ? getAllUniqueBooks()
@@ -36324,11 +39143,9 @@ function updateAiDuelBookSummaryUI() {
     const count = aiDuelConfig.selectedBooks.length;
     if (summaryEl) {
         if (count === 0) {
-            summaryEl.innerText = '未选择词书';
+            summaryEl.innerText = aiDuelConfig.matchType === 'ranked' ? '未选择词书 (仅限已评星词书)' : '未选择词书';
         } else {
-            summaryEl.innerText = (aiDuelConfig.matchType === 'ranked')
-                ? `已选 ${count} 本词书 (排位赛仅支持云端词书)`
-                : `已选 ${count} 本词书`;
+            summaryEl.innerText = `已选 ${count} 本词书`;
         }
     }
     if (titleEl) {
@@ -36343,8 +39160,24 @@ function updateAiDuelBookSummaryUI() {
             titleEl.innerText = `${firstName} 等 ${count} 本词书`;
         }
     }
+    updateAiDuelMultiplierRowUI();
     updateAiDuelStartButtonState();
 }
+
+function updateAiDuelMultiplierRowUI() {
+    if (!aiDuelConfig || typeof BookManager === 'undefined' || typeof BookManager.renderRankedMultiplierRow !== 'function') return;
+    const isRanked = aiDuelConfig.matchType === 'ranked';
+    const userRank = (typeof LevelManager !== 'undefined') ? LevelManager.getUserLevel(currentUser) : 1;
+    const aiRank = Math.max(1, Math.min(9, parseInt(aiDuelConfig.aiRank, 10) || userRank));
+    BookManager.renderRankedMultiplierRow('ai-ranked-multiplier-row', aiDuelConfig.selectedBooks || [], isRanked, {
+        oppoRank: aiRank,
+        isAi: true,
+        oppoKnown: true,
+        meaningMode: aiDuelConfig.meaningMode || 'all',
+        compact: true
+    });
+}
+window.updateAiDuelMultiplierRowUI = updateAiDuelMultiplierRowUI;
 window.updateAiDuelBookSummaryUI = updateAiDuelBookSummaryUI;
 window.renderAiDuelBookChips = updateAiDuelBookSummaryUI;
 
@@ -36372,10 +39205,10 @@ function updateAiDuelSliderHint() {
             }
         } else {
             const diff = aiRank - userRank;
-            let diffTxt = '';
-            if (diff > 0) diffTxt = '(获胜加分更多)';
-            else if (diff < 0) diffTxt = '(战败扣分更多)';
-            hintEl.innerHTML = `<span>限制：±1 段  当前：${userRank}段 vs ${aiRank}段(AI)  ${diffTxt}</span>`;
+            let diffTxt = '(倍率 1.00×)';
+            if (diff > 0) diffTxt = '(倍率 1.15×)';
+            else if (diff < 0) diffTxt = '(倍率 0.85×)';
+            hintEl.innerHTML = `<span>限制：±1 段 · 当前：${userRank}段 vs ${aiRank}段(AI) ${diffTxt}</span>`;
         }
     } else {
         hintEl.innerHTML = `<span style="color:var(--md-sys-color-outline);">无段位限制，输赢不影响等级分</span>`;
@@ -36444,14 +39277,11 @@ function updateAiDuelSettingsChips() {
     }
     updateAiDuelSliderHint();
 
-    // 排位模式下固定规则强制设置
+    // 排位模式下固定规则强制设置：智能速度、不限时、领先6题
     if (isRanked) {
         aiDuelConfig.speedMode = 'smart';
-        if (aiDuelConfig.mode === 'timed') {
-            aiDuelConfig.duration = 120; // 2分钟
-        } else {
-            aiDuelConfig.winLead = 6; // 领先6题
-        }
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
     }
 
     // AI 答题速度
@@ -36470,9 +39300,20 @@ function updateAiDuelSettingsChips() {
         }
     });
 
-    // 规则模式切换（不限时 vs 限时）
+    // 规则模式切换（不限时 vs 限时；排位人机强制不限时）
     document.querySelectorAll('#chips-ai-duel-rule .md3-chip').forEach(c => {
-        c.classList.toggle('selected', c.getAttribute('data-rule') === (aiDuelConfig.mode || 'lead'));
+        const r = c.getAttribute('data-rule');
+        c.classList.toggle('selected', r === (aiDuelConfig.mode || 'lead'));
+        if (isRanked) {
+            const isLead = (r === 'lead');
+            c.classList.toggle('disabled', !isLead);
+            c.style.pointerEvents = isLead ? 'auto' : 'none';
+            c.style.opacity = isLead ? '1' : '0.4';
+        } else {
+            c.classList.remove('disabled');
+            c.style.pointerEvents = 'auto';
+            c.style.opacity = '1';
+        }
     });
 
     const groupLead = document.getElementById('group-ai-duel-lead');
@@ -36500,21 +39341,16 @@ function updateAiDuelSettingsChips() {
     document.querySelectorAll('#chips-ai-duration .md3-chip').forEach(c => {
         const durVal = parseInt(c.getAttribute('data-time'));
         c.classList.toggle('selected', durVal === (aiDuelConfig.duration || 120));
-        if (isRanked) {
-            const isFixedDur = (durVal === 120);
-            c.classList.toggle('disabled', !isFixedDur);
-            c.style.pointerEvents = isFixedDur ? 'auto' : 'none';
-            c.style.opacity = isFixedDur ? '1' : '0.4';
-        } else {
-            c.classList.remove('disabled');
-            c.style.pointerEvents = 'auto';
-            c.style.opacity = '1';
-        }
+        c.classList.remove('disabled');
+        c.style.pointerEvents = 'auto';
+        c.style.opacity = '1';
     });
 
     document.querySelectorAll('#chips-ai-meaning-mode .md3-chip').forEach(c => {
         c.classList.toggle('selected', c.getAttribute('data-meaning-mode') === (aiDuelConfig.meaningMode || 'all'));
     });
+
+    updateAiDuelMultiplierRowUI();
 }
 
 function selectAiMeaningMode(mode) {
@@ -36545,8 +39381,8 @@ function selectAiLead(lead) {
 }
 
 function selectAiDuration(dur) {
-    if (aiDuelConfig.matchType === 'ranked' && dur !== 120) {
-        showToast('排位模式下限时固定为2分钟');
+    if (aiDuelConfig.matchType === 'ranked') {
+        showToast('排位模式下规则固定为不限时');
         return;
     }
     aiDuelConfig.duration = dur;
@@ -36572,9 +39408,16 @@ async function startAiDuel() {
             aiDuelConfig.matchType = 'friendly';
         }
     }
-    // 仅排位赛强制过滤掉本地词书
-    if (aiDuelConfig.matchType === 'ranked' && Array.isArray(aiDuelConfig.selectedBooks)) {
-        aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
+    // 仅排位赛强制过滤掉未划分星级的词书，且排位赛禁用词书分类/类型筛选（加载全量词汇）
+    // 同时强制排位人机使用不限时、领先6题与智能答题速度
+    const isRanked = (aiDuelConfig.matchType === 'ranked');
+    if (isRanked) {
+        aiDuelConfig.mode = 'lead';
+        aiDuelConfig.winLead = 6;
+        aiDuelConfig.speedMode = 'smart';
+    }
+    if (isRanked && Array.isArray(aiDuelConfig.selectedBooks)) {
+        aiDuelConfig.selectedBooks = filterAiRankedStarredBooks(aiDuelConfig.selectedBooks);
     }
     if (!aiDuelConfig.selectedBooks || aiDuelConfig.selectedBooks.length === 0) {
         showToast('请选择词书');
@@ -36583,7 +39426,7 @@ async function startAiDuel() {
     gameMode = 'ai_duel';
     let words = [];
     if (aiDuelConfig.selectedBooks && aiDuelConfig.selectedBooks.length > 0) {
-        words = await BookManager.loadMultipleBooks(aiDuelConfig.selectedBooks);
+        words = await BookManager.loadMultipleBooks(aiDuelConfig.selectedBooks, !isRanked);
     }
     if (!words || words.length === 0) {
         showToast('所选词书没有词汇，请先检查词书');
@@ -36622,9 +39465,7 @@ async function startAiDuel() {
     document.getElementById('arena-my-score').innerText = '0';
     document.getElementById('arena-oppo-score').innerText = '0';
 
-    const snakeWrap = document.getElementById('arena-gauge-snake-wrap');
     const tugWrap = document.getElementById('arena-gauge-tug-wrap');
-    if (snakeWrap) snakeWrap.style.display = 'none';
     if (tugWrap) tugWrap.style.display = 'flex';
 
     const ruleSum = document.getElementById('arena-tug-rule-summary');
@@ -36642,13 +39483,13 @@ async function startAiDuel() {
     renderQuestion(p1State);
 
     timeLeft = aiDuelConfig.duration || 60;
-    renderSnakeRing();
+    renderArenaGauge();
 
     clearInterval(gameTimer);
     if (isTimed) {
         gameTimer = setInterval(() => {
             timeLeft--;
-            renderSnakeRing();
+            renderArenaGauge();
             if (timeLeft <= 0) {
                 clearInterval(gameTimer);
                 if (aiDuelTimer) clearTimeout(aiDuelTimer);
@@ -36775,7 +39616,7 @@ function handleAiAnswerStep() {
         p2State.score++;
         document.getElementById('arena-oppo-score').innerText = `${p2State.score}`;
         spawnParticles(window.innerWidth * 0.75, window.innerHeight * 0.4, '#006874');
-        renderSnakeRing();
+        renderArenaGauge();
 
         if (checkAiDuelWinCondition()) return;
         scheduleNextAiAnswer();
@@ -36839,7 +39680,6 @@ let localDuelConfig = {
     mode: 'lead',
     leadThreshold: 6,
     duration: 60,
-    gaugeStyle: 'tug',
     meaningMode: 'all'
 };
 
@@ -36945,7 +39785,7 @@ function toggleCreateOpponentInput(show) {
     }
 }
 
-function createAndSelectLocalOpponent() {
+async function createAndSelectLocalOpponent() {
     const inp = document.getElementById('input-new-opponent');
     if (!inp) return;
     const name = inp.value.trim();
@@ -36956,6 +39796,12 @@ function createAndSelectLocalOpponent() {
     if (name === (currentUser || '红方')) {
         showToast('对手账号不能与当前登录玩家重名');
         return;
+    }
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(name, 'local_opponent_name', {
+            rejectedMsg: '对手昵称包含不合规内容，请换一个试试'
+        });
+        if (!safety.ok) return;
     }
     if (allUsersList.includes(name)) {
         showToast(`已有账号 “${name}”，已为您直接选中该对手`);
@@ -36976,11 +39822,32 @@ function createAndSelectLocalOpponent() {
     showToast(`成功创建并选中对手：“${name}”`);
 }
 
+function isLocalDuelOnlineMode() {
+    return !(typeof isOfflineMode === 'function' && isOfflineMode());
+}
+
+function syncLocalDuelModalModeVisibility() {
+    const isOnline = isLocalDuelOnlineMode();
+    const matchTypeGroup = document.getElementById('group-local-duel-match-type');
+    const opponentGroup = document.getElementById('group-local-duel-opponent');
+    if (matchTypeGroup) {
+        matchTypeGroup.style.display = isOnline ? 'none' : '';
+        matchTypeGroup.hidden = isOnline;
+    }
+    if (opponentGroup) {
+        opponentGroup.style.display = isOnline ? 'none' : '';
+        opponentGroup.hidden = isOnline;
+    }
+}
+
 function openLocalDuelSettings() {
     const modal = document.getElementById('modal-local-duel-settings');
     if (!modal) return;
+    syncLocalDuelModalModeVisibility();
     updateLocalDuelBookSummaryUI();
-    renderLocalDuelOpponents();
+    if (!isLocalDuelOnlineMode()) {
+        renderLocalDuelOpponents();
+    }
     updateLocalDuelSettingsChips();
     modal.classList.add('active');
 }
@@ -36991,6 +39858,7 @@ function closeLocalDuelSettings() {
 }
 
 function updateLocalDuelBookSummaryUI() {
+    syncLocalDuelModalModeVisibility();
     const titleEl = document.getElementById('local-duel-selected-book-title');
     const summaryEl = document.getElementById('local-duel-books-summary');
     if (!localDuelConfig) return;
@@ -37031,6 +39899,7 @@ function updateLocalDuelStartButtonState() {
 }
 
 function updateLocalDuelSettingsChips() {
+    syncLocalDuelModalModeVisibility();
     const currentMatchType = localDuelConfig.matchType || 'ranked';
     document.querySelectorAll('#chips-local-duel-match-type .md3-chip').forEach(c => {
         const val = c.getAttribute('data-match-type') || c.getAttribute('data-type');
@@ -37049,9 +39918,6 @@ function updateLocalDuelSettingsChips() {
     });
     document.querySelectorAll('#chips-local-duel-duration .md3-chip').forEach(c => {
         c.classList.toggle('selected', parseInt(c.getAttribute('data-time')) === localDuelConfig.duration);
-    });
-    document.querySelectorAll('#chips-local-duel-gauge-style .md3-chip').forEach(c => {
-        c.classList.toggle('selected', c.getAttribute('data-gauge') === (localDuelConfig.gaugeStyle || 'tug'));
     });
     document.querySelectorAll('#chips-local-duel-meaning-mode .md3-chip').forEach(c => {
         c.classList.toggle('selected', c.getAttribute('data-meaning-mode') === (localDuelConfig.meaningMode || 'all'));
@@ -37090,12 +39956,6 @@ function selectLocalDuelDuration(duration) {
     localStorage.setItem('vocab_local_duel_config', JSON.stringify(localDuelConfig));
 }
 
-function selectLocalDuelGaugeStyle(style) {
-    localDuelConfig.gaugeStyle = style;
-    updateLocalDuelSettingsChips();
-    localStorage.setItem('vocab_local_duel_config', JSON.stringify(localDuelConfig));
-}
-
 async function startLocalDuelFromModal() {
     if (!localDuelConfig.selectedBooks || localDuelConfig.selectedBooks.length === 0) {
         showToast('请至少选择一本词书！');
@@ -37128,10 +39988,12 @@ async function startLocalDuel() {
 
     const matchPool = generateShuffledPoolFromWords(words, 80, localDuelConfig.meaningMode || 'all');
 
-    const p1Name = currentUser || '红方';
-    const p2Name = localDuelConfig.opponentName || '蓝方';
+    const isOnline = isLocalDuelOnlineMode();
+    const p1Name = isOnline ? '红方' : (currentUser || '红方');
+    const p2Name = isOnline ? '蓝方' : (localDuelConfig.opponentName || '蓝方');
     localDuelState = {
         active: true,
+        isOnlineNoSave: isOnline,
         matchPool: matchPool,
         mode: localDuelConfig.mode || 'lead',
         leadThreshold: localDuelConfig.leadThreshold || 6,
@@ -37156,16 +40018,8 @@ async function startLocalDuel() {
     const info2 = document.getElementById('local-freeze-info-p2');
     if (info2) info2.style.display = 'none';
 
-    const gaugeStyle = localDuelConfig.gaugeStyle || 'tug';
     const tugEl = document.getElementById('local-duel-gauge-tug');
-    const snakeEl = document.getElementById('local-duel-gauge-snake');
-    if (gaugeStyle === 'snake') {
-        if (tugEl) tugEl.style.display = 'none';
-        if (snakeEl) snakeEl.style.display = 'flex';
-    } else {
-        if (tugEl) tugEl.style.display = 'flex';
-        if (snakeEl) snakeEl.style.display = 'none';
-    }
+    if (tugEl) tugEl.style.display = 'flex';
 
     generateLocalDuelQuestion('p1');
     generateLocalDuelQuestion('p2');
@@ -37552,7 +40406,9 @@ function checkLocalPhraseAnswer(player) {
             if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
         }
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
-        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        if (!localDuelState.isOnlineNoSave) {
+            recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        }
 
         phrState.targetWords.forEach((tw, i) => {
             const slotEl = document.getElementById(`local-slot-${player}-${i}`);
@@ -37674,7 +40530,9 @@ function handleLocalRevealPhrase(e, player) {
         if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
         if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
     }
-    recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+    if (!localDuelState.isOnlineNoSave) {
+        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+    }
 
     if (pState.freezeTimer) clearTimeout(pState.freezeTimer);
     if (pState.freezeTick) clearInterval(pState.freezeTick);
@@ -37814,20 +40672,22 @@ function handleLocalDuelAnswer(player, optIdx) {
         const correctCard = optContainer ? optContainer.querySelector(`[data-idx="${q.correctIdx}"]`) : null;
         if (correctCard) correctCard.classList.add('correct');
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
-        if (q.isShiCi) {
-            const fullMeaning = q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (q.options[q.correctIdx]?.rawMeaning || q.options[q.correctIdx]?.meaning || q.meaning);
-            recordShiCiUserMistake(pName, {
-                word: q.word,
-                meaning: fullMeaning,
-                pinyin: q.pinyin || q.phone || '',
-                sentence: q.sentence || q.example?.sentence || '',
-                highlightedSentence: q.highlightedSentence || '',
-                source: q.source || q.example?.source || '',
-                pos: q.sense?.part_of_speech || q.pos || q.options[q.correctIdx]?.pos || '',
-                isShiCi: true
-            });
-        } else {
-            recordUserMistake(pName, q.word, q.options[q.correctIdx]?.meaning || q.meaning, q.phone);
+        if (!localDuelState.isOnlineNoSave) {
+            if (q.isShiCi) {
+                const fullMeaning = q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (q.options[q.correctIdx]?.rawMeaning || q.options[q.correctIdx]?.meaning || q.meaning);
+                recordShiCiUserMistake(pName, {
+                    word: q.word,
+                    meaning: fullMeaning,
+                    pinyin: q.pinyin || q.phone || '',
+                    sentence: q.sentence || q.example?.sentence || '',
+                    highlightedSentence: q.highlightedSentence || '',
+                    source: q.source || q.example?.source || '',
+                    pos: q.sense?.part_of_speech || q.pos || q.options[q.correctIdx]?.pos || '',
+                    isShiCi: true
+                });
+            } else {
+                recordUserMistake(pName, q.word, q.options[q.correctIdx]?.meaning || q.meaning, q.phone);
+            }
         }
         triggerLocalPenalty(player);
     }
@@ -37948,29 +40808,6 @@ function updateLocalDuelGauge() {
     if (tugP1) tugP1.style.width = `${ratio}%`;
     if (tugP2) tugP2.style.width = `${100 - ratio}%`;
     if (tugPin) tugPin.style.left = `calc(${ratio}% - 3px)`;
-
-    const cvs = document.getElementById('localSnakeCanvas');
-    if (cvs) {
-        let centerText = '';
-        if (localDuelState.mode === 'timed') {
-            let m = Math.floor(localDuelState.timeLeft / 60), s = localDuelState.timeLeft % 60;
-            centerText = `${m}:${s.toString().padStart(2, '0')}`;
-        } else {
-            const diff = p1Score - p2Score;
-            if (diff > 0) centerText = `+${diff}🔴`;
-            else if (diff < 0) centerText = `🔵+${Math.abs(diff)}`;
-            else centerText = `平`;
-        }
-        drawDualEnergyRing(cvs, p1Score, p2Score, localDuelState.leadThreshold || 6, true, centerText);
-    }
-    const snakeRule = document.getElementById('local-snake-rule-summary');
-    if (snakeRule) {
-        if (localDuelState.mode === 'timed') {
-            snakeRule.innerText = `剩余时间: ${localDuelState.timeLeft}s`;
-        } else {
-            snakeRule.innerText = `领先 ${localDuelState.leadThreshold} 题胜出`;
-        }
-    }
 }
 
 function checkLocalDuelWinCondition() {
@@ -38018,7 +40855,8 @@ function endLocalDuel(winner, detailText) {
     const p1Final = localDuelState.p1 ? localDuelState.p1.score : 0;
     const p2Final = localDuelState.p2 ? localDuelState.p2.score : 0;
 
-    const isRanked = (localDuelConfig.matchType === 'ranked');
+    const isOnlineNoSave = Boolean(localDuelState.isOnlineNoSave || isLocalDuelOnlineMode());
+    const isRanked = !isOnlineNoSave && (localDuelConfig.matchType === 'ranked');
     let rankOutcomeP1 = null;
     let rankOutcomeP2 = null;
 
@@ -38029,6 +40867,9 @@ function endLocalDuel(winner, detailText) {
         const p1Win = (winner === 'p1');
         const isDraw = (winner !== 'p1' && winner !== 'p2');
 
+        const localSelectedBooks = (typeof localDuelConfig !== 'undefined' && Array.isArray(localDuelConfig.selectedBooks))
+            ? localDuelConfig.selectedBooks
+            : [];
         if (typeof LevelManager.calculateMatchResult === 'function') {
             rankOutcomeP1 = LevelManager.calculateMatchResult({
                 isRanked: true,
@@ -38039,7 +40880,8 @@ function endLocalDuel(winner, detailText) {
                 userRating: p1Data.rating,
                 oppoRank: p2Data.rank,
                 oppoRating: p2Data.rating,
-                username: p1Name
+                username: p1Name,
+                selectedBooks: localSelectedBooks
             });
             rankOutcomeP2 = LevelManager.calculateMatchResult({
                 isRanked: true,
@@ -38050,7 +40892,8 @@ function endLocalDuel(winner, detailText) {
                 userRating: p2Data.rating,
                 oppoRank: p1Data.rank,
                 oppoRating: p1Data.rating,
-                username: p2Name
+                username: p2Name,
+                selectedBooks: localSelectedBooks
             });
         }
 
@@ -38063,18 +40906,20 @@ function endLocalDuel(winner, detailText) {
     }
 
     let rankDetailsHtml = '';
-    if (isRanked && rankOutcomeP1 && rankOutcomeP2) {
-        const p1Sign = rankOutcomeP1.deltaPoints >= 0 ? '+' : '';
-        const p2Sign = rankOutcomeP2.deltaPoints >= 0 ? '+' : '';
-        rankDetailsHtml = `
-            <div style="font-size:0.88rem; color:var(--md-sys-color-primary); background:var(--md-sys-color-surface-container-low); padding:10px 16px; border-radius:14px; margin:12px auto; max-width:420px; line-height:1.6;">
-                <div>🔴 <strong>${escapeHtml(p1Name)}</strong>：${p1Sign}${rankOutcomeP1.deltaPoints}分 (当前 ${rankOutcomeP1.newRank}段 · ${rankOutcomeP1.newRating}分)</div>
-                <div style="margin-top:4px;">🔵 <strong>${escapeHtml(p2Name)}</strong>：${p2Sign}${rankOutcomeP2.deltaPoints}分 (当前 ${rankOutcomeP2.newRank}段 · ${rankOutcomeP2.newRating}分)</div>
-            </div>
-        `;
-    } else if (!isRanked) {
-        rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 友谊赛模式 · 不计排位段位积分 ]</div>`;
-    }
+    // if (isRanked && rankOutcomeP1 && rankOutcomeP2) {
+    //     const p1Sign = rankOutcomeP1.deltaPoints >= 0 ? '+' : '';
+    //     const p2Sign = rankOutcomeP2.deltaPoints >= 0 ? '+' : '';
+    //     rankDetailsHtml = `
+    //         <div style="font-size:0.88rem; color:var(--md-sys-color-primary); background:var(--md-sys-color-surface-container-low); padding:10px 16px; border-radius:14px; margin:12px auto; max-width:420px; line-height:1.6;">
+    //             <div>🔴 <strong>${escapeHtml(p1Name)}</strong>：${p1Sign}${rankOutcomeP1.deltaPoints}分 (当前 ${rankOutcomeP1.newRank}段 · ${rankOutcomeP1.newRating}分)</div>
+    //             <div style="margin-top:4px;">🔵 <strong>${escapeHtml(p2Name)}</strong>：${p2Sign}${rankOutcomeP2.deltaPoints}分 (当前 ${rankOutcomeP2.newRank}段 · ${rankOutcomeP2.newRating}分)</div>
+    //         </div>
+    //     `;
+    // } else if (isOnlineNoSave) {
+    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 在线模式 · 不保存游玩数据，不计入错题 ]</div>`;
+    // } else if (!isRanked) {
+    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 友谊赛模式 · 不计排位段位积分 ]</div>`;
+    // }
 
     const pool = (localDuelState.p1 && Array.isArray(localDuelState.p1.pool))
         ? localDuelState.p1.pool.filter(q => q && q.answered)
@@ -38182,10 +41027,8 @@ let dictationState = {
 };
 
 function openDictationSettings() {
-    folderTreeCollapseMap = {};
     const modal = document.getElementById('modal-dictation-settings');
     if (!modal) return;
-    renderDictationBookChips();
     updateDictationSettingsChips();
     modal.classList.add('active');
 }
@@ -38193,37 +41036,6 @@ function openDictationSettings() {
 function closeDictationSettings() {
     const modal = document.getElementById('modal-dictation-settings');
     if (modal) modal.classList.remove('active');
-}
-
-function renderDictationBookChips() {
-    const container = document.getElementById('chips-dictation-books');
-    if (!container) return;
-    if (!Array.isArray(dictationConfig.selectedBooks) || dictationConfig.selectedBooks.length === 0) {
-        dictationConfig.selectedBooks = [(BookManager.availableBooks[0]?.id || 'books/高中/高中考纲.json')];
-    }
-    renderBookFolderTree('chips-dictation-books', {
-        selectedIds: dictationConfig.selectedBooks,
-        onToggle: 'toggleDictationBook',
-        mode: 'dictation'
-    });
-}
-
-function toggleDictationBook(bookId) {
-    if (!Array.isArray(dictationConfig.selectedBooks)) {
-        dictationConfig.selectedBooks = [];
-    }
-    const hasIt = isBookIdSelected(dictationConfig.selectedBooks, bookId);
-    if (hasIt) {
-        if (dictationConfig.selectedBooks.length <= 1) {
-            showToast('至少保留一本词书！');
-            return;
-        }
-        dictationConfig.selectedBooks = toggleBookIdInList(dictationConfig.selectedBooks, bookId);
-    } else {
-        dictationConfig.selectedBooks.push(bookId);
-    }
-    localStorage.setItem('vocab_dictation_config', JSON.stringify(dictationConfig));
-    renderDictationBookChips();
 }
 
 function updateDictationSettingsChips() {
@@ -42083,7 +44895,8 @@ async function promptCreateFolder() {
     localFolders.push(newFolder);
     await VocabOfflineDB.saveFolder(newFolder);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast(`已创建文件夹【${cleanName}】`);
 }
 
@@ -42100,7 +44913,8 @@ async function promptRenameFolder(folderId, oldName) {
         folder.name = name.trim();
         await VocabOfflineDB.saveFolder(folder);
         renderManageLocalBooksInSettings();
-        renderSingleBookList();
+        if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+        if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
         showToast('文件夹名称已更新');
     }
 }
@@ -42126,7 +44940,8 @@ async function confirmDeleteFolder(folderId) {
     localFolders = localFolders.filter(f => f.id !== folderId);
     await VocabOfflineDB.deleteFolder(folderId);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast('文件夹已删除');
 }
 
@@ -42136,7 +44951,8 @@ async function changeBookFolder(bookId, targetFolderId) {
     book.folderId = targetFolderId || null;
     await VocabOfflineDB.saveBook(book);
     renderManageLocalBooksInSettings();
-    renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
     showToast('更改成功');
 }
 
@@ -42151,7 +44967,9 @@ async function confirmDeleteCustomBook(bookId, bookName) {
     localStorage.setItem('single_vocab_books', JSON.stringify(singleSelectedBookIds));
     await VocabOfflineDB.deleteBook(bookId);
     renderManageLocalBooksInSettings();
-    if (typeof renderSingleBookList === 'function') renderSingleBookList();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
+    if (typeof updateSingleSelectedSummary === 'function') updateSingleSelectedSummary();
     if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (typeof renderLocalDuelBookChips === 'function') {
         renderLocalDuelBookChips();
@@ -43129,15 +45947,23 @@ var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window
 const APP_CHANGELOG = [
     {
         version: 'v2.15.0',
-        date: '2026-11-28',
+        date: '2026-11-29',
         badge: '当前版本',
         items: [
             '优化首次打开速度，加快图标渲染。',
             '优化页面返回与 iOS 左滑返回手势动画。',
             '优化晒成绩海报与学习时长显示。',
             '适配 iOS PWA 与 B站 App 安全区。',
-            '优化手机端发音与切页体验，不再打断后台音乐。',
-            '背单词与背实词设置改为点击保存后统一生效。',
+            '添加手机端发音混音引擎。',
+            '为词书建立科学难度星级与难度系数分级。',
+            '新增升段奖励系统。',
+            '更新活动。',
+            '海报新增「分享」功能。',
+            '优化手机端横屏体验。',
+            '接入全站用户文本安全合规检测。',
+            '添加官方排行榜，仅限B站授权用户。',
+            '更改排位人机对战规则。',
+            '移除盘龙仪表盘样式。',
             '修复若干bug。'
         ]
     },
@@ -44331,6 +47157,13 @@ async function confirmManualAddWord() {
     });
     const finalMeaning = segStrings.join(' ');
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(`${word} ${finalMeaning}`, 'custom_word', {
+            rejectedMsg: '输入的词汇或释义包含不合规内容，请修改后再添加'
+        });
+        if (!safety.ok) return;
+    }
+
     const currentBook = (window.customBooks || []).find(b => b.id === settingsViewingBookId);
     if (!currentBook) {
         showToast('未找到目标词书！');
@@ -44772,6 +47605,12 @@ async function saveCurrentBookMeanings() {
     });
 
     const newMeaning = segStrings.join(' ');
+    if (newMeaning && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
+            rejectedMsg: '释义包含不合规内容，请修改后再保存'
+        });
+        if (!safety.ok) return;
+    }
     const customBook = (window.customBooks || []).find(b => b.id === bookId);
 
     if (customBook) {
@@ -47721,6 +50560,13 @@ async function confirmInlineAddToBook() {
     const customInput = document.getElementById('search-inline-custom-meaning-input');
     if (customInput) customText = customInput.value.trim();
 
+    if (customText && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(customText, 'custom_word_meaning', {
+            rejectedMsg: '自定义释义包含不合规内容，请修改后再添加'
+        });
+        if (!safety.ok) return;
+    }
+
     if (customText) {
         const customSegs = parseMeaningPosSegments(customText);
         customSegs.forEach(cs => {
@@ -47808,6 +50654,13 @@ async function confirmEditMeaning() {
     if (!newMeaning) {
         showToast('释义不能为空！');
         return;
+    }
+
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
+            rejectedMsg: '释义包含不合规内容，请修改后再保存'
+        });
+        if (!safety.ok) return;
     }
 
     const { bookId, word } = editingMeaningContext;
@@ -50106,11 +52959,19 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
             return;
         }
         try {
-            if (typeof showToast === 'function') showToast('正在保存报告至系统相册...');
+            if (typeof showToast === 'function') showToast('正在校验体积并保存报告至系统相册...');
             const toSave = pageImages.slice(0, 5); // 最多连续保存前5页，防止连续唤起相册授权引起卡顿
             for (let i = 0; i < toSave.length; i++) {
+                let finalBase64 = toSave[i];
+                if (typeof window.prepareToyImageBase64 === 'function') {
+                    const prepared = await window.prepareToyImageBase64(toSave[i], {
+                        targetBytes: 1.9 * 1024 * 1024,
+                        hardLimitBytes: 5 * 1024 * 1024
+                    });
+                    finalBase64 = prepared.base64Data;
+                }
                 await window.toy.saveImageToAlbum({
-                    base64Data: toSave[i],
+                    base64Data: finalBase64,
                     hintMsg: `保存第 ${i + 1}/${toSave.length} 页学习报告`
                 });
             }
@@ -50120,7 +52981,10 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
             closeModal();
         } catch (albumErr) {
             console.error('[Toy saveImageToAlbum error]', albumErr);
-            const msg = albumErr && albumErr.message ? albumErr.message : '请检查相册写入权限';
+            const isOverLimit = albumErr && (albumErr.type === 'invalid_param' || albumErr.type === 'image_too_large');
+            const msg = isOverLimit
+                ? '单页报告图片体积超出相册保存限制，请减少导出页数或重试'
+                : (albumErr && albumErr.message ? albumErr.message : '请检查相册写入权限');
             if (typeof showToast === 'function') showToast(`保存相册失败: ${msg}`, 3500);
         }
     });
@@ -50400,14 +53264,14 @@ async function bootstrapApp() {
                         handleAuthLogout(false);
                     }
                     if (typeof showToast === 'function') {
-                        showToast(`账号“${activeUser}”不存在或已被管理员删除，已退出登录`, 4000);
+                        showToast(`账号“${activeUser}”不存在或已被删除，已退出登录`, 4000);
                     }
                     return;
                 }
 
                 // 检查 B：账号被封禁 -> 自动登出并禁止登录和注册
                 if (status.isBanned) {
-                    console.warn(`[Auth] 账号“${activeUser}”已被管理员封禁，执行自动退出并锁定！`);
+                    console.warn(`抱歉，您的账号“${activeUser}”已被封禁！`);
                     if (typeof markDeviceBanned === 'function') {
                         markDeviceBanned(activeUser, status.deviceId);
                     }
@@ -50415,7 +53279,7 @@ async function bootstrapApp() {
                         handleAuthLogout(false);
                     }
                     if (typeof showToast === 'function') {
-                        showToast(`账号“${activeUser}”已被管理员封禁，已强制退出登录，禁止登录与注册！`, 6000);
+                        showToast(`抱歉，您的账号“${activeUser}”已被封禁！`, 6000);
                     }
                     return;
                 }

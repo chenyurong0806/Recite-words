@@ -66,20 +66,7 @@ function getUniqueGuestName() {
             setCookie('vocab_pk_user', guestId, 365);
         }
     }
-    let isEmbedded = false;
-    try {
-        if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
-            isEmbedded = (window.self !== window.top);
-        }
-    } catch (e) {
-        isEmbedded = true;
-    }
-    if (typeof window !== 'undefined' && window.toy && typeof window.toy.setCloudStorage === 'function' && (isEmbedded || (typeof isBilibiliToy !== 'undefined' && isBilibiliToy))) {
-        try {
-            const p = window.toy.setCloudStorage({ 'guest_id': guestId });
-            if (p && typeof p.catch === 'function') p.catch(() => { });
-        } catch (e) { }
-    }
+    // guest_id 已由上方 SafeStorage.setItem('vocab_guest_name', guestId) 经 ToyCloudStorageQueue 合批防抖同步，避免重复消耗 Toy 云存储配额
     return guestId;
 }
 
@@ -192,7 +179,6 @@ let guestAvatar = '';
 let roomConfig = {
     duration: 60,
     winLead: 6,
-    gaugeStyle: 'tug',
     selectedBooks: ['books/高中/高中考纲.json']
 };
 
@@ -505,3 +491,9 @@ window.showAppConfirm = showConfirmModal;
 window.resolveAppConfirm = resolveAppConfirm;
 window.showAppPrompt = showAppPrompt;
 window.resolveAppPrompt = resolveAppPrompt;
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+window.escapeHtml = escapeHtml;

@@ -37,10 +37,8 @@ let dictationState = {
 };
 
 function openDictationSettings() {
-    folderTreeCollapseMap = {};
     const modal = document.getElementById('modal-dictation-settings');
     if (!modal) return;
-    renderDictationBookChips();
     updateDictationSettingsChips();
     modal.classList.add('active');
 }
@@ -48,37 +46,6 @@ function openDictationSettings() {
 function closeDictationSettings() {
     const modal = document.getElementById('modal-dictation-settings');
     if (modal) modal.classList.remove('active');
-}
-
-function renderDictationBookChips() {
-    const container = document.getElementById('chips-dictation-books');
-    if (!container) return;
-    if (!Array.isArray(dictationConfig.selectedBooks) || dictationConfig.selectedBooks.length === 0) {
-        dictationConfig.selectedBooks = [(BookManager.availableBooks[0]?.id || 'books/高中/高中考纲.json')];
-    }
-    renderBookFolderTree('chips-dictation-books', {
-        selectedIds: dictationConfig.selectedBooks,
-        onToggle: 'toggleDictationBook',
-        mode: 'dictation'
-    });
-}
-
-function toggleDictationBook(bookId) {
-    if (!Array.isArray(dictationConfig.selectedBooks)) {
-        dictationConfig.selectedBooks = [];
-    }
-    const hasIt = isBookIdSelected(dictationConfig.selectedBooks, bookId);
-    if (hasIt) {
-        if (dictationConfig.selectedBooks.length <= 1) {
-            showToast('至少保留一本词书！');
-            return;
-        }
-        dictationConfig.selectedBooks = toggleBookIdInList(dictationConfig.selectedBooks, bookId);
-    } else {
-        dictationConfig.selectedBooks.push(bookId);
-    }
-    localStorage.setItem('vocab_dictation_config', JSON.stringify(dictationConfig));
-    renderDictationBookChips();
 }
 
 function updateDictationSettingsChips() {

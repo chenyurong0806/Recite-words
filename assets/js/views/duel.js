@@ -150,14 +150,23 @@ function getExistingDuelBookIdSet(options = {}) {
         ? BookManager.availableBooks
         : ((typeof BookManager !== 'undefined' && Array.isArray(BookManager.fallbackBooks)) ? BookManager.fallbackBooks : []);
 
+    const isStarred = (b) => {
+        if (!b || !b.id) return false;
+        if (typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
+            return BookManager.hasBookStarRating(b);
+        }
+        const s = String(b.id);
+        return !s.startsWith('custom_') && s !== 'builtin_default' && !s.startsWith('doris_') && !s.includes('/Doris/');
+    };
+
     baseList.forEach(b => {
         if (!b || !b.id) return;
-        if (excludeLocal && (String(b.id).startsWith('custom_') || b.id === 'builtin_default')) return;
+        if (excludeLocal && !isStarred(b)) return;
         idSet.add(b.id);
         if (b.path) idSet.add(b.path);
     });
 
-    if (typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
+    if (!excludeLocal && typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
         BookManager.dorisBooks.forEach(b => {
             if (!b || !b.id) return;
             idSet.add(b.id);
@@ -173,6 +182,50 @@ function getExistingDuelBookIdSet(options = {}) {
     }
 
     return idSet;
+}
+
+function getRoomOpponentContextForMultiplier() {
+    const hostMode = Boolean(isHost);
+    if (hostMode) {
+        const hasGuest = Boolean(guestName);
+        const gRank = parseInt(guestRank, 10);
+        return {
+            oppoRank: (hasGuest && !isNaN(gRank)) ? Math.max(1, Math.min(9, gRank)) : null,
+            isAi: false,
+            oppoKnown: Boolean(hasGuest && !isNaN(gRank))
+        };
+    } else {
+        const hasHost = Boolean(hostName);
+        const hRank = parseInt(hostRank, 10);
+        return {
+            oppoRank: (hasHost && !isNaN(hRank)) ? Math.max(1, Math.min(9, hRank)) : null,
+            isAi: false,
+            oppoKnown: Boolean(hasHost && !isNaN(hRank))
+        };
+    }
+}
+
+function getInviteOpponentContextForMultiplier() {
+    if (activeInviteTarget && globalLobbyChannel && typeof globalLobbyChannel.presenceState === 'function') {
+        try {
+            const state = globalLobbyChannel.presenceState() || {};
+            const pres = state[activeInviteTarget] && state[activeInviteTarget][0];
+            const tRank = pres ? parseInt(pres.rank || pres.level, 10) : NaN;
+            if (!isNaN(tRank) && tRank >= 1 && tRank <= 9) {
+                return { oppoRank: tRank, isAi: false, oppoKnown: true };
+            }
+        } catch (e) { }
+    }
+    return { oppoRank: null, isAi: false, oppoKnown: false };
+}
+
+function formatDuelBookSummaryWithDifficulty(books, isRanked, prefix = '已选', oppoContext = null) {
+    const list = Array.isArray(books) ? books : [];
+    const count = list.length;
+    if (count === 0) {
+        return isRanked ? '未选择词书 (仅限已评星词书)' : '未选择词书';
+    }
+    return `${prefix} ${count} 本词书`;
 }
 
 function getFallbackExistingDuelBookId(existingIds) {
@@ -244,7 +297,6 @@ function getDefaultRoomPreset(user) {
         mode: 'lead',
         duration: 120,
         winLead: 6,
-        gaugeStyle: 'tug',
         matchType: matchType,
         meaningMode: 'all',
         selectedBooks: books
@@ -385,11 +437,6 @@ function renderPresetChips() {
         }
     });
 
-    document.querySelectorAll('#preset-chips-gauge .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (activeEditingPreset.gaugeStyle || 'tug'));
-    });
-
     document.querySelectorAll('#preset-chips-meaning-mode .md3-chip').forEach(el => {
         const val = el.getAttribute('data-meaning-mode');
         el.classList.toggle('selected', val === (activeEditingPreset.meaningMode || 'all'));
@@ -422,12 +469,10 @@ function selectPresetMatchType(val) {
         activeEditingPreset.winLead = 6;
         if (Array.isArray(activeEditingPreset.selectedBooks)) {
             const beforeCount = activeEditingPreset.selectedBooks.length;
-            activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
-            if (activeEditingPreset.selectedBooks.length === 0) {
-                activeEditingPreset.selectedBooks = ['books/高中/高中考纲.json'];
-            }
-            if (activeEditingPreset.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+            const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, { excludeLocal: true });
+            activeEditingPreset.selectedBooks = sanitized.books;
+            if (sanitized.removedCount > 0 || activeEditingPreset.selectedBooks.length !== beforeCount) {
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -454,13 +499,6 @@ function selectPresetLead(val) {
 }
 window.selectPresetLead = selectPresetLead;
 
-function selectPresetGauge(val) {
-    if (!activeEditingPreset) return;
-    activeEditingPreset.gaugeStyle = val;
-    renderPresetChips();
-}
-window.selectPresetGauge = selectPresetGauge;
-
 function selectPresetMeaningMode(val) {
     if (!activeEditingPreset) return;
     activeEditingPreset.meaningMode = val === 'random' ? 'random' : 'all';
@@ -475,13 +513,26 @@ function updatePresetBookSummaryUI() {
     const titleEl = document.getElementById('preset-selected-book-title');
     const summaryEl = document.getElementById('preset-selected-book-summary');
     if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选');
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('preset-ranked-multiplier-row', books, isRanked, {
+            isAi: false,
+            oppoKnown: false,
+            compact: true
+        });
+    }
 }
 
 async function saveRoomPreset() {
     if (!activeEditingPreset) return;
     const nameInput = document.getElementById('preset-room-name-input');
     const nameVal = (nameInput ? nameInput.value : '').trim();
+    if (nameVal && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(nameVal, 'room_preset_name', {
+            rejectedMsg: '房间名称包含不合规内容，请修改后再试'
+        });
+        if (!safety.ok) return;
+    }
     activeEditingPreset.name = nameVal || `${currentUser}的房间`;
     activeEditingPreset.capacity = 2;
     const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, {
@@ -692,6 +743,7 @@ function kickPlayerFromRoom(targetUser) {
     guestName = '';
     guestAvatar = '';
     refreshRoomPlayerCards();
+    updateRoomBookSummaryUI();
     showToast(`已将玩家【${targetUser}】移出房间`);
     if (roomCode) {
         sbClient.from('rooms').update({ player_count: 1, status: 'waiting' }).eq('code', roomCode).then(() => {}).catch(() => {});
@@ -764,13 +816,6 @@ function changeRuleLead(leads) {
     broadcastRuleChange();
 }
 window.changeRuleLead = changeRuleLead;
-
-function changeRuleGaugeStyle(style) {
-    if (!isHost) return;
-    roomConfig.gaugeStyle = style;
-    renderRuleChips();
-    broadcastRuleChange();
-}
 
 function changeRuleMeaningMode(mode) {
     if (!isHost) return;
@@ -856,26 +901,30 @@ function updateRoomBookSummaryUI() {
     const summaryEl = document.getElementById('room-selected-books-summary');
     const selectBtn = document.getElementById('btn-room-select-books');
     const isRanked = roomConfig && roomConfig.matchType === 'ranked';
+    const roomOppoCtx = getRoomOpponentContextForMultiplier();
 
     if (!isHost) {
         const names = roomConfig.selectedBookNames || [];
         if (names.length > 0) {
             if (titleEl) titleEl.innerText = names.join(', ');
-            if (summaryEl) summaryEl.innerText = `房主已选 ${names.length} 本词书`;
+            if (summaryEl) summaryEl.innerText = books.length > 0 ? formatDuelBookSummaryWithDifficulty(books, isRanked, '房主已选', roomOppoCtx) : `房主已选 ${names.length} 本词书`;
         } else if (books.length > 0) {
             if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-            if (summaryEl) summaryEl.innerText = `房主已选 ${books.length} 本词书`;
+            if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '房主已选', roomOppoCtx);
         } else {
             if (titleEl) titleEl.innerText = '等待房主选定词书...';
             if (summaryEl) summaryEl.innerText = '房主尚未选书';
         }
         if (selectBtn) selectBtn.style.display = 'none';
-        return;
+    } else {
+        if (selectBtn) selectBtn.style.display = 'inline-flex';
+        if (titleEl) titleEl.innerText = getBookNamesSummary(books);
+        if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选', roomOppoCtx);
     }
 
-    if (selectBtn) selectBtn.style.display = 'inline-flex';
-    if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('room-ranked-multiplier-row', books, isRanked, roomOppoCtx);
+    }
 }
 
 function renderRoomBookChips() {
@@ -905,12 +954,10 @@ function changeRuleMatchType(type) {
         roomConfig.winLead = 6;
         if (Array.isArray(roomConfig.selectedBooks)) {
             const beforeCount = roomConfig.selectedBooks.length;
-            roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => !String(id).startsWith('custom_') && id !== 'builtin_default');
-            if (roomConfig.selectedBooks.length === 0) {
-                roomConfig.selectedBooks = ['books/高中/高中考纲.json'];
-            }
-            if (roomConfig.selectedBooks.length !== beforeCount) {
-                showToast('排位赛仅支持云端词书，已自动移除本地词书');
+            const sanitized = sanitizeDuelPresetBooks(roomConfig.selectedBooks, { excludeLocal: true });
+            roomConfig.selectedBooks = sanitized.books;
+            if (sanitized.removedCount > 0 || roomConfig.selectedBooks.length !== beforeCount) {
+                showToast('排位赛仅支持已评星词书，已自动移除未评星词书');
             }
         }
     }
@@ -1025,20 +1072,6 @@ function renderRuleChips() {
                 el.style.cursor = 'pointer';
                 el.style.opacity = '1';
             }
-        }
-    });
-
-    document.querySelectorAll('#chips-gauge-style .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (roomConfig.gaugeStyle || 'tug'));
-        if (!isHost) {
-            el.classList.add('disabled');
-            el.style.pointerEvents = 'none';
-            el.style.cursor = 'default';
-        } else {
-            el.classList.remove('disabled');
-            el.style.pointerEvents = 'auto';
-            el.style.cursor = 'pointer';
         }
     });
 
@@ -1347,8 +1380,10 @@ function refreshRoomPlayerCards() {
     }
 }
 
-// 修复：发送聊天消息时严格附带 roomCode
-function sendRoomChatMessage() {
+// 修复：发送聊天消息时严格附带 roomCode，并接入 Toy 文本安全合规拦截
+let _isSendingRoomChat = false;
+async function sendRoomChatMessage() {
+    if (_isSendingRoomChat) return;
     const input = document.getElementById('room-chat-input');
     if (!input) return;
     const text = (input.value || '').trim();
@@ -1357,16 +1392,27 @@ function sendRoomChatMessage() {
         showToast('未连接到房间');
         return;
     }
-    const msgPayload = {
-        roomCode: roomCode, // 携带当前房间码
-        sender: currentUser || (isHost ? '房主' : '挑战者'),
-        text: text,
-        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isHost: isHost
-    };
-    safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
-    appendRoomChatMessage(msgPayload, true);
-    input.value = '';
+    _isSendingRoomChat = true;
+    try {
+        if (typeof window.checkTextSafetyWithToy === 'function') {
+            const safety = await window.checkTextSafetyWithToy(text, 'room_chat', {
+                rejectedMsg: '聊天消息包含不合规内容，无法发送'
+            });
+            if (!safety.ok) return;
+        }
+        const msgPayload = {
+            roomCode: roomCode, // 携带当前房间码
+            sender: currentUser || (isHost ? '房主' : '挑战者'),
+            text: text,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isHost: isHost
+        };
+        safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
+        appendRoomChatMessage(msgPayload, true);
+        input.value = '';
+    } finally {
+        _isSendingRoomChat = false;
+    }
 }
 
 // 修复：接收聊天时严格校验 roomCode，杜绝串房间
@@ -1444,6 +1490,7 @@ function connectSupabaseChannel(code) {
                 guestReady = false;
                 showToast(`玩家${guestName}已就位！`);
                 refreshRoomPlayerCards();
+                updateRoomBookSummaryUI();
                 if (isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     hostRank = myRankData.rank;
@@ -1479,6 +1526,7 @@ function connectSupabaseChannel(code) {
             if (payload.config) roomConfig = payload.config;
             renderRuleChips();
             refreshRoomPlayerCards();
+            updateRoomBookSummaryUI();
         })
         .on('broadcast', { event: 'rule_update' }, ({ payload }) => {
             if (!isHost && payload.config) {
@@ -1506,6 +1554,7 @@ function connectSupabaseChannel(code) {
                 guestName = '';
                 guestReady = false;
                 refreshRoomPlayerCards();
+                updateRoomBookSummaryUI();
             }
         })
         .on('broadcast', { event: 'host_closed_and_kick' }, () => {
@@ -1570,6 +1619,7 @@ function connectSupabaseChannel(code) {
                         guestName = '';
                         guestReady = false;
                         refreshRoomPlayerCards();
+                        updateRoomBookSummaryUI();
                     } else if (!isHost && p.key === hostName) {
                         alert('房主已断开连接并离开房间，您已被移出房间。');
                         cleanUpAndBackToHub();
@@ -1708,7 +1758,13 @@ async function startOnlineGame() {
     }
 
     try {
-        const words = await BookManager.loadMultipleBooks(roomConfig.selectedBooks);
+        const isRankedRoom = (roomConfig.matchType === 'ranked');
+        if (isRankedRoom) {
+            const sanitized = sanitizeDuelPresetBooks(roomConfig.selectedBooks, { excludeLocal: true });
+            roomConfig.selectedBooks = sanitized.books;
+        }
+        // 排位赛严格禁用词书分类/类型筛选，始终加载所选词书完整词库
+        const words = await BookManager.loadMultipleBooks(roomConfig.selectedBooks, !isRankedRoom);
         const sharedPool = generateShuffledPoolFromWords(words, 80, roomConfig.meaningMode || 'all');
         const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
         hostRank = myRankData.rank;
@@ -1843,27 +1899,16 @@ function handleRemoteGameStart(payload) {
         if (myScoreEl) myScoreEl.innerText = '0';
         if (oppoScoreEl) oppoScoreEl.innerText = '0';
 
-        const gaugeStyle = roomConfig.gaugeStyle || 'tug';
         const isTimed = (roomConfig.mode === 'timed');
         const modeBadgeTxt = (roomConfig.matchType === 'friendly') ? '【友谊赛】' : '【排位赛】';
         const ruleSummaryText = isTimed ? `${modeBadgeTxt} 限时抢分 (${Math.round((roomConfig.duration || 120) / 60)}分钟)` : `${modeBadgeTxt} 领先 ${roomConfig.winLead || 6} 题胜出`;
 
-        const snakeWrap = document.getElementById('arena-gauge-snake-wrap');
         const tugWrap = document.getElementById('arena-gauge-tug-wrap');
-
-        if (gaugeStyle === 'tug') {
-            if (snakeWrap) snakeWrap.style.display = 'none';
-            if (tugWrap) tugWrap.style.display = 'flex';
-            const ruleSum = document.getElementById('arena-tug-rule-summary');
-            if (ruleSum) ruleSum.innerText = ruleSummaryText;
-            const timerEl = document.getElementById('arena-tug-timer');
-            if (timerEl) timerEl.style.display = isTimed ? 'inline-block' : 'none';
-        } else {
-            if (snakeWrap) snakeWrap.style.display = 'flex';
-            if (tugWrap) tugWrap.style.display = 'none';
-            const ruleSum = document.getElementById('arena-rule-summary');
-            if (ruleSum) ruleSum.innerText = ruleSummaryText;
-        }
+        if (tugWrap) tugWrap.style.display = 'flex';
+        const ruleSum = document.getElementById('arena-tug-rule-summary');
+        if (ruleSum) ruleSum.innerText = ruleSummaryText;
+        const timerEl = document.getElementById('arena-tug-timer');
+        if (timerEl) timerEl.style.display = isTimed ? 'inline-block' : 'none';
 
         const poolData = Array.isArray(payload.pool) && payload.pool.length > 0 ? payload.pool : [];
         const playerPool = [...poolData];
@@ -1874,12 +1919,12 @@ function handleRemoteGameStart(payload) {
         renderQuestion(p1State);
 
         timeLeft = roomConfig.duration || 120;
-        renderSnakeRing();
+        renderArenaGauge();
         clearInterval(gameTimer);
         if (isTimed) {
             gameTimer = setInterval(() => {
                 timeLeft--;
-                renderSnakeRing();
+                renderArenaGauge();
                 if (timeLeft <= 0) {
                     clearInterval(gameTimer);
                     const diff = p1State.score - p2State.score;
@@ -1908,7 +1953,7 @@ function handleRemoteGameStart(payload) {
 function handleRemoteScoreUpdate(payload) {
     p2State.score = payload.score;
     document.getElementById('arena-oppo-score').innerText = `${payload.score}`;
-    renderSnakeRing();
+    renderArenaGauge();
     checkOnlineWinCondition();
 }
 
@@ -2350,11 +2395,11 @@ function checkArenaPhraseAnswer() {
         spawnParticles(window.innerWidth / 2, window.innerHeight / 2, '#146C2E');
 
         if (gameMode === 'online') {
-            renderSnakeRing();
+            renderArenaGauge();
             sendThrottledScoreSync(realtimeChannel, { score: p1State.score, user: currentUser });
             if (checkOnlineWinCondition()) return;
         } else if (gameMode === 'ai_duel') {
-            renderSnakeRing();
+            renderArenaGauge();
             if (checkAiDuelWinCondition()) return;
         }
 
@@ -2629,11 +2674,11 @@ function handleAnswer(idx, clickX, clickY) {
     document.getElementById('arena-my-score').innerText = `${state.score}`;
 
     if (gameMode === 'online') {
-        renderSnakeRing();
+        renderArenaGauge();
         sendThrottledScoreSync(realtimeChannel, { score: p1State.score, user: currentUser });
         if (checkOnlineWinCondition()) return;
     } else if (gameMode === 'ai_duel') {
-        renderSnakeRing();
+        renderArenaGauge();
         if (checkAiDuelWinCondition()) return;
     }
 
@@ -2719,84 +2764,12 @@ function spawnParticles(x, y, color) {
     }
 }
 
-function drawDualEnergyRing(cvs, p1Score, p2Score, winLead, isP1Host, centerText) {
-    if (!cvs) return;
-    const cCtx = cvs.getContext('2d');
-    if (!cCtx) return;
-    cCtx.clearRect(0, 0, cvs.width, cvs.height);
-    const cx = cvs.width / 2;
-    const cy = cvs.height / 2;
-    const radius = (cvs.width / 2) - 16;
-    const strokeWidth = 11;
-
-    cCtx.beginPath();
-    cCtx.arc(cx, cy, radius, 0, Math.PI * 2);
-    cCtx.strokeStyle = '#E1E2E8';
-    cCtx.lineWidth = strokeWidth;
-    cCtx.stroke();
-
-    const lead = winLead || 6;
-    const diff = p1Score - p2Score;
-    const p1Units = Math.max(0, Math.min(lead * 2, lead + diff));
-    const p1Ratio = p1Units / (lead * 2);
-
-    const startAngle = -Math.PI / 2;
-    const p1EndAngle = startAngle + (Math.PI * 2 * p1Ratio);
-
-    if (p1Ratio > 0) {
-        cCtx.beginPath();
-        cCtx.arc(cx, cy, radius, startAngle, p1EndAngle);
-        cCtx.strokeStyle = isP1Host ? '#B3261E' : '#006874';
-        cCtx.lineWidth = strokeWidth;
-        cCtx.lineCap = 'round';
-        cCtx.stroke();
-    }
-
-    if (p1Ratio < 1) {
-        cCtx.beginPath();
-        cCtx.arc(cx, cy, radius, p1EndAngle, startAngle + (Math.PI * 2));
-        cCtx.strokeStyle = isP1Host ? '#006874' : '#B3261E';
-        cCtx.lineWidth = strokeWidth;
-        cCtx.lineCap = 'round';
-        cCtx.stroke();
-    }
-
-    if (centerText) {
-        cCtx.fillStyle = '#191C20';
-        cCtx.font = '700 16px "Roboto Mono", monospace';
-        cCtx.textAlign = 'center';
-        cCtx.textBaseline = 'middle';
-        cCtx.fillText(centerText, cx, cy);
-    }
-}
-
-function renderSnakeRing() {
+function renderArenaGauge() {
     let m = Math.floor(timeLeft / 60), s = timeLeft % 60;
     const timerStr = `${m}:${s.toString().padStart(2, '0')}`;
-
-    const cvs = document.getElementById('snakeCanvas');
-    if (cvs) {
-        if (gameMode === 'single') {
-            const cCtx = cvs.getContext('2d');
-            cCtx.clearRect(0, 0, cvs.width, cvs.height);
-            cCtx.beginPath();
-            cCtx.arc(cvs.width / 2, cvs.height / 2, 48, 0, Math.PI * 2);
-            cCtx.strokeStyle = '#E1E2E8';
-            cCtx.lineWidth = 11;
-            cCtx.stroke();
-            cCtx.fillStyle = '#191C20';
-            cCtx.font = '700 16px "Roboto Mono", monospace';
-            cCtx.textAlign = 'center';
-            cCtx.textBaseline = 'middle';
-            cCtx.fillText(`Lv.${p1State.score}`, cvs.width / 2, cvs.height / 2);
-        } else {
-            const winLead = (gameMode === 'ai_duel') ? (aiDuelConfig.winLead || 6) : (roomConfig.winLead || 6);
-            drawDualEnergyRing(cvs, p1State.score, p2State.score, winLead, isHost || gameMode === 'ai_duel', timerStr);
-        }
-    }
-
     updateArenaTugGauge(timerStr);
 }
+window.renderArenaGauge = renderArenaGauge;
 
 function updateArenaTugGauge(timerStr) {
     const fillP1 = document.getElementById('arena-tug-p1');
@@ -2901,6 +2874,43 @@ function renderMatchResultBadgeHtml(matchResult) {
         `;
     }
 
+    let difficultyBadgeHtml = '';
+    if (matchResult.difficultyInfo && matchResult.difficultyInfo.combinedDifficulty !== null) {
+        const dInfo = matchResult.difficultyInfo;
+        const mVal = Number(dInfo.multiplier || 1).toFixed(2);
+        const pillCls = dInfo.tierStatus === 'boost'
+            ? 'is-boost'
+            : (dInfo.tierStatus === 'penalty' ? 'is-penalty' : 'is-balanced');
+        const vsLabel = dInfo.oppoKnown
+            ? `${dInfo.rank}段 vs ${dInfo.oppoRank}段${dInfo.isAi ? ' AI' : ''}`
+            : `${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}`;
+        const detailMeta = dInfo.breakdownText
+            ? `${vsLabel} · ${escapeHtml(dInfo.breakdownText)}`
+            : `${vsLabel}`;
+        const masteryHint = (dInfo.avgMasteryPercent > 0 && dInfo.combinedBaseDifficulty != null && dInfo.combinedDifficulty < dInfo.combinedBaseDifficulty)
+            ? ` · 掌握度 ${Math.round(dInfo.avgMasteryPercent)}%（基础 ${dInfo.combinedBaseDifficulty.toFixed(2)}）`
+            : '';
+        difficultyBadgeHtml = `
+            <div style="margin-top:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.78rem; padding:7px 10px; border-radius:var(--md-shape-s, 8px); background:var(--md-sys-color-surface-container-low, rgba(0,0,0,0.03));">
+                <div style="display:flex; flex-direction:column; gap:2px; text-align:left; color:var(--md-sys-color-on-surface-variant);">
+                    <span>词书综合难度 <strong>${dInfo.combinedDifficulty.toFixed(2)}</strong>（${dInfo.rank}段基准 ${dInfo.expectedDifficulty.toFixed(1)}${masteryHint}）</span>
+                    <span style="font-size:0.72rem; color:var(--md-sys-color-outline);">${detailMeta}</span>
+                </div>
+                <span class="ranked-multiplier-pill ${pillCls}">等级分倍率 ${mVal}×</span>
+            </div>
+        `;
+    }
+
+    let rankUpMailNoticeHtml = '';
+    if (isPromoted && matchResult.rankUpRewardText) {
+        rankUpMailNoticeHtml = `
+            <div style="margin-top:8px; padding:7px 10px; background:#f0fdf4; border:1px solid #86efac; border-radius:var(--md-shape-s, 8px); font-size:0.78rem; color:#166534; font-weight:600; display:flex; align-items:center; gap:6px;">
+                <span class="material-symbols-rounded" style="font-size:16px; color:#16a34a; flex-shrink:0;">mark_email_unread</span>
+                <span>升段奖励【${matchResult.rankUpRewardText}】已发放至邮箱！</span>
+            </div>
+        `;
+    }
+
     return `
         <div style="margin-top:14px; padding:14px; background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m);">
             ${protectionNotice}
@@ -2913,6 +2923,8 @@ function renderMatchResultBadgeHtml(matchResult) {
                     ${deltaText}
                 </div>
             </div>
+            ${difficultyBadgeHtml}
+            ${rankUpMailNoticeHtml}
             <div style="margin-top:10px;">
                 <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--md-sys-color-outline); margin-bottom:4px;">
                     <span>等级分</span>
@@ -2983,6 +2995,13 @@ function endGame(msg, broadcastToPeer) {
             : (currentMatchOppoRank || 1);
         const oppoRating = isAi ? ((oppoRank - 1) * 100 + 50) : (currentMatchOppoRating !== undefined ? currentMatchOppoRating : 50);
 
+        const matchSelectedBooks = isAi
+            ? ((typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [])
+            : ((typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : []);
+        const matchMeaningMode = isAi
+            ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.meaningMode === 'random') ? 'random' : 'all')
+            : 'all';
+
         matchResult = LevelManager.calculateMatchResult({
             isRanked,
             isAi,
@@ -2992,7 +3011,9 @@ function endGame(msg, broadcastToPeer) {
             userRating: myRankData.rating,
             oppoRank,
             oppoRating,
-            username: currentUser
+            username: currentUser,
+            selectedBooks: matchSelectedBooks,
+            meaningMode: matchMeaningMode
         });
 
         LevelManager.applyMatchResult(currentUser, matchResult);
@@ -3262,6 +3283,13 @@ async function applyForfeitPenalty() {
         ? ((oppoRank - 1) * 100 + 50)
         : (typeof currentMatchOppoRating !== 'undefined' ? currentMatchOppoRating : 50);
 
+    const matchSelectedBooks = isAi
+        ? ((typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [])
+        : ((typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : []);
+    const matchMeaningMode = isAi
+        ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.meaningMode === 'random') ? 'random' : 'all')
+        : 'all';
+
     const matchResult = LevelManager.calculateMatchResult({
         isRanked: true,
         isAi,
@@ -3271,7 +3299,9 @@ async function applyForfeitPenalty() {
         userRating: myRankData.rating,
         oppoRank,
         oppoRating,
-        username: currentUser
+        username: currentUser,
+        selectedBooks: matchSelectedBooks,
+        meaningMode: matchMeaningMode
     });
 
     await LevelManager.applyMatchResult(currentUser, matchResult);
@@ -4406,11 +4436,6 @@ function renderInviteRuleChips() {
         }
     });
 
-    document.querySelectorAll('#invite-chips-gauge .md3-chip').forEach(el => {
-        const val = el.getAttribute('data-gauge');
-        el.classList.toggle('selected', val === (activeInviteRules.gaugeStyle || 'tug'));
-    });
-
     document.querySelectorAll('#invite-chips-meaning-mode .md3-chip').forEach(el => {
         const val = el.getAttribute('data-meaning-mode');
         el.classList.toggle('selected', val === (activeInviteRules.meaningMode || 'all'));
@@ -4428,23 +4453,26 @@ function updateInvitePresetSummaryUI() {
     if (presetNameEl) {
         presetNameEl.innerText = `专属房间预设：《${customName}》`;
     }
-    const gaugeName = activeInviteRules.gaugeStyle === 'snake' ? '盘龙' : '拔河';
     const bookSummary = getBookNamesSummary(activeInviteRules.selectedBooks);
-    const modeTxt = activeInviteRules.matchType === 'friendly' ? '友谊赛' : '排位赛';
+    const isRanked = activeInviteRules.matchType !== 'friendly';
+    const modeTxt = isRanked ? '排位赛' : '友谊赛';
     const durSec = activeInviteRules.duration || 120;
     const durTxt = durSec < 60 ? `${durSec} 秒` : `${Math.round(durSec / 60)} 分钟`;
     const ruleTxt = activeInviteRules.mode === 'timed' ? `限时: ${durTxt}` : `领先: ${activeInviteRules.winLead || 6} 题`;
 
     const elMode = document.getElementById('create-invite-summary-mode');
     const elRule = document.getElementById('create-invite-summary-rule');
-    const elGauge = document.getElementById('create-invite-summary-gauge');
     const elBook = document.getElementById('create-invite-summary-book');
     if (elMode) elMode.innerText = modeTxt;
     if (elRule) elRule.innerText = ruleTxt;
-    if (elGauge) elGauge.innerText = gaugeName;
     if (elBook) {
         elBook.innerText = bookSummary;
         elBook.title = bookSummary;
+    }
+
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        const oppoCtx = Object.assign({}, getInviteOpponentContextForMultiplier(), { compact: true });
+        BookManager.renderRankedMultiplierRow('invite-preset-ranked-multiplier-row', activeInviteRules.selectedBooks || [], isRanked, oppoCtx);
     }
 }
 window.updateInvitePresetSummaryUI = updateInvitePresetSummaryUI;
@@ -4514,13 +4542,6 @@ function selectInviteRuleLead(val) {
 }
 window.selectInviteRuleLead = selectInviteRuleLead;
 
-function selectInviteRuleGauge(val) {
-    if (!activeInviteRules) return;
-    activeInviteRules.gaugeStyle = val;
-    renderInviteRuleChips();
-}
-window.selectInviteRuleGauge = selectInviteRuleGauge;
-
 function selectInviteRuleMeaningMode(val) {
     if (!activeInviteRules) return;
     activeInviteRules.meaningMode = val === 'random' ? 'random' : 'all';
@@ -4534,8 +4555,12 @@ function updateInviteBookSummaryUI() {
     const isRanked = activeInviteRules.matchType === 'ranked';
     const titleEl = document.getElementById('invite-selected-book-title');
     const summaryEl = document.getElementById('invite-selected-book-summary');
+    const oppoCtx = getInviteOpponentContextForMultiplier();
     if (titleEl) titleEl.innerText = getBookNamesSummary(books);
-    if (summaryEl) summaryEl.innerText = `已选 ${books.length} 本词书${isRanked ? ' (排位赛仅支持云端词书)' : ''}`;
+    if (summaryEl) summaryEl.innerText = formatDuelBookSummaryWithDifficulty(books, isRanked, '已选', oppoCtx);
+    if (typeof BookManager !== 'undefined' && typeof BookManager.renderRankedMultiplierRow === 'function') {
+        BookManager.renderRankedMultiplierRow('invite-ranked-multiplier-row', books, isRanked, Object.assign({}, oppoCtx, { compact: true }));
+    }
     updateInvitePresetSummaryUI();
 }
 
@@ -4560,7 +4585,15 @@ async function confirmAndSendMatchInvite() {
 
     const roomNameInput = document.getElementById('create-invite-room-name');
     const customName = (roomNameInput ? roomNameInput.value : '').trim();
-    if (customName) activeInviteRules.name = customName;
+    if (customName) {
+        if (typeof window.checkTextSafetyWithToy === 'function') {
+            const safety = await window.checkTextSafetyWithToy(customName, 'invite_room_name', {
+                rejectedMsg: '房间名称包含不合规内容，请修改后再发起邀请'
+            });
+            if (!safety.ok) return;
+        }
+        activeInviteRules.name = customName;
+    }
 
     const isLogged = isCurrentUserLoggedIn();
     let finalRoomCode = '';
@@ -4592,7 +4625,6 @@ async function confirmAndSendMatchInvite() {
         capacity: 2,
         duration: activeInviteRules.duration || 60,
         winLead: activeInviteRules.winLead || 6,
-        gaugeStyle: activeInviteRules.gaugeStyle || 'tug',
         matchType: effectiveMatchType,
         meaningMode: activeInviteRules.meaningMode || 'all',
         targetUser: activeInviteTarget,
@@ -4916,7 +4948,6 @@ function handleReceivedMatchInvite(payload) {
     const roomEl = document.getElementById('invite-room-name-display');
     const timeEl = document.getElementById('invite-rule-time');
     const leadEl = document.getElementById('invite-rule-lead');
-    const gaugeEl = document.getElementById('invite-rule-gauge');
     const bookEl = document.getElementById('invite-rule-book');
     const countdownEl = document.getElementById('invite-countdown');
     const avatarImg = document.getElementById('invite-from-avatar-img');
@@ -4935,7 +4966,6 @@ function handleReceivedMatchInvite(payload) {
     if (rowLead) rowLead.style.display = (cfg.mode === 'timed') ? 'none' : 'flex';
     if (timeEl) timeEl.innerText = `${Math.round((cfg.duration || 120) / 60)} 分钟`;
     if (leadEl) leadEl.innerText = `领先 ${cfg.winLead || 6} 题`;
-    if (gaugeEl) gaugeEl.innerText = cfg.gaugeStyle === 'snake' ? '盘龙' : '拔河';
     if (bookEl) bookEl.innerText = payload.bookNames || getBookNamesSummary(cfg.selectedBooks);
 
     let avatarUrl = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
@@ -5359,7 +5389,6 @@ async function fetchOnlineRoomsList(manual = false) {
         const cfg = r.config || {};
         const modeTxt = (cfg.matchType === 'friendly') ? '友谊赛' : '排位赛';
         const ruleTxt = (cfg.mode === 'timed') ? `${Math.round((cfg.duration || 120) / 60)}分钟` : `领先${cfg.winLead || 6}题`;
-        const gaugeText = cfg.gaugeStyle === 'snake' ? '盘龙' : '拔河';
         const bookText = getBookNamesSummary(cfg.selectedBooks || ['books/高中/高中考纲.json']);
 
         return `
@@ -5380,7 +5409,7 @@ async function fetchOnlineRoomsList(manual = false) {
                             <span class="material-symbols-rounded" style="font-size:15px; color:var(--md-sys-color-primary);">badge</span>
                             <span>房主：<strong>${escapeHtml(r.host)}</strong></span>
                         </span>
-                        <span style="color:var(--md-sys-color-outline); font-size:0.78rem;">${modeTxt} · ${ruleTxt} · ${gaugeText}</span>
+                        <span style="color:var(--md-sys-color-outline); font-size:0.78rem;">${modeTxt} · ${ruleTxt}</span>
                     </div>
                     <div style="font-size:0.78rem; color:var(--md-sys-color-outline); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                         词书：${escapeHtml(bookText)}

@@ -179,6 +179,40 @@ const DailyStudyTracker = {
             clearInterval(this._sessionTickTimer);
             this._sessionTickTimer = null;
         }
+        // 学习/练习会话结算离开时，若为 B站授权用户则增量同步每日/每周刷词数到官方排行榜
+        if (!keepRunning && typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.syncStudyWordCounts === 'function') {
+            try { window.OfficialLeaderboardManager.syncStudyWordCounts(); } catch (e) { }
+        }
+    },
+    getDayWordCount(logEntry) {
+        if (!logEntry || typeof logEntry !== 'object') return 0;
+        return Math.max(0, Math.round(
+            (Number(logEntry.learned) || 0) +
+            (Number(logEntry.reviewed) || 0) +
+            (Number(logEntry.dictation) || 0) +
+            (Number(logEntry.shici) || 0)
+        ));
+    },
+    getTodayWordCount() {
+        const logs = this.getLogs();
+        return this.getDayWordCount(logs[this.getTodayStr()]);
+    },
+    getCurrentWeekWordCount() {
+        const logs = this.getLogs();
+        const now = new Date();
+        // 按中国/ISO 周习惯（周一至周日）统计本周累计刷词量
+        const dayOfWeek = now.getDay(); // 0=周日, 1=周一 ... 6=周六
+        const diffToMonday = dayOfWeek === 0 ? 6 : (dayOfWeek - 1);
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMonday);
+        let sum = 0;
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+            const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            if (logs[ds]) {
+                sum += this.getDayWordCount(logs[ds]);
+            }
+        }
+        return sum;
     },
     formatDuration(seconds, compact = false) {
         const sec = Math.max(0, Math.round(seconds || 0));

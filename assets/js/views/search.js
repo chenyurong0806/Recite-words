@@ -235,6 +235,13 @@ async function confirmManualAddWord() {
     });
     const finalMeaning = segStrings.join(' ');
 
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(`${word} ${finalMeaning}`, 'custom_word', {
+            rejectedMsg: '输入的词汇或释义包含不合规内容，请修改后再添加'
+        });
+        if (!safety.ok) return;
+    }
+
     const currentBook = (window.customBooks || []).find(b => b.id === settingsViewingBookId);
     if (!currentBook) {
         showToast('未找到目标词书！');
@@ -676,6 +683,12 @@ async function saveCurrentBookMeanings() {
     });
 
     const newMeaning = segStrings.join(' ');
+    if (newMeaning && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
+            rejectedMsg: '释义包含不合规内容，请修改后再保存'
+        });
+        if (!safety.ok) return;
+    }
     const customBook = (window.customBooks || []).find(b => b.id === bookId);
 
     if (customBook) {
@@ -3625,6 +3638,13 @@ async function confirmInlineAddToBook() {
     const customInput = document.getElementById('search-inline-custom-meaning-input');
     if (customInput) customText = customInput.value.trim();
 
+    if (customText && typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(customText, 'custom_word_meaning', {
+            rejectedMsg: '自定义释义包含不合规内容，请修改后再添加'
+        });
+        if (!safety.ok) return;
+    }
+
     if (customText) {
         const customSegs = parseMeaningPosSegments(customText);
         customSegs.forEach(cs => {
@@ -3712,6 +3732,13 @@ async function confirmEditMeaning() {
     if (!newMeaning) {
         showToast('释义不能为空！');
         return;
+    }
+
+    if (typeof window.checkTextSafetyWithToy === 'function') {
+        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
+            rejectedMsg: '释义包含不合规内容，请修改后再保存'
+        });
+        if (!safety.ok) return;
     }
 
     const { bookId, word } = editingMeaningContext;

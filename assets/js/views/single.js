@@ -7,36 +7,9 @@
    5. 学习练习模式核心控制 (免二次确认、进度保存与断点恢复)
    ========================================================================== */
 function openSingleBookSelector() {
-    // 每次打开弹窗时，重置所有分类文件夹默认收起
-    folderTreeCollapseMap = {};
-    const modal = document.getElementById('modal-single-books');
-    if (modal) {
-        modal.classList.add('active');
-        renderSingleBookList();
+    if (typeof openBookSelectorPage === 'function') {
+        openBookSelectorPage('single');
     }
-}
-
-function closeSingleBookSelector() {
-    const modal = document.getElementById('modal-single-books');
-    if (modal) modal.classList.remove('active');
-}
-
-function renderSingleBookList() {
-    const listEl = document.getElementById('single-book-list');
-    if (!listEl) return;
-
-    if (!Array.isArray(singleSelectedBookIds)) {
-        singleSelectedBookIds = ['books/高中/高中考纲.json'];
-    }
-
-    renderBookFolderTree('single-book-list', {
-        selectedIds: singleSelectedBookIds,
-        onToggle: 'toggleSingleBook',
-        isSingleSelect: false,
-        mode: 'single'
-    });
-
-    updateSingleSelectedSummary();
 }
 
 function saveSingleSelectedBookIds() {
@@ -50,28 +23,12 @@ function saveSingleSelectedBookIds() {
     }
 }
 
-function toggleSingleBook(bookId) {
-    singleSelectedBookIds = toggleBookIdInList(singleSelectedBookIds, bookId);
-    saveSingleSelectedBookIds();
-    renderSingleBookList();
-}
-
-function selectAllSingleBooks(selectAll) {
-    if (selectAll) {
-        const allBooks = BookManager.availableBooks.length > 0 ? BookManager.availableBooks : BookManager.fallbackBooks;
-        singleSelectedBookIds = allBooks.filter(b => b.id !== 'GaoKao3500').map(b => b.id);
-    } else {
-        singleSelectedBookIds = [];
-    }
-    saveSingleSelectedBookIds();
-    renderSingleBookList();
-}
-
 async function refreshBooksFromWorker(notify = false) {
     if (notify) showToast('正在获取词书...');
     const res = await BookManager.fetchBookList();
-    renderSingleBookList();
-    renderRoomBookChips();
+    if (typeof renderBookSelectorPage === 'function') renderBookSelectorPage();
+    if (typeof renderManageBooksPage === 'function') renderManageBooksPage();
+    if (typeof renderRoomBookChips === 'function') renderRoomBookChips();
     if (notify) {
         if (res.success) {
             showToast(`成功同步 ${res.books.length} 本云端词书！`);
@@ -82,16 +39,7 @@ async function refreshBooksFromWorker(notify = false) {
 }
 
 function updateSingleSelectedSummary() {
-    const count = (singleSelectedBookIds || []).length;
-    const summary = document.getElementById('single-selected-summary');
-    if (summary) {
-        summary.innerText = count > 0 ? `已勾选 ${count} 本词书` : '未勾选任何词书';
-        summary.style.color = count > 0 ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-error)';
-    }
-    const startBtn = document.getElementById('btn-start-single-quiz');
-    if (startBtn) {
-        startBtn.disabled = (count === 0);
-    }
+    const count = Array.isArray(singleSelectedBookIds) ? singleSelectedBookIds.length : 0;
     const hubLearnBtn = document.getElementById('btn-hub-learn');
     if (hubLearnBtn) {
         hubLearnBtn.disabled = (count === 0);
@@ -99,122 +47,17 @@ function updateSingleSelectedSummary() {
 }
 
 function openShiCiBookSelector() {
-    folderTreeCollapseMap = {};
-    const modal = document.getElementById('modal-shici-books');
-    if (modal) {
-        modal.classList.add('active');
-        renderShiCiBookList();
+    if (typeof openBookSelectorPage === 'function') {
+        openBookSelectorPage('shici');
     }
-}
-
-function closeShiCiBookSelector() {
-    const modal = document.getElementById('modal-shici-books');
-    if (modal) modal.classList.remove('active');
-    saveShiCiState();
-    updateHubShiCiBadge();
-}
-
-function renderShiCiBookList() {
-    const listEl = document.getElementById('shici-book-list');
-    if (!listEl) return;
-
-    loadShiCiSettings();
-    if (!shiciConfig.selectedBooks || !Array.isArray(shiciConfig.selectedBooks) || shiciConfig.selectedBooks.length === 0) {
-        shiciConfig.selectedBooks = ['books/实词/高中300实词.json'];
-    } else {
-        shiciConfig.selectedBooks = shiciConfig.selectedBooks.map(b => b === 'books/实词/实词.json' ? 'books/实词/高中300实词.json' : b);
-    }
-
-    renderBookFolderTree('shici-book-list', {
-        selectedIds: shiciConfig.selectedBooks,
-        onToggle: 'toggleShiCiBook',
-        isSingleSelect: false,
-        mode: 'shici',
-        filterType: 'shici'
-    });
-
-    updateShiCiSelectedSummary();
-}
-
-function toggleShiCiBook(bookId) {
-    loadShiCiSettings();
-    if (!Array.isArray(shiciConfig.selectedBooks)) shiciConfig.selectedBooks = [];
-    shiciConfig.selectedBooks = toggleBookIdInList(shiciConfig.selectedBooks, bookId);
-    saveShiCiState();
-    renderShiCiBookList();
-    updateShiCiSelectedSummary();
-    updateHubShiCiBadge();
-}
-
-function selectAllShiCiBooks(selectAll) {
-    loadShiCiSettings();
-    const allBooks = BookManager.availableBooks.length > 0 ? BookManager.availableBooks : BookManager.fallbackBooks;
-    const shiciBooks = allBooks.filter(b => isShiCiBook(b)).concat((window.customBooks || []).filter(b => isShiCiBook(b)));
-    if (selectAll) {
-        shiciConfig.selectedBooks = shiciBooks.map(b => b.id);
-    } else {
-        shiciConfig.selectedBooks = [];
-    }
-    saveShiCiState();
-    renderShiCiBookList();
-    updateShiCiSelectedSummary();
-    updateHubShiCiBadge();
 }
 
 function updateShiCiSelectedSummary() {
-    const el = document.getElementById('shici-selected-books-summary');
-    if (el) {
-        const count = Array.isArray(shiciConfig.selectedBooks) ? shiciConfig.selectedBooks.length : 0;
-        el.innerText = count > 0 ? `已勾选 ${count} 本实词词书` : '未勾选实词词书';
-        el.style.color = count > 0 ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-error)';
-    }
     const learnBtn = document.getElementById('btn-hub-shici-learn');
     if (learnBtn) {
-        const count = Array.isArray(shiciConfig.selectedBooks) ? shiciConfig.selectedBooks.length : 0;
+        const count = (typeof shiciConfig !== 'undefined' && Array.isArray(shiciConfig.selectedBooks)) ? shiciConfig.selectedBooks.length : 0;
         learnBtn.disabled = (count === 0);
     }
-}
-
-function loadCustomShiCiBook(event) {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-    Array.from(files).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-            try {
-                const data = JSON.parse(e.target.result);
-                if (!Array.isArray(data)) throw new Error('实词词书必须是包含实词条目的JSON数组');
-                const bookId = 'custom_shici_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-                const bookName = file.name.replace(/\.json$/i, '');
-                const newBook = {
-                    id: bookId,
-                    name: bookName,
-                    rawName: bookName,
-                    category: '实词',
-                    type: 'shici',
-                    isShiCi: true,
-                    isCloud: false,
-                    count: data.length,
-                    words: data
-                };
-                window.customBooks = window.customBooks || [];
-                window.customBooks.push(newBook);
-                localStorage.setItem('vocab_custom_books', JSON.stringify(window.customBooks));
-                loadShiCiSettings();
-                if (!Array.isArray(shiciConfig.selectedBooks)) shiciConfig.selectedBooks = [];
-                shiciConfig.selectedBooks.push(bookId);
-                saveShiCiState();
-                renderShiCiBookList();
-                updateShiCiSelectedSummary();
-                updateHubShiCiBadge();
-                showToast(`已成功导入实词词书《${bookName}》`);
-            } catch (err) {
-                alert('导入实词词书失败: ' + err.message);
-            }
-        };
-        reader.readAsText(file);
-    });
-    event.target.value = '';
 }
 
 const DEFAULT_SINGLE_CONFIG = {
@@ -1092,7 +935,9 @@ async function startSingleLearning() {
     try {
         if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
             showToast('请至少选择一本词书！');
-            openSingleBookSelector();
+            if (typeof openBookSelectorPage === 'function') {
+                openBookSelectorPage('single');
+            }
             return;
         }
         const words = await BookManager.loadMultipleBooks(singleSelectedBookIds);
@@ -1444,12 +1289,10 @@ async function startSingleReview(specificBookId = null) {
 async function startSinglePlayerFromSelectedBooks() {
     if (!singleSelectedBookIds || singleSelectedBookIds.length === 0) {
         showToast('请至少选择一本词书！');
+        if (typeof openBookSelectorPage === 'function') {
+            openBookSelectorPage('single');
+        }
         return;
-    }
-    const btn = document.getElementById('btn-start-single-quiz');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="btn-label-text">正在加载题库...</span>';
     }
 
     try {
@@ -1479,7 +1322,6 @@ async function startSinglePlayerFromSelectedBooks() {
             return;
         }
 
-        closeSingleBookSelector();
         dictionary = words;
         const batchSize = singleConfig.learnBatch || 10;
         const targets = (singleConfig.order === 'random')
@@ -1489,11 +1331,6 @@ async function startSinglePlayerFromSelectedBooks() {
         startSinglePlayerWithPool(pool, '单人练习');
     } catch (err) {
         alert('加载词书失败：' + err.message);
-    } finally {
-        if (btn) {
-            btn.disabled = (!singleSelectedBookIds || singleSelectedBookIds.length === 0);
-            btn.innerHTML = '<span class="material-symbols-rounded">play_arrow</span><span class="btn-label-text">开始练习</span>';
-        }
     }
 }
 

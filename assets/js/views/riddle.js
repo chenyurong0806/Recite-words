@@ -23,12 +23,14 @@ function syncFormalInputLetters() {
 }
 
 function focusFormalTile(col) {
+    if (isDailyWordleWaitingStart) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     col = Math.max(0, Math.min(len - 1, col));
     handleFormalTileFocus(col);
 }
 
 function handleFormalTileFocus(col) {
+    if (isDailyWordleWaitingStart) return;
     activeFormalCol = col;
     activeRiddleDraft = null;
     document.querySelectorAll('.riddle-draft-tile').forEach(t => t.classList.remove('active-draft-tile'));
@@ -42,7 +44,7 @@ function handleFormalTileFocus(col) {
 }
 
 function applyFormalLetterInput(col, char) {
-    if (riddleState.gameOver || riddleState.isSubmitting) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver || riddleState.isSubmitting) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     const isLower = (typeof riddleConfig !== 'undefined' && riddleConfig.letterCase === 'lower');
     if (!Array.isArray(riddleCurrentLetters) || riddleCurrentLetters.length !== len) {
@@ -87,7 +89,7 @@ function applyFormalLetterInput(col, char) {
 }
 
 function applyFormalBackspace(col) {
-    if (riddleState.gameOver || riddleState.isSubmitting) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver || riddleState.isSubmitting) return;
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : 5;
     if (!Array.isArray(riddleCurrentLetters) || riddleCurrentLetters.length !== len) {
         riddleCurrentLetters = new Array(len).fill('');
@@ -158,6 +160,11 @@ function initRiddleDraftRows() {
 }
 
 function addRiddleDraftRow() {
+    if (isDailyWordleWaitingStart) {
+        const label = document.getElementById('btn-daily-wordle-begin-text')?.innerText || '开始挑战';
+        if (typeof showToast === 'function') showToast(`请先点击“${label}”`);
+        return;
+    }
     const len = (riddleState && riddleState.targetLength) ? riddleState.targetLength : (riddleConfig && riddleConfig.wordLength ? riddleConfig.wordLength : 5);
     riddleDraftRows.push(new Array(len).fill(''));
     renderRiddleDraftRows();
@@ -399,8 +406,78 @@ try {
 } catch (e) { }
 
 let isDailyWordleMode = false;
+let isDailyWordleWaitingStart = false;
 let dailyWordleTimerId = null;
 let dailyWordleElapsedSeconds = 0;
+
+const RIDDLE_TIMER_RUNNING_ICON_HTML = '<span class="material-symbols-rounded" style="font-size:16px;">timer</span>';
+const RIDDLE_TIMER_PAUSED_ICON_HTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><line x1="9.75" y1="8.75" x2="9.75" y2="15.25" stroke-width="2.1"/><line x1="14.25" y1="8.75" x2="14.25" y2="15.25" stroke-width="2.1"/></svg>';
+
+function updateRiddleTimerIcon(isRunning) {
+    const iconSlot = document.getElementById('riddle-daily-timer-icon');
+    if (iconSlot) {
+        iconSlot.innerHTML = isRunning ? RIDDLE_TIMER_RUNNING_ICON_HTML : RIDDLE_TIMER_PAUSED_ICON_HTML;
+    }
+    const timerBox = document.getElementById('riddle-daily-timer-box');
+    if (timerBox) {
+        timerBox.classList.toggle('is-paused', !isRunning);
+    }
+}
+
+function setDailyWordleWaitingUI(waiting, options = {}) {
+    isDailyWordleWaitingStart = Boolean(waiting);
+    const stage = document.getElementById('riddle-grid-stage');
+    const grid = document.getElementById('riddle-grid');
+    const overlay = document.getElementById('riddle-grid-blur-overlay');
+    const keyboard = document.getElementById('riddle-keyboard');
+    const draftSection = document.getElementById('riddle-draft-section');
+    const bottomActions = document.getElementById('riddle-bottom-actions');
+    const btnTextEl = document.getElementById('btn-daily-wordle-begin-text');
+    const timerBox = document.getElementById('riddle-daily-timer-box');
+
+    if (stage) {
+        stage.classList.toggle('is-blurred', isDailyWordleWaitingStart);
+    }
+    if (grid) {
+        grid.inert = isDailyWordleWaitingStart;
+    }
+    if (overlay) {
+        overlay.hidden = !isDailyWordleWaitingStart;
+    }
+    if (keyboard) {
+        keyboard.hidden = isDailyWordleWaitingStart;
+        keyboard.inert = isDailyWordleWaitingStart;
+    }
+    if (draftSection) {
+        draftSection.hidden = isDailyWordleWaitingStart;
+    }
+    if (bottomActions) {
+        bottomActions.hidden = isDailyWordleWaitingStart;
+    }
+    if (isDailyWordleWaitingStart) {
+        stopDailyTimer();
+        if (btnTextEl) {
+            btnTextEl.innerText = options.isResume ? '继续挑战' : '开始挑战';
+        }
+        if (isDailyWordleMode && timerBox) {
+            timerBox.style.display = 'inline-flex';
+        }
+    } else if (isDailyWordleMode && timerBox) {
+        timerBox.style.display = 'inline-flex';
+    }
+}
+
+function beginDailyWordleChallenge() {
+    if (!isDailyWordleMode || !isDailyWordleWaitingStart) return;
+    setDailyWordleWaitingUI(false);
+
+    const timerText = document.getElementById('riddle-daily-timer-text');
+    if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+    saveDailyWordleProgress();
+    startDailyTimer();
+}
+window.beginDailyWordleChallenge = beginDailyWordleChallenge;
 
 function formatDailyTimer(seconds) {
     const m = Math.floor(seconds / 60);
@@ -410,6 +487,7 @@ function formatDailyTimer(seconds) {
 
 function startDailyTimer() {
     stopDailyTimer();
+    updateRiddleTimerIcon(true);
     const timerText = document.getElementById('riddle-daily-timer-text');
     if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
     dailyWordleTimerId = setInterval(() => {
@@ -429,6 +507,7 @@ function stopDailyTimer() {
         clearInterval(dailyWordleTimerId);
         dailyWordleTimerId = null;
     }
+    updateRiddleTimerIcon(false);
 }
 
 function saveDailyWordleProgress() {
@@ -542,6 +621,12 @@ function confirmExitRiddle() {
         const banner = document.getElementById('riddle-tutorial-banner');
         if (banner) banner.style.display = 'none';
     }
+    if (isDailyWordleWaitingStart) {
+        stopDailyTimer();
+        setDailyWordleWaitingUI(false);
+        switchView('view-hub', { direction: 'back' });
+        return;
+    }
     if (isDailyWordleMode) {
         stopDailyTimer();
         saveDailyWordleProgress();
@@ -590,7 +675,6 @@ function updateRiddleCaseUI() {
 let riddleInitialSettings = null;
 
 function openRiddleSettings() {
-    folderTreeCollapseMap = {};
     const modal = document.getElementById('modal-riddle-settings');
     if (!modal) return;
 
@@ -614,7 +698,6 @@ function openRiddleSettings() {
     if (timerGroup) timerGroup.style.display = isDailyWordleMode ? 'none' : 'block';
     if (historyGroup) historyGroup.style.display = isDailyWordleMode ? 'none' : 'block';
 
-    renderRiddleBookChips();
     updateRiddleSettingsChips();
     updateRiddleSettingsFooterButtons();
     modal.classList.add('active');
@@ -745,45 +828,6 @@ function closeRiddleSettingsModalDirectly() {
 
 function closeRiddleSettings() {
     cancelRiddleSettings();
-}
-
-function toggleRiddleBook(bookId) {
-    if (!Array.isArray(riddleConfig.selectedBooks)) {
-        riddleConfig.selectedBooks = [riddleConfig.bookId || 'books/高中/高中考纲.json'];
-    }
-    const hasIt = isBookIdSelected(riddleConfig.selectedBooks, bookId);
-    if (hasIt) {
-        if (riddleConfig.selectedBooks.length <= 1) {
-            showToast('至少保留一本词书！');
-            return;
-        }
-        riddleConfig.selectedBooks = toggleBookIdInList(riddleConfig.selectedBooks, bookId);
-    } else {
-        riddleConfig.selectedBooks.push(bookId);
-    }
-    riddleConfig.bookId = riddleConfig.selectedBooks[0] || 'books/高中/高中考纲.json';
-    renderRiddleBookChips();
-    updateRiddleSettingsFooterButtons();
-}
-
-async function renderRiddleBookChips() {
-    const container = document.getElementById('chips-riddle-books');
-    if (!container) return;
-    if (typeof isWordleSupportedBook === 'function') {
-        riddleConfig.selectedBooks = (riddleConfig.selectedBooks || []).filter(id => {
-            const b = BookManager.getBookMeta(id) || { id: id };
-            return isWordleSupportedBook(b);
-        });
-        if (riddleConfig.selectedBooks.length === 0) {
-            riddleConfig.selectedBooks = ['books/高中/高中考纲.json'];
-        }
-        riddleConfig.bookId = riddleConfig.selectedBooks[0];
-    }
-    renderBookFolderTree('chips-riddle-books', {
-        selectedIds: riddleConfig.selectedBooks,
-        onToggle: 'toggleRiddleBook',
-        mode: 'riddle'
-    });
 }
 
 function formatRiddleLengthBadge(val) {
@@ -1153,6 +1197,7 @@ function startWordleTutorial() {
     riddleConfig.attempts = 6;
     riddleConfig.enableTimer = false;
     isDailyWordleMode = false;
+    setDailyWordleWaitingUI(false);
     stopDailyTimer();
     dailyWordleElapsedSeconds = 0;
 
@@ -1282,6 +1327,7 @@ window.finishTutorialGuidance = finishTutorialGuidance;
 
 async function startWordRiddleGame(forceNew = false) {
     isDailyWordleMode = false;
+    setDailyWordleWaitingUI(false);
     stopDailyTimer();
     dailyWordleElapsedSeconds = 0;
 
@@ -1745,24 +1791,43 @@ async function startDailyWordleGame() {
 
             const topBookName = document.getElementById('riddle-top-book-name');
             if (topBookName) topBookName.innerText = '高中考纲';
-            initRiddleDraftRows();
+            if (riddleState.gameOver) {
+                setDailyWordleWaitingUI(false);
+                initRiddleDraftRows();
+                const hintBox = document.getElementById('riddle-hint-box');
+                if (hintBox) hintBox.style.display = 'none';
+
+                renderRiddleBoard();
+                renderRiddleKeyboard();
+
+                const timerText = document.getElementById('riddle-daily-timer-text');
+                if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+                stopDailyTimer();
+                switchView('view-riddle');
+                restoreRiddleViewOverlays();
+                return;
+            }
+
+            // 未完成的今日挑战：直接展示游戏页但模糊棋盘，等待点击“开始挑战/继续挑战”后恢复并开始计时
+            const hasStartedBefore = (riddleState.attempts && riddleState.attempts.length > 0) || restoredElapsed > 0;
+            resetAllGameAlertsAndFeedback();
             const hintBox = document.getElementById('riddle-hint-box');
             if (hintBox) hintBox.style.display = 'none';
+            const resbox = document.getElementById('riddle-result-box');
+            if (resbox) resbox.style.display = 'none';
 
+            initRiddleDraftRows();
             renderRiddleBoard();
             renderRiddleKeyboard();
 
             const timerText = document.getElementById('riddle-daily-timer-text');
             if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
 
-            if (riddleState.gameOver) {
-                stopDailyTimer();
-            } else {
-                startDailyTimer();
-            }
-
+            setDailyWordleWaitingUI(true, {
+                isResume: hasStartedBefore
+            });
             switchView('view-riddle');
-            restoreRiddleViewOverlays();
             return;
         }
 
@@ -1802,20 +1867,25 @@ async function startDailyWordleGame() {
         };
 
         dailyWordleElapsedSeconds = 0;
-        saveDailyWordleProgress();
 
         resetAllGameAlertsAndFeedback();
         const topBookName = document.getElementById('riddle-top-book-name');
         if (topBookName) topBookName.innerText = '高中考纲';
-        initRiddleDraftRows();
         const hintBox = document.getElementById('riddle-hint-box');
         if (hintBox) hintBox.style.display = 'none';
         const resbox = document.getElementById('riddle-result-box');
         if (resbox) resbox.style.display = 'none';
 
+        initRiddleDraftRows();
         renderRiddleBoard();
         renderRiddleKeyboard();
-        startDailyTimer();
+
+        const timerText = document.getElementById('riddle-daily-timer-text');
+        if (timerText) timerText.innerText = formatDailyTimer(dailyWordleElapsedSeconds);
+
+        setDailyWordleWaitingUI(true, {
+            isResume: false
+        });
 
         switchView('view-riddle');
     } finally {
@@ -2029,6 +2099,11 @@ function renderRiddleKeyboard() {
 }
 
 function handleRiddleVirtualKey(key) {
+    if (isDailyWordleWaitingStart) {
+        const label = document.getElementById('btn-daily-wordle-begin-text')?.innerText || '开始挑战';
+        if (typeof showToast === 'function') showToast(`请先点击“${label}”`);
+        return;
+    }
     let draftTarget = null;
     const activeEl = document.activeElement;
     if (activeEl && activeEl.classList.contains('riddle-draft-tile')) {
@@ -2089,6 +2164,7 @@ function handleRiddleVirtualKey(key) {
 window.addEventListener('keydown', (e) => {
     const riddleView = document.getElementById('view-riddle');
     if (!riddleView || !riddleView.classList.contains('active')) return;
+    if (isDailyWordleWaitingStart) return;
 
     const activeEl = document.activeElement;
     if (activeEl && (activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)) {
@@ -2180,7 +2256,7 @@ function handleRiddleBackspace() {
 }
 
 function submitRiddleRow() {
-    if (riddleState.gameOver) return;
+    if (isDailyWordleWaitingStart || riddleState.gameOver) return;
     syncFormalInputLetters();
     const len = riddleState.targetLength;
     const isLower = (typeof riddleConfig !== 'undefined' && riddleConfig.letterCase === 'lower');
@@ -2295,6 +2371,9 @@ function submitRiddleRow() {
             stopDailyTimer();
             saveDailyWordleProgress();
             recordDailyWordleFinish(true);
+            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitWordleSpeed === 'function') {
+                window.OfficialLeaderboardManager.submitWordleSpeed(dailyWordleElapsedSeconds).catch(() => { });
+            }
         } else {
             stopDailyTimer();
             recordNormalWordleHistory(true);

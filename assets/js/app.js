@@ -101,14 +101,14 @@ async function bootstrapApp() {
                         handleAuthLogout(false);
                     }
                     if (typeof showToast === 'function') {
-                        showToast(`账号“${activeUser}”不存在或已被管理员删除，已退出登录`, 4000);
+                        showToast(`账号“${activeUser}”不存在或已被删除，已退出登录`, 4000);
                     }
                     return;
                 }
 
                 // 检查 B：账号被封禁 -> 自动登出并禁止登录和注册
                 if (status.isBanned) {
-                    console.warn(`[Auth] 账号“${activeUser}”已被管理员封禁，执行自动退出并锁定！`);
+                    console.warn(`抱歉，您的账号“${activeUser}”已被封禁！`);
                     if (typeof markDeviceBanned === 'function') {
                         markDeviceBanned(activeUser, status.deviceId);
                     }
@@ -116,7 +116,7 @@ async function bootstrapApp() {
                         handleAuthLogout(false);
                     }
                     if (typeof showToast === 'function') {
-                        showToast(`账号“${activeUser}”已被管理员封禁，已强制退出登录，禁止登录与注册！`, 6000);
+                        showToast(`抱歉，您的账号“${activeUser}”已被封禁！`, 6000);
                     }
                     return;
                 }
