@@ -162,6 +162,9 @@ function loginLocalAccount(acc) {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser(acc.username);
     }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser(acc.username);
+    }
     const accounts = getLocalAccounts();
     acc.lastLoginTime = Date.now();
     const idx = accounts.findIndex(a => a.username === acc.username);
@@ -419,6 +422,9 @@ function showManualLoginForm(prefUsername = '') {
 async function prepareUserSwitch(newUser) {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser(newUser);
+    }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser(newUser);
     }
     const prevUser = currentUser;
     if (prevUser && prevUser !== newUser) {
@@ -753,6 +759,9 @@ function continueAsGuest() {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
     }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
+    }
     currentUserProfile = {
         isLoggedIn: false,
         type: 'guest',
@@ -786,6 +795,9 @@ function handleAuthLogout(notify = true) {
     window.__targetMeSubview = null;
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
+    }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
     }
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         const guestName = (typeof getUniqueGuestName === 'function') ? getUniqueGuestName() : '游客';

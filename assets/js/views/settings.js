@@ -572,6 +572,9 @@ function handleDeleteCurrentAccount() {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
     }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
+    }
     if (typeof ItemManager !== 'undefined') {
         ItemManager._itemsCache = [];
         ItemManager._itemsCacheUser = '';

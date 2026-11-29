@@ -346,6 +346,24 @@
             return true;
         },
 
+        // 将服务端原子 RPC 已写入云端的道具同步合入本地缓存与 UI（避免前端重复 INSERT）
+        addClaimedItemToCache(username, itemData) {
+            const u = username || this.getCurrentUsername();
+            if (!u || !itemData || typeof itemData !== 'object') return null;
+            const current = this.getUserItems(u);
+            const hasSameId = itemData.id !== undefined && itemData.id !== null &&
+                current.some(it => String(it.id) === String(itemData.id));
+            if (!hasSameId) {
+                current.unshift(itemData);
+                this._itemsCache = this._processItemsExpiry(current);
+                this._itemsCacheUser = u;
+                this._saveLocalCache(u, this._itemsCache);
+                this.updateBadge();
+                this.renderItemsView();
+            }
+            return itemData;
+        },
+
         // 给指定用户发放道具（支持 Supabase 后台写入，也可由前端发放/完成活动发放）
         async grantItem(username, itemType, durationDays = 30) {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) {

@@ -1096,6 +1096,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
     const room_preset = safeParseJsonStorage(`vocab_room_preset_${u}`, null);
     const riddle_history = safeParseJsonStorage(`vocab_riddle_daily_history_${u}`, null);
     const lb_pref = safeParseJsonStorage(`vocab_leaderboard_pref_${u}`, null);
+    const activity_records = safeParseJsonStorage(`vocab_activity_records_${u}`, null);
 
     let levelData = null;
     let rankData = null;
@@ -1140,6 +1141,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         local_duel_config: local_duel_config || null,
         room_preset: room_preset || null,
         riddle_history: riddle_history || null,
+        activity_records: (activity_records && typeof activity_records === 'object') ? activity_records : {},
         show_on_leaderboard: (lb_pref && typeof lb_pref.showOnLeaderboard === 'boolean') ? lb_pref.showOnLeaderboard : undefined,
         leaderboard_opt_in_prompted: (lb_pref && typeof lb_pref.prompted === 'boolean') ? lb_pref.prompted : undefined,
         exp_level: levelData ? levelData.level : 1,
@@ -1169,6 +1171,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         local_duel_config: payload.local_duel_config,
         room_preset: payload.room_preset,
         riddle_history: payload.riddle_history,
+        activity_records: payload.activity_records,
         show_on_leaderboard: payload.show_on_leaderboard,
         leaderboard_opt_in_prompted: payload.leaderboard_opt_in_prompted,
         level: payload.level,
@@ -1452,6 +1455,54 @@ function mergeShiCiProgressObjects(localProg, cloudProg) {
     return merged;
 }
 
+function mergeActivityRecordsObjects(localRec, cloudRec) {
+    const loc = (localRec && typeof localRec === 'object') ? localRec : {};
+    const cld = (cloudRec && typeof cloudRec === 'object') ? cloudRec : {};
+    const merged = { ...cld, ...loc };
+
+    // 1. 关注活动：claimed / completed 单调递增（一旦已领取永不回退）
+    if (loc.act_bili_follow || cld.act_bili_follow) {
+        const lf = (loc.act_bili_follow && typeof loc.act_bili_follow === 'object') ? loc.act_bili_follow : {};
+        const cf = (cld.act_bili_follow && typeof cld.act_bili_follow === 'object') ? cld.act_bili_follow : {};
+        const claimed = Boolean(lf.claimed || cf.claimed);
+        merged.act_bili_follow = {
+            ...cf,
+            ...lf,
+            completed: Boolean(lf.completed || cf.completed || claimed),
+            claimed
+        };
+    }
+
+    // 2. 视频互动活动：按 bvid 合并，每项 claimed / completed 均单调递增
+    const locVt = (loc.videoTasks && typeof loc.videoTasks === 'object') ? loc.videoTasks : {};
+    const cldVt = (cld.videoTasks && typeof cld.videoTasks === 'object') ? cld.videoTasks : {};
+    const allBvids = new Set([...Object.keys(cldVt), ...Object.keys(locVt)]);
+    if (allBvids.size > 0) {
+        const mergedVt = {};
+        allBvids.forEach(bvid => {
+            const l = (locVt[bvid] && typeof locVt[bvid] === 'object') ? locVt[bvid] : {};
+            const c = (cldVt[bvid] && typeof cldVt[bvid] === 'object') ? cldVt[bvid] : {};
+            const likeClaimed = Boolean(l.likeClaimed || c.likeClaimed);
+            const favClaimed = Boolean(l.favClaimed || c.favClaimed);
+            const coinClaimed = Boolean(l.coinClaimed || c.coinClaimed);
+            mergedVt[bvid] = {
+                likeCompleted: Boolean(l.likeCompleted || c.likeCompleted || likeClaimed),
+                likeClaimed,
+                favCompleted: Boolean(l.favCompleted || c.favCompleted || favClaimed),
+                favClaimed,
+                coinCompleted: Boolean(l.coinCompleted || c.coinCompleted || coinClaimed),
+                coinClaimed,
+                isLiked: Boolean(l.isLiked || c.isLiked),
+                isFavorited: Boolean(l.isFavorited || c.isFavorited),
+                coinCount: Math.max(Number(l.coinCount || 0), Number(c.coinCount || 0))
+            };
+        });
+        merged.videoTasks = mergedVt;
+    }
+
+    return merged;
+}
+
 // 从 Supabase 云端恢复并合并用户全量学习记录、词书掌握度、段位与等级分
 function restoreUserDataFromCloud(user, options = {}) {
     if (!user || !user.username) return { restored: false };
@@ -1573,6 +1624,17 @@ function restoreUserDataFromCloud(user, options = {}) {
             const mergedProg = mergeShiCiProgressObjects(localProg, ud.shici_progress);
             safeWriteJsonStorage(`shici_progress_${u}`, mergedProg);
             safeWriteJsonStorage(`vocab_shici_progress_${u}`, mergedProg);
+        } catch (e) { }
+    }
+
+    if (ud.activity_records && typeof ud.activity_records === 'object') {
+        try {
+            const localAct = safeParseJsonStorage(`vocab_activity_records_${u}`, {});
+            const mergedAct = mergeActivityRecordsObjects(localAct, ud.activity_records);
+            safeWriteJsonStorage(`vocab_activity_records_${u}`, mergedAct);
+            if (isCurrentActiveUser && typeof window !== 'undefined' && window.ActivityManager && typeof window.ActivityManager.mergeExternalRecords === 'function') {
+                window.ActivityManager.mergeExternalRecords(mergedAct);
+            }
         } catch (e) { }
     }
 

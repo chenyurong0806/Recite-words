@@ -1959,6 +1959,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
     const room_preset = safeParseJsonStorage(`vocab_room_preset_${u}`, null);
     const riddle_history = safeParseJsonStorage(`vocab_riddle_daily_history_${u}`, null);
     const lb_pref = safeParseJsonStorage(`vocab_leaderboard_pref_${u}`, null);
+    const activity_records = safeParseJsonStorage(`vocab_activity_records_${u}`, null);
 
     let levelData = null;
     let rankData = null;
@@ -2003,6 +2004,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         local_duel_config: local_duel_config || null,
         room_preset: room_preset || null,
         riddle_history: riddle_history || null,
+        activity_records: (activity_records && typeof activity_records === 'object') ? activity_records : {},
         show_on_leaderboard: (lb_pref && typeof lb_pref.showOnLeaderboard === 'boolean') ? lb_pref.showOnLeaderboard : undefined,
         leaderboard_opt_in_prompted: (lb_pref && typeof lb_pref.prompted === 'boolean') ? lb_pref.prompted : undefined,
         exp_level: levelData ? levelData.level : 1,
@@ -2032,6 +2034,7 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
         local_duel_config: payload.local_duel_config,
         room_preset: payload.room_preset,
         riddle_history: payload.riddle_history,
+        activity_records: payload.activity_records,
         show_on_leaderboard: payload.show_on_leaderboard,
         leaderboard_opt_in_prompted: payload.leaderboard_opt_in_prompted,
         level: payload.level,
@@ -2315,6 +2318,54 @@ function mergeShiCiProgressObjects(localProg, cloudProg) {
     return merged;
 }
 
+function mergeActivityRecordsObjects(localRec, cloudRec) {
+    const loc = (localRec && typeof localRec === 'object') ? localRec : {};
+    const cld = (cloudRec && typeof cloudRec === 'object') ? cloudRec : {};
+    const merged = { ...cld, ...loc };
+
+    // 1. 关注活动：claimed / completed 单调递增（一旦已领取永不回退）
+    if (loc.act_bili_follow || cld.act_bili_follow) {
+        const lf = (loc.act_bili_follow && typeof loc.act_bili_follow === 'object') ? loc.act_bili_follow : {};
+        const cf = (cld.act_bili_follow && typeof cld.act_bili_follow === 'object') ? cld.act_bili_follow : {};
+        const claimed = Boolean(lf.claimed || cf.claimed);
+        merged.act_bili_follow = {
+            ...cf,
+            ...lf,
+            completed: Boolean(lf.completed || cf.completed || claimed),
+            claimed
+        };
+    }
+
+    // 2. 视频互动活动：按 bvid 合并，每项 claimed / completed 均单调递增
+    const locVt = (loc.videoTasks && typeof loc.videoTasks === 'object') ? loc.videoTasks : {};
+    const cldVt = (cld.videoTasks && typeof cld.videoTasks === 'object') ? cld.videoTasks : {};
+    const allBvids = new Set([...Object.keys(cldVt), ...Object.keys(locVt)]);
+    if (allBvids.size > 0) {
+        const mergedVt = {};
+        allBvids.forEach(bvid => {
+            const l = (locVt[bvid] && typeof locVt[bvid] === 'object') ? locVt[bvid] : {};
+            const c = (cldVt[bvid] && typeof cldVt[bvid] === 'object') ? cldVt[bvid] : {};
+            const likeClaimed = Boolean(l.likeClaimed || c.likeClaimed);
+            const favClaimed = Boolean(l.favClaimed || c.favClaimed);
+            const coinClaimed = Boolean(l.coinClaimed || c.coinClaimed);
+            mergedVt[bvid] = {
+                likeCompleted: Boolean(l.likeCompleted || c.likeCompleted || likeClaimed),
+                likeClaimed,
+                favCompleted: Boolean(l.favCompleted || c.favCompleted || favClaimed),
+                favClaimed,
+                coinCompleted: Boolean(l.coinCompleted || c.coinCompleted || coinClaimed),
+                coinClaimed,
+                isLiked: Boolean(l.isLiked || c.isLiked),
+                isFavorited: Boolean(l.isFavorited || c.isFavorited),
+                coinCount: Math.max(Number(l.coinCount || 0), Number(c.coinCount || 0))
+            };
+        });
+        merged.videoTasks = mergedVt;
+    }
+
+    return merged;
+}
+
 // 从 Supabase 云端恢复并合并用户全量学习记录、词书掌握度、段位与等级分
 function restoreUserDataFromCloud(user, options = {}) {
     if (!user || !user.username) return { restored: false };
@@ -2436,6 +2487,17 @@ function restoreUserDataFromCloud(user, options = {}) {
             const mergedProg = mergeShiCiProgressObjects(localProg, ud.shici_progress);
             safeWriteJsonStorage(`shici_progress_${u}`, mergedProg);
             safeWriteJsonStorage(`vocab_shici_progress_${u}`, mergedProg);
+        } catch (e) { }
+    }
+
+    if (ud.activity_records && typeof ud.activity_records === 'object') {
+        try {
+            const localAct = safeParseJsonStorage(`vocab_activity_records_${u}`, {});
+            const mergedAct = mergeActivityRecordsObjects(localAct, ud.activity_records);
+            safeWriteJsonStorage(`vocab_activity_records_${u}`, mergedAct);
+            if (isCurrentActiveUser && typeof window !== 'undefined' && window.ActivityManager && typeof window.ActivityManager.mergeExternalRecords === 'function') {
+                window.ActivityManager.mergeExternalRecords(mergedAct);
+            }
         } catch (e) { }
     }
 
@@ -9778,6 +9840,24 @@ window.LevelManager = LevelManager;
             return true;
         },
 
+        // 将服务端原子 RPC 已写入云端的道具同步合入本地缓存与 UI（避免前端重复 INSERT）
+        addClaimedItemToCache(username, itemData) {
+            const u = username || this.getCurrentUsername();
+            if (!u || !itemData || typeof itemData !== 'object') return null;
+            const current = this.getUserItems(u);
+            const hasSameId = itemData.id !== undefined && itemData.id !== null &&
+                current.some(it => String(it.id) === String(itemData.id));
+            if (!hasSameId) {
+                current.unshift(itemData);
+                this._itemsCache = this._processItemsExpiry(current);
+                this._itemsCacheUser = u;
+                this._saveLocalCache(u, this._itemsCache);
+                this.updateBadge();
+                this.renderItemsView();
+            }
+            return itemData;
+        },
+
         // 给指定用户发放道具（支持 Supabase 后台写入，也可由前端发放/完成活动发放）
         async grantItem(username, itemType, durationDays = 30) {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) {
@@ -10299,6 +10379,8 @@ function openActivityView() {
     }
     if (window.ActivityManager.canDetectTasks()) {
         window.ActivityManager.refreshAllActivityStates({ silent: true }).catch(() => { });
+    } else {
+        window.ActivityManager.syncClaimsFromCloud({ force: true }).catch(() => { });
     }
 }
 
@@ -10396,6 +10478,12 @@ function openActivityModal() {
         _isLoadingVideos: false,
         _videosLoadError: '',
         _isRefreshing: false,
+        _currentUsername: '',
+        _claimingKeys: new Set(),
+        _isClaimingAll: false,
+        _cloudClaimsSyncedForUser: '',
+        _cloudClaimsSyncPromise: null,
+        _legacySyncedUsers: new Set(),
 
         isAvailable() {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
@@ -10460,23 +10548,66 @@ function openActivityModal() {
             return '';
         },
 
+        getCurrentToyOpenId() {
+            const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+                ? currentUserProfile
+                : (window.currentUserProfile || null);
+            const id = (profile && (profile.openId || profile.toyOpenId)) || '';
+            return String(id || '').trim();
+        },
+
         async init() {
+            const u = this.getCurrentUsername();
+            if (this._currentUsername && this._currentUsername !== u) {
+                this._claimingKeys = new Set();
+                this._isClaimingAll = false;
+                this._cloudClaimsSyncedForUser = '';
+                this._cloudClaimsSyncPromise = null;
+            }
+            this._currentUsername = u || '';
             this.loadState();
             this.initActivitiesList();
             this.updateBadge();
+            if (this.isAvailable() && !this.isGuest() && u) {
+                this.syncClaimsFromCloud().catch(() => { });
+            }
         },
 
-        loadState() {
-            const u = this.getCurrentUsername() || 'guest';
+        resetForUser(username) {
+            const u = (username && !String(username).startsWith('游客')) ? String(username).trim() : '';
+            this._currentUsername = u;
+            this._records = {};
+            this._readActivityIds = new Set();
+            this._claimingKeys = new Set();
+            this._isClaimingAll = false;
+            this._cloudClaimsSyncedForUser = '';
+            this._cloudClaimsSyncPromise = null;
+            if (u) {
+                this.loadState(u);
+                this.updateBadge();
+                if (this.isAvailable()) {
+                    this.syncClaimsFromCloud({ force: true }).catch(() => { });
+                }
+            } else {
+                this.updateBadge();
+            }
+        },
+
+        loadState(targetUser = null) {
+            const u = targetUser || this.getCurrentUsername() || 'guest';
             try {
-                const raw = localStorage.getItem(`vocab_activity_records_${u}`);
+                const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                    ? (SafeStorage.getItem(`vocab_activity_records_${u}`) || localStorage.getItem(`vocab_activity_records_${u}`))
+                    : localStorage.getItem(`vocab_activity_records_${u}`);
                 this._records = raw ? JSON.parse(raw) : {};
             } catch (e) {
                 this._records = {};
             }
 
             try {
-                const rawRead = localStorage.getItem(`vocab_read_activities_${u}`);
+                const rawRead = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                    ? (SafeStorage.getItem(`vocab_read_activities_${u}`) || localStorage.getItem(`vocab_read_activities_${u}`))
+                    : localStorage.getItem(`vocab_read_activities_${u}`);
                 this._readActivityIds = rawRead ? new Set(JSON.parse(rawRead)) : new Set();
             } catch (e) {
                 this._readActivityIds = new Set();
@@ -10498,9 +10629,372 @@ function openActivityModal() {
         saveState() {
             const u = this.getCurrentUsername() || 'guest';
             try {
-                localStorage.setItem(`vocab_activity_records_${u}`, JSON.stringify(this._records));
-                localStorage.setItem(`vocab_read_activities_${u}`, JSON.stringify(Array.from(this._readActivityIds)));
+                const recStr = JSON.stringify(this._records);
+                const readStr = JSON.stringify(Array.from(this._readActivityIds));
+                if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                    SafeStorage.setItem(`vocab_activity_records_${u}`, recStr);
+                    SafeStorage.setItem(`vocab_read_activities_${u}`, readStr);
+                }
+                localStorage.setItem(`vocab_activity_records_${u}`, recStr);
+                localStorage.setItem(`vocab_read_activities_${u}`, readStr);
             } catch (e) { }
+        },
+
+        _makeClaimKey(activityId, taskId, bvid = null) {
+            if (activityId === 'act_bili_follow') {
+                return 'act_bili_follow';
+            }
+            if (activityId === 'act_bili_video_interaction' && bvid) {
+                const actionMap = {
+                    task_video_like: 'like',
+                    task_video_fav: 'fav',
+                    task_video_coin: 'coin',
+                    like: 'like',
+                    fav: 'fav',
+                    coin: 'coin'
+                };
+                const action = actionMap[taskId];
+                if (action) {
+                    return `video:${String(bvid).trim()}:${action}`;
+                }
+            }
+            return '';
+        },
+
+        _collectLocalClaimedKeys(records = null) {
+            const src = records || this._records || {};
+            const keys = [];
+            if (src.act_bili_follow && src.act_bili_follow.claimed) {
+                keys.push('act_bili_follow');
+            }
+            if (src.videoTasks && typeof src.videoTasks === 'object') {
+                Object.keys(src.videoTasks).forEach(bvid => {
+                    const vt = src.videoTasks[bvid];
+                    if (!vt || typeof vt !== 'object') return;
+                    const cleanBvid = String(bvid).trim();
+                    if (!cleanBvid) return;
+                    if (vt.likeClaimed) keys.push(`video:${cleanBvid}:like`);
+                    if (vt.favClaimed) keys.push(`video:${cleanBvid}:fav`);
+                    if (vt.coinClaimed) keys.push(`video:${cleanBvid}:coin`);
+                });
+            }
+            return keys;
+        },
+
+        _applyClaimKeyToRecords(claimKey) {
+            if (!claimKey || typeof claimKey !== 'string') return false;
+            const key = claimKey.trim();
+            if (key === 'act_bili_follow') {
+                const prev = this._records.act_bili_follow || { completed: false, claimed: false };
+                const changed = !prev.claimed || !prev.completed;
+                this._records.act_bili_follow = {
+                    ...prev,
+                    completed: true,
+                    claimed: true
+                };
+                return changed;
+            }
+            const m = key.match(/^video:([^:]+):(like|fav|coin)$/);
+            if (m) {
+                const bvid = m[1];
+                const action = m[2];
+                const vt = this._ensureVideoRecord(bvid);
+                const compKey = `${action}Completed`;
+                const claimedKey = `${action}Claimed`;
+                const changed = !vt[claimedKey] || !vt[compKey];
+                vt[compKey] = true;
+                vt[claimedKey] = true;
+                return changed;
+            }
+            return false;
+        },
+
+        _isClaimKeyInRecords(records, claimKey) {
+            if (!records || typeof records !== 'object' || !claimKey) return false;
+            if (claimKey === 'act_bili_follow') {
+                return Boolean(records.act_bili_follow && records.act_bili_follow.claimed);
+            }
+            const m = claimKey.match(/^video:([^:]+):(like|fav|coin)$/);
+            if (m) {
+                const vt = records.videoTasks && records.videoTasks[m[1]];
+                if (!vt) return false;
+                return Boolean(vt[`${m[2]}Claimed`]);
+            }
+            return false;
+        },
+
+        mergeExternalRecords(externalRecords) {
+            if (!externalRecords || typeof externalRecords !== 'object') return false;
+            let changed = false;
+            const keys = this._collectLocalClaimedKeys(externalRecords);
+            keys.forEach(k => {
+                if (this._applyClaimKeyToRecords(k)) changed = true;
+            });
+            if (externalRecords.act_bili_follow && externalRecords.act_bili_follow.completed) {
+                const cur = this._records.act_bili_follow || { completed: false, claimed: false };
+                if (!cur.completed) {
+                    cur.completed = true;
+                    this._records.act_bili_follow = cur;
+                    changed = true;
+                }
+            }
+            if (externalRecords.videoTasks && typeof externalRecords.videoTasks === 'object') {
+                Object.keys(externalRecords.videoTasks).forEach(bvid => {
+                    const ext = externalRecords.videoTasks[bvid];
+                    if (!ext || typeof ext !== 'object') return;
+                    const vt = this._ensureVideoRecord(bvid);
+                    ['likeCompleted', 'favCompleted', 'coinCompleted'].forEach(f => {
+                        if (ext[f] && !vt[f]) {
+                            vt[f] = true;
+                            changed = true;
+                        }
+                    });
+                });
+            }
+            if (changed) {
+                this.saveState();
+                this.updateBadge();
+                this._rerenderIfListActive();
+                if (this._activeDetailId) {
+                    this._rerenderIfDetailActive(this._activeDetailId);
+                }
+            }
+            return changed;
+        },
+
+        _isRpcMissingError(error) {
+            if (!error) return false;
+            const code = String(error.code || '');
+            const msg = String(error.message || error.details || error.hint || '');
+            return code === 'PGRST202' ||
+                code === '42883' ||
+                msg.includes('Could not find the function') ||
+                msg.includes('does not exist');
+        },
+
+        /**
+         * 从 Supabase 云端拉取当前账号（及当前 Toy B站用户）的已领取活动记录，作为防重唯一权威来源
+         */
+        async syncClaimsFromCloud({ force = false } = {}) {
+            if (!this.isAvailable() || this.isGuest()) return false;
+            const u = this.getCurrentUsername();
+            if (!u || typeof sbClient === 'undefined' || !sbClient) return false;
+
+            if (!force && this._cloudClaimsSyncedForUser === u) {
+                return true;
+            }
+            if (this._cloudClaimsSyncPromise) {
+                return this._cloudClaimsSyncPromise;
+            }
+
+            const openId = this.getCurrentToyOpenId();
+            const job = (async () => {
+                try {
+                    // 1. 若本地存在旧版本已领取记录，静默补记到云端防重表（绝不重复发道具）
+                    if (!this._legacySyncedUsers.has(u) && typeof sbClient.rpc === 'function') {
+                        const localClaimed = this._collectLocalClaimedKeys();
+                        if (localClaimed.length > 0) {
+                            const { error: legErr } = await sbClient.rpc('sync_legacy_activity_claims', {
+                                p_username: u,
+                                p_claim_keys: localClaimed,
+                                p_toy_open_id: openId || null
+                            });
+                            if (!legErr || this._isRpcMissingError(legErr)) {
+                                this._legacySyncedUsers.add(u);
+                            }
+                        } else {
+                            this._legacySyncedUsers.add(u);
+                        }
+                    }
+
+                    // 2. 从云端防重表拉取已领取记录
+                    let syncedOk = false;
+                    let changed = false;
+
+                    if (typeof sbClient.rpc === 'function') {
+                        const { data, error } = await sbClient.rpc('get_user_activity_claims', {
+                            p_username: u,
+                            p_toy_open_id: openId || null
+                        });
+                        if (!error && Array.isArray(data)) {
+                            data.forEach(row => {
+                                if (row && row.claim_key && this._applyClaimKeyToRecords(row.claim_key)) {
+                                    changed = true;
+                                }
+                            });
+                            syncedOk = true;
+                        } else if (error && !this._isRpcMissingError(error)) {
+                            console.warn('[ActivityManager] get_user_activity_claims warning:', error);
+                        }
+                    }
+
+                    // 3. 兼容兜底：若云端尚未执行防重 SQL，则从 user_accounts.user_data.activity_records 读取
+                    if (!syncedOk && typeof sbClient.from === 'function') {
+                        const { data: userRow, error: userErr } = await sbClient
+                            .from('user_accounts')
+                            .select('user_data')
+                            .eq('username', u)
+                            .maybeSingle();
+                        if (!userErr && userRow && userRow.user_data && userRow.user_data.activity_records) {
+                            if (this.mergeExternalRecords(userRow.user_data.activity_records)) {
+                                changed = true;
+                            }
+                            syncedOk = true;
+                        }
+                    }
+
+                    if (syncedOk) {
+                        this._cloudClaimsSyncedForUser = u;
+                    }
+                    if (changed) {
+                        this.saveState();
+                        this.updateBadge();
+                        this._rerenderIfListActive();
+                        if (this._activeDetailId) {
+                            this._rerenderIfDetailActive(this._activeDetailId);
+                        }
+                    }
+                    return syncedOk;
+                } catch (e) {
+                    console.warn('[ActivityManager] syncClaimsFromCloud error:', e);
+                    return false;
+                } finally {
+                    this._cloudClaimsSyncPromise = null;
+                }
+            })();
+
+            this._cloudClaimsSyncPromise = job;
+            return job;
+        },
+
+        /**
+         * 通过 Supabase 原子防重 RPC 领取奖励；若数据库尚未执行 SQL，则退化为 user_accounts 云端校验写入兜底
+         */
+        async _claimRewardViaCloud({ activityId, taskId, bvid = null, claimKey, itemType, durationDays = 30 }) {
+            if (!this.isAvailable()) {
+                return { status: 'error', message: '离线模式下无法领取活动奖励' };
+            }
+            const u = this.getCurrentUsername();
+            if (!u || this.isGuest()) {
+                return { status: 'error', message: '登录账号才可以领取奖励！' };
+            }
+            if (typeof sbClient === 'undefined' || !sbClient) {
+                return { status: 'error', message: '云端连接未就绪，请稍后重试' };
+            }
+
+            const openId = this.getCurrentToyOpenId();
+
+            // 优先使用服务端原子防重 RPC (claim_activity_reward)
+            if (typeof sbClient.rpc === 'function') {
+                try {
+                    const { data, error } = await sbClient.rpc('claim_activity_reward', {
+                        p_username: u,
+                        p_activity_id: activityId,
+                        p_task_id: taskId,
+                        p_bvid: bvid || null,
+                        p_toy_open_id: openId || null
+                    });
+
+                    if (!error && data && typeof data === 'object') {
+                        if (data.status === 'claimed') {
+                            this._applyClaimKeyToRecords(claimKey);
+                            this.saveState();
+                            if (typeof ItemManager !== 'undefined') {
+                                if (data.item && typeof ItemManager.addClaimedItemToCache === 'function') {
+                                    ItemManager.addClaimedItemToCache(u, data.item);
+                                } else if (typeof ItemManager.fetchUserItems === 'function') {
+                                    ItemManager.fetchUserItems(true).catch(() => { });
+                                }
+                            }
+                            if (typeof syncAllUserDataToCloud === 'function') {
+                                syncAllUserDataToCloud(u, { force: true, silent: true }).catch(() => { });
+                            }
+                            return { status: 'claimed', item: data.item || null };
+                        }
+                        if (data.status === 'already_claimed') {
+                            this._applyClaimKeyToRecords(claimKey);
+                            this.saveState();
+                            return { status: 'already_claimed', message: data.message || '该奖励已经领取过了' };
+                        }
+                        return { status: 'error', message: data.message || '领取失败，请稍后重试' };
+                    }
+
+                    if (error && !this._isRpcMissingError(error)) {
+                        console.warn('[ActivityManager] claim_activity_reward rpc error:', error);
+                        return { status: 'error', message: '网络异常，领取失败，请稍后重试' };
+                    }
+                    // 若 error 为函数未部署，则继续进入下方 user_accounts 云端校验兜底
+                    if (error) {
+                        console.warn('[ActivityManager] 未检测到 Supabase RPC claim_activity_reward，已启用 user_accounts 云端防重兜底。请尽快在 Supabase SQL Editor 执行 scripts/supabase_activity_claims.sql。');
+                    }
+                } catch (e) {
+                    console.warn('[ActivityManager] claim_activity_reward exception:', e);
+                    return { status: 'error', message: '网络异常，领取失败，请稍后重试' };
+                }
+            }
+
+            // 兼容兜底：在 Supabase 尚未部署 user_activity_claims SQL 时，先读云端 user_accounts.user_data.activity_records 防重并强制落库
+            try {
+                const { data: userRow, error: fetchErr } = await sbClient
+                    .from('user_accounts')
+                    .select('user_data')
+                    .eq('username', u)
+                    .maybeSingle();
+
+                if (fetchErr || !userRow) {
+                    return { status: 'error', message: '云端账号校验失败，请检查网络后重试' };
+                }
+
+                const ud = (userRow.user_data && typeof userRow.user_data === 'object') ? { ...userRow.user_data } : {};
+                const cloudAct = (ud.activity_records && typeof ud.activity_records === 'object') ? ud.activity_records : {};
+                if (this._isClaimKeyInRecords(cloudAct, claimKey)) {
+                    this._applyClaimKeyToRecords(claimKey);
+                    this.saveState();
+                    return { status: 'already_claimed', message: '该奖励已经领取过了' };
+                }
+
+                // 先把防重标记写回云端 user_accounts.user_data，确认云端落库成功后再发放道具
+                const nextAct = JSON.parse(JSON.stringify(cloudAct));
+                if (claimKey === 'act_bili_follow') {
+                    nextAct.act_bili_follow = { ...(nextAct.act_bili_follow || {}), completed: true, claimed: true };
+                } else {
+                    const m = claimKey.match(/^video:([^:]+):(like|fav|coin)$/);
+                    if (m) {
+                        if (!nextAct.videoTasks) nextAct.videoTasks = {};
+                        const prevVt = nextAct.videoTasks[m[1]] || {};
+                        nextAct.videoTasks[m[1]] = {
+                            ...prevVt,
+                            [`${m[2]}Completed`]: true,
+                            [`${m[2]}Claimed`]: true
+                        };
+                    }
+                }
+                ud.activity_records = nextAct;
+                const nowIso = new Date().toISOString();
+                ud.updated_at = nowIso;
+
+                const { data: updRows, error: updErr } = await sbClient
+                    .from('user_accounts')
+                    .update({ user_data: ud, updated_at: nowIso })
+                    .eq('username', u)
+                    .select('username');
+
+                if (updErr || !updRows || updRows.length === 0) {
+                    return { status: 'error', message: '云端记录写入失败，请稍后重试' };
+                }
+
+                this._applyClaimKeyToRecords(claimKey);
+                this.saveState();
+
+                let grantedItem = null;
+                if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                    grantedItem = await ItemManager.grantItem(u, itemType, durationDays);
+                }
+                return { status: 'claimed', item: grantedItem };
+            } catch (e) {
+                console.warn('[ActivityManager] fallback cloud claim error:', e);
+                return { status: 'error', message: '网络异常，领取失败，请稍后重试' };
+            }
         },
 
         saveRelatedVideosCache() {
@@ -10869,6 +11363,8 @@ function openActivityModal() {
             if (this._isRefreshing) return;
             this._isRefreshing = true;
             try {
+                // 先同步云端已领取记录，防止本地清空后误报“新增可领取”
+                await this.syncClaimsFromCloud({ force: true }).catch(() => { });
                 const avail = this.getAvailableActivities();
                 const tasks = [];
                 if (avail.some(a => a.id === 'act_bili_follow')) {
@@ -10942,35 +11438,60 @@ function openActivityModal() {
             }
 
             if (activityId === 'act_bili_follow') {
-                const r = this._records.act_bili_follow || { completed: false, claimed: false };
-                if (r.claimed) {
+                const claimKey = 'act_bili_follow';
+                if (this._claimingKeys.has(claimKey)) {
+                    return;
+                }
+                const existing = this._records.act_bili_follow || { completed: false, claimed: false };
+                if (existing.claimed) {
                     if (typeof showToast === 'function') showToast('该奖励已经领取过了');
                     return;
                 }
-                if (!r.completed) {
-                    if (!this.isBiliAppEnv()) {
-                        if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内操作');
+
+                this._claimingKeys.add(claimKey);
+                this._rerenderIfDetailActive(activityId);
+
+                try {
+                    await this.syncClaimsFromCloud();
+                    const r = this._records.act_bili_follow || { completed: false, claimed: false };
+                    if (r.claimed) {
+                        if (typeof showToast === 'function') showToast('该奖励已经领取过了');
                         return;
                     }
-                    const isFollow = await this.detectFollowTask();
-                    if (!isFollow) {
-                        if (typeof showToast === 'function') showToast('请关注后重试');
-                        return;
+                    if (!r.completed) {
+                        if (!this.isBiliAppEnv()) {
+                            if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内操作');
+                            return;
+                        }
+                        const isFollow = await this.detectFollowTask();
+                        if (!isFollow) {
+                            if (typeof showToast === 'function') showToast('请关注后重试');
+                            return;
+                        }
                     }
+
+                    const res = await this._claimRewardViaCloud({
+                        activityId: 'act_bili_follow',
+                        taskId: 'task_follow_author',
+                        bvid: null,
+                        claimKey,
+                        itemType: 'tier_protect',
+                        durationDays: 30
+                    });
+
+                    if (res.status === 'claimed') {
+                        if (typeof showToast === 'function') showToast('领取成功！已发放【段位保护卡 ×1】', 3600);
+                    } else if (res.status === 'already_claimed') {
+                        if (typeof showToast === 'function') showToast(res.message || '该奖励已经领取过了');
+                    } else {
+                        if (typeof showToast === 'function') showToast(res.message || '领取失败，请稍后重试');
+                    }
+                } finally {
+                    this._claimingKeys.delete(claimKey);
+                    this.renderActivityDetail(activityId);
+                    this.renderActivitiesView();
+                    this.updateBadge();
                 }
-
-                r.claimed = true;
-                this._records.act_bili_follow = r;
-                this.saveState();
-
-                if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                    await ItemManager.grantItem(u, 'tier_protect', 30);
-                }
-
-                this.renderActivityDetail(activityId);
-                this.renderActivitiesView();
-                this.updateBadge();
-                if (typeof showToast === 'function') showToast('领取成功！已发放【段位保护卡 ×1】', 3600);
                 return;
             }
 
@@ -11002,46 +11523,79 @@ function openActivityModal() {
                 return;
             }
 
-            const vt = this._ensureVideoRecord(bvid);
+            const cleanBvid = String(bvid).trim();
+            const claimKey = this._makeClaimKey('act_bili_video_interaction', actionKey, cleanBvid);
+            if (!claimKey) return;
+
+            if (this._isClaimingAll || this._claimingKeys.has(claimKey)) {
+                return;
+            }
+
+            const vtInitial = this._ensureVideoRecord(cleanBvid);
             const metaMap = {
-                like: { completedKey: 'likeCompleted', claimedKey: 'likeClaimed', flagCheck: () => Boolean(vt.likeCompleted || vt.isLiked), tip: '请给该视频点赞后重试', label: '点赞' },
-                fav: { completedKey: 'favCompleted', claimedKey: 'favClaimed', flagCheck: () => Boolean(vt.favCompleted || vt.isFavorited), tip: '请收藏该视频后重试', label: '收藏' },
-                coin: { completedKey: 'coinCompleted', claimedKey: 'coinClaimed', flagCheck: () => Boolean(vt.coinCompleted || vt.coinCount > 0), tip: '请给该视频投币后重试', label: '投币' }
+                like: { completedKey: 'likeCompleted', claimedKey: 'likeClaimed', flagCheck: (rec) => Boolean(rec.likeCompleted || rec.isLiked), tip: '请给该视频点赞后重试', label: '点赞' },
+                fav: { completedKey: 'favCompleted', claimedKey: 'favClaimed', flagCheck: (rec) => Boolean(rec.favCompleted || rec.isFavorited), tip: '请收藏该视频后重试', label: '收藏' },
+                coin: { completedKey: 'coinCompleted', claimedKey: 'coinClaimed', flagCheck: (rec) => Boolean(rec.coinCompleted || rec.coinCount > 0), tip: '请给该视频投币后重试', label: '投币' }
             };
             const meta = metaMap[actionKey];
             if (!meta) return;
 
-            if (vt[meta.claimedKey]) {
+            if (vtInitial[meta.claimedKey]) {
                 if (typeof showToast === 'function') showToast('该视频此项奖励已领取');
                 return;
             }
 
-            if (!meta.flagCheck()) {
-                if (!this.isBiliAppEnv()) {
-                    if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内核验');
+            this._claimingKeys.add(claimKey);
+            this._rerenderIfDetailActive('act_bili_video_interaction');
+
+            try {
+                await this.syncClaimsFromCloud();
+                const vt = this._ensureVideoRecord(cleanBvid);
+                if (vt[meta.claimedKey]) {
+                    if (typeof showToast === 'function') showToast('该视频此项奖励已领取');
                     return;
                 }
-                await this.detectVideoInteractionTasks([bvid], false, false);
-                if (!meta.flagCheck()) {
-                    if (typeof showToast === 'function') showToast(meta.tip);
-                    return;
+
+                if (!meta.flagCheck(vt)) {
+                    if (!this.isBiliAppEnv()) {
+                        if (typeof showToast === 'function') showToast('请在 B 站 Toy 环境内核验');
+                        return;
+                    }
+                    await this.detectVideoInteractionTasks([cleanBvid], false, false);
+                    const vtAfter = this._ensureVideoRecord(cleanBvid);
+                    if (!meta.flagCheck(vtAfter)) {
+                        if (typeof showToast === 'function') showToast(meta.tip);
+                        return;
+                    }
                 }
-            }
 
-            vt[meta.completedKey] = true;
-            vt[meta.claimedKey] = true;
-            this.saveState();
+                const res = await this._claimRewardViaCloud({
+                    activityId: 'act_bili_video_interaction',
+                    taskId: actionKey,
+                    bvid: cleanBvid,
+                    claimKey,
+                    itemType: 'rank_double',
+                    durationDays: 30
+                });
 
-            if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                await ItemManager.grantItem(u, 'rank_double', 30);
-            }
-
-            this.renderActivityDetail('act_bili_video_interaction');
-            this.renderActivitiesView();
-            this.updateBadge();
-
-            if (typeof showToast === 'function') {
-                showToast(`领取成功！已发放【排位翻倍卡 ×1】`, 3500);
+                if (res.status === 'claimed') {
+                    if (typeof showToast === 'function') {
+                        showToast('领取成功！已发放【排位翻倍卡 ×1】', 3500);
+                    }
+                } else if (res.status === 'already_claimed') {
+                    if (typeof showToast === 'function') {
+                        showToast(res.message || '该视频此项奖励已领取');
+                    }
+                } else {
+                    if (typeof showToast === 'function') {
+                        showToast(res.message || '领取失败，请稍后重试');
+                    }
+                }
+            } finally {
+                this._claimingKeys.delete(claimKey);
+                this.renderActivityDetail('act_bili_video_interaction');
+                this.renderActivitiesView();
+                this.updateBadge();
             }
         },
 
@@ -11053,37 +11607,78 @@ function openActivityModal() {
             const u = this.getCurrentUsername();
             if (!u) return;
 
-            let claimedCount = 0;
-            for (const v of (this._relatedVideos || [])) {
-                const vt = this._ensureVideoRecord(v.bvid);
-                const actions = [
-                    { ready: Boolean(vt.likeCompleted || vt.isLiked), claimedKey: 'likeClaimed', compKey: 'likeCompleted' },
-                    { ready: Boolean(vt.favCompleted || vt.isFavorited), claimedKey: 'favClaimed', compKey: 'favCompleted' },
-                    { ready: Boolean(vt.coinCompleted || vt.coinCount > 0), claimedKey: 'coinClaimed', compKey: 'coinCompleted' }
-                ];
-                for (const a of actions) {
-                    if (a.ready && !vt[a.claimedKey]) {
-                        vt[a.compKey] = true;
-                        vt[a.claimedKey] = true;
-                        claimedCount++;
-                        if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                            await ItemManager.grantItem(u, 'rank_double', 30);
+            if (this._isClaimingAll) return;
+            this._isClaimingAll = true;
+            this._rerenderIfDetailActive('act_bili_video_interaction');
+
+            let newlyClaimedCount = 0;
+            let alreadyClaimedCount = 0;
+            let failedCount = 0;
+
+            try {
+                // 先强制与云端防重表同步，过滤掉已在其他环境领取过的任务
+                await this.syncClaimsFromCloud({ force: true });
+
+                for (const v of (this._relatedVideos || [])) {
+                    const cleanBvid = String(v.bvid || '').trim();
+                    if (!cleanBvid) continue;
+                    const vt = this._ensureVideoRecord(cleanBvid);
+                    const actions = [
+                        { actionKey: 'like', ready: Boolean(vt.likeCompleted || vt.isLiked), claimedKey: 'likeClaimed' },
+                        { actionKey: 'fav', ready: Boolean(vt.favCompleted || vt.isFavorited), claimedKey: 'favClaimed' },
+                        { actionKey: 'coin', ready: Boolean(vt.coinCompleted || vt.coinCount > 0), claimedKey: 'coinClaimed' }
+                    ];
+                    for (const a of actions) {
+                        if (!a.ready || vt[a.claimedKey]) continue;
+                        const claimKey = this._makeClaimKey('act_bili_video_interaction', a.actionKey, cleanBvid);
+                        if (!claimKey || this._claimingKeys.has(claimKey)) continue;
+
+                        this._claimingKeys.add(claimKey);
+                        try {
+                            const res = await this._claimRewardViaCloud({
+                                activityId: 'act_bili_video_interaction',
+                                taskId: a.actionKey,
+                                bvid: cleanBvid,
+                                claimKey,
+                                itemType: 'rank_double',
+                                durationDays: 30
+                            });
+                            if (res.status === 'claimed') {
+                                newlyClaimedCount++;
+                            } else if (res.status === 'already_claimed') {
+                                alreadyClaimedCount++;
+                            } else {
+                                failedCount++;
+                            }
+                        } finally {
+                            this._claimingKeys.delete(claimKey);
                         }
                     }
                 }
-            }
 
-            if (claimedCount === 0) {
-                if (typeof showToast === 'function') showToast('当前暂无可领取的视频互动奖励');
-                return;
-            }
-
-            this.saveState();
-            this.renderActivityDetail('act_bili_video_interaction');
-            this.renderActivitiesView();
-            this.updateBadge();
-            if (typeof showToast === 'function') {
-                showToast(`一键领取成功！共获得【排位翻倍卡 ×${claimedCount}】`, 4000);
+                if (newlyClaimedCount > 0) {
+                    if (typeof showToast === 'function') {
+                        showToast(`一键领取成功！共获得【排位翻倍卡 ×${newlyClaimedCount}】`, 4000);
+                    }
+                } else if (alreadyClaimedCount > 0) {
+                    if (typeof showToast === 'function') {
+                        showToast('这些奖励均已领取过，已同步最新状态');
+                    }
+                } else if (failedCount > 0) {
+                    if (typeof showToast === 'function') {
+                        showToast('部分奖励领取失败，请检查网络后重试');
+                    }
+                } else {
+                    if (typeof showToast === 'function') {
+                        showToast('当前暂无可领取的视频互动奖励');
+                    }
+                }
+            } finally {
+                this._isClaimingAll = false;
+                this.saveState();
+                this.renderActivityDetail('act_bili_video_interaction');
+                this.renderActivitiesView();
+                this.updateBadge();
             }
         },
 
@@ -11382,11 +11977,16 @@ function openActivityModal() {
             }
 
             if (activityId === 'act_bili_follow') {
-                if (this.canDetectTasks()) {
-                    this.detectFollowTask().then(() => this._rerenderIfDetailActive(activityId));
-                }
+                this.syncClaimsFromCloud({ force: true }).then(() => {
+                    if (this.canDetectTasks()) {
+                        return this.detectFollowTask();
+                    }
+                }).then(() => this._rerenderIfDetailActive(activityId)).catch(() => { });
             } else if (activityId === 'act_bili_video_interaction') {
-                this.fetchRelatedAuthorVideos(false).then(() => {
+                Promise.allSettled([
+                    this.syncClaimsFromCloud({ force: true }),
+                    this.fetchRelatedAuthorVideos(false)
+                ]).then(() => {
                     if (this.canDetectTasks()) {
                         return this.detectVideoInteractionTasks(null, false, false);
                     }
@@ -11437,6 +12037,7 @@ function openActivityModal() {
                 const r = this._records.act_bili_follow || {};
                 const isCompleted = Boolean(r.completed);
                 const isClaimed = Boolean(r.claimed);
+                const isClaiming = this._claimingKeys.has('act_bili_follow');
 
                 container.innerHTML = `
                     ${guestNoticeHtml}
@@ -11451,6 +12052,7 @@ function openActivityModal() {
                         rewardNote: '30天有效期',
                         isCompleted,
                         isClaimed,
+                        isClaiming,
                         onClaimCode: `ActivityManager.claimActivityTaskReward('act_bili_follow', 'task_follow_author')`,
                         onActionCode: `ActivityManager.doActivityAction('follow_author')`,
                         actionLabel: '前往关注'
@@ -11476,9 +12078,9 @@ function openActivityModal() {
                             <span>已领 ${stats.claimedTasks} / ${stats.totalTasks} 项</span>
                         </span>
                         ${stats.claimableTasks > 0 ? `
-                            <button type="button" class="activity-claim-all-btn" onclick="ActivityManager.claimAllReadyVideoRewards()">
-                                <span class="material-symbols-rounded" aria-hidden="true">done_all</span>
-                                <span>一键领取 (${stats.claimableTasks})</span>
+                            <button type="button" class="activity-claim-all-btn" ${this._isClaimingAll ? 'disabled' : `onclick="ActivityManager.claimAllReadyVideoRewards()"`}>
+                                <span class="material-symbols-rounded ${this._isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${this._isClaimingAll ? 'sync' : 'done_all'}</span>
+                                <span>${this._isClaimingAll ? '领取中...' : `一键领取 (${stats.claimableTasks})`}</span>
                             </button>
                         ` : ''}
                     </div>
@@ -11523,6 +12125,7 @@ function openActivityModal() {
             rewardNote,
             isCompleted,
             isClaimed,
+            isClaiming = false,
             onClaimCode,
             onActionCode,
             actionLabel
@@ -11538,6 +12141,15 @@ function openActivityModal() {
                     <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
                         <span class="material-symbols-rounded" aria-hidden="true">check</span>
                         <span>已领取</span>
+                    </button>
+                `;
+            } else if (isClaiming) {
+                statusTag = `<span class="activity-status-pill is-claimable">领取中</span>`;
+                hintText = '正在向云端校验并发放奖励，请稍候...';
+                btnHtml = `
+                    <button type="button" class="btn btn-filled btn-sm activity-btn-claim" disabled>
+                        <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
+                        <span>领取中...</span>
                     </button>
                 `;
             } else if (isCompleted) {
@@ -11621,6 +12233,8 @@ function openActivityModal() {
 
             const renderActionSlot = (bvid, actionKey, iconName, label, isDone, isClaimed) => {
                 const safeBvid = safeEscapeHtml(bvid);
+                const claimKey = this._makeClaimKey('act_bili_video_interaction', actionKey, bvid);
+                const isClaiming = Boolean(this._isClaimingAll || (claimKey && this._claimingKeys.has(claimKey)));
                 let stateClass = 'is-pending';
                 let btnHtml = '';
 
@@ -11630,6 +12244,14 @@ function openActivityModal() {
                         <button type="button" class="activity-slot-btn is-claimed" disabled>
                             <span class="material-symbols-rounded" aria-hidden="true">check_circle</span>
                             <span>已领取</span>
+                        </button>
+                    `;
+                } else if (isDone && isClaiming) {
+                    stateClass = 'is-claimable';
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-claim" disabled>
+                            <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
+                            <span>领取中...</span>
                         </button>
                     `;
                 } else if (isDone) {
@@ -11738,7 +12360,10 @@ function openActivityModal() {
 
             if (targetId === 'act_bili_video_interaction') {
                 if (typeof showToast === 'function') showToast('正在同步视频与互动状态...');
-                await this.fetchRelatedAuthorVideos(true);
+                await Promise.allSettled([
+                    this.syncClaimsFromCloud({ force: true }),
+                    this.fetchRelatedAuthorVideos(true)
+                ]);
                 if (this.canDetectTasks()) {
                     await this.detectVideoInteractionTasks(null, true, false);
                 } else if (this.isGuest() && typeof showToast === 'function') {
@@ -11758,6 +12383,7 @@ function openActivityModal() {
                 return;
             }
             if (typeof showToast === 'function') showToast('正在核验任务完成状态...');
+            await this.syncClaimsFromCloud({ force: true }).catch(() => { });
             if (targetId === 'act_bili_follow') {
                 await this.detectFollowTask();
             }
@@ -16174,6 +16800,9 @@ function loginLocalAccount(acc) {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser(acc.username);
     }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser(acc.username);
+    }
     const accounts = getLocalAccounts();
     acc.lastLoginTime = Date.now();
     const idx = accounts.findIndex(a => a.username === acc.username);
@@ -16431,6 +17060,9 @@ function showManualLoginForm(prefUsername = '') {
 async function prepareUserSwitch(newUser) {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser(newUser);
+    }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser(newUser);
     }
     const prevUser = currentUser;
     if (prevUser && prevUser !== newUser) {
@@ -16765,6 +17397,9 @@ function continueAsGuest() {
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
     }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
+    }
     currentUserProfile = {
         isLoggedIn: false,
         type: 'guest',
@@ -16798,6 +17433,9 @@ function handleAuthLogout(notify = true) {
     window.__targetMeSubview = null;
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
+    }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
     }
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         const guestName = (typeof getUniqueGuestName === 'function') ? getUniqueGuestName() : '游客';
@@ -33612,6 +34250,9 @@ async function confirmDeleteAccount() {
         if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
             MailManager.resetForUser('');
         }
+        if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+            ActivityManager.resetForUser('');
+        }
         if (typeof ItemManager !== 'undefined') {
             ItemManager._itemsCache = [];
             ItemManager._itemsCacheUser = '';
@@ -44864,6 +45505,9 @@ function handleDeleteCurrentAccount() {
 
     if (typeof MailManager !== 'undefined' && typeof MailManager.resetForUser === 'function') {
         MailManager.resetForUser('');
+    }
+    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
+        ActivityManager.resetForUser('');
     }
     if (typeof ItemManager !== 'undefined') {
         ItemManager._itemsCache = [];
