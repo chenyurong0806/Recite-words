@@ -717,6 +717,7 @@ async function handleBiliToyLogin() {
     try {
         const biliProfile = await withAuthTimeout(biliLogin(), 5000, 'B 站授权登录超时，请重试');
         await prepareUserSwitch(biliProfile.username);
+        SafeStorage.removeItem('vocab_user_logged_out');
 
         const profile = {
             isLoggedIn: true,

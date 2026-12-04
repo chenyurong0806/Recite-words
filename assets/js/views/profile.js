@@ -1957,18 +1957,29 @@ function renderMeRecentBookCard() {
         : null;
     const hasUpdate = Boolean(bookMeta && bookMeta.isCloud && bookMeta.syncStatus === 'update_available');
 
-    const supportsSections = (typeof doesBookSupportSections === 'function') ? doesBookSupportSections(book) : false;
+    const supportsFileSections = (typeof doesBookSupportFileSections === 'function') ? doesBookSupportFileSections(book) : false;
+    const supportsInitialLetters = (typeof doesBookSupportInitialLetters === 'function') ? doesBookSupportInitialLetters(book) : false;
     const supportsTypes = (typeof doesBookSupportTypes === 'function') ? doesBookSupportTypes(book) : false;
-    const sectionSummary = (supportsSections && typeof getBookSectionFilterSummaryText === 'function')
+    const letterSummary = (supportsInitialLetters && typeof getBookLetterFilterSummaryText === 'function')
+        ? getBookLetterFilterSummaryText(book.id)
+        : '全部首字母';
+    const sectionSummary = (supportsFileSections && typeof getBookSectionFilterSummaryText === 'function')
         ? getBookSectionFilterSummaryText(book.id)
-        : '全部板块';
+        : '全部分类';
     const typeSummary = (supportsTypes && typeof getBookTypeFilterSummaryText === 'function')
         ? getBookTypeFilterSummaryText(book.id)
         : '全部类型';
 
     const scopeButtonsHtml = [
-        supportsSections
-            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="section" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}');" title="点击筛选学习板块">
+        supportsInitialLetters
+            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="letter" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}', 'letter');" title="点击按首字母筛选">
+                   <span class="material-symbols-rounded" style="font-size:13px;">tune</span>
+                   <span>${escapeHtml(letterSummary)}</span>
+                   <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">expand_more</span>
+               </button>`
+            : '',
+        supportsFileSections
+            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="section" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}', 'section');" title="点击按词书分类筛选">
                    <span class="material-symbols-rounded" style="font-size:13px;">segment</span>
                    <span>${escapeHtml(sectionSummary)}</span>
                    <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">expand_more</span>
@@ -2061,9 +2072,10 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
     const book = BookManager.getBookMeta ? BookManager.getBookMeta(bookId) : null;
     if (!book) return;
 
-    const supportsSections = typeof doesBookSupportSections === 'function' ? doesBookSupportSections(book) : false;
+    const supportsFileSections = typeof doesBookSupportFileSections === 'function' ? doesBookSupportFileSections(book) : false;
+    const supportsInitialLetters = typeof doesBookSupportInitialLetters === 'function' ? doesBookSupportInitialLetters(book) : false;
     const supportsTypes = typeof doesBookSupportTypes === 'function' ? doesBookSupportTypes(book) : false;
-    if (!supportsSections && !supportsTypes) {
+    if (!supportsFileSections && !supportsInitialLetters && !supportsTypes) {
         if (typeof showToast === 'function') showToast('该词书默认学习全部词汇');
         return;
     }
@@ -2078,45 +2090,56 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
         scopeMenu.style.display = 'flex';
     }
 
-    const words = supportsSections ? await BookManager.loadBookData(bookId) : [];
+    const words = (supportsFileSections || supportsInitialLetters) ? await BookManager.loadBookData(bookId) : [];
     if (scopeMenu.dataset.bookId !== bookId) return;
 
+    const isLetterScope = !supportsFileSections && supportsInitialLetters;
+    scopeMenu.dataset.scopeKind = isLetterScope ? 'letter' : 'section';
     const sectionCounts = {};
-    const sectionList = [];
-    if (supportsSections && Array.isArray(words)) {
-        words.forEach(w => {
-            if (!w) return;
-            const sec = (w.section || '').trim().toLowerCase();
-            if (sec) {
-                if (!sectionCounts[sec]) {
-                    sectionCounts[sec] = 0;
-                    sectionList.push(sec);
-                }
-                sectionCounts[sec]++;
-            }
-        });
-        if (sectionList.length === 0 && words.length > 0) {
+    const sectionDisplayMap = {};
+    let sectionList = [];
+    if ((supportsFileSections || supportsInitialLetters) && Array.isArray(words)) {
+        if (isLetterScope) {
             const letterSet = new Set();
             words.forEach(w => {
-                const first = (w.word || '').trim().charAt(0).toLowerCase();
+                const first = (typeof BookManager.getWordInitialLetter === 'function')
+                    ? BookManager.getWordInitialLetter(w)
+                    : ((w && w.word) ? String(w.word).trim().charAt(0).toLowerCase() : '');
                 if (/^[a-z]$/.test(first)) {
                     letterSet.add(first);
                     sectionCounts[first] = (sectionCounts[first] || 0) + 1;
+                    sectionDisplayMap[first] = first.toUpperCase();
                 }
             });
-            if (letterSet.size >= 2) {
-                sectionList.push(...Array.from(letterSet).sort());
-            }
+            sectionList = Array.from(letterSet).sort();
         } else {
-            sectionList.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+            words.forEach(w => {
+                if (!w) return;
+                const rawSec = String(w.section || '').trim().replace(/^板块\s*/i, '');
+                const sec = rawSec.toLowerCase();
+                if (sec) {
+                    if (!sectionCounts[sec]) {
+                        sectionCounts[sec] = 0;
+                        sectionDisplayMap[sec] = (typeof formatBookSectionLabel === 'function') ? formatBookSectionLabel(rawSec) : rawSec;
+                        sectionList.push(sec);
+                    }
+                    sectionCounts[sec]++;
+                }
+            });
+            if (typeof sortBookSections === 'function') {
+                sectionList = sortBookSections(sectionList);
+            }
         }
     }
 
     const savedFilter = BookManager.getBookStudyFilter(bookId) || {};
     const escapedBookId = escapeHtml(bookId);
-    const hasSectionOpts = supportsSections && sectionList.length > 0;
-    const selectedSet = (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll)
-        ? new Set(savedFilter.sections.map(s => s.toLowerCase()))
+    const hasSectionOpts = (supportsFileSections || supportsInitialLetters) && sectionList.length > 0;
+    const savedScopeArr = isLetterScope
+        ? (savedFilter && Array.isArray(savedFilter.letters) && !savedFilter.isAll ? savedFilter.letters : null)
+        : (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll ? savedFilter.sections : null);
+    const selectedSet = savedScopeArr
+        ? new Set(savedScopeArr.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
         : null;
     const isAllSecSelected = hasSectionOpts && (!selectedSet || selectedSet.size >= sectionList.length);
 
@@ -2129,17 +2152,18 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
             <span class="book-dd-title"><span class="material-symbols-rounded" style="font-size:16px; margin-right:4px;">tune</span>选择学习范围</span>
             ${hasSectionOpts ? `<label class="book-dd-select-all-chip" style="cursor:pointer;">
                 <input type="checkbox" id="me-scope-all-sections" ${isAllSecSelected ? 'checked' : ''} onchange="toggleAllMeScopeSections('${escapedBookId}', this.checked)">
-                <span>全选分类</span>
+                <span>${isLetterScope ? '全选首字母' : '全选分类'}</span>
             </label>` : ''}
         </div>
         ${hasSectionOpts ? `
-        <div class="me-scope-section-title">词书分类</div>
+        <div class="me-scope-section-title">${isLetterScope ? '按首字母筛选' : '词书分类'}</div>
         <div class="me-scope-sections-list">
             ${sectionList.map(sec => {
                 const checked = selectedSet ? selectedSet.has(sec) : true;
+                const displayLabel = sectionDisplayMap[sec] || (isLetterScope ? sec.toUpperCase() : (typeof formatBookSectionLabel === 'function' ? formatBookSectionLabel(sec, bookId) : sec));
                 return `<label class="book-dd-check-row ${checked ? 'active' : ''}">
                     <input type="checkbox" class="me-scope-sec-cb book-dd-checkbox" value="${escapeHtml(sec)}" ${checked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}')">
-                    <span class="book-dd-row-name">${escapeHtml(sec.toUpperCase())}</span>
+                    <span class="book-dd-row-name">${escapeHtml(displayLabel)}</span>
                     <span class="book-dd-row-count">${sectionCounts[sec] || 0} 词</span>
                 </label>`;
             }).join('')}
@@ -2220,19 +2244,26 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
     }
 
     const curFilter = BookManager.getBookStudyFilter(bookId) || {};
+    const scopeMenu = document.getElementById('me-recent-book-scope-menu');
+    const isLetterScope = Boolean(scopeMenu && scopeMenu.dataset.scopeKind === 'letter');
     if (secCbs.length > 0) {
-        const selectedSections = secCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
-        const isAllSecs = selectedSections.length === secCbs.length;
-        curFilter.sections = isAllSecs ? null : selectedSections;
+        const selectedVals = secCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
+        const isAllSelected = selectedVals.length === secCbs.length;
+        if (isLetterScope) {
+            curFilter.letters = isAllSelected ? null : selectedVals;
+        } else {
+            curFilter.sections = isAllSelected ? null : selectedVals;
+        }
     }
     if (wordCb && phraseCb) {
         const allowW = wordCb.checked;
         const allowP = phraseCb.checked;
         curFilter.types = (allowW && allowP) ? null : [allowW ? 'word' : null, allowP ? 'phrase' : null].filter(Boolean);
     }
+    const isAllLettersFinal = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSecsFinal = !curFilter.sections || curFilter.sections.length === 0;
     const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
-    curFilter.isAll = isAllSecsFinal && isAllTypesFinal;
+    curFilter.isAll = isAllLettersFinal && isAllSecsFinal && isAllTypesFinal;
 
     BookManager.setBookStudyFilter(bookId, curFilter);
     renderMeRecentBookCard();

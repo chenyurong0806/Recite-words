@@ -10,8 +10,8 @@ try {
     allUsersList = [];
 }
 
-// 获取或生成专属的游客名称（如：游客_7214），多层持久化确保苹果设备不丢编号与数据
-function getUniqueGuestName() {
+// 仅读取已存在的游客名称（绝不在异步持久层恢复完成前盲目生成并覆盖写入新游客号）
+function readExistingGuestName() {
     let guestId = SafeStorage.getItem('vocab_guest_name');
     if (!guestId || !/^游客_\d{4,}$/.test(guestId)) {
         const pkUser = SafeStorage.getItem('vocab_pk_user');
@@ -52,7 +52,13 @@ function getUniqueGuestName() {
             }
         } catch (e) { }
     }
-    if (!guestId || !/^游客_\d{4,}$/.test(guestId)) {
+    return (guestId && /^游客_\d{4,}$/.test(guestId)) ? guestId : '';
+}
+
+// 获取或生成专属的游客名称（如：游客_7214），多层持久化确保 PWA 与苹果设备不丢编号与数据
+function getUniqueGuestName() {
+    let guestId = readExistingGuestName();
+    if (!guestId) {
         guestId = '游客_' + Math.floor(1000 + Math.random() * 9000);
     }
     SafeStorage.setItem('vocab_guest_name', guestId);
@@ -60,17 +66,11 @@ function getUniqueGuestName() {
     if (!existingPk || existingPk.startsWith('游客')) {
         SafeStorage.setItem('vocab_pk_user', guestId);
     }
-    if (typeof setCookie === 'function') {
-        setCookie('vocab_guest_name', guestId, 365);
-        if (!existingPk || existingPk.startsWith('游客')) {
-            setCookie('vocab_pk_user', guestId, 365);
-        }
-    }
-    // guest_id 已由上方 SafeStorage.setItem('vocab_guest_name', guestId) 经 ToyCloudStorageQueue 合批防抖同步，避免重复消耗 Toy 云存储配额
     return guestId;
 }
 
-const defaultGuestName = getUniqueGuestName();
+// 启动解析阶段不主动写入随机游客号，待 bootstrapApp 完成 IndexedDB + CacheStorage 恢复后再兜底分配
+let defaultGuestName = readExistingGuestName() || '游客';
 
 let currentUserProfile = {
     isLoggedIn: false,
@@ -80,11 +80,20 @@ let currentUserProfile = {
     openId: ''
 };
 
-function refreshCurrentUserProfileFromStorage() {
+function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
+    // 刷新历史用户列表（IndexedDB / CacheStorage 恢复后可能已有旧记录）
+    try {
+        const restoredList = JSON.parse(SafeStorage.getItem('vocab_users_list') || '[]');
+        if (Array.isArray(restoredList) && restoredList.length > 0) {
+            allUsersList = restoredList;
+        }
+    } catch (e) { }
+
     const isExplicitLoggedOut = SafeStorage.getItem('vocab_user_logged_out') === 'true';
     if (isExplicitLoggedOut) {
         // 用户明确点击了退出登录，不自动从 session、device_accounts 或历史缓存中还原已登录账号
-        const guestId = SafeStorage.getItem('vocab_guest_name') || SafeStorage.getItem('vocab_pk_user') || getUniqueGuestName();
+        const guestId = readExistingGuestName() || (allowGenerateGuest ? getUniqueGuestName() : '游客');
+        if (guestId && guestId !== '游客') defaultGuestName = guestId;
         currentUser = guestId;
         currentUserProfile = {
             isLoggedIn: false,
@@ -102,8 +111,9 @@ function refreshCurrentUserProfileFromStorage() {
         const savedSession = SafeStorage.getItem('vocab_auth_session');
         if (savedSession) {
             const parsed = JSON.parse(savedSession);
-            if (parsed && parsed.isLoggedIn && parsed.username) {
-                currentUserProfile = { ...currentUserProfile, ...parsed };
+            if (parsed && parsed.isLoggedIn && parsed.username && !String(parsed.username).startsWith('游客')) {
+                const avatar = parsed.avatar || SafeStorage.getItem(`vocab_user_avatar_${parsed.username}`) || '';
+                currentUserProfile = { ...currentUserProfile, ...parsed, avatar };
                 currentUser = currentUserProfile.username;
                 window.currentUser = currentUser;
                 window.currentUserProfile = currentUserProfile;
@@ -118,6 +128,7 @@ function refreshCurrentUserProfileFromStorage() {
         currentUserProfile.username = pkUser;
         currentUserProfile.isLoggedIn = true;
         currentUserProfile.type = 'cloud';
+        currentUserProfile.avatar = SafeStorage.getItem(`vocab_user_avatar_${pkUser}`) || currentUserProfile.avatar || '';
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
         return true;
@@ -136,7 +147,7 @@ function refreshCurrentUserProfileFromStorage() {
                         isLoggedIn: true,
                         type: latestAcc.type || 'cloud',
                         username: latestAcc.username,
-                        avatar: latestAcc.avatar || '',
+                        avatar: latestAcc.avatar || SafeStorage.getItem(`vocab_user_avatar_${latestAcc.username}`) || '',
                         openId: latestAcc.openId || ''
                     };
                     window.currentUser = currentUser;
@@ -148,10 +159,17 @@ function refreshCurrentUserProfileFromStorage() {
         }
     } catch (e) { }
 
-    const guestId = SafeStorage.getItem('vocab_guest_name') || SafeStorage.getItem('vocab_pk_user');
+    const guestId = readExistingGuestName() || (allowGenerateGuest ? getUniqueGuestName() : '');
     if (guestId) {
+        defaultGuestName = guestId;
         currentUser = guestId;
-        currentUserProfile.username = guestId;
+        currentUserProfile = {
+            isLoggedIn: false,
+            type: 'guest',
+            username: guestId,
+            avatar: '',
+            openId: ''
+        };
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
     }
@@ -159,11 +177,10 @@ function refreshCurrentUserProfileFromStorage() {
 }
 window.refreshCurrentUserProfileFromStorage = refreshCurrentUserProfileFromStorage;
 
+let currentUser = defaultGuestName;
 try {
-    refreshCurrentUserProfileFromStorage();
+    refreshCurrentUserProfileFromStorage(false);
 } catch (e) { }
-
-let currentUser = currentUserProfile.username || defaultGuestName;
 let userStats = { total: 0, correct: 0 };
 let dictionary = [];
 
@@ -243,9 +260,27 @@ function loadUserData(username, profile = null) {
 
     if (profile) {
         currentUserProfile = { ...currentUserProfile, ...profile, username: currentUser };
-        SafeStorage.setItem('vocab_auth_session', JSON.stringify(currentUserProfile));
         if (profile.avatar) {
             SafeStorage.setItem(`vocab_user_avatar_${currentUser}`, profile.avatar);
+        }
+        if (currentUserProfile.isLoggedIn && !currentUser.startsWith('游客')) {
+            SafeStorage.removeItem('vocab_user_logged_out');
+            const compactSession = {
+                isLoggedIn: true,
+                type: currentUserProfile.type || 'cloud',
+                username: currentUser,
+                avatar: (typeof currentUserProfile.avatar === 'string' && currentUserProfile.avatar.length <= 300) ? currentUserProfile.avatar : '',
+                openId: currentUserProfile.openId || ''
+            };
+            SafeStorage.setItem('vocab_auth_session', JSON.stringify(compactSession));
+        } else {
+            SafeStorage.setItem('vocab_auth_session', JSON.stringify({
+                isLoggedIn: false,
+                type: 'guest',
+                username: currentUser,
+                avatar: '',
+                openId: ''
+            }));
         }
     } else {
         if (currentUserProfile.username !== currentUser) {

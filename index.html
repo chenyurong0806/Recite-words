@@ -16,20 +16,12 @@
     <meta name="apple-mobile-web-app-title" content="词迹">
     <meta name="theme-color" content="#0061A4">
 
-    <!-- Web Manifest 配置 (仅在 http/https 环境下注入，避免 file:// 协议引发 CORS 和 Unique Origin 报错) -->
+    <!-- Web Manifest 配置 (仅在 http/https 环境下注入真实 manifest.json，避免 file:// 协议报错及 data: URI 导致 PWA 存储与作用域异常) -->
     <script>
         if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
             var manifestLink = document.createElement('link');
             manifestLink.rel = 'manifest';
-            manifestLink.href = 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
-                name: "词迹",
-                short_name: "词迹",
-                start_url: "./",
-                display: "standalone",
-                background_color: "#0061A4",
-                theme_color: "#0061A4",
-                icons: [{ src: "./assets/images/icon-web.png", sizes: "512x512", type: "image/png" }]
-            }));
+            manifestLink.href = './manifest.json';
             document.head.appendChild(manifestLink);
         }
     </script>
@@ -1116,24 +1108,20 @@
                     </div>
                 </div>
 
-                <!-- ==================== 面板 A：官方排行榜（仅 B站授权用户） ==================== -->
+                <!-- ==================== 面板 A：官方排行榜（Toy 环境内均可查看，仅 B站授权用户计入榜中） ==================== -->
                 <div id="lb-source-official-panel" role="tabpanel" aria-labelledby="tab-lb-source-official" hidden>
                     <div class="lb-panel-inner">
-                        <!-- B站授权用户专属官方排行榜内容区 -->
+                        <!-- 官方排行榜内容区 -->
                         <div id="lb-official-content" style="display:none;">
-                            <!-- 官方榜子榜单 Tabs：与第三方排行榜 auth-tabs-row 样式保持一致，仅改变主题色 -->
+                            <!-- 官方榜子榜单 Tabs：刷词榜在最左侧，等级榜在右侧；与第三方排行榜 auth-tabs-row 样式保持一致 -->
                             <div class="auth-tabs-row lb-official-auth-tabs" role="tablist" aria-label="官方排行榜分类">
-                                <button type="button" role="tab" class="auth-tab-btn active" id="tab-lb-off-rank" aria-selected="true" onclick="switchOfficialLeaderboardSubTab('rank')">
+                                <button type="button" role="tab" class="auth-tab-btn active" id="tab-lb-off-words" aria-selected="true" onclick="switchOfficialLeaderboardSubTab('words')">
+                                    <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">auto_stories</span>
+                                    <span>刷词榜</span>
+                                </button>
+                                <button type="button" role="tab" class="auth-tab-btn" id="tab-lb-off-rank" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('rank')">
                                     <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">military_tech</span>
                                     <span>等级榜</span>
-                                </button>
-                                <button type="button" role="tab" class="auth-tab-btn" id="tab-lb-off-wordle" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('wordle')">
-                                    <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">bolt</span>
-                                    <span>Wordle榜</span>
-                                </button>
-                                <button type="button" role="tab" class="auth-tab-btn" id="tab-lb-off-words" aria-selected="false" onclick="switchOfficialLeaderboardSubTab('words')">
-                                    <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">local_fire_department</span>
-                                    <span>刷词榜</span>
                                 </button>
                             </div>
 
@@ -1141,7 +1129,7 @@
                             <div class="lb-official-controls-row">
                                 <div id="lb-official-period-bar" class="lb-period-bar"></div>
                                 <button type="button" class="btn btn-tonal btn-sm lb-official-sync-btn" id="btn-lb-official-sync" onclick="syncMyOfficialLeaderboardScores(true)">
-                                    <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">cloud_upload</span>
+                                    <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">cloud_sync</span>
                                     <span>同步成绩</span>
                                 </button>
                             </div>
@@ -3421,7 +3409,7 @@
                     <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
                         <!-- 有云端词书更新时显示：一键更新全部词书 -->
                         <button type="button" class="btn btn-filled btn-sm btn-update-all-books" onclick="handleUpdateAllBooks()" style="display:none; background:#16a34a; color:#ffffff;" title="更新全部有新版本的云端词书">
-                            <span class="material-symbols-rounded" style="font-size:17px;">system_update_alt</span>
+                            <span class="material-symbols-rounded" style="font-size:17px;">update</span>
                             <span class="btn-label-text btn-update-all-books-label">更新全部</span>
                         </button>
                         <!-- 管理词书入口 -->
@@ -3466,7 +3454,7 @@
                         <h2 class="book-selector-title">管理词书</h2>
                     </div>
                     <button type="button" class="btn btn-filled btn-sm btn-update-all-books" onclick="handleUpdateAllBooks()" style="display:none; background:#16a34a; color:#ffffff; flex-shrink:0;" title="更新全部有新版本的云端词书">
-                        <span class="material-symbols-rounded" style="font-size:17px;">system_update_alt</span>
+                        <span class="material-symbols-rounded" style="font-size:17px;">update</span>
                         <span class="btn-label-text btn-update-all-books-label">更新全部</span>
                     </button>
                 </div>
@@ -3533,12 +3521,19 @@
                 </div>
 
                 <div class="book-content-header-dock">
-                    <!-- 词书内容操作工具栏 (分类下拉 + 右侧类型切换Tab + 可伸展搜索框 + 展示模式Tabs + 展开收起) -->
+                    <!-- 词书内容操作工具栏 (首字母下拉 + 词书分类下拉 + 右侧类型切换Tab + 可伸展搜索框 + 展示模式Tabs + 展开收起) -->
                     <div class="book-content-toolbar-row" id="book-content-toolbar-row">
                         <div class="book-content-toolbar-left">
+                            <div class="md3-custom-select" id="bc-toolbar-letter-wrap" style="display:none; position:relative;">
+                                <button type="button" class="md3-custom-select-trigger bc-section-select-trigger" id="bc-toolbar-letter-trigger" onclick="toggleMd3Select('bc-toolbar-letter', event)" title="按首字母筛选">
+                                    <span id="bc-toolbar-letter-label">全部首字母</span>
+                                    <span class="material-symbols-rounded" style="font-size:18px;">expand_more</span>
+                                </button>
+                                <div class="md3-custom-select-menu" id="bc-toolbar-letter-menu" onclick="event.stopPropagation()"></div>
+                            </div>
                             <div class="md3-custom-select" id="bc-toolbar-section-wrap" style="display:none; position:relative;">
-                                <button type="button" class="md3-custom-select-trigger bc-section-select-trigger" id="bc-toolbar-section-trigger" onclick="toggleMd3Select('bc-toolbar-section', event)">
-                                    <span id="bc-toolbar-section-label">全部</span>
+                                <button type="button" class="md3-custom-select-trigger bc-section-select-trigger" id="bc-toolbar-section-trigger" onclick="toggleMd3Select('bc-toolbar-section', event)" title="按词书分类筛选">
+                                    <span id="bc-toolbar-section-label">全部分类</span>
                                     <span class="material-symbols-rounded" style="font-size:18px;">expand_more</span>
                                 </button>
                                 <div class="md3-custom-select-menu" id="bc-toolbar-section-menu" onclick="event.stopPropagation()"></div>
@@ -3906,31 +3901,24 @@
         </div>
     </div>
 
-    <!-- 首次打开/版本更新说明弹窗 (Google MD3 规范) -->
-    <div id="modal-welcome-update" class="modal-overlay">
-        <div class="modal-card" style="max-width: 480px;">
-            <div class="modal-header">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <div style="width: 42px; height: 42px; border-radius: var(--md-shape-full); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-primary); display: flex; align-items: center; justify-content: center;">
-                        <span class="material-symbols-rounded" style="font-size:24px;">auto_awesome</span>
-                    </div>
-                    <div>
-                        <h3 style="font-size: 1.2rem; font-weight: 700; margin: 0;">版本更新说明</h3>
-                        <span style="font-size: 0.78rem; color: var(--md-sys-color-outline);" id="welcome-update-ver">v2.8.0</span>
-                    </div>
-                </div>
-                <button class="modal-close-btn" onclick="closeWelcomeUpdateModal()">
-                    <span class="material-symbols-rounded">close</span>
-                </button>
-            </div>
-            <div class="modal-body" id="welcome-update-body" style="max-height: 380px;">
-                <!-- 动态渲染当前版本的更新内容 -->
-            </div>
-            <div class="modal-footer" style="justify-content: flex-end;">
-                <button type="button" class="btn btn-filled btn-touch-large" style="min-width: 120px;" onclick="closeWelcomeUpdateModal()">
-                    <span class="btn-label-text">开始使用</span>
-                </button>
-            </div>
+    <!-- 版本更新提示 Toast（采用 popover="manual"，点击跳转更新日志页查看详情） -->
+    <div class="update-toast-region" role="region" aria-label="版本更新通知">
+        <p class="visually-hidden">屏幕阅读器通知</p>
+        <div id="update-toast-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+        <div id="version-update-toast" class="version-update-toast" popover="manual">
+            <button type="button" class="version-update-toast-main" id="btn-version-update-toast-open" onclick="openChangelogFromUpdateToast()">
+                <span class="version-update-toast-icon" aria-hidden="true">
+                    <span class="material-symbols-rounded" style="font-size:20px;">auto_awesome</span>
+                </span>
+                <span class="version-update-toast-text">
+                    <span class="version-update-toast-title" id="version-update-toast-title">已更新至新版本</span>
+                    <span class="version-update-toast-desc" id="version-update-toast-desc">点击前往更新日志页查看详情</span>
+                </span>
+                <span class="material-symbols-rounded version-update-toast-arrow" aria-hidden="true">arrow_forward</span>
+            </button>
+            <button type="button" class="version-update-toast-close" id="btn-version-update-toast-close" popovertarget="version-update-toast" popovertargetaction="hide" onclick="closeWelcomeUpdateToast(event)" aria-label="关闭更新提示" title="关闭">
+                <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">close</span>
+            </button>
         </div>
     </div>
 

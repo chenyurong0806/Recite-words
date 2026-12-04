@@ -17,12 +17,15 @@ const BookManager = {
     bookCache: {},
     cloudFetchSuccess: false,
     dorisBooks: [],
-    categories: ['我的', '全部', '高中', '初中', '大学', '实词', '翻译', '其他', 'Doris'],
+    categories: ['我的', '全部', '高中', '初中', '大学', '实词', '其他', 'Doris'],
 
-    // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、翻译、其他)
+    // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、其他)
     fallbackBooks: [
         { id: 'builtin_default', name: '默认词书', category: '内置', count: DEFAULT_WORDS.length, words: DEFAULT_WORDS, path: '', isCloud: false, syncStatus: 'downloaded' },
-        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, sections: ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z'], stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高三翻译.json', name: '高三翻译', category: '高中', count: 414, phraseCount: 407, phraseRatio: 0.9831, wordDifficulty: 3.5, phraseBonus: 0.79, path: 'books/高中/高三翻译.json', isCloud: true, size: 186915, updatedAt: 1796380748866, sections: ['Daily 5', 'Weekly 4', 'Wordbank 1', 'Wordbank 3', 'Wordbank 7', 'Wordbank 8', '语法-名词性从句', '周测二', 'Wordbank 9', '概要写作', '11月期中考试', '翻译加油站1', '翻译加油站2', 'Wordbank 10', '翻译加油站3', 'Wordbank 11'], stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
+        { id: 'books/高中/SSP翻译.json', name: 'SSP翻译', category: '高中', count: 107, phraseCount: 107, phraseRatio: 1, wordDifficulty: 3.5, phraseBonus: 0.8, path: 'books/高中/SSP翻译.json', isCloud: true, size: 56286, updatedAt: 1796050525736, sections: ['10月刊', '11月刊'], stars: 4.5, difficulty: 4.3, difficultyLabel: 'SSP翻译' },
+        { id: 'books/高中/高中翻译.json', name: '高中翻译', category: '高中', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/高中/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
         { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, phraseCount: 1199, phraseRatio: 0.9992, wordDifficulty: 3.4, phraseBonus: 0.8, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149, stars: 4, difficulty: 4.2, difficultyLabel: '考纲词组' },
         { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, phraseCount: 570, phraseRatio: 1, wordDifficulty: 2.6, phraseBonus: 0.8, path: 'books/高中/高中518词组.json', isCloud: true, size: 43073, updatedAt: 1789277163781, stars: 3.5, difficulty: 3.4, difficultyLabel: '高中短语' },
         { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, phraseCount: 0, phraseRatio: 0, wordDifficulty: 3.0, phraseBonus: 0, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899, stars: 3, difficulty: 3.0, difficultyLabel: '高考真题' },
@@ -34,8 +37,6 @@ const BookManager = {
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
-        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
-        { id: 'books/翻译/高三翻译.json', name: '高三翻译', category: '翻译', count: 309, phraseCount: 302, phraseRatio: 0.9773, wordDifficulty: 3.5, phraseBonus: 0.78, path: 'books/翻译/高三翻译.json', isCloud: true, size: 134984, updatedAt: 1794626226290, stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
         { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, phraseCount: 6, phraseRatio: 0.002, wordDifficulty: 1.0, phraseBonus: 0, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518, stars: 1, difficulty: 1.0, difficultyLabel: '入门基础' }
     ],
 
@@ -45,7 +46,7 @@ const BookManager = {
     MIN_DYNAMIC_DIFFICULTY: 0.8,           // 动态调整后的最低难度下限
     _phraseStatsCache: {},
 
-    // 科学难度分级字典：覆盖全部 15 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
+    // 科学难度分级字典：覆盖全部 16 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
     // 包含词阶基准 wordDifficulty、词组占比 phraseRatio、词组加成 phraseBonus，并结合掌握度实时动态调整
     // Doris 内部词书与用户本地自定义词书不在此表中（视为未划分星级）
     BOOK_DIFFICULTY_MAP: {
@@ -56,11 +57,12 @@ const BookManager = {
         'books/高中/高考阅读高频.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 4, phraseRatio: 0.0058, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '高考阅读', defaultCount: 688 },
         'books/高中/高考真题高频.json': { stars: 3, wordDifficulty: 3.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 3.0, difficultyLabel: '高考真题', defaultCount: 799 },
         'books/高中/高中518词组.json': { stars: 3.5, wordDifficulty: 2.6, phraseCount: 570, phraseRatio: 1, phraseBonus: 0.8, difficulty: 3.4, difficultyLabel: '高中短语', defaultCount: 570 },
-        'books/翻译/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
+        'books/高中/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
         'books/大学/四级词汇.json': { stars: 4, wordDifficulty: 4.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.0, difficultyLabel: '大学四级', defaultCount: 2607 },
         'books/高中/高中考纲.json': { stars: 4, wordDifficulty: 3.8, phraseCount: 2187, phraseRatio: 0.3374, phraseBonus: 0.27, difficulty: 4.1, difficultyLabel: '高中全纲', defaultCount: 6481 },
         'books/高中/高中考纲词组.json': { stars: 4, wordDifficulty: 3.4, phraseCount: 1199, phraseRatio: 0.9992, phraseBonus: 0.8, difficulty: 4.2, difficultyLabel: '考纲词组', defaultCount: 1200 },
-        'books/翻译/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 302, phraseRatio: 0.9773, phraseBonus: 0.78, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 309 },
+        'books/高中/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 407, phraseRatio: 0.9831, phraseBonus: 0.79, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 414 },
+        'books/高中/SSP翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 107, phraseRatio: 1, phraseBonus: 0.8, difficulty: 4.3, difficultyLabel: 'SSP翻译', defaultCount: 107 },
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
@@ -93,8 +95,11 @@ const BookManager = {
         'books/经典/高考真题高频.json': 'books/高中/高考真题高频.json',
         'books/经典/高考阅读高频.json': 'books/高中/高考阅读高频.json',
         'books/实词/实词.json': 'books/实词/高中300实词.json',
-        'books/高中精选/翻译.json': 'books/翻译/高中翻译.json',
-        'books/翻译/翻译.json': 'books/翻译/高中翻译.json'
+        'books/高中精选/翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/高中翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/高三翻译.json': 'books/高中/高三翻译.json',
+        'books/翻译/SSP翻译.json': 'books/高中/SSP翻译.json'
     },
 
     isMeteredConnection() {
@@ -248,6 +253,7 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
+                sections: Array.isArray(item.sections) && item.sections.length >= 2 ? item.sections : null,
                 phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
                 phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
                 wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
@@ -309,7 +315,14 @@ const BookManager = {
                         ob.path = cloudMatched.path;
                         needsSave = true;
                     }
-                    if (cloudMatched.updatedAt && (!ob.updatedAt || cloudMatched.updatedAt > ob.updatedAt)) {
+                    const cachedLacksSections = Boolean(
+                        Array.isArray(cloudMatched.sections) &&
+                        cloudMatched.sections.length >= 2 &&
+                        Array.isArray(ob.words) &&
+                        ob.words.length > 0 &&
+                        !ob.words.some(w => w && w.section)
+                    );
+                    if ((cloudMatched.updatedAt && (!ob.updatedAt || cloudMatched.updatedAt > ob.updatedAt)) || cachedLacksSections) {
                         cloudMatched.syncStatus = 'update_available';
                     } else if (ob.words && ob.words.length > 0) {
                         cloudMatched.syncStatus = 'downloaded';
@@ -463,19 +476,17 @@ const BookManager = {
         }
     },
 
-    /**
-const DORIS_LOCAL_FALLBACK_BOOKS = [
-    { id: 'books/Doris/Wordbank 1.json', name: 'Wordbank 1', category: 'Doris', count: 100, isCloud: true, isDoris: true },
-    { id: 'books/Doris/Wordbank 3.json', name: 'Wordbank 3', category: 'Doris', count: 100, isCloud: true, isDoris: true },
-    { id: 'books/Doris/Wordbank 4.json', name: 'Wordbank 4', category: 'Doris', count: 80, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关a-as.json', name: '基础闯关 a-as', category: 'Doris', count: 68, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关a-b.json', name: '基础闯关 a-b', category: 'Doris', count: 50, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关b-c.json', name: '基础闯关 b-c', category: 'Doris', count: 45, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关c-d.json', name: '基础闯关 c-d', category: 'Doris', count: 48, isCloud: true, isDoris: true },
-    { id: 'books/Doris/词汇测试a-as.json', name: '词汇测试 a-as', category: 'Doris', count: 25, isCloud: true, isDoris: true },
-    { id: 'books/Doris/高一高二.json', name: '高一高二核心词汇', category: 'Doris', count: 1200, isCloud: true, isDoris: true },
-    { id: 'books/Doris/高三.json', name: '高三冲刺词汇', category: 'Doris', count: 600, isCloud: true, isDoris: true }
-];
+    dorisFallbackBooks: [
+        { id: 'books/Doris/Wordbank 1.json', name: 'Wordbank 1', category: 'Doris', count: 84, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 3.json', name: 'Wordbank 3', category: 'Doris', count: 78, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 4.json', name: 'Wordbank 4', category: 'Doris', count: 77, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 7.json', name: 'Wordbank 7', category: 'Doris', count: 77, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 8.json', name: 'Wordbank 8', category: 'Doris', count: 67, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 9.json', name: 'Wordbank 9', category: 'Doris', count: 71, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 11.json', name: 'Wordbank 11', category: 'Doris', count: 107, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/高一高二.json', name: '高一高二', category: 'Doris', count: 1200, isCloud: true, isDoris: true },
+        { id: 'books/Doris/高三.json', name: '高三', category: 'Doris', count: 600, isCloud: true, isDoris: true }
+    ],
 
     /**
      * 加载 Doris 内部词书 (密码验证后从 Supabase 拉取，离线时降级使用本地预置词书)
@@ -484,7 +495,7 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         try {
             let dorisList = [];
             if (typeof isOfflineMode === 'function' && isOfflineMode()) {
-                dorisList = DORIS_LOCAL_FALLBACK_BOOKS;
+                dorisList = this.dorisFallbackBooks;
             } else if (typeof fetchDorisBooksFromSupabase === 'function') {
                 try {
                     dorisList = await fetchDorisBooksFromSupabase();
@@ -493,28 +504,52 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                 }
             }
             if (!Array.isArray(dorisList) || dorisList.length === 0) {
-                dorisList = DORIS_LOCAL_FALLBACK_BOOKS;
+                dorisList = this.dorisFallbackBooks;
             }
 
             if (Array.isArray(dorisList) && dorisList.length > 0) {
                 this.dorisBooks = dorisList;
                 dorisList.forEach(db => {
-                    if (db.words && db.words.length > 0) {
-                        this.bookCache[db.id] = this.normalizeWords(db.words, db.name, db.id);
-                        if (typeof VocabOfflineDB !== 'undefined') {
-                            VocabOfflineDB.saveBook({
-                                id: db.id,
-                                name: db.name,
-                                category: 'Doris',
-                                count: db.count,
-                                words: this.bookCache[db.id],
-                                isCloud: true,
-                                isDoris: true,
-                                updatedAt: db.updatedAt || Date.now()
-                            }).catch(() => {});
+                    const hasRawWords = Boolean(
+                        db && db.words && (
+                            (Array.isArray(db.words) && db.words.length > 0) ||
+                            (!Array.isArray(db.words) && typeof db.words === 'object' && Object.keys(db.words).length > 0)
+                        )
+                    );
+                    if (hasRawWords) {
+                        if (!Array.isArray(db.words) && typeof db.words === 'object') {
+                            const secKeys = Object.keys(db.words).filter(k => Array.isArray(db.words[k]) && db.words[k].length > 0);
+                            if (secKeys.length >= 2) db.sections = secKeys;
+                        }
+                        const normalized = this.normalizeWords(db.words, db.name, db.id);
+                        if (normalized.length > 0) {
+                            this.bookCache[db.id] = normalized;
+                            db.words = normalized;
+                            db.count = normalized.length;
+                            db.syncStatus = 'downloaded';
+                            if (!db.sections) {
+                                const derivedSecs = this.getBookSections(db.id, normalized);
+                                if (derivedSecs.length >= 2) db.sections = derivedSecs;
+                            }
+                            if (typeof VocabOfflineDB !== 'undefined') {
+                                VocabOfflineDB.saveBook({
+                                    id: db.id,
+                                    name: db.name,
+                                    category: 'Doris',
+                                    count: normalized.length,
+                                    sections: db.sections || null,
+                                    words: normalized,
+                                    isCloud: true,
+                                    isDoris: true,
+                                    updatedAt: db.updatedAt || Date.now()
+                                }).catch(() => {});
+                            }
                         }
                     }
-                    if (!this.availableBooks.some(b => b.id === db.id)) {
+                    const existingIdx = this.availableBooks.findIndex(b => b.id === db.id);
+                    if (existingIdx >= 0) {
+                        this.availableBooks[existingIdx] = { ...this.availableBooks[existingIdx], ...db };
+                    } else {
                         this.availableBooks.push(db);
                     }
                 });
@@ -715,12 +750,14 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                                 this.bookCache['books/经典/高中考纲词汇.json'] = normalized;
                                 this.bookCache['GaoKao3500'] = normalized;
                             }
+                            const derivedSections = this.getBookSections(bookId, normalized);
                             // 存入本地离线数据库
                             await VocabOfflineDB.saveBook({
                                 id: bookId,
                                 name: bookMeta.name || bookId,
                                 category: bookMeta.category || '高中',
                                 count: normalized.length,
+                                sections: derivedSections.length >= 2 ? derivedSections : null,
                                 words: normalized,
                                 updatedAt: bookMeta.updatedAt || Date.now(),
                                 isCloud: true
@@ -733,7 +770,11 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                             }
 
                             const target = this.availableBooks.find(b => b.id === bookId);
-                            if (target) target.syncStatus = 'downloaded';
+                            if (target) {
+                                target.syncStatus = 'downloaded';
+                                target.count = normalized.length;
+                                if (derivedSections.length >= 2) target.sections = derivedSections;
+                            }
 
                             return normalized;
                         }
@@ -803,8 +844,7 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                             if (typeof item === 'string') {
                                 list.push({ word: item, section: secKey });
                             } else if (typeof item === 'object') {
-                                item.section = item.section || secKey;
-                                list.push(item);
+                                list.push({ ...item, section: item.section || secKey });
                             }
                         });
                     } else if (typeof secVal === 'object') {
@@ -999,36 +1039,119 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         }).filter(Boolean);
     },
 
-    getBookSections(bookId, words = null) {
+    isSingleLetterSectionList(sections) {
+        if (!Array.isArray(sections) || sections.length === 0) return false;
+        const cleaned = sections.map(s => String(s || '').trim()).filter(Boolean);
+        return cleaned.length > 0 && cleaned.every(s => /^[a-z]$/i.test(s));
+    },
+
+    getWordInitialLetter(w) {
+        if (!w) return '';
+        const text = String(typeof w === 'string' ? w : (w.word || w.name || '')).trim();
+        if (!text) return '';
+        const ch = text.charAt(0).toLowerCase();
+        return /^[a-z]$/.test(ch) ? ch : '';
+    },
+
+    /**
+     * 仅返回词书文件内部定义的分类（如 Daily 5 / 10月刊 / 单词·词组·翻译），
+     * 严格排除单纯按 A-Z 首字母分桶的键名（如高中考纲的 a~z）。
+     */
+    getBookFileSections(bookId, words = null) {
         if (!words) {
             words = this.bookCache[bookId] || [];
         }
         const sections = [];
         const seen = new Set();
         words.forEach(w => {
-            if (w && w.section && !seen.has(w.section)) {
-                seen.add(w.section);
-                sections.push(w.section);
+            if (w && w.section) {
+                const sec = String(w.section).trim().replace(/^板块\s*/i, '');
+                if (sec && !seen.has(sec.toLowerCase())) {
+                    seen.add(sec.toLowerCase());
+                    sections.push(sec);
+                }
             }
         });
-        return sections;
+        if (sections.length > 0) {
+            return this.isSingleLetterSectionList(sections) ? [] : sections;
+        }
+        if (bookId) {
+            const meta = this.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && meta.sections.length > 0) {
+                const cleaned = meta.sections.map(s => String(s || '').trim().replace(/^板块\s*/i, '')).filter(Boolean);
+                return this.isSingleLetterSectionList(cleaned) ? [] : cleaned;
+            }
+        }
+        return [];
+    },
+
+    /**
+     * 返回词书包含的英文首字母列表（按 A-Z 升序排列）
+     */
+    getBookInitialLetters(bookId, words = null) {
+        if (!words) {
+            words = this.bookCache[bookId] || [];
+        }
+        const letterSet = new Set();
+        words.forEach(w => {
+            const ch = this.getWordInitialLetter(w);
+            if (ch) letterSet.add(ch);
+        });
+        if (letterSet.size === 0 && bookId) {
+            const meta = this.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && this.isSingleLetterSectionList(meta.sections)) {
+                meta.sections.forEach(s => {
+                    const ch = String(s || '').trim().toLowerCase();
+                    if (/^[a-z]$/.test(ch)) letterSet.add(ch);
+                });
+            }
+        }
+        return Array.from(letterSet).sort();
+    },
+
+    getBookSections(bookId, words = null) {
+        return this.getBookFileSections(bookId, words);
     },
 
     getBookStudyFilter(bookId) {
         if (!bookId) return null;
         try {
             const raw = localStorage.getItem(`book_study_filter_${bookId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    // 兼容迁移旧版数据：若旧版 sections 存的是纯单字母且该词书本身无文件分类，则归入 letters
+                    if (
+                        Array.isArray(parsed.sections) &&
+                        parsed.sections.length > 0 &&
+                        (!Array.isArray(parsed.letters) || parsed.letters.length === 0) &&
+                        this.isSingleLetterSectionList(parsed.sections)
+                    ) {
+                        const fileSecs = this.getBookFileSections(bookId);
+                        if (fileSecs.length === 0) {
+                            parsed.letters = parsed.sections.map(s => String(s || '').trim().toLowerCase());
+                            parsed.sections = null;
+                        }
+                    }
+                    return parsed;
+                }
+            }
         } catch (e) { }
         return null;
     },
 
     setBookStudyFilter(bookId, filter) {
         if (!bookId) return;
-        if (!filter || filter.isAll) {
+        const hasLetters = Boolean(filter && Array.isArray(filter.letters) && filter.letters.length > 0);
+        const hasSections = Boolean(filter && Array.isArray(filter.sections) && filter.sections.length > 0);
+        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < 2);
+        if (!filter || filter.isAll || (!hasLetters && !hasSections && !hasTypes)) {
             localStorage.removeItem(`book_study_filter_${bookId}`);
         } else {
-            localStorage.setItem(`book_study_filter_${bookId}`, JSON.stringify(filter));
+            localStorage.setItem(`book_study_filter_${bookId}`, JSON.stringify({
+                ...filter,
+                isAll: false
+            }));
         }
     },
 
@@ -1038,22 +1161,27 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         if (!filter || filter.isAll) return words;
 
         const allowedTypes = Array.isArray(filter.types) && filter.types.length > 0 ? new Set(filter.types) : null;
-        const allowedSections = Array.isArray(filter.sections) && filter.sections.length > 0 ? new Set(filter.sections.map(s => String(s).toLowerCase())) : null;
+        const allowedLetters = Array.isArray(filter.letters) && filter.letters.length > 0
+            ? new Set(filter.letters.map(s => String(s || '').trim().toLowerCase()))
+            : null;
+        const allowedSections = Array.isArray(filter.sections) && filter.sections.length > 0
+            ? new Set(filter.sections.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
+            : null;
 
         return words.filter(w => {
             if (!w) return false;
             if (allowedTypes && w.itemType && !allowedTypes.has(w.itemType)) {
                 return false;
             }
-            if (allowedSections) {
-                const wSec = String(w.section || '').toLowerCase();
-                if (wSec && !allowedSections.has(wSec)) return false;
-                if (!wSec && w.word) {
-                    const firstChar = w.word.trim().charAt(0).toLowerCase();
-                    if (/^[a-z]$/.test(firstChar) && !allowedSections.has(firstChar)) {
-                        return false;
-                    }
+            if (allowedLetters) {
+                const firstChar = this.getWordInitialLetter(w);
+                if (!firstChar || !allowedLetters.has(firstChar)) {
+                    return false;
                 }
+            }
+            if (allowedSections) {
+                const wSec = String(w.section || '').trim().replace(/^板块\s*/i, '').toLowerCase();
+                if (!wSec || !allowedSections.has(wSec)) return false;
             }
             return true;
         });

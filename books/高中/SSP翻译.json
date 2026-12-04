@@ -1,0 +1,1881 @@
+{
+  "10月刊": [
+    {
+      "name": "manage to do sth.",
+      "trans": [
+        "设法做成某事",
+        "终于做成某事"
+      ],
+      "mistake": [
+        "try",
+        "doing",
+        "succeed"
+      ],
+      "examples": [
+        {
+          "en": "I finally managed to tell the whole class a story without reading from my notes.",
+          "zh": "我终于能不看稿子，在全班面前讲故事了。"
+        }
+      ]
+    },
+    {
+      "name": "without reading from notes",
+      "trans": [
+        "不看稿子",
+        "脱稿"
+      ],
+      "mistake": [
+        "read",
+        "in",
+        "with"
+      ],
+      "examples": [
+        {
+          "en": "I finally managed to tell the whole class a story without reading from my notes.",
+          "zh": "我终于能不看稿子，在全班面前讲故事了。"
+        }
+      ]
+    },
+    {
+      "name": "allow sb. to do sth.",
+      "trans": [
+        "使某人有机会做某事",
+        "允许某人做某事"
+      ],
+      "mistake": [
+        "let",
+        "doing",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "The extra ten minutes between classes allow everyone to take a walk on the playground.",
+          "zh": "课间多出的十分钟，给了大家到操场上走走的机会。"
+        }
+      ]
+    },
+    {
+      "name": "take a walk on the playground",
+      "trans": [
+        "到操场上走走",
+        "在操场散步"
+      ],
+      "mistake": [
+        "in",
+        "make",
+        "field"
+      ],
+      "examples": [
+        {
+          "en": "The extra ten minutes between classes allow everyone to take a walk on the playground.",
+          "zh": "课间多出的十分钟，给了大家到操场上走走的机会。"
+        }
+      ]
+    },
+    {
+      "name": "revise a composition",
+      "trans": [
+        "修改作文"
+      ],
+      "mistake": [
+        "review",
+        "change",
+        "essay"
+      ],
+      "examples": [
+        {
+          "en": "Although he revised his composition three times, he still failed to express his views clearly.",
+          "zh": "他把作文改了三遍，仍没把自己的观点表达清楚。"
+        }
+      ]
+    },
+    {
+      "name": "fail to do sth.",
+      "trans": [
+        "未能做某事",
+        "没能做到某事"
+      ],
+      "mistake": [
+        "miss",
+        "doing",
+        "lose"
+      ],
+      "examples": [
+        {
+          "en": "Although he revised his composition three times, he still failed to express his views clearly.",
+          "zh": "他把作文改了三遍，仍没把自己的观点表达清楚。"
+        }
+      ]
+    },
+    {
+      "name": "express one's views clearly",
+      "trans": [
+        "把自己的观点表达清楚"
+      ],
+      "mistake": [
+        "say",
+        "ideas",
+        "clear"
+      ],
+      "examples": [
+        {
+          "en": "Although he revised his composition three times, he still failed to express his views clearly.",
+          "zh": "他把作文改了三遍，仍没把自己的观点表达清楚。"
+        }
+      ]
+    },
+    {
+      "name": "solve a math problem",
+      "trans": [
+        "解数学题",
+        "解决数学问题"
+      ],
+      "mistake": [
+        "answer",
+        "question",
+        "work"
+      ],
+      "examples": [
+        {
+          "en": "There are three ways to solve this math problem, and the simplest may not occur to us first.",
+          "zh": "这道数学题有三种解法，最简便的一种未必最先被想到。"
+        }
+      ]
+    },
+    {
+      "name": "occur to sb.",
+      "trans": [
+        "被某人想到",
+        "浮现在某人脑海中"
+      ],
+      "mistake": [
+        "happen",
+        "for",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "There are three ways to solve this math problem, and the simplest may not occur to us first.",
+          "zh": "这道数学题有三种解法，最简便的一种未必最先被想到。"
+        }
+      ]
+    },
+    {
+      "name": "tend to do sth.",
+      "trans": [
+        "总是倾向于做某事",
+        "往往会做某事"
+      ],
+      "mistake": [
+        "doing",
+        "intend",
+        "attend"
+      ],
+      "examples": [
+        {
+          "en": "She tends to focus on every word when listening to English and often misses the meaning of the next sentence as a result.",
+          "zh": "她听英语时总想抓住每个词，反而常常漏掉了下一句的意思。"
+        }
+      ]
+    },
+    {
+      "name": "focus on sth.",
+      "trans": [
+        "专注于某事",
+        "聚焦于某事"
+      ],
+      "mistake": [
+        "in",
+        "at",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "She tends to focus on every word when listening to English and often misses the meaning of the next sentence as a result.",
+          "zh": "她听英语时总想抓住每个词，反而常常漏掉了下一句的意思。"
+        }
+      ]
+    },
+    {
+      "name": "as a result",
+      "trans": [
+        "结果",
+        "反而",
+        "因此"
+      ],
+      "mistake": [
+        "for",
+        "in",
+        "consequence"
+      ],
+      "examples": [
+        {
+          "en": "She tends to focus on every word when listening to English and often misses the meaning of the next sentence as a result.",
+          "zh": "她听英语时总想抓住每个词，反而常常漏掉了下一句的意思。"
+        }
+      ]
+    },
+    {
+      "name": "during the chemistry experiment",
+      "trans": [
+        "在化学实验中"
+      ],
+      "mistake": [
+        "in",
+        "chemical",
+        "test"
+      ],
+      "examples": [
+        {
+          "en": "I recorded the color every ten seconds during the chemistry experiment so that my report would contain more than just \"a change occurred.\"",
+          "zh": "我在化学实验中每隔十秒记录一次颜色，免得报告里只剩一句“发生了变化”。"
+        }
+      ]
+    },
+    {
+      "name": "more than just ...",
+      "trans": [
+        "不仅仅只是……",
+        "不止是……"
+      ],
+      "mistake": [
+        "over",
+        "only",
+        "better"
+      ],
+      "examples": [
+        {
+          "en": "I recorded the color every ten seconds during the chemistry experiment so that my report would contain more than just \"a change occurred.\"",
+          "zh": "我在化学实验中每隔十秒记录一次颜色，免得报告里只剩一句“发生了变化”。"
+        }
+      ]
+    },
+    {
+      "name": "take sth. into account",
+      "trans": [
+        "把某事考虑在内",
+        "考虑到某事"
+      ],
+      "mistake": [
+        "in",
+        "put",
+        "count"
+      ],
+      "examples": [
+        {
+          "en": "The grading system for PE takes individual progress into account, encouraging even students who used to fear letting the team down to join in.",
+          "zh": "体育课的评分把个人进步也考虑在内，过去总怕拖后腿的同学也愿意上场了。"
+        }
+      ]
+    },
+    {
+      "name": "let sb. down",
+      "trans": [
+        "拖某人后腿",
+        "令某人失望"
+      ],
+      "mistake": [
+        "off",
+        "fall",
+        "drop"
+      ],
+      "examples": [
+        {
+          "en": "The grading system for PE takes individual progress into account, encouraging even students who used to fear letting the team down to join in.",
+          "zh": "体育课的评分把个人进步也考虑在内，过去总怕拖后腿的同学也愿意上场了。"
+        }
+      ]
+    },
+    {
+      "name": "spare no effort to do sth.",
+      "trans": [
+        "不遗余力地做某事"
+      ],
+      "mistake": [
+        "save",
+        "doing",
+        "efforts"
+      ],
+      "examples": [
+        {
+          "en": "We spared no effort to improve our group report, repeatedly adjusting the charts to make changes in the data easier to understand.",
+          "zh": "我们不遗余力地完善小组报告，反复调整图表，让数据的变化更容易看懂。"
+        }
+      ]
+    },
+    {
+      "name": "adjust the charts",
+      "trans": [
+        "调整图表"
+      ],
+      "mistake": [
+        "adapt",
+        "adopt",
+        "graphs"
+      ],
+      "examples": [
+        {
+          "en": "We spared no effort to improve our group report, repeatedly adjusting the charts to make changes in the data easier to understand.",
+          "zh": "我们不遗余力地完善小组报告，反复调整图表，让数据的变化更容易看懂。"
+        }
+      ]
+    },
+    {
+      "name": "route to school",
+      "trans": [
+        "上学路线"
+      ],
+      "mistake": [
+        "way",
+        "road",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "Our geography assignment asks us to draw our route to school and explain why the shortest route on the map may not be the quickest in practice.",
+          "zh": "地理作业要求我们画出上学路线，并说明为什么地图上距离最短的路，实际走起来未必最快。"
+        }
+      ]
+    },
+    {
+      "name": "in practice",
+      "trans": [
+        "实际走起来",
+        "在实践中",
+        "实际上"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "practical"
+      ],
+      "examples": [
+        {
+          "en": "Our geography assignment asks us to draw our route to school and explain why the shortest route on the map may not be the quickest in practice.",
+          "zh": "地理作业要求我们画出上学路线，并说明为什么地图上距离最短的路，实际走起来未必最快。"
+        }
+      ]
+    },
+    {
+      "name": "require no calculation",
+      "trans": [
+        "不用计算",
+        "无需计算"
+      ],
+      "mistake": [
+        "need",
+        "calculate",
+        "counting"
+      ],
+      "examples": [
+        {
+          "en": "An extra physics homework question requires no calculation, asking us only to show a small ball's movement in a drawing and explain what each arrow represents.",
+          "zh": "物理作业多了一道不用计算的题，只要求我们画出小球运动的过程，并说明每个箭头代表什么。"
+        }
+      ]
+    },
+    {
+      "name": "what each arrow represents",
+      "trans": [
+        "每个箭头代表什么"
+      ],
+      "mistake": [
+        "that",
+        "presents",
+        "means"
+      ],
+      "examples": [
+        {
+          "en": "An extra physics homework question requires no calculation, asking us only to show a small ball's movement in a drawing and explain what each arrow represents.",
+          "zh": "物理作业多了一道不用计算的题，只要求我们画出小球运动的过程，并说明每个箭头代表什么。"
+        }
+      ]
+    },
+    {
+      "name": "not ... until ...",
+      "trans": [
+        "直到……才……"
+      ],
+      "mistake": [
+        "unless",
+        "before",
+        "since"
+      ],
+      "examples": [
+        {
+          "en": "I did not realize that the job I liked was not as easy as it looked in the video about it until I joined the school's work experience program.",
+          "zh": "我直到参加学校的职业体验活动，才发现自己喜欢的工作，并不像介绍视频里看上去那么轻松。"
+        }
+      ]
+    },
+    {
+      "name": "work experience program",
+      "trans": [
+        "职业体验活动",
+        "工作体验项目"
+      ],
+      "mistake": [
+        "job",
+        "career",
+        "activity"
+      ],
+      "examples": [
+        {
+          "en": "I did not realize that the job I liked was not as easy as it looked in the video about it until I joined the school's work experience program.",
+          "zh": "我直到参加学校的职业体验活动，才发现自己喜欢的工作，并不像介绍视频里看上去那么轻松。"
+        }
+      ]
+    },
+    {
+      "name": "look well organized",
+      "trans": [
+        "看起来条理清楚"
+      ],
+      "mistake": [
+        "good",
+        "organizing",
+        "order"
+      ],
+      "examples": [
+        {
+          "en": "AI-generated answers look well organized, but the sources they cite may not be genuine, so we still need to check the information ourselves before handing in our work.",
+          "zh": "人工智能生成的答案看起来条理清楚、引用的资料却未必真实，交作业前仍得自己查证。"
+        }
+      ]
+    },
+    {
+      "name": "cite sources",
+      "trans": [
+        "引用资料",
+        "引用来源"
+      ],
+      "mistake": [
+        "site",
+        "quote",
+        "resources"
+      ],
+      "examples": [
+        {
+          "en": "AI-generated answers look well organized, but the sources they cite may not be genuine, so we still need to check the information ourselves before handing in our work.",
+          "zh": "人工智能生成的答案看起来条理清楚、引用的资料却未必真实，交作业前仍得自己查证。"
+        }
+      ]
+    },
+    {
+      "name": "hand in sth.",
+      "trans": [
+        "交作业",
+        "上交某物"
+      ],
+      "mistake": [
+        "out",
+        "over",
+        "give"
+      ],
+      "examples": [
+        {
+          "en": "AI-generated answers look well organized, but the sources they cite may not be genuine, so we still need to check the information ourselves before handing in our work.",
+          "zh": "人工智能生成的答案看起来条理清楚、引用的资料却未必真实，交作业前仍得自己查证。"
+        }
+      ]
+    },
+    {
+      "name": "however far ...",
+      "trans": [
+        "无论多远……"
+      ],
+      "mistake": [
+        "whatever",
+        "how",
+        "long"
+      ],
+      "examples": [
+        {
+          "en": "However far a school trip takes us, we may have little to say afterwards about what we have seen and heard if we spend the whole journey taking photos.",
+          "zh": "研学旅行的目的地无论多远，如果一路上只顾拍照打卡，回来后能讲清楚的见闻恐怕也不会多。"
+        }
+      ]
+    },
+    {
+      "name": "spend the whole journey doing sth.",
+      "trans": [
+        "一路上都在做某事"
+      ],
+      "mistake": [
+        "cost",
+        "take",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "However far a school trip takes us, we may have little to say afterwards about what we have seen and heard if we spend the whole journey taking photos.",
+          "zh": "研学旅行的目的地无论多远，如果一路上只顾拍照打卡，回来后能讲清楚的见闻恐怕也不会多。"
+        }
+      ]
+    },
+    {
+      "name": "a small blank space",
+      "trans": [
+        "一小块空白",
+        "留白"
+      ],
+      "mistake": [
+        "empty",
+        "room",
+        "place"
+      ],
+      "examples": [
+        {
+          "en": "The small blank space left in my art assignment made the painting feel less crowded and taught me that filling more of the page did not necessarily mean expressing more.",
+          "zh": "美术作业最后留下的那一小块空白，让拥挤的画面终于透了口气，也让我明白，并不是画得越满，表达的意思就越多。"
+        }
+      ]
+    },
+    {
+      "name": "not necessarily mean doing sth.",
+      "trans": [
+        "并不一定意味着做某事"
+      ],
+      "mistake": [
+        "necessary",
+        "to",
+        "meaning"
+      ],
+      "examples": [
+        {
+          "en": "The small blank space left in my art assignment made the painting feel less crowded and taught me that filling more of the page did not necessarily mean expressing more.",
+          "zh": "美术作业最后留下的那一小块空白，让拥挤的画面终于透了口气，也让我明白，并不是画得越满，表达的意思就越多。"
+        }
+      ]
+    },
+    {
+      "name": "to one's surprise",
+      "trans": [
+        "令某人没想到的是",
+        "令某人惊讶的是"
+      ],
+      "mistake": [
+        "in",
+        "for",
+        "surprising"
+      ],
+      "examples": [
+        {
+          "en": "He gave the program he had written in IT class to the classmate beside him to test, and, to his surprise, a single space entered by his classmate made him realize he had failed to consider a possible situation.",
+          "zh": "他把信息技术课上写的程序交给同桌测试，没想到对方只输入了一个空格，就让他发现自己漏考虑了一种情况。"
+        }
+      ]
+    },
+    {
+      "name": "fail to consider sth.",
+      "trans": [
+        "漏考虑某事",
+        "未能考虑到某事"
+      ],
+      "mistake": [
+        "miss",
+        "thinking",
+        "considering"
+      ],
+      "examples": [
+        {
+          "en": "He gave the program he had written in IT class to the classmate beside him to test, and, to his surprise, a single space entered by his classmate made him realize he had failed to consider a possible situation.",
+          "zh": "他把信息技术课上写的程序交给同桌测试，没想到对方只输入了一个空格，就让他发现自己漏考虑了一种情况。"
+        }
+      ]
+    },
+    {
+      "name": "guide for new students",
+      "trans": [
+        "新生手册",
+        "新生指南"
+      ],
+      "mistake": [
+        "manual",
+        "to",
+        "fresh"
+      ],
+      "examples": [
+        {
+          "en": "The guide for new students, whose cover shows a map of the campus, was written by students during their lunch breaks and even explains small things such as where to borrow an umbrella.",
+          "zh": "那本封面印着校园地图的新生手册，是同学们利用午休时间编写的，里面连哪里可以借到雨伞这样的小事也交代得清清楚楚。"
+        }
+      ]
+    },
+    {
+      "name": "during lunch breaks",
+      "trans": [
+        "利用午休时间",
+        "在午休期间"
+      ],
+      "mistake": [
+        "in",
+        "at",
+        "rests"
+      ],
+      "examples": [
+        {
+          "en": "The guide for new students, whose cover shows a map of the campus, was written by students during their lunch breaks and even explains small things such as where to borrow an umbrella.",
+          "zh": "那本封面印着校园地图的新生手册，是同学们利用午休时间编写的，里面连哪里可以借到雨伞这样的小事也交代得清清楚楚。"
+        }
+      ]
+    },
+    {
+      "name": "observe the trees on campus",
+      "trans": [
+        "观察校园里的树"
+      ],
+      "mistake": [
+        "watch",
+        "in",
+        "school"
+      ],
+      "examples": [
+        {
+          "en": "We observed the trees on campus for biology, finding out their names, drawing leaf shapes, and recording when they flowered, and discovered how many details we had missed along the path we walked down every day.",
+          "zh": "我们给校园里的树做生物观察记录，查名字、画叶形、记花期，才发现每天走过的那条小路，原来还有这么多没有认真看过的细节。"
+        }
+      ]
+    },
+    {
+      "name": "along the path",
+      "trans": [
+        "沿着小路",
+        "在那条小路上"
+      ],
+      "mistake": [
+        "in",
+        "across",
+        "through"
+      ],
+      "examples": [
+        {
+          "en": "We observed the trees on campus for biology, finding out their names, drawing leaf shapes, and recording when they flowered, and discovered how many details we had missed along the path we walked down every day.",
+          "zh": "我们给校园里的树做生物观察记录，查名字、画叶形、记花期，才发现每天走过的那条小路，原来还有这么多没有认真看过的细节。"
+        }
+      ]
+    },
+    {
+      "name": "lights go out",
+      "trans": [
+        "熄灯"
+      ],
+      "mistake": [
+        "off",
+        "turn",
+        "down"
+      ],
+      "examples": [
+        {
+          "en": "After the lights went out in our dormitory, we often talked about everything from the next day's exams to cities we hoped to visit, never imagining that these casual conversations would become our most precious campus memories.",
+          "zh": "宿舍熄灯后，我们常从明天的考试聊到各自想去的城市，谁也没想到，这些睡前的闲话，后来竟成了最珍贵的校园记忆。"
+        }
+      ]
+    },
+    {
+      "name": "from ... to ...",
+      "trans": [
+        "从……到……"
+      ],
+      "mistake": [
+        "between",
+        "and",
+        "until"
+      ],
+      "examples": [
+        {
+          "en": "After the lights went out in our dormitory, we often talked about everything from the next day's exams to cities we hoped to visit, never imagining that these casual conversations would become our most precious campus memories.",
+          "zh": "宿舍熄灯后，我们常从明天的考试聊到各自想去的城市，谁也没想到，这些睡前的闲话，后来竟成了最珍贵的校园记忆。"
+        }
+      ]
+    },
+    {
+      "name": "casual conversations",
+      "trans": [
+        "闲话",
+        "闲聊"
+      ],
+      "mistake": [
+        "usual",
+        "talks",
+        "chats"
+      ],
+      "examples": [
+        {
+          "en": "After the lights went out in our dormitory, we often talked about everything from the next day's exams to cities we hoped to visit, never imagining that these casual conversations would become our most precious campus memories.",
+          "zh": "宿舍熄灯后，我们常从明天的考试聊到各自想去的城市，谁也没想到，这些睡前的闲话，后来竟成了最珍贵的校园记忆。"
+        }
+      ]
+    },
+    {
+      "name": "there is no shortage of sth.",
+      "trans": [
+        "不缺某物",
+        "不乏某物"
+      ],
+      "mistake": [
+        "short",
+        "lack",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "There is no shortage of gyms to choose from in big cities.",
+          "zh": "大城市里不缺健身房，人们有很多选择。"
+        }
+      ]
+    },
+    {
+      "name": "be partly explained by sth.",
+      "trans": [
+        "部分原因在于某事",
+        "部分可由某事解释"
+      ],
+      "mistake": [
+        "part",
+        "for",
+        "with"
+      ],
+      "examples": [
+        {
+          "en": "The popularity of home workouts is partly explained by the rise of online fitness programs.",
+          "zh": "居家健身之所以流行，部分原因在于线上健身课程的兴起。"
+        }
+      ]
+    },
+    {
+      "name": "the rise of online fitness programs",
+      "trans": [
+        "线上健身课程的兴起"
+      ],
+      "mistake": [
+        "raise",
+        "in",
+        "lessons"
+      ],
+      "examples": [
+        {
+          "en": "The popularity of home workouts is partly explained by the rise of online fitness programs.",
+          "zh": "居家健身之所以流行，部分原因在于线上健身课程的兴起。"
+        }
+      ]
+    },
+    {
+      "name": "have room to grow",
+      "trans": [
+        "有发展空间",
+        "有成长空间"
+      ],
+      "mistake": [
+        "space",
+        "for",
+        "developing"
+      ],
+      "examples": [
+        {
+          "en": "With the help of AI, wearable fitness technology still has room to grow.",
+          "zh": "有了人工智能的助力，可穿戴健身科技未来仍有很大发展空间。"
+        }
+      ]
+    },
+    {
+      "name": "wearable fitness technology",
+      "trans": [
+        "可穿戴健身科技"
+      ],
+      "mistake": [
+        "wearing",
+        "health",
+        "technique"
+      ],
+      "examples": [
+        {
+          "en": "With the help of AI, wearable fitness technology still has room to grow.",
+          "zh": "有了人工智能的助力，可穿戴健身科技未来仍有很大发展空间。"
+        }
+      ]
+    },
+    {
+      "name": "one of the most accessible sports",
+      "trans": [
+        "最容易入门的运动之一"
+      ],
+      "mistake": [
+        "easy",
+        "accessed",
+        "sport"
+      ],
+      "examples": [
+        {
+          "en": "Running is one of the most accessible sports I've tried because it requires no special equipment.",
+          "zh": "跑步是我参与过最容易入门的运动之一，因为无需任何特殊装备。"
+        }
+      ]
+    },
+    {
+      "name": "require no special equipment",
+      "trans": [
+        "无需任何特殊装备"
+      ],
+      "mistake": [
+        "equipments",
+        "tools",
+        "need"
+      ],
+      "examples": [
+        {
+          "en": "Running is one of the most accessible sports I've tried because it requires no special equipment.",
+          "zh": "跑步是我参与过最容易入门的运动之一，因为无需任何特殊装备。"
+        }
+      ]
+    },
+    {
+      "name": "with the assistance of sth.",
+      "trans": [
+        "借助某物",
+        "在某物的协助下"
+      ],
+      "mistake": [
+        "by",
+        "assistant",
+        "under"
+      ],
+      "examples": [
+        {
+          "en": "With the assistance of advanced technology, mathematicians can solve difficult problems more quickly.",
+          "zh": "借助先进技术，数学家可以更快地解决难题。"
+        }
+      ]
+    },
+    {
+      "name": "be applicable to sth.",
+      "trans": [
+        "适用于某物"
+      ],
+      "mistake": [
+        "applied",
+        "for",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "The researchers created a model applicable to different types of scientific problems.",
+          "zh": "研究人员建立了一个适用于不同类型科学问题的模型。"
+        }
+      ]
+    },
+    {
+      "name": "benefit from sth.",
+      "trans": [
+        "从某事中受益"
+      ],
+      "mistake": [
+        "by",
+        "of",
+        "beneficial"
+      ],
+      "examples": [
+        {
+          "en": "People may not benefit from an AI-generated proof if no one understands how it works.",
+          "zh": "如果没有人理解 AI 生成的证明的思路，人们可能无法从中受益。"
+        }
+      ]
+    },
+    {
+      "name": "create a crisis",
+      "trans": [
+        "引发危机"
+      ],
+      "mistake": [
+        "make",
+        "crises",
+        "danger"
+      ],
+      "examples": [
+        {
+          "en": "AI may create a crisis in some fields not because it makes human work useless, but because it changes how people perceive the value of their work.",
+          "zh": "人工智能可能会在一些领域引发危机，并非是它让人类的工作变得毫无用处，而是因其改变了人们对工作价值的看法。"
+        }
+      ]
+    },
+    {
+      "name": "perceive the value of sth.",
+      "trans": [
+        "看待某物的价值",
+        "感知某物的价值"
+      ],
+      "mistake": [
+        "receive",
+        "think",
+        "worth"
+      ],
+      "examples": [
+        {
+          "en": "AI may create a crisis in some fields not because it makes human work useless, but because it changes how people perceive the value of their work.",
+          "zh": "人工智能可能会在一些领域引发危机，并非是它让人类的工作变得毫无用处，而是因其改变了人们对工作价值的看法。"
+        }
+      ]
+    }
+  ],
+  "11月刊": [
+    {
+      "name": "take up a writing brush",
+      "trans": [
+        "拿起毛笔"
+      ],
+      "mistake": [
+        "pick",
+        "on",
+        "pen"
+      ],
+      "examples": [
+        {
+          "en": "The first time I took up a writing brush, I found that even writing one character well required patience.",
+          "zh": "我第一次拿起毛笔，就发现写好一个字需要耐心。"
+        }
+      ]
+    },
+    {
+      "name": "require patience",
+      "trans": [
+        "需要耐心"
+      ],
+      "mistake": [
+        "patient",
+        "need",
+        "wait"
+      ],
+      "examples": [
+        {
+          "en": "The first time I took up a writing brush, I found that even writing one character well required patience.",
+          "zh": "我第一次拿起毛笔，就发现写好一个字需要耐心。"
+        }
+      ]
+    },
+    {
+      "name": "add a festive atmosphere to sth.",
+      "trans": [
+        "给某处增添过节的气氛"
+      ],
+      "mistake": [
+        "festival",
+        "for",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "The red paper cuttings on the window add a festive atmosphere to this ordinary room.",
+          "zh": "窗上的红色剪纸，让这间普通的屋子有了过节的气氛。"
+        }
+      ]
+    },
+    {
+      "name": "red paper cuttings",
+      "trans": [
+        "红色剪纸"
+      ],
+      "mistake": [
+        "cuts",
+        "cutting",
+        "papers"
+      ],
+      "examples": [
+        {
+          "en": "The red paper cuttings on the window add a festive atmosphere to this ordinary room.",
+          "zh": "窗上的红色剪纸，让这间普通的屋子有了过节的气氛。"
+        }
+      ]
+    },
+    {
+      "name": "bring a taste of one's hometown",
+      "trans": [
+        "带着家乡的味道"
+      ],
+      "mistake": [
+        "take",
+        "smell",
+        "flavor"
+      ],
+      "examples": [
+        {
+          "en": "The tea he gave his foreign friend was inexpensive, but it brought a taste of his hometown.",
+          "zh": "他送给外国朋友的茶叶并不贵，却带着家乡的味道。"
+        }
+      ]
+    },
+    {
+      "name": "turn sth. into sth.",
+      "trans": [
+        "把某物变成某物"
+      ],
+      "mistake": [
+        "to",
+        "in",
+        "change"
+      ],
+      "examples": [
+        {
+          "en": "Painting a view of one's hometown on an ordinary folding fan can turn it into a special gift.",
+          "zh": "一把普通的折扇，画上家乡的山水，就成了一份特别的礼物。"
+        }
+      ]
+    },
+    {
+      "name": "an ordinary folding fan",
+      "trans": [
+        "一把普通的折扇"
+      ],
+      "mistake": [
+        "folded",
+        "common",
+        "usual"
+      ],
+      "examples": [
+        {
+          "en": "Painting a view of one's hometown on an ordinary folding fan can turn it into a special gift.",
+          "zh": "一把普通的折扇，画上家乡的山水，就成了一份特别的礼物。"
+        }
+      ]
+    },
+    {
+      "name": "gather to chat",
+      "trans": [
+        "相聚聊天"
+      ],
+      "mistake": [
+        "collect",
+        "talk",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "The old stage in the village was where people used to watch plays, listen to stories and gather to chat.",
+          "zh": "村里的老戏台是大家看戏、听故事、相聚聊天的地方。"
+        }
+      ]
+    },
+    {
+      "name": "give sth. a visible form",
+      "trans": [
+        "让某物有个看得见的样子",
+        "赋予某物可见的形式"
+      ],
+      "mistake": [
+        "visual",
+        "shape",
+        "make"
+      ],
+      "examples": [
+        {
+          "en": "She drew the moon from the poem on a bookmark to give the poem's sense of longing a visible form.",
+          "zh": "她把诗中的月亮画在书签上，好让那份思念有个看得见的样子。"
+        }
+      ]
+    },
+    {
+      "name": "sense of longing",
+      "trans": [
+        "思念之情",
+        "那份思念"
+      ],
+      "mistake": [
+        "missing",
+        "feeling",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "She drew the moon from the poem on a bookmark to give the poem's sense of longing a visible form.",
+          "zh": "她把诗中的月亮画在书签上，好让那份思念有个看得见的样子。"
+        }
+      ]
+    },
+    {
+      "name": "lie in sth.",
+      "trans": [
+        "难在……",
+        "在于某事"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "lay"
+      ],
+      "examples": [
+        {
+          "en": "The difficulty of Lantern Festival riddles lies in the hidden meanings of words, rather than simply in how much one knows.",
+          "zh": "元宵节的灯谜难在字里藏着别的意思，并不只是考谁知道得多。"
+        }
+      ]
+    },
+    {
+      "name": "rather than",
+      "trans": [
+        "而不是",
+        "并非"
+      ],
+      "mistake": [
+        "other",
+        "more",
+        "instead"
+      ],
+      "examples": [
+        {
+          "en": "The difficulty of Lantern Festival riddles lies in the hidden meanings of words, rather than simply in how much one knows.",
+          "zh": "元宵节的灯谜难在字里藏着别的意思，并不只是考谁知道得多。"
+        }
+      ]
+    },
+    {
+      "name": "rush to do sth.",
+      "trans": [
+        "急着做某事"
+      ],
+      "mistake": [
+        "hurry",
+        "doing",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "When introducing Peking Opera to foreign visitors, she first focused on the characters' feelings instead of rushing to explain every movement.",
+          "zh": "她为外国游客介绍京剧时，先从人物的心情讲起，没有急着解释每个动作。"
+        }
+      ]
+    },
+    {
+      "name": "instead of doing sth.",
+      "trans": [
+        "没有做某事",
+        "而不是做某事"
+      ],
+      "mistake": [
+        "rather",
+        "to",
+        "without"
+      ],
+      "examples": [
+        {
+          "en": "When introducing Peking Opera to foreign visitors, she first focused on the characters' feelings instead of rushing to explain every movement.",
+          "zh": "她为外国游客介绍京剧时，先从人物的心情讲起，没有急着解释每个动作。"
+        }
+      ]
+    },
+    {
+      "name": "stick to one's promise",
+      "trans": [
+        "守着承诺",
+        "信守承诺"
+      ],
+      "mistake": [
+        "in",
+        "on",
+        "keep"
+      ],
+      "examples": [
+        {
+          "en": "This century-old shop has changed its packaging but still sticks to its promise not to cheat customers by using cheap ingredients.",
+          "zh": "这家百年老店换了包装，却一直守着不拿便宜原料糊弄顾客的承诺。"
+        }
+      ]
+    },
+    {
+      "name": "century-old shop",
+      "trans": [
+        "百年老店"
+      ],
+      "mistake": [
+        "hundred",
+        "aged",
+        "store"
+      ],
+      "examples": [
+        {
+          "en": "This century-old shop has changed its packaging but still sticks to its promise not to cheat customers by using cheap ingredients.",
+          "zh": "这家百年老店换了包装，却一直守着不拿便宜原料糊弄顾客的承诺。"
+        }
+      ]
+    },
+    {
+      "name": "keep up",
+      "trans": [
+        "跟得上",
+        "跟上进度"
+      ],
+      "mistake": [
+        "on",
+        "catch",
+        "with"
+      ],
+      "examples": [
+        {
+          "en": "The steps for making zongzi were demonstrated more slowly at the Dragon Boat Festival event so that foreign friends trying for the first time could keep up.",
+          "zh": "端午活动把包粽子的步骤放慢了，让第一次尝试的外国朋友也能跟得上。"
+        }
+      ]
+    },
+    {
+      "name": "for the first time",
+      "trans": [
+        "第一次",
+        "初次"
+      ],
+      "mistake": [
+        "at",
+        "in",
+        "on"
+      ],
+      "examples": [
+        {
+          "en": "The steps for making zongzi were demonstrated more slowly at the Dragon Boat Festival event so that foreign friends trying for the first time could keep up.",
+          "zh": "端午活动把包粽子的步骤放慢了，让第一次尝试的外国朋友也能跟得上。"
+        }
+      ]
+    },
+    {
+      "name": "imagine sb. doing sth.",
+      "trans": [
+        "想象某人做某事的情景"
+      ],
+      "mistake": [
+        "to",
+        "do",
+        "think"
+      ],
+      "examples": [
+        {
+          "en": "When explaining this ancient porcelain bowl, he did not list dates and prices but asked the children to imagine people in the past eating from it.",
+          "zh": "他讲解这只古代瓷碗时，没有罗列年代和价格，而是让孩子想象古人用它吃饭的情景。"
+        }
+      ]
+    },
+    {
+      "name": "ancient porcelain bowl",
+      "trans": [
+        "古代瓷碗"
+      ],
+      "mistake": [
+        "china",
+        "ceramic",
+        "old"
+      ],
+      "examples": [
+        {
+          "en": "When explaining this ancient porcelain bowl, he did not list dates and prices but asked the children to imagine people in the past eating from it.",
+          "zh": "他讲解这只古代瓷碗时，没有罗列年代和价格，而是让孩子想象古人用它吃饭的情景。"
+        }
+      ]
+    },
+    {
+      "name": "the appeal of art",
+      "trans": [
+        "艺术有趣的地方",
+        "艺术的魅力"
+      ],
+      "mistake": [
+        "attract",
+        "interest",
+        "charm"
+      ],
+      "examples": [
+        {
+          "en": "The appeal of art lies in how the same landscape painting can create a different mood for viewers when displayed in different seasons.",
+          "zh": "同一幅山水画在不同季节展出，观众往往会从中读出不同的心情，这正是艺术有趣的地方。"
+        }
+      ]
+    },
+    {
+      "name": "landscape painting",
+      "trans": [
+        "山水画",
+        "风景画"
+      ],
+      "mistake": [
+        "scenery",
+        "picture",
+        "drawing"
+      ],
+      "examples": [
+        {
+          "en": "The appeal of art lies in how the same landscape painting can create a different mood for viewers when displayed in different seasons.",
+          "zh": "同一幅山水画在不同季节展出，观众往往会从中读出不同的心情，这正是艺术有趣的地方。"
+        }
+      ]
+    },
+    {
+      "name": "It was not until ... that ...",
+      "trans": [
+        "直到……才……"
+      ],
+      "mistake": [
+        "when",
+        "before",
+        "which"
+      ],
+      "examples": [
+        {
+          "en": "It was not until I stayed in an ancient town that I realized the scenery tourists admired was also part of local people's everyday lives as they shopped for groceries, went to school, and returned home.",
+          "zh": "我直到住进古城，才明白游客眼中的风景，也是当地人买菜、上学和回家的日常。"
+        }
+      ]
+    },
+    {
+      "name": "shop for groceries",
+      "trans": [
+        "买菜",
+        "采购日用品"
+      ],
+      "mistake": [
+        "buy",
+        "food",
+        "at"
+      ],
+      "examples": [
+        {
+          "en": "It was not until I stayed in an ancient town that I realized the scenery tourists admired was also part of local people's everyday lives as they shopped for groceries, went to school, and returned home.",
+          "zh": "我直到住进古城，才明白游客眼中的风景，也是当地人买菜、上学和回家的日常。"
+        }
+      ]
+    },
+    {
+      "name": "be worth preserving",
+      "trans": [
+        "值得保留",
+        "值得保护"
+      ],
+      "mistake": [
+        "worthy",
+        "to",
+        "preserve"
+      ],
+      "examples": [
+        {
+          "en": "To decide whether an ancient bridge is worth preserving, we should take into account not only whether it can still carry traffic but also the memories it holds for generations of people.",
+          "zh": "一座古桥是否值得保留，不能只看它还能不能通车，也要考虑它承载了几代人的记忆。"
+        }
+      ]
+    },
+    {
+      "name": "for generations of people",
+      "trans": [
+        "几代人的",
+        "世代人们"
+      ],
+      "mistake": [
+        "generation",
+        "in",
+        "by"
+      ],
+      "examples": [
+        {
+          "en": "To decide whether an ancient bridge is worth preserving, we should take into account not only whether it can still carry traffic but also the memories it holds for generations of people.",
+          "zh": "一座古桥是否值得保留，不能只看它还能不能通车，也要考虑它承载了几代人的记忆。"
+        }
+      ]
+    },
+    {
+      "name": "give sb. access to sth.",
+      "trans": [
+        "让某人有机会接近某物",
+        "使某人能接触到某物"
+      ],
+      "mistake": [
+        "for",
+        "in",
+        "assess"
+      ],
+      "examples": [
+        {
+          "en": "The young designer used traditional patterns on umbrellas, giving people everyday access to beauty once displayed in museums.",
+          "zh": "年轻的设计师把传统纹样用在雨伞上，让人们在日常生活中也有机会接近原本陈列在博物馆里的美。"
+        }
+      ]
+    },
+    {
+      "name": "traditional patterns",
+      "trans": [
+        "传统纹样",
+        "传统图案"
+      ],
+      "mistake": [
+        "models",
+        "styles",
+        "shapes"
+      ],
+      "examples": [
+        {
+          "en": "The young designer used traditional patterns on umbrellas, giving people everyday access to beauty once displayed in museums.",
+          "zh": "年轻的设计师把传统纹样用在雨伞上，让人们在日常生活中也有机会接近原本陈列在博物馆里的美。"
+        }
+      ]
+    },
+    {
+      "name": "separate ... from ...",
+      "trans": [
+        "将……与……相隔",
+        "把……和……分开"
+      ],
+      "mistake": [
+        "with",
+        "to",
+        "divide"
+      ],
+      "examples": [
+        {
+          "en": "A thousand years separate the partings in ancient poems from farewells today, yet the sadness of leaving can still touch people seeing friends off at a station.",
+          "zh": "古诗里的离别与今天的送别相隔千年，那份不舍却仍能打动站在车站送朋友的人。"
+        }
+      ]
+    },
+    {
+      "name": "see sb. off",
+      "trans": [
+        "送别某人",
+        "为某人送行"
+      ],
+      "mistake": [
+        "send",
+        "away",
+        "out"
+      ],
+      "examples": [
+        {
+          "en": "A thousand years separate the partings in ancient poems from farewells today, yet the sadness of leaving can still touch people seeing friends off at a station.",
+          "zh": "古诗里的离别与今天的送别相隔千年，那份不舍却仍能打动站在车站送朋友的人。"
+        }
+      ]
+    },
+    {
+      "name": "family reunion",
+      "trans": [
+        "团圆",
+        "家庭团聚"
+      ],
+      "mistake": [
+        "union",
+        "gather",
+        "together"
+      ],
+      "examples": [
+        {
+          "en": "Although the video introducing traditional festivals lasts only three minutes, it clearly explains how the customs reflect people's hopes for family reunion and reminds many viewers of their own homes.",
+          "zh": "这段介绍传统节日的视频虽然只有三分钟，却把习俗背后人们对团圆的期待讲清楚了，也让不少观众想起了自己的家。"
+        }
+      ]
+    },
+    {
+      "name": "remind sb. of sth.",
+      "trans": [
+        "让某人想起某事"
+      ],
+      "mistake": [
+        "about",
+        "remember",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "Although the video introducing traditional festivals lasts only three minutes, it clearly explains how the customs reflect people's hopes for family reunion and reminds many viewers of their own homes.",
+          "zh": "这段介绍传统节日的视频虽然只有三分钟，却把习俗背后人们对团圆的期待讲清楚了，也让不少观众想起了自己的家。"
+        }
+      ]
+    },
+    {
+      "name": "fill in missing parts",
+      "trans": [
+        "补全缺失的部分"
+      ],
+      "mistake": [
+        "up",
+        "lost",
+        "missed"
+      ],
+      "examples": [
+        {
+          "en": "The museum used digital technology to fill in missing parts of an ancient painting, while reminding visitors that the complete image on the screen was only a possible reconstruction based on existing information.",
+          "zh": "博物馆用数字技术补全了古画中缺失的部分，同时提醒观众，屏幕上完整的画面只是根据现有资料作出的推测。"
+        }
+      ]
+    },
+    {
+      "name": "based on existing information",
+      "trans": [
+        "根据现有资料"
+      ],
+      "mistake": [
+        "basing",
+        "in",
+        "existed"
+      ],
+      "examples": [
+        {
+          "en": "The museum used digital technology to fill in missing parts of an ancient painting, while reminding visitors that the complete image on the screen was only a possible reconstruction based on existing information.",
+          "zh": "博物馆用数字技术补全了古画中缺失的部分，同时提醒观众，屏幕上完整的画面只是根据现有资料作出的推测。"
+        }
+      ]
+    },
+    {
+      "name": "share sth. with sb.",
+      "trans": [
+        "把某事讲给某人听",
+        "与某人分享某事"
+      ],
+      "mistake": [
+        "to",
+        "for",
+        "between"
+      ],
+      "examples": [
+        {
+          "en": "Before performing abroad, she shared the ancient legend in the play with the audience and found that even those who knew no Chinese could feel the same love and concern through the characters' choices.",
+          "zh": "她在海外演出前把戏里的古老传说讲给观众听，发现大家即使不懂中文，也能从人物的选择中体会到同样的爱与牵挂。"
+        }
+      ]
+    },
+    {
+      "name": "perform abroad",
+      "trans": [
+        "在海外演出"
+      ],
+      "mistake": [
+        "board",
+        "broad",
+        "play"
+      ],
+      "examples": [
+        {
+          "en": "Before performing abroad, she shared the ancient legend in the play with the audience and found that even those who knew no Chinese could feel the same love and concern through the characters' choices.",
+          "zh": "她在海外演出前把戏里的古老传说讲给观众听，发现大家即使不懂中文，也能从人物的选择中体会到同样的爱与牵挂。"
+        }
+      ]
+    },
+    {
+      "name": "handwritten Spring Festival couplet",
+      "trans": [
+        "手写春联"
+      ],
+      "mistake": [
+        "handwriting",
+        "couples",
+        "poem"
+      ],
+      "examples": [
+        {
+          "en": "What a handwritten Spring Festival couplet preserves is not just a few auspicious words but also the memory of a family gathered around the table, waiting for the ink to dry and discussing where to put it.",
+          "zh": "一张手写春联留住的，不只是几个吉祥的字，还有一家人围在桌边等墨迹干透、商量贴在哪里的那段时光。"
+        }
+      ]
+    },
+    {
+      "name": "gather around the table",
+      "trans": [
+        "围在桌边"
+      ],
+      "mistake": [
+        "at",
+        "by",
+        "collect"
+      ],
+      "examples": [
+        {
+          "en": "What a handwritten Spring Festival couplet preserves is not just a few auspicious words but also the memory of a family gathered around the table, waiting for the ink to dry and discussing where to put it.",
+          "zh": "一张手写春联留住的，不只是几个吉祥的字，还有一家人围在桌边等墨迹干透、商量贴在哪里的那段时光。"
+        }
+      ]
+    },
+    {
+      "name": "none of this means that ...",
+      "trans": [
+        "这些并不意味着……"
+      ],
+      "mistake": [
+        "no",
+        "neither",
+        "meaning"
+      ],
+      "examples": [
+        {
+          "en": "None of this means that students should stop using AI; they should learn to use it thoughtfully.",
+          "zh": "这些并不意味着学生应该停止使用人工智能，他们应该学会审慎地使用。"
+        }
+      ]
+    },
+    {
+      "name": "use sth. thoughtfully",
+      "trans": [
+        "审慎地使用某物"
+      ],
+      "mistake": [
+        "careful",
+        "thoughtful",
+        "mind"
+      ],
+      "examples": [
+        {
+          "en": "None of this means that students should stop using AI; they should learn to use it thoughtfully.",
+          "zh": "这些并不意味着学生应该停止使用人工智能，他们应该学会审慎地使用。"
+        }
+      ]
+    },
+    {
+      "name": "rely on sth. to do sth.",
+      "trans": [
+        "依赖某物做某事"
+      ],
+      "mistake": [
+        "in",
+        "upon",
+        "doing"
+      ],
+      "examples": [
+        {
+          "en": "After relying on AI to solve every math problem, Tom had trouble doing the calculations on his own.",
+          "zh": "在依赖人工智能解答每一道数学题后，汤姆发现自己很难独立完成计算。"
+        }
+      ]
+    },
+    {
+      "name": "have trouble doing sth.",
+      "trans": [
+        "做某事有困难",
+        "很难做某事"
+      ],
+      "mistake": [
+        "to",
+        "in",
+        "problem"
+      ],
+      "examples": [
+        {
+          "en": "After relying on AI to solve every math problem, Tom had trouble doing the calculations on his own.",
+          "zh": "在依赖人工智能解答每一道数学题后，汤姆发现自己很难独立完成计算。"
+        }
+      ]
+    },
+    {
+      "name": "on one's own",
+      "trans": [
+        "独立地",
+        "靠自己"
+      ],
+      "mistake": [
+        "by",
+        "of",
+        "alone"
+      ],
+      "examples": [
+        {
+          "en": "After relying on AI to solve every math problem, Tom had trouble doing the calculations on his own.",
+          "zh": "在依赖人工智能解答每一道数学题后，汤姆发现自己很难独立完成计算。"
+        }
+      ]
+    },
+    {
+      "name": "remove some of the effort",
+      "trans": [
+        "省去一部分努力"
+      ],
+      "mistake": [
+        "move",
+        "efforts",
+        "reduce"
+      ],
+      "examples": [
+        {
+          "en": "AI can remove some of the effort involved in learning, but that effort may be important for developing new skills.",
+          "zh": "人工智能可以省去学习过程中的一部分努力，但这些努力可能对掌握新技能很重要。"
+        }
+      ]
+    },
+    {
+      "name": "develop new skills",
+      "trans": [
+        "掌握新技能",
+        "培养新技能"
+      ],
+      "mistake": [
+        "make",
+        "learn",
+        "ability"
+      ],
+      "examples": [
+        {
+          "en": "AI can remove some of the effort involved in learning, but that effort may be important for developing new skills.",
+          "zh": "人工智能可以省去学习过程中的一部分努力，但这些努力可能对掌握新技能很重要。"
+        }
+      ]
+    },
+    {
+      "name": "raise a larger concern about sth.",
+      "trans": [
+        "引发对某事的更深层担忧"
+      ],
+      "mistake": [
+        "rise",
+        "for",
+        "worry"
+      ],
+      "examples": [
+        {
+          "en": "Students' increasing use of AI in their studies raises a larger concern about their ability to think independently.",
+          "zh": "学生在学习中越来越多地使用人工智能，引发了人们对他们独立思考能力的更深层担忧。"
+        }
+      ]
+    },
+    {
+      "name": "think independently",
+      "trans": [
+        "独立思考"
+      ],
+      "mistake": [
+        "independent",
+        "alone",
+        "freely"
+      ],
+      "examples": [
+        {
+          "en": "Students' increasing use of AI in their studies raises a larger concern about their ability to think independently.",
+          "zh": "学生在学习中越来越多地使用人工智能，引发了人们对他们独立思考能力的更深层担忧。"
+        }
+      ]
+    },
+    {
+      "name": "be unmistakably a classic",
+      "trans": [
+        "无疑是一部经典之作"
+      ],
+      "mistake": [
+        "unmistakable",
+        "classical",
+        "doubt"
+      ],
+      "examples": [
+        {
+          "en": "Jane Austen's Pride and Prejudice is unmistakably a classic.",
+          "zh": "简·奥斯汀的《傲慢与偏见》无疑是一部经典之作。"
+        }
+      ]
+    },
+    {
+      "name": "leave behind a large body of work",
+      "trans": [
+        "留下大量作品"
+      ],
+      "mistake": [
+        "out",
+        "works",
+        "amount"
+      ],
+      "examples": [
+        {
+          "en": "James Joyce left behind a large body of work that is distinctive in style and refuses easy categorization.",
+          "zh": "詹姆斯·乔伊斯留下了大量风格独特、难以简单归类的作品。"
+        }
+      ]
+    },
+    {
+      "name": "distinctive in style",
+      "trans": [
+        "风格独特"
+      ],
+      "mistake": [
+        "distinct",
+        "on",
+        "special"
+      ],
+      "examples": [
+        {
+          "en": "James Joyce left behind a large body of work that is distinctive in style and refuses easy categorization.",
+          "zh": "詹姆斯·乔伊斯留下了大量风格独特、难以简单归类的作品。"
+        }
+      ]
+    },
+    {
+      "name": "refuse easy categorization",
+      "trans": [
+        "难以简单归类"
+      ],
+      "mistake": [
+        "deny",
+        "category",
+        "simple"
+      ],
+      "examples": [
+        {
+          "en": "James Joyce left behind a large body of work that is distinctive in style and refuses easy categorization.",
+          "zh": "詹姆斯·乔伊斯留下了大量风格独特、难以简单归类的作品。"
+        }
+      ]
+    },
+    {
+      "name": "set sb. apart",
+      "trans": [
+        "使某人脱颖而出",
+        "某人的独特之处"
+      ],
+      "mistake": [
+        "put",
+        "aside",
+        "away"
+      ],
+      "examples": [
+        {
+          "en": "What sets Alice Munro apart is her ability to turn ordinary experiences into meaningful stories.",
+          "zh": "爱丽丝·门罗的独特之处，在于她善于从平凡的生活经历中挖掘出意味深长的故事。"
+        }
+      ]
+    },
+    {
+      "name": "ordinary experiences",
+      "trans": [
+        "平凡的生活经历",
+        "普通经历"
+      ],
+      "mistake": [
+        "common",
+        "experience",
+        "normal"
+      ],
+      "examples": [
+        {
+          "en": "What sets Alice Munro apart is her ability to turn ordinary experiences into meaningful stories.",
+          "zh": "爱丽丝·门罗的独特之处，在于她善于从平凡的生活经历中挖掘出意味深长的故事。"
+        }
+      ]
+    },
+    {
+      "name": "redraw the map of poetry",
+      "trans": [
+        "重塑诗歌的面貌"
+      ],
+      "mistake": [
+        "reshape",
+        "poem",
+        "rewrite"
+      ],
+      "examples": [
+        {
+          "en": "Emily Dickinson redrew the map of poetry with her unusual punctuation, short lines, and surprising images.",
+          "zh": "艾米莉·狄金森以独特的标点运用、简短的诗行和出人意料的意象重塑了诗歌的面貌。"
+        }
+      ]
+    },
+    {
+      "name": "unusual punctuation",
+      "trans": [
+        "独特的标点运用"
+      ],
+      "mistake": [
+        "special",
+        "marks",
+        "grammar"
+      ],
+      "examples": [
+        {
+          "en": "Emily Dickinson redrew the map of poetry with her unusual punctuation, short lines, and surprising images.",
+          "zh": "艾米莉·狄金森以独特的标点运用、简短的诗行和出人意料的意象重塑了诗歌的面貌。"
+        }
+      ]
+    }
+  ]
+}

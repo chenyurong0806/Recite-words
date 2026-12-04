@@ -214,6 +214,36 @@ const DailyStudyTracker = {
         }
         return sum;
     },
+    getCurrentMonthWordCount() {
+        const logs = this.getLogs();
+        const now = new Date();
+        const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+        let sum = 0;
+        Object.keys(logs).forEach(ds => {
+            if (ds && ds.startsWith(prefix) && logs[ds]) {
+                sum += this.getDayWordCount(logs[ds]);
+            }
+        });
+        return sum;
+    },
+    getTotalWordCount() {
+        const logs = this.getLogs();
+        let sum = 0;
+        Object.values(logs).forEach(entry => {
+            if (entry) sum += this.getDayWordCount(entry);
+        });
+        // 兜底对齐艾宾浩斯记录与历史 userStats
+        try {
+            if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.getAllLearnedWords === 'function') {
+                const ebCount = EbbinghausEngine.getAllLearnedWords().length;
+                if (ebCount > sum) sum = ebCount;
+            }
+            if (typeof userStats !== 'undefined' && userStats && Number(userStats.total) > sum) {
+                sum = Math.round(Number(userStats.total));
+            }
+        } catch (e) { }
+        return Math.max(0, Math.round(sum));
+    },
     formatDuration(seconds, compact = false) {
         const sec = Math.max(0, Math.round(seconds || 0));
         if (sec === 0) return compact ? '0分钟' : '0 分钟';

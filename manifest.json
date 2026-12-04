@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "词迹",
+  "short_name": "词迹",
+  "description": "词迹 - 让背词更有趣",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0061A4",
+  "theme_color": "#0061A4",
+  "icons": [
+    {
+      "src": "./assets/images/icon-web.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

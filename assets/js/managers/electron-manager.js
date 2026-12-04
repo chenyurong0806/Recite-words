@@ -198,6 +198,7 @@ const ElectronManager = {
                 // 如果是 cloud_books 里的词书，同步给 BookManager (无论是否离线，已在本地磁盘的云端词书均正常加载)
                 if (diskBook.isCloud) {
                     const normalized = BookManager.normalizeWords(diskBook.words, diskBook.name, diskBook.id);
+                    const derivedSections = BookManager.getBookSections ? BookManager.getBookSections(diskBook.id, normalized) : [];
                     BookManager.bookCache[diskBook.id] = normalized;
 
                     let cloudTarget = BookManager.availableBooks.find(b => b.name === diskBook.name || b.id === diskBook.id);
@@ -205,6 +206,7 @@ const ElectronManager = {
                         cloudTarget.syncStatus = 'downloaded';
                         cloudTarget.words = normalized;
                         cloudTarget.count = normalized.length;
+                        if (derivedSections.length >= 2) cloudTarget.sections = derivedSections;
                         if (diskBook.category) cloudTarget.category = diskBook.category;
                     } else {
                         BookManager.availableBooks.push({
@@ -212,6 +214,7 @@ const ElectronManager = {
                             name: cleanBookName(diskBook.name),
                             category: diskBook.category || '高中',
                             count: normalized.length,
+                            sections: derivedSections.length >= 2 ? derivedSections : null,
                             words: normalized,
                             path: diskBook.relPath || diskBook.id,
                             isCloud: true,
@@ -226,6 +229,7 @@ const ElectronManager = {
                             name: diskBook.name,
                             category: diskBook.category || '高中',
                             count: normalized.length,
+                            sections: derivedSections.length >= 2 ? derivedSections : null,
                             words: normalized,
                             updatedAt: diskBook.updatedAt || Date.now(),
                             isCloud: true

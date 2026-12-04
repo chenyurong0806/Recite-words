@@ -13,16 +13,24 @@ async function bootstrapApp() {
         v.setAttribute('aria-hidden', 'true');
     });
 
-    // 1. 首先初始化并等待 IndexedDB 本地数据库恢复所有离线 KV 数据 (解决 PWA/Toy 添加到主屏幕数据重置)
-    if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
-        try {
-            await VocabOfflineDB.init();
-            if (typeof loadSingleConfig === 'function') loadSingleConfig();
-        } catch (e) { }
-    }
+    // 1. 首先并行等待 IndexedDB 与 PWA CacheStorage 恢复所有离线 KV 数据（确保在分配游客号、判断更新日志与活动已读前恢复完成）
+    try {
+        const restoreJobs = [];
+        if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
+            restoreJobs.push(VocabOfflineDB.init().catch(() => null));
+        }
+        if (typeof PwaCacheBackup !== 'undefined' && typeof PwaCacheBackup.restore === 'function') {
+            restoreJobs.push(PwaCacheBackup.restore().catch(() => false));
+        }
+        if (restoreJobs.length > 0) {
+            await Promise.all(restoreJobs);
+        }
+        if (typeof loadSingleConfig === 'function') loadSingleConfig();
+    } catch (e) { }
 
-    // 2. 检查 Toy 云端是否有持久化账号、登录态、游客身份或统计数据（保障添加到主屏幕及独立窗口持久化）
-    const hasToyApi = typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function';
+    // 2. 仅在真实 Toy 平台环境下检查 Toy 云端持久化账号、登录态、游客身份或统计数据
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : false;
+    const hasToyApi = inToyEnv && typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function';
     if (hasToyApi) {
         try {
             const fetchPromise = window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name']);
@@ -47,7 +55,6 @@ async function bootstrapApp() {
                 if (gid && /^游客_\d{4,}$/.test(gid)) {
                     window.__cachedToyGuestId = gid;
                     SafeStorage.setItem('vocab_guest_name', gid);
-                    if (typeof setCookie === 'function') setCookie('vocab_guest_name', gid, 365);
                 }
                 if (tData.toy_stats) {
                     try {
@@ -62,9 +69,9 @@ async function bootstrapApp() {
         } catch (e) { }
     }
 
-    // 3. 从已恢复的存储中刷新当前登录用户 Profile 与设备账号列表
+    // 3. 从已完整恢复的存储中刷新当前登录用户 Profile；仅在确实无任何历史账号与游客号时才生成新的唯一游客号
     if (typeof refreshCurrentUserProfileFromStorage === 'function') {
-        refreshCurrentUserProfileFromStorage();
+        refreshCurrentUserProfileFromStorage(true);
     }
     if (typeof renderAuthUsersList === 'function') {
         renderAuthUsersList();

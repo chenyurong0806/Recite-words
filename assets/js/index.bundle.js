@@ -15,8 +15,8 @@ var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window
 ========================================================================== */
 const isBilibiliToy = (() => {
     try {
-        // 0. window.toy SDK 或缓存凭证存在
-        if (typeof window !== 'undefined' && (Boolean(window.toy) || Boolean(window.__cachedToyGuestId))) return true;
+        // 0. 已通过 Toy 宿主握手或存在缓存凭证
+        if (typeof window !== 'undefined' && (Boolean(window.__toyHandshakeSucceeded) || Boolean(window.__toyContainerState) || Boolean(window.__cachedToyGuestId))) return true;
 
         // 1. URL 参数标记 (支持测试 ?bilibili=1 / ?bili_toy=1 / ?toy=1)
         const urlParams = new URLSearchParams(window.location.search);
@@ -44,6 +44,18 @@ const isBilibiliToy = (() => {
     }
     return false;
 })();
+
+function isToyEnvironment() {
+    if (isBilibiliToy) return true;
+    if (typeof window !== 'undefined') {
+        if (window.__toyHandshakeSucceeded || window.__toyContainerState || window.__cachedToyGuestId) return true;
+    }
+    return false;
+}
+if (typeof window !== 'undefined') {
+    window.isBilibiliToy = isBilibiliToy;
+    window.isToyEnvironment = isToyEnvironment;
+}
 
 // 沙箱环境（如 B 站 Toy）防护：避免 alert() 在无 allow-modals 的 iframe 中报错
 if (typeof window !== 'undefined') {
@@ -522,6 +534,7 @@ if (typeof window !== 'undefined') {
                 // 非 B 站 App 环境（如 Web 端），保持普通浏览器布局
                 return;
             }
+            window.__toyHandshakeSucceeded = true;
 
             // 1. 先订阅 onContainerChange（开始监听后会立即推送一次完整状态，并跟进后续旋转/尺寸/沉浸态变化）
             if (canListen) {
@@ -2817,17 +2830,32 @@ async function fetchDorisBooksFromSupabase() {
             throw error;
         }
         if (Array.isArray(data) && data.length > 0) {
-            const formatted = data.map(item => ({
-                id: item.id.startsWith('doris_') ? item.id : `doris_${item.id}`,
-                name: item.name,
-                rawName: item.name,
-                category: 'Doris',
-                count: item.count || (Array.isArray(item.words) ? item.words.length : 0),
-                words: item.words || [],
-                updatedAt: item.updated_at ? new Date(item.updated_at).getTime() : Date.now(),
-                isDoris: true,
-                isCloud: true
-            }));
+            const formatted = data.map(item => {
+                const rawWords = item.words || [];
+                let derivedCount = item.count || 0;
+                let derivedSections = null;
+                if (Array.isArray(rawWords)) {
+                    if (!derivedCount) derivedCount = rawWords.length;
+                } else if (rawWords && typeof rawWords === 'object') {
+                    const secKeys = Object.keys(rawWords).filter(k => Array.isArray(rawWords[k]) && rawWords[k].length > 0);
+                    if (secKeys.length >= 2) derivedSections = secKeys;
+                    if (!derivedCount) {
+                        derivedCount = secKeys.reduce((sum, k) => sum + rawWords[k].length, 0);
+                    }
+                }
+                return {
+                    id: item.id.startsWith('doris_') ? item.id : `doris_${item.id}`,
+                    name: item.name,
+                    rawName: item.name,
+                    category: 'Doris',
+                    count: derivedCount,
+                    sections: derivedSections,
+                    words: rawWords,
+                    updatedAt: item.updated_at ? new Date(item.updated_at).getTime() : Date.now(),
+                    isDoris: true,
+                    isCloud: true
+                };
+            });
             try {
                 localStorage.setItem('vocab_cached_doris_books', JSON.stringify(formatted));
             } catch (e) { }
@@ -3031,6 +3059,20 @@ if (typeof window !== 'undefined') {
     });
 }
 
+function _getCookieSecurityPart() {
+    const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    let inCrossOriginFrame = false;
+    try {
+        inCrossOriginFrame = typeof window !== 'undefined' && window.self !== window.top;
+    } catch (e) {
+        inCrossOriginFrame = true;
+    }
+    if (isSecure) {
+        return inCrossOriginFrame ? '; SameSite=None; Secure' : '; SameSite=Lax; Secure';
+    }
+    return '; SameSite=Lax';
+}
+
 function getCookie(name) {
     try {
         if (typeof document === 'undefined' || !document.cookie) return null;
@@ -3045,8 +3087,7 @@ function setCookie(name, val, days = 365) {
     try {
         if (typeof document === 'undefined') return;
         const expires = new Date(Date.now() + days * 864e5).toUTCString();
-        const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
-        const secPart = isSecure ? '; SameSite=None; Secure' : '; SameSite=Lax';
+        const secPart = _getCookieSecurityPart();
         document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(val)}; expires=${expires}; path=/${secPart}`;
     } catch (e) { }
 }
@@ -3054,16 +3095,214 @@ function setCookie(name, val, days = 365) {
 function removeCookie(name) {
     try {
         if (typeof document === 'undefined') return;
-        document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+        const encoded = encodeURIComponent(name);
+        const expired = 'expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+        document.cookie = `${encoded}=; ${expired}${_getCookieSecurityPart()}`;
+        document.cookie = `${encoded}=; ${expired}; SameSite=Lax`;
+        if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+            document.cookie = `${encoded}=; ${expired}; SameSite=None; Secure`;
+            document.cookie = `${encoded}=; ${expired}; SameSite=Lax; Secure`;
+        }
     } catch (e) { }
 }
 window.getCookie = getCookie;
 window.setCookie = setCookie;
 window.removeCookie = removeCookie;
 
+// 仅允许极少数体积小的关键状态键写入 Cookie，彻底避免 Cookie 超过 4KB 上限导致登录态/版本标记被挤出淘汰
+const COOKIE_WHITELIST_KEYS = new Set([
+    'vocab_auth_session',
+    'vocab_pk_user',
+    'vocab_guest_name',
+    'vocab_user_logged_out',
+    'vocab_last_seen_version',
+    'vocab_local_current_user',
+    'vocab_device_unique_id'
+]);
+
+const CRITICAL_PERSIST_KEYS = new Set([
+    'vocab_auth_session',
+    'vocab_device_accounts',
+    'vocab_pk_user',
+    'vocab_guest_name',
+    'vocab_user_logged_out',
+    'vocab_last_seen_version',
+    'vocab_local_current_user',
+    'vocab_device_unique_id'
+]);
+
+function _shouldMirrorToCookie(key) {
+    if (!key) return false;
+    if (COOKIE_WHITELIST_KEYS.has(key)) return true;
+    if (key.startsWith('vocab_read_activities_')) return true;
+    return false;
+}
+
+function _compactAuthSessionForStorage(strVal, maxAvatarLen = 300) {
+    try {
+        const p = JSON.parse(strVal);
+        if (p && typeof p === 'object') {
+            const avatar = (typeof p.avatar === 'string' && p.avatar.length <= maxAvatarLen) ? p.avatar : '';
+            return JSON.stringify({
+                isLoggedIn: Boolean(p.isLoggedIn),
+                type: p.type || 'cloud',
+                username: p.username || '',
+                avatar,
+                openId: p.openId || ''
+            });
+        }
+    } catch (e) { }
+    return strVal;
+}
+
 // 申请持久化存储（防止移动端/PWA/Toy添加到主屏幕后本地存储被系统清理）
 if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
     navigator.storage.persist().catch(() => {});
+}
+
+// PWA CacheStorage 冗余持久层：在 iOS/Android 独立 PWA 环境下作为 localStorage + IndexedDB 之外的第三重稳定持久化保障
+const PwaCacheBackup = {
+    CACHE_NAME: 'vocab-pwa-persist-v1',
+    STATE_URL: '/_vocab_pwa_state_v1.json',
+    _saveTimer: null,
+    _restored: false,
+
+    isSupported() {
+        try {
+            return typeof window !== 'undefined' &&
+                (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+                typeof window.caches !== 'undefined' &&
+                typeof window.caches.open === 'function' &&
+                typeof Response === 'function';
+        } catch (e) {
+            return false;
+        }
+    },
+
+    _collectPersistableSnapshot() {
+        const snapshot = {};
+        const addPair = (k, v) => {
+            if (!k || v === null || v === undefined) return;
+            if (!k.startsWith('vocab_') && k !== 'single_vocab_books') return;
+            const s = String(v);
+            // 避免把超大 base64 头像塞进快速快照，影响读写速度
+            if (k === 'vocab_auth_session') {
+                snapshot[k] = _compactAuthSessionForStorage(s, 300);
+            } else if (s.length <= 65536) {
+                snapshot[k] = s;
+            }
+        };
+        try {
+            if (SafeStorage.isAvailable && window.localStorage) {
+                for (let i = 0; i < window.localStorage.length; i++) {
+                    const k = window.localStorage.key(i);
+                    addPair(k, window.localStorage.getItem(k));
+                }
+            }
+        } catch (e) { }
+        Object.keys(memoryStorageMap).forEach(k => addPair(k, memoryStorageMap[k]));
+        return snapshot;
+    },
+
+    async flushNow() {
+        if (!this.isSupported()) return false;
+        if (this._saveTimer) {
+            clearTimeout(this._saveTimer);
+            this._saveTimer = null;
+        }
+        try {
+            const snapshot = this._collectPersistableSnapshot();
+            const cache = await window.caches.open(this.CACHE_NAME);
+            const res = new Response(JSON.stringify({ updatedAt: Date.now(), kv: snapshot }), {
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+            });
+            await cache.put(this.STATE_URL, res);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    scheduleSave(immediate = false) {
+        if (!this.isSupported()) return;
+        if (immediate) {
+            this.flushNow().catch(() => { });
+            return;
+        }
+        if (this._saveTimer) return;
+        this._saveTimer = setTimeout(() => {
+            this._saveTimer = null;
+            this.flushNow().catch(() => { });
+        }, 350);
+    },
+
+    async restore() {
+        if (this._restored || !this.isSupported()) return false;
+        this._restored = true;
+        try {
+            const cache = await window.caches.open(this.CACHE_NAME);
+            const match = await cache.match(this.STATE_URL);
+            if (!match) return false;
+            const payload = await match.json();
+            const kv = payload && payload.kv && typeof payload.kv === 'object' ? payload.kv : null;
+            if (!kv) return false;
+            let restoredAny = false;
+            Object.keys(kv).forEach(k => {
+                const v = kv[k];
+                if (v === null || v === undefined) return;
+                if (_shouldRestorePersistedKey(k, String(v))) {
+                    memoryStorageMap[k] = String(v);
+                    try {
+                        if (SafeStorage.isAvailable) {
+                            window.localStorage.setItem(k, String(v));
+                        }
+                    } catch (e) { }
+                    restoredAny = true;
+                }
+            });
+            return restoredAny;
+        } catch (e) {
+            return false;
+        }
+    }
+};
+if (typeof window !== 'undefined') {
+    window.PwaCacheBackup = PwaCacheBackup;
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                PwaCacheBackup.flushNow().catch(() => { });
+            }
+        });
+    }
+    window.addEventListener('pagehide', () => {
+        PwaCacheBackup.flushNow().catch(() => { });
+    });
+}
+
+function _shouldRestorePersistedKey(key, persistedVal) {
+    if (!key || persistedVal === null || persistedVal === undefined || persistedVal === '') return false;
+    let cur = null;
+    try {
+        cur = SafeStorage.isAvailable ? window.localStorage.getItem(key) : null;
+    } catch (e) { }
+    if (cur === null || cur === '' || cur === 'null' || cur === 'undefined') {
+        return true;
+    }
+    // 若当前 localStorage 仅存有临时游客值，而持久化层存有正式登录账号，优先恢复正式登录态
+    if (key === 'vocab_pk_user' && String(cur).startsWith('游客') && !String(persistedVal).startsWith('游客')) {
+        return true;
+    }
+    if (key === 'vocab_auth_session') {
+        try {
+            const curObj = JSON.parse(cur);
+            const perObj = JSON.parse(persistedVal);
+            if ((!curObj || !curObj.isLoggedIn) && perObj && perObj.isLoggedIn && perObj.username) {
+                return true;
+            }
+        } catch (e) { }
+    }
+    return false;
 }
 
 const memoryStorageMap = {};
@@ -3087,6 +3326,9 @@ const SafeStorage = {
                 if (val !== null) return val;
             }
         } catch (e) { }
+        if (Object.prototype.hasOwnProperty.call(memoryStorageMap, key)) {
+            return memoryStorageMap[key];
+        }
         // 苹果设备与移动端/独立容器兜底：尝试从 Cookie 读取
         try {
             const cookieVal = getCookie(key);
@@ -3098,7 +3340,7 @@ const SafeStorage = {
                 return cookieVal;
             }
         } catch (e) { }
-        return Object.prototype.hasOwnProperty.call(memoryStorageMap, key) ? memoryStorageMap[key] : null;
+        return null;
     },
 
     setItem(key, value) {
@@ -3112,18 +3354,29 @@ const SafeStorage = {
         } catch (e) {
             console.warn('[SafeStorage] localStorage.setItem failed, retained in memory:', key, e);
         }
-        // 对于关键用户标识及中短配置（< 3.5KB），同步存入 Cookie 确保独立容器与移动端持久化
-        if (strVal.length < 3500) {
-            try {
-                setCookie(key, strVal, 365);
-            } catch (e) { }
+        // 仅对精简白名单关键键写入 Cookie，确保永不超 4KB Cookie 容量导致登录态与版本已读标记被驱逐
+        if (_shouldMirrorToCookie(key)) {
+            const cookiePayload = (key === 'vocab_auth_session')
+                ? _compactAuthSessionForStorage(strVal, 200)
+                : strVal;
+            if (cookiePayload.length < 1024) {
+                try {
+                    setCookie(key, cookiePayload, 365);
+                } catch (e) { }
+            }
         }
         // 异步镜像至 IndexedDB，保障 PWA/Toy 独立窗口全量本地持久化
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.saveKV === 'function') {
             VocabOfflineDB.saveKV(key, strVal).catch(() => {});
         }
+        // 同步镜像至 PWA CacheStorage（关键认证/版本/活动状态立即落盘，其余防抖合批）
+        if (typeof PwaCacheBackup !== 'undefined') {
+            const isCritical = CRITICAL_PERSIST_KEYS.has(key) || key.startsWith('vocab_read_activities_');
+            PwaCacheBackup.scheduleSave(isCritical);
+        }
         // 如果运行在 Toy 平台环境，将关键账号与登录凭证合批防抖写入云存储（遵守 value ≤ 1024 UTF-8 字节与防 307044 限流最佳实践）
-        if (typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : false;
+        if (inToyEnv && typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
             try {
                 const toyPayload = {};
                 if (key === 'vocab_auth_session') {
@@ -3185,6 +3438,9 @@ const SafeStorage = {
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.deleteKV === 'function') {
             VocabOfflineDB.deleteKV(key).catch(() => {});
         }
+        if (typeof PwaCacheBackup !== 'undefined') {
+            PwaCacheBackup.scheduleSave(CRITICAL_PERSIST_KEYS.has(key));
+        }
     },
 
     clear() {
@@ -3230,7 +3486,7 @@ const VocabOfflineDB = {
                 };
                 request.onsuccess = (e) => {
                     this.db = e.target.result;
-                    // 同步从 IndexedDB 恢复可能缺失的 localStorage 关键数据 (如账号信息、段位等)
+                    // 同步从 IndexedDB 恢复可能缺失的 localStorage 关键数据 (如账号信息、版本已读、活动已读、段位等)
                     try {
                         if (!this.db.objectStoreNames.contains('kv_store')) {
                             resolve(this.db);
@@ -3245,15 +3501,16 @@ const VocabOfflineDB = {
                             list.forEach(item => {
                                 if (item && item.k && item.v !== undefined) {
                                     idbKeys.add(item.k);
-                                    memoryStorageMap[item.k] = item.v;
-                                    try {
-                                        if (SafeStorage.isAvailable) {
-                                            const cur = window.localStorage.getItem(item.k);
-                                            if (cur === null || cur === '' || cur === 'null' || cur === 'undefined') {
+                                    if (_shouldRestorePersistedKey(item.k, item.v)) {
+                                        memoryStorageMap[item.k] = item.v;
+                                        try {
+                                            if (SafeStorage.isAvailable) {
                                                 window.localStorage.setItem(item.k, item.v);
                                             }
-                                        }
-                                    } catch (err) { }
+                                        } catch (err) { }
+                                    } else if (!Object.prototype.hasOwnProperty.call(memoryStorageMap, item.k)) {
+                                        memoryStorageMap[item.k] = item.v;
+                                    }
                                 }
                             });
                             // 反向同步：若 localStorage 中存在 vocab_ 开头的数据但 IndexedDB 中尚未建立，自动同步进 IndexedDB
@@ -3475,16 +3732,16 @@ const VocabOfflineDB = {
  */
 
 // ==========================================================================
-// 1. 内存音频缓存池与发音上下文管理 (手机端防打断后台音频混音引擎)
+// 1. 内存音频缓存池与发音上下文管理 (移动端兼容复用播放引擎)
 // ==========================================================================
-const AudioCache = new Map(); // 缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
-const WebAudioBufferCache = new Map(); // 缓存解码后的 Web Audio AudioBuffer，供手机端无打断混音秒播
-const OriginCorsSupportMap = new Map(); // 记录各音频源是否支持 CORS fetch，避免重复探测拖慢播放
+const AudioCache = new Map(); // 桌面端缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
 const MAX_CACHE_SIZE = 60;
+const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 let currentActiveAudio = null;
-let currentActiveBufferSource = null;
-let sharedAudioContext = null;
-let isMobileAudioSessionPrimed = false;
+let sharedMobileAudio = null;
+let isMobileAudioUnlocked = false;
+let isMobileAudioPlayingWord = false;
+let mobileSpeechFallbackTimer = null;
 
 function isMobileAudioDevice() {
     if (typeof navigator === 'undefined') return false;
@@ -3494,85 +3751,84 @@ function isMobileAudioDevice() {
     return false;
 }
 
-function getSharedAudioContext() {
-    if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!sharedAudioContext) {
-        try {
-            sharedAudioContext = new AudioCtx({ latencyHint: 'interactive' });
-        } catch (e) {
-            try {
-                sharedAudioContext = new AudioCtx();
-            } catch (e2) {
-                return null;
-            }
-        }
-    }
-    return sharedAudioContext;
-}
-
-// 手机端配置环境混音音频会话（ambient），尽量避免播放单词发音时打断后台音乐/播客等音频内容
-function ensureMobileAmbientAudioSession() {
-    if (!isMobileAudioDevice()) return false;
-    let ambientApplied = false;
+// 手机端使用 playback 音频会话：确保 iPhone 静音拨片开启时依然能正常发出单词发音
+function ensureMobilePlaybackAudioSession() {
+    if (!isMobileAudioDevice()) return;
     try {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
-            if (navigator.audioSession.type !== 'ambient') {
-                navigator.audioSession.type = 'ambient';
+            if (navigator.audioSession.type !== 'playback') {
+                navigator.audioSession.type = 'playback';
             }
-            ambientApplied = (navigator.audioSession.type === 'ambient');
-        }
-    } catch (e) { }
-    return ambientApplied;
-}
-
-// 在首次用户手势时以 ambient 模式预热 Web Audio 上下文，帮助 iOS/WebKit 锁定混音会话
-function primeMobileAmbientAudioOnGesture() {
-    if (!isMobileAudioDevice()) return;
-    ensureMobileAmbientAudioSession();
-    if (isMobileAudioSessionPrimed) return;
-    try {
-        const ctx = getSharedAudioContext();
-        if (ctx) {
-            if (ctx.state === 'suspended') {
-                ctx.resume().catch(() => { });
-            }
-            // 播放 1 帧静音采样以在当前手势内激活 ambient 音频会话，避免后续播放抢占后台音乐焦点
-            const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
-            const src = ctx.createBufferSource();
-            src.buffer = silentBuf;
-            src.connect(ctx.destination);
-            src.start(0);
-            isMobileAudioSessionPrimed = true;
         }
     } catch (e) { }
 }
 
-function releaseMobileMediaSessionState() {
+function getSharedMobileAudio() {
+    if (typeof Audio === 'undefined') return null;
+    if (!sharedMobileAudio) {
+        const audio = new Audio();
+        audio.playsInline = true;
+        audio.preload = 'auto';
+        try {
+            audio.setAttribute('playsinline', '');
+            audio.setAttribute('webkit-playsinline', '');
+            audio.setAttribute('x-webkit-airplay', 'deny');
+            if ('disableRemotePlayback' in audio) {
+                audio.disableRemotePlayback = true;
+            }
+        } catch (e) { }
+        sharedMobileAudio = audio;
+    }
+    return sharedMobileAudio;
+}
+
+// 在首次用户手势时解锁共享的移动端 HTMLAudioElement，确保后续点击及切题自动发音均可通过 iOS/Android 播放策略校验
+function unlockMobileAudioOnGesture() {
     if (!isMobileAudioDevice()) return;
+    ensureMobilePlaybackAudioSession();
+    if (isMobileAudioUnlocked || isMobileAudioPlayingWord) return;
     try {
-        if (typeof navigator !== 'undefined' && navigator.mediaSession && 'playbackState' in navigator.mediaSession) {
-            navigator.mediaSession.playbackState = 'none';
+        const audio = getSharedMobileAudio();
+        if (!audio) return;
+        const prevMuted = audio.muted;
+        audio.muted = true;
+        audio.src = SILENT_WAV_DATA_URI;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => {
+                if (!isMobileAudioPlayingWord) {
+                    try { audio.pause(); } catch (e) { }
+                    audio.muted = prevMuted;
+                } else {
+                    audio.muted = false;
+                }
+                isMobileAudioUnlocked = true;
+            }).catch(() => {
+                audio.muted = false;
+            });
+        } else {
+            audio.muted = false;
+            isMobileAudioUnlocked = true;
         }
     } catch (e) { }
 }
 
 function stopCurrentWordPlayback() {
-    if (currentActiveBufferSource) {
-        try {
-            currentActiveBufferSource.onended = null;
-            currentActiveBufferSource.stop(0);
-            currentActiveBufferSource.disconnect();
-        } catch (e) { }
-        currentActiveBufferSource = null;
+    if (mobileSpeechFallbackTimer) {
+        clearTimeout(mobileSpeechFallbackTimer);
+        mobileSpeechFallbackTimer = null;
     }
+    isMobileAudioPlayingWord = false;
     if (currentActiveAudio) {
         try {
+            currentActiveAudio.onended = null;
+            currentActiveAudio.onerror = null;
             if (!currentActiveAudio.paused && !currentActiveAudio.ended) {
                 currentActiveAudio.pause();
             }
-            currentActiveAudio.currentTime = 0;
+            if (currentActiveAudio !== sharedMobileAudio) {
+                currentActiveAudio.currentTime = 0;
+            }
         } catch (e) { }
         currentActiveAudio = null;
     }
@@ -3586,93 +3842,7 @@ function setLruCache(map, key, value) {
     map.set(key, value);
 }
 
-function getUrlOriginSafe(url) {
-    try {
-        return new URL(url, typeof window !== 'undefined' ? window.location.href : 'https://localhost').origin;
-    } catch (e) {
-        return '';
-    }
-}
-
-function playDecodedAudioBuffer(audioBuffer) {
-    const ctx = getSharedAudioContext();
-    if (!ctx || !audioBuffer) return false;
-    try {
-        ensureMobileAmbientAudioSession();
-        if (ctx.state === 'suspended') {
-            ctx.resume().catch(() => { });
-        }
-        const source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(ctx.destination);
-        currentActiveBufferSource = source;
-        source.onended = () => {
-            if (currentActiveBufferSource === source) {
-                currentActiveBufferSource = null;
-            }
-            try { source.disconnect(); } catch (e) { }
-        };
-        source.start(0);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-/**
- * 手机端优先尝试 Web Audio API (AudioBufferSourceNode) 混音播放：
- * 若目标音频源支持 CORS 或当前 WebView 允许跨域拉取，可实现 iOS/Android 双端完全不打断后台音频；
- * 若环境或音频源不支持 CORS，立即记录并无缝降级至 ambient HTMLAudio / 原生语音。
- */
-async function tryPlayMobileWebAudioMixing(url, cacheKey) {
-    if (!isMobileAudioDevice()) return false;
-    const ctx = getSharedAudioContext();
-    if (!ctx || typeof fetch !== 'function') return false;
-
-    if (cacheKey && WebAudioBufferCache.has(cacheKey)) {
-        return playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey));
-    }
-
-    const origin = getUrlOriginSafe(url);
-    if (origin && OriginCorsSupportMap.get(origin) === false) {
-        return false;
-    }
-
-    let timeoutId = null;
-    try {
-        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        if (controller) {
-            timeoutId = setTimeout(() => controller.abort(), 2200);
-        }
-        const res = await fetch(url, {
-            mode: 'cors',
-            credentials: 'omit',
-            signal: controller ? controller.signal : undefined
-        });
-        if (timeoutId) clearTimeout(timeoutId);
-        if (!res || !res.ok || res.type === 'opaque') {
-            if (origin) OriginCorsSupportMap.set(origin, false);
-            return false;
-        }
-        const arrayBuf = await res.arrayBuffer();
-        if (!arrayBuf || arrayBuf.byteLength === 0) return false;
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        if (!decoded) return false;
-        if (origin) OriginCorsSupportMap.set(origin, true);
-        if (cacheKey) setLruCache(WebAudioBufferCache, cacheKey, decoded);
-        return playDecodedAudioBuffer(decoded);
-    } catch (e) {
-        if (timeoutId) clearTimeout(timeoutId);
-        // CORS 拦截在浏览器中表现为 TypeError，记录该源后后续发音零延迟直接走降级通道
-        if (origin && e && e.name !== 'AbortError') {
-            OriginCorsSupportMap.set(origin, false);
-        }
-        return false;
-    }
-}
-
 function createWordAudioElement(url) {
-    ensureMobileAmbientAudioSession();
     const audio = new Audio();
     audio.playsInline = true;
     try {
@@ -3683,23 +3853,24 @@ function createWordAudioElement(url) {
             audio.disableRemotePlayback = true;
         }
     } catch (e) { }
-    audio.preload = isMobileAudioDevice() ? 'none' : 'auto';
+    audio.preload = 'auto';
     audio.src = url;
     return audio;
 }
 
-ensureMobileAmbientAudioSession();
+ensureMobilePlaybackAudioSession();
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            ensureMobileAmbientAudioSession();
+            ensureMobilePlaybackAudioSession();
         }
     });
-    document.addEventListener('pointerdown', primeMobileAmbientAudioOnGesture, { passive: true });
-    document.addEventListener('touchstart', primeMobileAmbientAudioOnGesture, { passive: true });
+    document.addEventListener('pointerdown', unlockMobileAudioOnGesture, { passive: true });
+    document.addEventListener('touchstart', unlockMobileAudioOnGesture, { passive: true });
+    document.addEventListener('click', unlockMobileAudioOnGesture, { passive: true });
 }
 if (typeof window !== 'undefined') {
-    window.addEventListener('pageshow', ensureMobileAmbientAudioSession, { passive: true });
+    window.addEventListener('pageshow', ensureMobilePlaybackAudioSession, { passive: true });
 }
 
 // ==========================================================================
@@ -3752,24 +3923,47 @@ function detectAudioCategory(text) {
 function speakNative(text, lang = 'en-US', rate = 0.95) {
     if (typeof window === 'undefined' || !window.speechSynthesis) return false;
     try {
-        ensureMobileAmbientAudioSession();
+        ensureMobilePlaybackAudioSession();
+        if (mobileSpeechFallbackTimer) {
+            clearTimeout(mobileSpeechFallbackTimer);
+            mobileSpeechFallbackTimer = null;
+        }
         if (window.speechSynthesis.paused) {
             window.speechSynthesis.resume();
         }
-        window.speechSynthesis.cancel(); // 停止当前正在播放的声音，防止重叠
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
-        u.rate = rate;
-        u.pitch = 1.0;
-
-        // 尝试选取更优质的自然人声
-        const voices = window.speechSynthesis.getVoices();
-        if (voices && voices.length > 0) {
-            const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
-            if (matched) u.voice = matched;
+        const needCancel = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        if (needCancel) {
+            window.speechSynthesis.cancel();
         }
 
-        window.speechSynthesis.speak(u);
+        const doSpeak = () => {
+            try {
+                const u = new SpeechSynthesisUtterance(text);
+                u.lang = lang;
+                u.rate = rate;
+                u.pitch = 1.0;
+
+                const voices = window.speechSynthesis.getVoices();
+                if (voices && voices.length > 0) {
+                    const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
+                    if (matched) u.voice = matched;
+                }
+
+                window.speechSynthesis.speak(u);
+            } catch (e2) {
+                console.warn('[Audio] speakNative inner error:', e2);
+            }
+        };
+
+        // iOS Safari 在 cancel() 后立即 speak() 会吞掉新语音，延迟 60ms 规避该 WebKit 缺陷
+        if (needCancel && isMobileAudioDevice()) {
+            mobileSpeechFallbackTimer = setTimeout(() => {
+                mobileSpeechFallbackTimer = null;
+                doSpeak();
+            }, 60);
+        } else {
+            doSpeak();
+        }
         return true;
     } catch (e) {
         console.warn('[Audio] speakNative error:', e);
@@ -3814,6 +4008,74 @@ function updatePronunciationSettingsChips() {
 // ==========================================================================
 let audioPlayRequestSeq = 0;
 
+function playMobileSharedAudioChain(urls, fallbackText, fallbackLang, fallbackRate, reqSeq) {
+    if (!Array.isArray(urls) || urls.length === 0) {
+        if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+        return;
+    }
+    const audio = getSharedMobileAudio();
+    if (!audio) {
+        if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+        return;
+    }
+
+    const playAtIndex = (idx) => {
+        if (reqSeq !== audioPlayRequestSeq) return;
+        if (idx >= urls.length) {
+            isMobileAudioPlayingWord = false;
+            if (currentActiveAudio === audio) currentActiveAudio = null;
+            if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+            return;
+        }
+
+        const url = urls[idx];
+        let hasAdvanced = false;
+        const advance = () => {
+            if (hasAdvanced || reqSeq !== audioPlayRequestSeq) return;
+            hasAdvanced = true;
+            playAtIndex(idx + 1);
+        };
+
+        ensureMobilePlaybackAudioSession();
+        isMobileAudioPlayingWord = true;
+        currentActiveAudio = audio;
+        audio.muted = false;
+        audio.volume = 1;
+        audio.onended = () => {
+            if (reqSeq === audioPlayRequestSeq) {
+                isMobileAudioPlayingWord = false;
+                if (currentActiveAudio === audio) currentActiveAudio = null;
+            }
+        };
+        audio.onerror = advance;
+
+        try {
+            if (audio.src !== url) {
+                audio.src = url;
+                audio.load();
+            } else {
+                try { audio.currentTime = 0; } catch (e) { }
+            }
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.then === 'function') {
+                playPromise.then(() => {
+                    isMobileAudioUnlocked = true;
+                    if (reqSeq !== audioPlayRequestSeq) {
+                        try { audio.pause(); } catch (e) { }
+                    }
+                }).catch(advance);
+            } else {
+                isMobileAudioUnlocked = true;
+            }
+        } catch (e) {
+            advance();
+        }
+    };
+
+    // 在用户手势同步调用栈内立刻触发 play()，绝不先 await 异步网络探测导致手势失效
+    playAtIndex(0);
+}
+
 function playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq) {
     if (!Array.isArray(urls) || urls.length === 0) {
         if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
@@ -3835,13 +4097,11 @@ function playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallback
             if (hasAdvanced) return;
             hasAdvanced = true;
             if (currentActiveAudio === audio) currentActiveAudio = null;
-            releaseMobileMediaSessionState();
             playAtIndex(idx + 1);
         };
 
         audio.onended = () => {
             if (currentActiveAudio === audio) currentActiveAudio = null;
-            releaseMobileMediaSessionState();
         };
         audio.onerror = advance;
 
@@ -3866,29 +4126,25 @@ function playAudioUrlsWithDegradation({ urls, cacheKey, fallbackText = null, fal
     const reqSeq = ++audioPlayRequestSeq;
     const isMobile = isMobileAudioDevice();
 
-    // 1. 手机端优先命中 Web Audio Buffer 缓存，0ms 延迟且完全不打断后台音乐
-    if (isMobile && cacheKey && WebAudioBufferCache.has(cacheKey)) {
-        if (playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey))) {
-            return;
-        }
+    // 1. 手机端直接使用复用且已解锁的共享 HTMLAudioElement 同步触发播放，彻底解决异步 fetch 破坏用户手势与 iOS 静音无声问题
+    if (isMobile) {
+        playMobileSharedAudioChain(urls, fallbackText, fallbackLang, fallbackRate, reqSeq);
+        return;
     }
 
-    // 2. 命中 HTMLAudio 缓存（手机端会在播放前重新断言 ambient 混音会话）
+    // 2. 桌面端命中 HTMLAudio 缓存，0ms 秒播
     if (cacheKey && AudioCache.has(cacheKey)) {
         const cachedAudio = AudioCache.get(cacheKey);
         try {
-            ensureMobileAmbientAudioSession();
             cachedAudio.currentTime = 0;
             currentActiveAudio = cachedAudio;
             cachedAudio.onended = () => {
                 if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-                releaseMobileMediaSessionState();
             };
             const p = cachedAudio.play();
             if (p && typeof p.catch === 'function') {
                 p.catch(() => {
                     if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-                    releaseMobileMediaSessionState();
                     if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
                 });
             }
@@ -3898,26 +4154,7 @@ function playAudioUrlsWithDegradation({ urls, cacheKey, fallbackText = null, fal
         }
     }
 
-    // 3. 手机端优先尝试 Web Audio API 混音通道（若支持 CORS/WebView 跨域则彻底不打断后台音频）
-    if (isMobile && Array.isArray(urls) && urls.length > 0) {
-        const firstOrigin = getUrlOriginSafe(urls[0]);
-        const corsBlocked = firstOrigin && OriginCorsSupportMap.get(firstOrigin) === false;
-        if (!corsBlocked && getSharedAudioContext() && typeof fetch === 'function') {
-            (async () => {
-                for (let i = 0; i < urls.length; i++) {
-                    if (reqSeq !== audioPlayRequestSeq) return;
-                    const played = await tryPlayMobileWebAudioMixing(urls[i], cacheKey);
-                    if (played) return;
-                }
-                if (reqSeq !== audioPlayRequestSeq) return;
-                // 环境/音频源不支持 Web Audio 混音时，平滑降级至 ambient HTMLAudio / 本地语音
-                playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
-            })();
-            return;
-        }
-    }
-
-    // 4. 标准播放 / 降级通道（iOS 17+ 仍受 ambient audioSession 保护，不打断后台音乐）
+    // 3. 桌面端标准网络播放 + 本地语音兜底
     playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
 }
 
@@ -3928,10 +4165,9 @@ function playWordAudio(rawText, type = null) {
         type = Number(type);
     }
     if (!rawText) return;
-    ensureMobileAmbientAudioSession();
-    primeMobileAmbientAudioOnGesture();
+    ensureMobilePlaybackAudioSession();
 
-    // 停止正在播放的单词发音实例（不影响后台其他应用音频）
+    // 停止正在播放的单词发音实例
     stopCurrentWordPlayback();
 
     const cleanText = cleanAudioText(rawText);
@@ -4008,7 +4244,7 @@ function playWordAudio(rawText, type = null) {
 
 function playNetworkAudioFallback(url, fallbackText = null, lang = 'en-US') {
     try {
-        ensureMobileAmbientAudioSession();
+        ensureMobilePlaybackAudioSession();
         playAudioUrlsWithDegradation({
             urls: [url],
             cacheKey: null,
@@ -4093,8 +4329,8 @@ try {
     allUsersList = [];
 }
 
-// 获取或生成专属的游客名称（如：游客_7214），多层持久化确保苹果设备不丢编号与数据
-function getUniqueGuestName() {
+// 仅读取已存在的游客名称（绝不在异步持久层恢复完成前盲目生成并覆盖写入新游客号）
+function readExistingGuestName() {
     let guestId = SafeStorage.getItem('vocab_guest_name');
     if (!guestId || !/^游客_\d{4,}$/.test(guestId)) {
         const pkUser = SafeStorage.getItem('vocab_pk_user');
@@ -4135,7 +4371,13 @@ function getUniqueGuestName() {
             }
         } catch (e) { }
     }
-    if (!guestId || !/^游客_\d{4,}$/.test(guestId)) {
+    return (guestId && /^游客_\d{4,}$/.test(guestId)) ? guestId : '';
+}
+
+// 获取或生成专属的游客名称（如：游客_7214），多层持久化确保 PWA 与苹果设备不丢编号与数据
+function getUniqueGuestName() {
+    let guestId = readExistingGuestName();
+    if (!guestId) {
         guestId = '游客_' + Math.floor(1000 + Math.random() * 9000);
     }
     SafeStorage.setItem('vocab_guest_name', guestId);
@@ -4143,17 +4385,11 @@ function getUniqueGuestName() {
     if (!existingPk || existingPk.startsWith('游客')) {
         SafeStorage.setItem('vocab_pk_user', guestId);
     }
-    if (typeof setCookie === 'function') {
-        setCookie('vocab_guest_name', guestId, 365);
-        if (!existingPk || existingPk.startsWith('游客')) {
-            setCookie('vocab_pk_user', guestId, 365);
-        }
-    }
-    // guest_id 已由上方 SafeStorage.setItem('vocab_guest_name', guestId) 经 ToyCloudStorageQueue 合批防抖同步，避免重复消耗 Toy 云存储配额
     return guestId;
 }
 
-const defaultGuestName = getUniqueGuestName();
+// 启动解析阶段不主动写入随机游客号，待 bootstrapApp 完成 IndexedDB + CacheStorage 恢复后再兜底分配
+let defaultGuestName = readExistingGuestName() || '游客';
 
 let currentUserProfile = {
     isLoggedIn: false,
@@ -4163,11 +4399,20 @@ let currentUserProfile = {
     openId: ''
 };
 
-function refreshCurrentUserProfileFromStorage() {
+function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
+    // 刷新历史用户列表（IndexedDB / CacheStorage 恢复后可能已有旧记录）
+    try {
+        const restoredList = JSON.parse(SafeStorage.getItem('vocab_users_list') || '[]');
+        if (Array.isArray(restoredList) && restoredList.length > 0) {
+            allUsersList = restoredList;
+        }
+    } catch (e) { }
+
     const isExplicitLoggedOut = SafeStorage.getItem('vocab_user_logged_out') === 'true';
     if (isExplicitLoggedOut) {
         // 用户明确点击了退出登录，不自动从 session、device_accounts 或历史缓存中还原已登录账号
-        const guestId = SafeStorage.getItem('vocab_guest_name') || SafeStorage.getItem('vocab_pk_user') || getUniqueGuestName();
+        const guestId = readExistingGuestName() || (allowGenerateGuest ? getUniqueGuestName() : '游客');
+        if (guestId && guestId !== '游客') defaultGuestName = guestId;
         currentUser = guestId;
         currentUserProfile = {
             isLoggedIn: false,
@@ -4185,8 +4430,9 @@ function refreshCurrentUserProfileFromStorage() {
         const savedSession = SafeStorage.getItem('vocab_auth_session');
         if (savedSession) {
             const parsed = JSON.parse(savedSession);
-            if (parsed && parsed.isLoggedIn && parsed.username) {
-                currentUserProfile = { ...currentUserProfile, ...parsed };
+            if (parsed && parsed.isLoggedIn && parsed.username && !String(parsed.username).startsWith('游客')) {
+                const avatar = parsed.avatar || SafeStorage.getItem(`vocab_user_avatar_${parsed.username}`) || '';
+                currentUserProfile = { ...currentUserProfile, ...parsed, avatar };
                 currentUser = currentUserProfile.username;
                 window.currentUser = currentUser;
                 window.currentUserProfile = currentUserProfile;
@@ -4201,6 +4447,7 @@ function refreshCurrentUserProfileFromStorage() {
         currentUserProfile.username = pkUser;
         currentUserProfile.isLoggedIn = true;
         currentUserProfile.type = 'cloud';
+        currentUserProfile.avatar = SafeStorage.getItem(`vocab_user_avatar_${pkUser}`) || currentUserProfile.avatar || '';
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
         return true;
@@ -4219,7 +4466,7 @@ function refreshCurrentUserProfileFromStorage() {
                         isLoggedIn: true,
                         type: latestAcc.type || 'cloud',
                         username: latestAcc.username,
-                        avatar: latestAcc.avatar || '',
+                        avatar: latestAcc.avatar || SafeStorage.getItem(`vocab_user_avatar_${latestAcc.username}`) || '',
                         openId: latestAcc.openId || ''
                     };
                     window.currentUser = currentUser;
@@ -4231,10 +4478,17 @@ function refreshCurrentUserProfileFromStorage() {
         }
     } catch (e) { }
 
-    const guestId = SafeStorage.getItem('vocab_guest_name') || SafeStorage.getItem('vocab_pk_user');
+    const guestId = readExistingGuestName() || (allowGenerateGuest ? getUniqueGuestName() : '');
     if (guestId) {
+        defaultGuestName = guestId;
         currentUser = guestId;
-        currentUserProfile.username = guestId;
+        currentUserProfile = {
+            isLoggedIn: false,
+            type: 'guest',
+            username: guestId,
+            avatar: '',
+            openId: ''
+        };
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
     }
@@ -4242,11 +4496,10 @@ function refreshCurrentUserProfileFromStorage() {
 }
 window.refreshCurrentUserProfileFromStorage = refreshCurrentUserProfileFromStorage;
 
+let currentUser = defaultGuestName;
 try {
-    refreshCurrentUserProfileFromStorage();
+    refreshCurrentUserProfileFromStorage(false);
 } catch (e) { }
-
-let currentUser = currentUserProfile.username || defaultGuestName;
 let userStats = { total: 0, correct: 0 };
 let dictionary = [];
 
@@ -4326,9 +4579,27 @@ function loadUserData(username, profile = null) {
 
     if (profile) {
         currentUserProfile = { ...currentUserProfile, ...profile, username: currentUser };
-        SafeStorage.setItem('vocab_auth_session', JSON.stringify(currentUserProfile));
         if (profile.avatar) {
             SafeStorage.setItem(`vocab_user_avatar_${currentUser}`, profile.avatar);
+        }
+        if (currentUserProfile.isLoggedIn && !currentUser.startsWith('游客')) {
+            SafeStorage.removeItem('vocab_user_logged_out');
+            const compactSession = {
+                isLoggedIn: true,
+                type: currentUserProfile.type || 'cloud',
+                username: currentUser,
+                avatar: (typeof currentUserProfile.avatar === 'string' && currentUserProfile.avatar.length <= 300) ? currentUserProfile.avatar : '',
+                openId: currentUserProfile.openId || ''
+            };
+            SafeStorage.setItem('vocab_auth_session', JSON.stringify(compactSession));
+        } else {
+            SafeStorage.setItem('vocab_auth_session', JSON.stringify({
+                isLoggedIn: false,
+                type: 'guest',
+                username: currentUser,
+                avatar: '',
+                openId: ''
+            }));
         }
     } else {
         if (currentUserProfile.username !== currentUser) {
@@ -4906,12 +5177,15 @@ const BookManager = {
     bookCache: {},
     cloudFetchSuccess: false,
     dorisBooks: [],
-    categories: ['我的', '全部', '高中', '初中', '大学', '实词', '翻译', '其他', 'Doris'],
+    categories: ['我的', '全部', '高中', '初中', '大学', '实词', '其他', 'Doris'],
 
-    // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、翻译、其他)
+    // 默认内置兜底词书 (严格采用云端最新分类：高中、初中、大学、实词、其他)
     fallbackBooks: [
         { id: 'builtin_default', name: '默认词书', category: '内置', count: DEFAULT_WORDS.length, words: DEFAULT_WORDS, path: '', isCloud: false, syncStatus: 'downloaded' },
-        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, sections: ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z'], stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
+        { id: 'books/高中/高三翻译.json', name: '高三翻译', category: '高中', count: 414, phraseCount: 407, phraseRatio: 0.9831, wordDifficulty: 3.5, phraseBonus: 0.79, path: 'books/高中/高三翻译.json', isCloud: true, size: 186915, updatedAt: 1796380748866, sections: ['Daily 5', 'Weekly 4', 'Wordbank 1', 'Wordbank 3', 'Wordbank 7', 'Wordbank 8', '语法-名词性从句', '周测二', 'Wordbank 9', '概要写作', '11月期中考试', '翻译加油站1', '翻译加油站2', 'Wordbank 10', '翻译加油站3', 'Wordbank 11'], stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
+        { id: 'books/高中/SSP翻译.json', name: 'SSP翻译', category: '高中', count: 107, phraseCount: 107, phraseRatio: 1, wordDifficulty: 3.5, phraseBonus: 0.8, path: 'books/高中/SSP翻译.json', isCloud: true, size: 56286, updatedAt: 1796050525736, sections: ['10月刊', '11月刊'], stars: 4.5, difficulty: 4.3, difficultyLabel: 'SSP翻译' },
+        { id: 'books/高中/高中翻译.json', name: '高中翻译', category: '高中', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/高中/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
         { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, phraseCount: 1199, phraseRatio: 0.9992, wordDifficulty: 3.4, phraseBonus: 0.8, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149, stars: 4, difficulty: 4.2, difficultyLabel: '考纲词组' },
         { id: 'books/高中/高中518词组.json', name: '高中518词组', category: '高中', count: 570, phraseCount: 570, phraseRatio: 1, wordDifficulty: 2.6, phraseBonus: 0.8, path: 'books/高中/高中518词组.json', isCloud: true, size: 43073, updatedAt: 1789277163781, stars: 3.5, difficulty: 3.4, difficultyLabel: '高中短语' },
         { id: 'books/高中/高考真题高频.json', name: '高考真题高频', category: '高中', count: 799, phraseCount: 0, phraseRatio: 0, wordDifficulty: 3.0, phraseBonus: 0, path: 'books/高中/高考真题高频.json', isCloud: true, size: 188628, updatedAt: 1790993843899, stars: 3, difficulty: 3.0, difficultyLabel: '高考真题' },
@@ -4923,8 +5197,6 @@ const BookManager = {
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
-        { id: 'books/翻译/高中翻译.json', name: '高中翻译', category: '翻译', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/翻译/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
-        { id: 'books/翻译/高三翻译.json', name: '高三翻译', category: '翻译', count: 309, phraseCount: 302, phraseRatio: 0.9773, wordDifficulty: 3.5, phraseBonus: 0.78, path: 'books/翻译/高三翻译.json', isCloud: true, size: 134984, updatedAt: 1794626226290, stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
         { id: 'books/其他/基础词汇.json', name: '基础词汇', category: '其他', count: 2991, phraseCount: 6, phraseRatio: 0.002, wordDifficulty: 1.0, phraseBonus: 0, path: 'books/其他/基础词汇.json', isCloud: true, size: 286696, updatedAt: 1789277152518, stars: 1, difficulty: 1.0, difficultyLabel: '入门基础' }
     ],
 
@@ -4934,7 +5206,7 @@ const BookManager = {
     MIN_DYNAMIC_DIFFICULTY: 0.8,           // 动态调整后的最低难度下限
     _phraseStatsCache: {},
 
-    // 科学难度分级字典：覆盖全部 15 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
+    // 科学难度分级字典：覆盖全部 16 本云端公开词书（基础星级 1~5★，基础难度 1.0~5.0）
     // 包含词阶基准 wordDifficulty、词组占比 phraseRatio、词组加成 phraseBonus，并结合掌握度实时动态调整
     // Doris 内部词书与用户本地自定义词书不在此表中（视为未划分星级）
     BOOK_DIFFICULTY_MAP: {
@@ -4945,11 +5217,12 @@ const BookManager = {
         'books/高中/高考阅读高频.json': { stars: 3, wordDifficulty: 2.8, phraseCount: 4, phraseRatio: 0.0058, phraseBonus: 0, difficulty: 2.8, difficultyLabel: '高考阅读', defaultCount: 688 },
         'books/高中/高考真题高频.json': { stars: 3, wordDifficulty: 3.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 3.0, difficultyLabel: '高考真题', defaultCount: 799 },
         'books/高中/高中518词组.json': { stars: 3.5, wordDifficulty: 2.6, phraseCount: 570, phraseRatio: 1, phraseBonus: 0.8, difficulty: 3.4, difficultyLabel: '高中短语', defaultCount: 570 },
-        'books/翻译/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
+        'books/高中/高中翻译.json': { stars: 4, wordDifficulty: 3.0, phraseCount: 104, phraseRatio: 0.972, phraseBonus: 0.78, difficulty: 3.8, difficultyLabel: '高中翻译', defaultCount: 107 },
         'books/大学/四级词汇.json': { stars: 4, wordDifficulty: 4.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.0, difficultyLabel: '大学四级', defaultCount: 2607 },
         'books/高中/高中考纲.json': { stars: 4, wordDifficulty: 3.8, phraseCount: 2187, phraseRatio: 0.3374, phraseBonus: 0.27, difficulty: 4.1, difficultyLabel: '高中全纲', defaultCount: 6481 },
         'books/高中/高中考纲词组.json': { stars: 4, wordDifficulty: 3.4, phraseCount: 1199, phraseRatio: 0.9992, phraseBonus: 0.8, difficulty: 4.2, difficultyLabel: '考纲词组', defaultCount: 1200 },
-        'books/翻译/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 302, phraseRatio: 0.9773, phraseBonus: 0.78, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 309 },
+        'books/高中/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 407, phraseRatio: 0.9831, phraseBonus: 0.79, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 414 },
+        'books/高中/SSP翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 107, phraseRatio: 1, phraseBonus: 0.8, difficulty: 4.3, difficultyLabel: 'SSP翻译', defaultCount: 107 },
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
@@ -4982,8 +5255,11 @@ const BookManager = {
         'books/经典/高考真题高频.json': 'books/高中/高考真题高频.json',
         'books/经典/高考阅读高频.json': 'books/高中/高考阅读高频.json',
         'books/实词/实词.json': 'books/实词/高中300实词.json',
-        'books/高中精选/翻译.json': 'books/翻译/高中翻译.json',
-        'books/翻译/翻译.json': 'books/翻译/高中翻译.json'
+        'books/高中精选/翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/高中翻译.json': 'books/高中/高中翻译.json',
+        'books/翻译/高三翻译.json': 'books/高中/高三翻译.json',
+        'books/翻译/SSP翻译.json': 'books/高中/SSP翻译.json'
     },
 
     isMeteredConnection() {
@@ -5137,6 +5413,7 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
+                sections: Array.isArray(item.sections) && item.sections.length >= 2 ? item.sections : null,
                 phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
                 phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
                 wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
@@ -5198,7 +5475,14 @@ const BookManager = {
                         ob.path = cloudMatched.path;
                         needsSave = true;
                     }
-                    if (cloudMatched.updatedAt && (!ob.updatedAt || cloudMatched.updatedAt > ob.updatedAt)) {
+                    const cachedLacksSections = Boolean(
+                        Array.isArray(cloudMatched.sections) &&
+                        cloudMatched.sections.length >= 2 &&
+                        Array.isArray(ob.words) &&
+                        ob.words.length > 0 &&
+                        !ob.words.some(w => w && w.section)
+                    );
+                    if ((cloudMatched.updatedAt && (!ob.updatedAt || cloudMatched.updatedAt > ob.updatedAt)) || cachedLacksSections) {
                         cloudMatched.syncStatus = 'update_available';
                     } else if (ob.words && ob.words.length > 0) {
                         cloudMatched.syncStatus = 'downloaded';
@@ -5352,19 +5636,17 @@ const BookManager = {
         }
     },
 
-    /**
-const DORIS_LOCAL_FALLBACK_BOOKS = [
-    { id: 'books/Doris/Wordbank 1.json', name: 'Wordbank 1', category: 'Doris', count: 100, isCloud: true, isDoris: true },
-    { id: 'books/Doris/Wordbank 3.json', name: 'Wordbank 3', category: 'Doris', count: 100, isCloud: true, isDoris: true },
-    { id: 'books/Doris/Wordbank 4.json', name: 'Wordbank 4', category: 'Doris', count: 80, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关a-as.json', name: '基础闯关 a-as', category: 'Doris', count: 68, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关a-b.json', name: '基础闯关 a-b', category: 'Doris', count: 50, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关b-c.json', name: '基础闯关 b-c', category: 'Doris', count: 45, isCloud: true, isDoris: true },
-    { id: 'books/Doris/基础闯关c-d.json', name: '基础闯关 c-d', category: 'Doris', count: 48, isCloud: true, isDoris: true },
-    { id: 'books/Doris/词汇测试a-as.json', name: '词汇测试 a-as', category: 'Doris', count: 25, isCloud: true, isDoris: true },
-    { id: 'books/Doris/高一高二.json', name: '高一高二核心词汇', category: 'Doris', count: 1200, isCloud: true, isDoris: true },
-    { id: 'books/Doris/高三.json', name: '高三冲刺词汇', category: 'Doris', count: 600, isCloud: true, isDoris: true }
-];
+    dorisFallbackBooks: [
+        { id: 'books/Doris/Wordbank 1.json', name: 'Wordbank 1', category: 'Doris', count: 84, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 3.json', name: 'Wordbank 3', category: 'Doris', count: 78, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 4.json', name: 'Wordbank 4', category: 'Doris', count: 77, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 7.json', name: 'Wordbank 7', category: 'Doris', count: 77, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 8.json', name: 'Wordbank 8', category: 'Doris', count: 67, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 9.json', name: 'Wordbank 9', category: 'Doris', count: 71, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/Wordbank 11.json', name: 'Wordbank 11', category: 'Doris', count: 107, sections: ['单词', '词组', '翻译'], isCloud: true, isDoris: true },
+        { id: 'books/Doris/高一高二.json', name: '高一高二', category: 'Doris', count: 1200, isCloud: true, isDoris: true },
+        { id: 'books/Doris/高三.json', name: '高三', category: 'Doris', count: 600, isCloud: true, isDoris: true }
+    ],
 
     /**
      * 加载 Doris 内部词书 (密码验证后从 Supabase 拉取，离线时降级使用本地预置词书)
@@ -5373,7 +5655,7 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         try {
             let dorisList = [];
             if (typeof isOfflineMode === 'function' && isOfflineMode()) {
-                dorisList = DORIS_LOCAL_FALLBACK_BOOKS;
+                dorisList = this.dorisFallbackBooks;
             } else if (typeof fetchDorisBooksFromSupabase === 'function') {
                 try {
                     dorisList = await fetchDorisBooksFromSupabase();
@@ -5382,28 +5664,52 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                 }
             }
             if (!Array.isArray(dorisList) || dorisList.length === 0) {
-                dorisList = DORIS_LOCAL_FALLBACK_BOOKS;
+                dorisList = this.dorisFallbackBooks;
             }
 
             if (Array.isArray(dorisList) && dorisList.length > 0) {
                 this.dorisBooks = dorisList;
                 dorisList.forEach(db => {
-                    if (db.words && db.words.length > 0) {
-                        this.bookCache[db.id] = this.normalizeWords(db.words, db.name, db.id);
-                        if (typeof VocabOfflineDB !== 'undefined') {
-                            VocabOfflineDB.saveBook({
-                                id: db.id,
-                                name: db.name,
-                                category: 'Doris',
-                                count: db.count,
-                                words: this.bookCache[db.id],
-                                isCloud: true,
-                                isDoris: true,
-                                updatedAt: db.updatedAt || Date.now()
-                            }).catch(() => {});
+                    const hasRawWords = Boolean(
+                        db && db.words && (
+                            (Array.isArray(db.words) && db.words.length > 0) ||
+                            (!Array.isArray(db.words) && typeof db.words === 'object' && Object.keys(db.words).length > 0)
+                        )
+                    );
+                    if (hasRawWords) {
+                        if (!Array.isArray(db.words) && typeof db.words === 'object') {
+                            const secKeys = Object.keys(db.words).filter(k => Array.isArray(db.words[k]) && db.words[k].length > 0);
+                            if (secKeys.length >= 2) db.sections = secKeys;
+                        }
+                        const normalized = this.normalizeWords(db.words, db.name, db.id);
+                        if (normalized.length > 0) {
+                            this.bookCache[db.id] = normalized;
+                            db.words = normalized;
+                            db.count = normalized.length;
+                            db.syncStatus = 'downloaded';
+                            if (!db.sections) {
+                                const derivedSecs = this.getBookSections(db.id, normalized);
+                                if (derivedSecs.length >= 2) db.sections = derivedSecs;
+                            }
+                            if (typeof VocabOfflineDB !== 'undefined') {
+                                VocabOfflineDB.saveBook({
+                                    id: db.id,
+                                    name: db.name,
+                                    category: 'Doris',
+                                    count: normalized.length,
+                                    sections: db.sections || null,
+                                    words: normalized,
+                                    isCloud: true,
+                                    isDoris: true,
+                                    updatedAt: db.updatedAt || Date.now()
+                                }).catch(() => {});
+                            }
                         }
                     }
-                    if (!this.availableBooks.some(b => b.id === db.id)) {
+                    const existingIdx = this.availableBooks.findIndex(b => b.id === db.id);
+                    if (existingIdx >= 0) {
+                        this.availableBooks[existingIdx] = { ...this.availableBooks[existingIdx], ...db };
+                    } else {
                         this.availableBooks.push(db);
                     }
                 });
@@ -5604,12 +5910,14 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                                 this.bookCache['books/经典/高中考纲词汇.json'] = normalized;
                                 this.bookCache['GaoKao3500'] = normalized;
                             }
+                            const derivedSections = this.getBookSections(bookId, normalized);
                             // 存入本地离线数据库
                             await VocabOfflineDB.saveBook({
                                 id: bookId,
                                 name: bookMeta.name || bookId,
                                 category: bookMeta.category || '高中',
                                 count: normalized.length,
+                                sections: derivedSections.length >= 2 ? derivedSections : null,
                                 words: normalized,
                                 updatedAt: bookMeta.updatedAt || Date.now(),
                                 isCloud: true
@@ -5622,7 +5930,11 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                             }
 
                             const target = this.availableBooks.find(b => b.id === bookId);
-                            if (target) target.syncStatus = 'downloaded';
+                            if (target) {
+                                target.syncStatus = 'downloaded';
+                                target.count = normalized.length;
+                                if (derivedSections.length >= 2) target.sections = derivedSections;
+                            }
 
                             return normalized;
                         }
@@ -5692,8 +6004,7 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
                             if (typeof item === 'string') {
                                 list.push({ word: item, section: secKey });
                             } else if (typeof item === 'object') {
-                                item.section = item.section || secKey;
-                                list.push(item);
+                                list.push({ ...item, section: item.section || secKey });
                             }
                         });
                     } else if (typeof secVal === 'object') {
@@ -5888,36 +6199,119 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         }).filter(Boolean);
     },
 
-    getBookSections(bookId, words = null) {
+    isSingleLetterSectionList(sections) {
+        if (!Array.isArray(sections) || sections.length === 0) return false;
+        const cleaned = sections.map(s => String(s || '').trim()).filter(Boolean);
+        return cleaned.length > 0 && cleaned.every(s => /^[a-z]$/i.test(s));
+    },
+
+    getWordInitialLetter(w) {
+        if (!w) return '';
+        const text = String(typeof w === 'string' ? w : (w.word || w.name || '')).trim();
+        if (!text) return '';
+        const ch = text.charAt(0).toLowerCase();
+        return /^[a-z]$/.test(ch) ? ch : '';
+    },
+
+    /**
+     * 仅返回词书文件内部定义的分类（如 Daily 5 / 10月刊 / 单词·词组·翻译），
+     * 严格排除单纯按 A-Z 首字母分桶的键名（如高中考纲的 a~z）。
+     */
+    getBookFileSections(bookId, words = null) {
         if (!words) {
             words = this.bookCache[bookId] || [];
         }
         const sections = [];
         const seen = new Set();
         words.forEach(w => {
-            if (w && w.section && !seen.has(w.section)) {
-                seen.add(w.section);
-                sections.push(w.section);
+            if (w && w.section) {
+                const sec = String(w.section).trim().replace(/^板块\s*/i, '');
+                if (sec && !seen.has(sec.toLowerCase())) {
+                    seen.add(sec.toLowerCase());
+                    sections.push(sec);
+                }
             }
         });
-        return sections;
+        if (sections.length > 0) {
+            return this.isSingleLetterSectionList(sections) ? [] : sections;
+        }
+        if (bookId) {
+            const meta = this.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && meta.sections.length > 0) {
+                const cleaned = meta.sections.map(s => String(s || '').trim().replace(/^板块\s*/i, '')).filter(Boolean);
+                return this.isSingleLetterSectionList(cleaned) ? [] : cleaned;
+            }
+        }
+        return [];
+    },
+
+    /**
+     * 返回词书包含的英文首字母列表（按 A-Z 升序排列）
+     */
+    getBookInitialLetters(bookId, words = null) {
+        if (!words) {
+            words = this.bookCache[bookId] || [];
+        }
+        const letterSet = new Set();
+        words.forEach(w => {
+            const ch = this.getWordInitialLetter(w);
+            if (ch) letterSet.add(ch);
+        });
+        if (letterSet.size === 0 && bookId) {
+            const meta = this.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && this.isSingleLetterSectionList(meta.sections)) {
+                meta.sections.forEach(s => {
+                    const ch = String(s || '').trim().toLowerCase();
+                    if (/^[a-z]$/.test(ch)) letterSet.add(ch);
+                });
+            }
+        }
+        return Array.from(letterSet).sort();
+    },
+
+    getBookSections(bookId, words = null) {
+        return this.getBookFileSections(bookId, words);
     },
 
     getBookStudyFilter(bookId) {
         if (!bookId) return null;
         try {
             const raw = localStorage.getItem(`book_study_filter_${bookId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    // 兼容迁移旧版数据：若旧版 sections 存的是纯单字母且该词书本身无文件分类，则归入 letters
+                    if (
+                        Array.isArray(parsed.sections) &&
+                        parsed.sections.length > 0 &&
+                        (!Array.isArray(parsed.letters) || parsed.letters.length === 0) &&
+                        this.isSingleLetterSectionList(parsed.sections)
+                    ) {
+                        const fileSecs = this.getBookFileSections(bookId);
+                        if (fileSecs.length === 0) {
+                            parsed.letters = parsed.sections.map(s => String(s || '').trim().toLowerCase());
+                            parsed.sections = null;
+                        }
+                    }
+                    return parsed;
+                }
+            }
         } catch (e) { }
         return null;
     },
 
     setBookStudyFilter(bookId, filter) {
         if (!bookId) return;
-        if (!filter || filter.isAll) {
+        const hasLetters = Boolean(filter && Array.isArray(filter.letters) && filter.letters.length > 0);
+        const hasSections = Boolean(filter && Array.isArray(filter.sections) && filter.sections.length > 0);
+        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < 2);
+        if (!filter || filter.isAll || (!hasLetters && !hasSections && !hasTypes)) {
             localStorage.removeItem(`book_study_filter_${bookId}`);
         } else {
-            localStorage.setItem(`book_study_filter_${bookId}`, JSON.stringify(filter));
+            localStorage.setItem(`book_study_filter_${bookId}`, JSON.stringify({
+                ...filter,
+                isAll: false
+            }));
         }
     },
 
@@ -5927,22 +6321,27 @@ const DORIS_LOCAL_FALLBACK_BOOKS = [
         if (!filter || filter.isAll) return words;
 
         const allowedTypes = Array.isArray(filter.types) && filter.types.length > 0 ? new Set(filter.types) : null;
-        const allowedSections = Array.isArray(filter.sections) && filter.sections.length > 0 ? new Set(filter.sections.map(s => String(s).toLowerCase())) : null;
+        const allowedLetters = Array.isArray(filter.letters) && filter.letters.length > 0
+            ? new Set(filter.letters.map(s => String(s || '').trim().toLowerCase()))
+            : null;
+        const allowedSections = Array.isArray(filter.sections) && filter.sections.length > 0
+            ? new Set(filter.sections.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
+            : null;
 
         return words.filter(w => {
             if (!w) return false;
             if (allowedTypes && w.itemType && !allowedTypes.has(w.itemType)) {
                 return false;
             }
-            if (allowedSections) {
-                const wSec = String(w.section || '').toLowerCase();
-                if (wSec && !allowedSections.has(wSec)) return false;
-                if (!wSec && w.word) {
-                    const firstChar = w.word.trim().charAt(0).toLowerCase();
-                    if (/^[a-z]$/.test(firstChar) && !allowedSections.has(firstChar)) {
-                        return false;
-                    }
+            if (allowedLetters) {
+                const firstChar = this.getWordInitialLetter(w);
+                if (!firstChar || !allowedLetters.has(firstChar)) {
+                    return false;
                 }
+            }
+            if (allowedSections) {
+                const wSec = String(w.section || '').trim().replace(/^板块\s*/i, '').toLowerCase();
+                if (!wSec || !allowedSections.has(wSec)) return false;
             }
             return true;
         });
@@ -6816,6 +7215,7 @@ const ElectronManager = {
                 // 如果是 cloud_books 里的词书，同步给 BookManager (无论是否离线，已在本地磁盘的云端词书均正常加载)
                 if (diskBook.isCloud) {
                     const normalized = BookManager.normalizeWords(diskBook.words, diskBook.name, diskBook.id);
+                    const derivedSections = BookManager.getBookSections ? BookManager.getBookSections(diskBook.id, normalized) : [];
                     BookManager.bookCache[diskBook.id] = normalized;
 
                     let cloudTarget = BookManager.availableBooks.find(b => b.name === diskBook.name || b.id === diskBook.id);
@@ -6823,6 +7223,7 @@ const ElectronManager = {
                         cloudTarget.syncStatus = 'downloaded';
                         cloudTarget.words = normalized;
                         cloudTarget.count = normalized.length;
+                        if (derivedSections.length >= 2) cloudTarget.sections = derivedSections;
                         if (diskBook.category) cloudTarget.category = diskBook.category;
                     } else {
                         BookManager.availableBooks.push({
@@ -6830,6 +7231,7 @@ const ElectronManager = {
                             name: cleanBookName(diskBook.name),
                             category: diskBook.category || '高中',
                             count: normalized.length,
+                            sections: derivedSections.length >= 2 ? derivedSections : null,
                             words: normalized,
                             path: diskBook.relPath || diskBook.id,
                             isCloud: true,
@@ -6844,6 +7246,7 @@ const ElectronManager = {
                             name: diskBook.name,
                             category: diskBook.category || '高中',
                             count: normalized.length,
+                            sections: derivedSections.length >= 2 ? derivedSections : null,
                             words: normalized,
                             updatedAt: diskBook.updatedAt || Date.now(),
                             isCloud: true
@@ -7960,6 +8363,36 @@ const DailyStudyTracker = {
             }
         }
         return sum;
+    },
+    getCurrentMonthWordCount() {
+        const logs = this.getLogs();
+        const now = new Date();
+        const prefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-`;
+        let sum = 0;
+        Object.keys(logs).forEach(ds => {
+            if (ds && ds.startsWith(prefix) && logs[ds]) {
+                sum += this.getDayWordCount(logs[ds]);
+            }
+        });
+        return sum;
+    },
+    getTotalWordCount() {
+        const logs = this.getLogs();
+        let sum = 0;
+        Object.values(logs).forEach(entry => {
+            if (entry) sum += this.getDayWordCount(entry);
+        });
+        // 兜底对齐艾宾浩斯记录与历史 userStats
+        try {
+            if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.getAllLearnedWords === 'function') {
+                const ebCount = EbbinghausEngine.getAllLearnedWords().length;
+                if (ebCount > sum) sum = ebCount;
+            }
+            if (typeof userStats !== 'undefined' && userStats && Number(userStats.total) > sum) {
+                sum = Math.round(Number(userStats.total));
+            }
+        } catch (e) { }
+        return Math.max(0, Math.round(sum));
     },
     formatDuration(seconds, compact = false) {
         const sec = Math.max(0, Math.round(seconds || 0));
@@ -10491,9 +10924,10 @@ function openActivityModal() {
         },
 
         isToyPlatform() {
+            if (typeof isToyEnvironment === 'function') return isToyEnvironment();
             return Boolean(
                 (typeof isBilibiliToy !== 'undefined' && isBilibiliToy) ||
-                (typeof window !== 'undefined' && (window.isBilibiliToy || window.toy || window.__cachedToyGuestId))
+                (typeof window !== 'undefined' && (window.isBilibiliToy || window.__toyHandshakeSucceeded || window.__toyContainerState || window.__cachedToyGuestId))
             );
         },
 
@@ -10506,7 +10940,17 @@ function openActivityModal() {
             return u.startsWith('游客') || u === 'guest';
         },
 
+        canParticipateActivity(act = null) {
+            if (!this.isAvailable()) return false;
+            const p = act ? (act.platform || act.targetPlatform) : 'toy';
+            if (p === 'toy' || p === 'bilibili_toy') {
+                return this.isToyPlatform();
+            }
+            return true;
+        },
+
         canDetectTasks() {
+            if (!this.isToyPlatform()) return false;
             if (this.isGuest()) return false;
             if (typeof window === 'undefined') return false;
             return Boolean(
@@ -10519,6 +10963,7 @@ function openActivityModal() {
         },
 
         canFetchAuthorVideos() {
+            if (!this.isToyPlatform()) return false;
             return Boolean(
                 typeof window !== 'undefined' &&
                 window.toy &&
@@ -11059,13 +11504,8 @@ function openActivityModal() {
         },
 
         isActivitySupported(act) {
-            if (!act) return false;
-            const isToy = this.isToyPlatform();
-            const p = act.platform || act.targetPlatform;
-            if (!p || p === 'all') return true;
-            if (p === 'toy' || p === 'bilibili_toy') return isToy;
-            if (p === 'web') return !isToy;
-            return true;
+            // 非 Toy 环境也支持查看全部活动内容，仅限制参与与领奖
+            return Boolean(act);
         },
 
         getAvailableActivities() {
@@ -11427,6 +11867,10 @@ function openActivityModal() {
         },
 
         async claimActivityTaskReward(activityId, taskId, bvid = null) {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
                 return;
@@ -11513,6 +11957,10 @@ function openActivityModal() {
 
         async claimVideoTaskReward(bvid, actionKey) {
             if (!bvid || !actionKey) return;
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
                 return;
@@ -11600,6 +12048,10 @@ function openActivityModal() {
         },
 
         async claimAllReadyVideoRewards() {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以领取奖励！');
                 return;
@@ -11684,6 +12136,10 @@ function openActivityModal() {
 
         openVideo(bvid) {
             if (!bvid) return;
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
                 return;
@@ -11704,6 +12160,10 @@ function openActivityModal() {
         },
 
         doActivityAction(action, payload = null) {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
                 return;
@@ -11859,13 +12319,19 @@ function openActivityModal() {
                 }
             });
 
+            const isToy = this.isToyPlatform();
             const bannerHtml = `
                 <section class="activity-center-banner">
                     <div class="activity-center-banner-content">
                         <h4>完成任务，赢取排位道具</h4>
-                        <p>奖励领取后将自动存放到「我 → 我的道具」中。</p>
+                        <p>${isToy ? '奖励领取后将自动存放到「我 → 我的道具」中。' : '当前为非 Toy 环境，仅支持查看活动内容，请前往 B站 Toy 内参与任务并领取奖励。'}</p>
                     </div>
-                    ${totalClaimable > 0 ? `
+                    ${!isToy ? `
+                        <div class="activity-center-banner-pill">
+                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                            <span>仅限 Toy 参与</span>
+                        </div>
+                    ` : (totalClaimable > 0 ? `
                         <div class="activity-center-banner-pill is-ready">
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>${totalClaimable} 项奖励可领</span>
@@ -11875,7 +12341,7 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
                             <span>${availActivities.length} 个活动进行中</span>
                         </div>
-                    `}
+                    `)}
                 </section>
             `;
 
@@ -12021,10 +12487,18 @@ function openActivityModal() {
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
 
+            const isToyEnv = this.isToyPlatform();
             const isGuestUser = this.isGuest();
 
             let guestNoticeHtml = '';
-            if (isGuestUser) {
+            if (!isToyEnv) {
+                guestNoticeHtml = `
+                    <div class="activity-guest-banner">
+                        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                        <span>当前为非 B站 Toy 环境，仅支持查看活动内容，无法参与任务或领取奖励。请前往 B站 Toy 内参与！</span>
+                    </div>
+                `;
+            } else if (isGuestUser) {
                 guestNoticeHtml = `
                     <div class="activity-guest-banner">
                         <span class="material-symbols-rounded" aria-hidden="true">lock</span>
@@ -12077,7 +12551,7 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>已领 ${stats.claimedTasks} / ${stats.totalTasks} 项</span>
                         </span>
-                        ${stats.claimableTasks > 0 ? `
+                        ${isToyEnv && stats.claimableTasks > 0 ? `
                             <button type="button" class="activity-claim-all-btn" ${this._isClaimingAll ? 'disabled' : `onclick="ActivityManager.claimAllReadyVideoRewards()"`}>
                                 <span class="material-symbols-rounded ${this._isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${this._isClaimingAll ? 'sync' : 'done_all'}</span>
                                 <span>${this._isClaimingAll ? '领取中...' : `一键领取 (${stats.claimableTasks})`}</span>
@@ -12134,7 +12608,21 @@ function openActivityModal() {
             let hintText = '';
             let btnHtml = '';
 
-            if (isClaimed) {
+            const isToyEnv = this.isToyPlatform();
+            if (!isToyEnv) {
+                statusTag = isClaimed
+                    ? `<span class="activity-status-pill is-done">已领取</span>`
+                    : `<span class="activity-status-pill is-tag">仅限 Toy 参与</span>`;
+                hintText = isClaimed
+                    ? '奖励已发放至「我 → 我的道具」'
+                    : '当前环境仅支持查看活动内容，请在 B站 Toy 内参与并领奖';
+                btnHtml = `
+                    <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                        <span>${isClaimed ? '已领取' : '仅限 Toy 参与'}</span>
+                    </button>
+                `;
+            } else if (isClaimed) {
                 statusTag = `<span class="activity-status-pill is-done">已领取</span>`;
                 hintText = '奖励已发放至「我 → 我的道具」';
                 btnHtml = `
@@ -12205,6 +12693,63 @@ function openActivityModal() {
         },
 
         _renderVideoInteractionList() {
+            const isToyEnv = this.isToyPlatform();
+            if (!isToyEnv && this._relatedVideos.length === 0) {
+                return `
+                    <article class="activity-task-card">
+                        <div class="activity-task-card-header">
+                            <div class="activity-task-title-wrap">
+                                <span class="activity-detail-hero-icon">
+                                    <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                                </span>
+                                <div class="activity-task-title-block">
+                                    <div class="activity-detail-hero-title-row">
+                                        <h3 class="activity-task-card-title">视频互动任务说明</h3>
+                                        <span class="activity-detail-type-badge">仅限 Toy 参与</span>
+                                    </div>
+                                    <p class="activity-task-card-sub">在 B站 Toy 内打开本活动页，可自动获取作者全部含“${RELATED_VIDEO_KEYWORD}”的视频并核验三连互动状态。</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="activity-video-actions-grid" style="margin-top:12px;">
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">thumb_up</span>
+                                    <span class="activity-slot-label">点赞视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">star</span>
+                                    <span class="activity-slot-label">收藏视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">workspace_premium</span>
+                                    <span class="activity-slot-label">投币视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }
+
             if (this._isLoadingVideos && this._relatedVideos.length === 0) {
                 return `
                     <div class="activity-video-loading">
@@ -12238,7 +12783,15 @@ function openActivityModal() {
                 let stateClass = 'is-pending';
                 let btnHtml = '';
 
-                if (isClaimed) {
+                if (!isToyEnv) {
+                    stateClass = isClaimed ? 'is-claimed' : 'is-pending';
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-claimed" disabled>
+                            <span class="material-symbols-rounded" aria-hidden="true">${isClaimed ? 'check_circle' : 'lock'}</span>
+                            <span>${isClaimed ? '已领取' : '仅限 Toy'}</span>
+                        </button>
+                    `;
+                } else if (isClaimed) {
                     stateClass = 'is-claimed';
                     btnHtml = `
                         <button type="button" class="activity-slot-btn is-claimed" disabled>
@@ -12357,6 +12910,11 @@ function openActivityModal() {
         async detectAndRefresh(activityId = null) {
             const targetId = activityId || this._activeDetailId;
             if (!targetId) return;
+
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与核验');
+                return;
+            }
 
             if (targetId === 'act_bili_video_interaction') {
                 if (typeof showToast === 'function') showToast('正在同步视频与互动状态...');
@@ -17355,6 +17913,7 @@ async function handleBiliToyLogin() {
     try {
         const biliProfile = await withAuthTimeout(biliLogin(), 5000, 'B 站授权登录超时，请重试');
         await prepareUserSwitch(biliProfile.username);
+        SafeStorage.removeItem('vocab_user_logged_out');
 
         const profile = {
             isLoggedIn: true,
@@ -18126,9 +18685,11 @@ function switchView(viewId, options = {}) {
             }
         } else if (viewId === 'view-settings') {
             if (typeof switchSettingsSubview === 'function') {
-                const mainSub = document.getElementById('settings-subview-main');
-                if (mainSub) mainSub.classList.add('no-enter-anim');
-                switchSettingsSubview('main', true, { preserveScroll: isBackIntent });
+                const targetSub = window.__targetSettingsSubview || 'main';
+                window.__targetSettingsSubview = null;
+                const subEl = document.getElementById(`settings-subview-${targetSub}`);
+                if (subEl) subEl.classList.add('no-enter-anim');
+                switchSettingsSubview(targetSub, true, { preserveScroll: isBackIntent && targetSub === 'main' });
             }
         } else if (viewId === 'view-online') {
             const inRoomEl = document.getElementById('online-in-room');
@@ -19446,7 +20007,7 @@ let manageBooksActiveCategory = '我的';
 let manageBooksPreviousView = 'view-book-selector';
 let activeActionBookId = null;
 
-const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '翻译', '其他', 'Doris'];
+const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '其他', 'Doris'];
 
 /**
  * 判断当前选择词书模式是否处于排位赛模式
@@ -21202,39 +21763,103 @@ function updateSingleBookCardInView(bookId, viewType = 'selector') {
 window.updateSingleBookCardInView = updateSingleBookCardInView;
 
 /**
- * 判断词书是否支持板块分类筛选（如《高中考纲》等包含明确首字母或主题分块的词书）
+ * 格式化板块/分类标签：仅对单个英文字母（如高中考纲 a~z）转大写，其余（如 Daily 5、Wordbank 1、10月刊、单词/词组/翻译）保留原样
+ */
+function formatBookSectionLabel(sec, bookId = null) {
+    const raw = String(sec || '').trim();
+    if (!raw) return '';
+    if (/^[a-z]$/i.test(raw)) return raw.toUpperCase();
+    if (bookId && typeof BookManager !== 'undefined' && typeof BookManager.getBookSections === 'function') {
+        const known = BookManager.getBookSections(bookId) || [];
+        const matched = known.find(k => String(k || '').trim().toLowerCase() === raw.toLowerCase());
+        if (matched) return String(matched).trim();
+    }
+    return raw;
+}
+window.formatBookSectionLabel = formatBookSectionLabel;
+
+/**
+ * 板块排序策略：若全部为单英文字母（a~z）则按字母序排列；否则保留词书原始定义顺序（如 单词/词组/翻译、10月刊/11月刊、Daily 5 -> Wordbank 11）
+ */
+function sortBookSections(sections) {
+    const list = Array.isArray(sections) ? sections.filter(Boolean) : [];
+    if (list.length <= 1) return list;
+    const isAllSingleLetters = list.every(s => /^[a-z]$/i.test(String(s).trim()));
+    if (isAllSingleLetters) {
+        return [...list].sort((a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }));
+    }
+    return [...list];
+}
+window.sortBookSections = sortBookSections;
+
+/**
+ * 判断词书是否包含“词书文件中的分类”（严格排除单纯按 A-Z 首字母分桶的词书）
  * @param {object|string} book - 词书元数据对象或词书ID
  * @returns {boolean}
  */
-function doesBookSupportSections(book) {
+function doesBookSupportFileSections(book) {
     if (!book) return false;
     const bookId = typeof book === 'string' ? book : (book.id || '');
-    const bookName = typeof book === 'string' ? '' : (book.name || '');
+    const isSingleLetterList = (arr) => (typeof BookManager !== 'undefined' && typeof BookManager.isSingleLetterSectionList === 'function')
+        ? BookManager.isSingleLetterSectionList(arr)
+        : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
 
-    if (bookId.includes('考纲') || bookName.includes('考纲')) {
+    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && !isSingleLetterList(book.sections)) {
         return true;
     }
 
-    if (typeof BookManager !== 'undefined' && BookManager.bookCache) {
-        const words = BookManager.bookCache[bookId] || (typeof book === 'object' && Array.isArray(book.words) ? book.words : null);
-        if (words && words.length > 0) {
-            const seenSec = new Set();
-            for (let i = 0; i < words.length; i++) {
-                const s = words[i] && words[i].section;
-                if (s && !seenSec.has(s)) {
-                    seenSec.add(s);
-                    if (seenSec.size >= 2) return true;
-                }
+    if (typeof BookManager !== 'undefined') {
+        if (typeof BookManager.getBookFileSections === 'function') {
+            const words = (typeof book === 'object' && Array.isArray(book.words) && book.words.length > 0) ? book.words : null;
+            const fileSecs = BookManager.getBookFileSections(bookId, words);
+            if (fileSecs && fileSecs.length >= 2) return true;
+        }
+        if (typeof BookManager.getBookMeta === 'function') {
+            const meta = BookManager.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && !isSingleLetterList(meta.sections)) {
+                return true;
             }
         }
     }
 
-    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookSections === 'function') {
-        const sections = BookManager.getBookSections(bookId);
-        if (sections && sections.length > 1) return true;
-    }
-
     return false;
+}
+
+/**
+ * 判断词书是否支持“按首字母分类”筛选（如高中考纲、初中考纲等以首字母分块的英文词书）
+ * @param {object|string} book - 词书元数据对象或词书ID
+ * @returns {boolean}
+ */
+function doesBookSupportInitialLetters(book) {
+    if (!book) return false;
+    const bookId = typeof book === 'string' ? book : (book.id || '');
+    const bookName = typeof book === 'string' ? '' : (book.name || '');
+    if (typeof isBookShiCi === 'function' && isBookShiCi(book)) return false;
+
+    const isSingleLetterList = (arr) => (typeof BookManager !== 'undefined' && typeof BookManager.isSingleLetterSectionList === 'function')
+        ? BookManager.isSingleLetterSectionList(arr)
+        : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
+
+    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && isSingleLetterList(book.sections)) {
+        return true;
+    }
+    if (bookId.includes('考纲') || bookName.includes('考纲')) {
+        return true;
+    }
+    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookMeta === 'function') {
+        const meta = BookManager.getBookMeta(bookId);
+        if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && isSingleLetterList(meta.sections)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * 兼容函数：判断词书是否支持词书文件分类或首字母分类筛选
+ */
+function doesBookSupportSections(book) {
+    return doesBookSupportFileSections(book) || doesBookSupportInitialLetters(book);
 }
 
 /**
@@ -21247,8 +21872,8 @@ function doesBookSupportTypes(book) {
     const bookId = typeof book === 'string' ? book : (book.id || '');
     const bookName = typeof book === 'string' ? '' : (book.name || '');
 
-    // 纯词组词书不展示类型筛选
-    if (bookId.includes('词组') || bookName.includes('词组')) {
+    // 纯词组词书与翻译词书不展示单词/词组类型筛选
+    if (bookId.includes('词组') || bookName.includes('词组') || bookId.includes('翻译') || bookName.includes('翻译')) {
         return false;
     }
 
@@ -21267,7 +21892,12 @@ function doesBookSupportTypes(book) {
                 else if (t === 'phrase') hasPhrase = true;
                 if (hasWord && hasPhrase) return true;
             }
+            return false;
         }
+    }
+
+    if (typeof book === 'object' && typeof book.phraseRatio === 'number' && book.phraseRatio > 0.05 && book.phraseRatio < 0.95) {
+        return true;
     }
 
     return false;
@@ -21278,7 +21908,24 @@ function doesBookSupportFilter(book) {
 }
 
 /**
- * 获取板块筛选按钮摘要文字
+ * 获取首字母筛选按钮摘要文字
+ * @param {string} bookId
+ * @returns {string}
+ */
+function getBookLetterFilterSummaryText(bookId) {
+    if (!bookId || typeof BookManager === 'undefined') return '全部首字母';
+    const filter = BookManager.getBookStudyFilter(bookId);
+    if (!filter || filter.isAll || !Array.isArray(filter.letters) || filter.letters.length === 0) {
+        return '全部首字母';
+    }
+    if (filter.letters.length <= 2) {
+        return filter.letters.map(l => String(l || '').toUpperCase()).join(', ');
+    }
+    return `${filter.letters.length} 个首字母`;
+}
+
+/**
+ * 获取词书文件分类筛选按钮摘要文字
  * @param {string} bookId 
  * @returns {string}
  */
@@ -21289,7 +21936,7 @@ function getBookSectionFilterSummaryText(bookId) {
         return '全部分类';
     }
     if (filter.sections.length <= 2) {
-        return filter.sections.map(s => String(s).toUpperCase()).join(', ');
+        return filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ');
     }
     return `${filter.sections.length} 个分类`;
 }
@@ -21329,13 +21976,16 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
         ? BookManager.getBookDifficulty(b)
         : null;
 
-    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围
-    const hasSections = isRankedSelector ? false : doesBookSupportSections(b);
+    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围（首字母与词书文件中的分类严格区分）
+    const hasFileSections = isRankedSelector ? false : doesBookSupportFileSections(b);
+    const hasInitialLetters = isRankedSelector ? false : doesBookSupportInitialLetters(b);
     const hasTypes = isRankedSelector ? false : doesBookSupportTypes(b);
     const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
+    const hasActiveLetterFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.letters) && studyFilter.letters.length > 0);
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
     const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
-    const secSummary = hasSections ? getBookSectionFilterSummaryText(b.id) : '';
+    const letterSummary = hasInitialLetters ? getBookLetterFilterSummaryText(b.id) : '';
+    const secSummary = hasFileSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
 
     // 计算词书掌握度（与 BookManager.getBookMastery 保持一致）
@@ -21434,11 +22084,19 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                                 <span class="book-card-diff-stars">${renderDifficultyStarsHtml(diffInfo.stars)}</span>
                                 <span class="book-card-diff-coeff">难度 ${diffInfo.difficulty.toFixed(1)}${isMasteryReduced ? '↓' : ''}</span>
                             </span>
-                        ` : ((hasSections || hasTypes) ? `
-                            ${hasSections ? `
+                        ` : ((hasInitialLetters || hasFileSections || hasTypes) ? `
+                            ${hasInitialLetters ? `
+                                <button type="button" class="book-card-filter-btn ${hasActiveLetterFilter ? 'has-filter' : ''}"
+                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}', 'letter')"
+                                    title="按首字母筛选学习范围">
+                                    <span class="book-card-filter-text">${escapeHtml(letterSummary)}</span>
+                                    <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
+                                </button>
+                            ` : ''}
+                            ${hasFileSections ? `
                                 <button type="button" class="book-card-filter-btn ${hasActiveSecFilter ? 'has-filter' : ''}"
-                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}')"
-                                    title="选择该词书的学习分类">
+                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}', 'section')"
+                                    title="按词书文件中的分类筛选">
                                     <span class="book-card-filter-text">${escapeHtml(secSummary)}</span>
                                     <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
                                 </button>
@@ -21983,6 +22641,7 @@ const bookContentState = {
     rawWords: [],
     filteredWords: [],
     searchQuery: '',
+    activeLetter: 'all',
     activeSection: 'all',
     activeType: 'all',
     activePos: 'all',
@@ -22028,13 +22687,16 @@ function detectBookContentArchetype(bookMeta, words) {
         bookId.includes('phrase') || bookId.includes('翻译') || bookName.includes('翻译') ||
         bookName.includes('搭配');
     if (isPhraseBook) {
+        const hasPhraseExamples = Boolean(words && words.some(w => w && Array.isArray(w.examples) && w.examples.length > 0));
+        const secCount = new Set((words || []).map(w => w && w.section ? String(w.section).trim().toLowerCase() : '').filter(Boolean)).size;
+        const hasPhraseSections = secCount >= 2 || Boolean(bookMeta && Array.isArray(bookMeta.sections) && bookMeta.sections.length >= 2);
         return {
             key: 'phrase_mistake',
             label: bookName.includes('翻译') ? '翻译句式' : '短语搭配',
             icon: 'conversion_path',
-            hasExpandableDetails: false,
+            hasExpandableDetails: hasPhraseExamples,
             hasStarKey: false,
-            hasSections: false,
+            hasSections: hasPhraseSections,
             hasTypes: false
         };
     }
@@ -22126,6 +22788,7 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
 
     // 重置筛选项与展开状态
     bookContentState.searchQuery = '';
+    bookContentState.activeLetter = 'all';
     bookContentState.activeSection = 'all';
     bookContentState.activeType = 'all';
     bookContentState.activePos = 'all';
@@ -22135,52 +22798,79 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     bookContentState.allExpanded = false;
     bookContentState.expandedItemKeys.clear();
 
-    // 初始化内容工具栏：分类筛选下拉菜单与类型按钮组
+    // 初始化内容工具栏：独立区分「按首字母筛选」下拉菜单与「词书文件中的分类筛选」下拉菜单
     const isShiCiContent = (archetype && archetype.key === 'shici') || (typeof isShiCiBook === 'function' && isShiCiBook(bookMeta));
-    const secSet = new Set();
-    words.forEach(w => {
-        if (w && w.section) {
-            const cleanSec = String(w.section).trim().replace(/^板块\s*/i, '');
-            if (cleanSec) secSet.add(cleanSec);
-        }
-    });
-    let useLetterFallback = false;
-    if (secSet.size <= 1 && !isShiCiContent) {
-        const letterSet = new Set();
-        words.forEach(w => {
-            if (!w || !w.word) return;
-            const ch = String(w.word).trim().charAt(0).toLowerCase();
-            if (/^[a-z]$/.test(ch)) letterSet.add(ch);
-        });
-        if (letterSet.size > 1) {
-            secSet.clear();
-            letterSet.forEach(l => secSet.add(l));
-            useLetterFallback = true;
+
+    // 1. 按首字母筛选下拉菜单（非实词且包含 2 个以上英文首字母时显示）
+    const letterList = (!isShiCiContent && typeof BookManager !== 'undefined' && typeof BookManager.getBookInitialLetters === 'function')
+        ? BookManager.getBookInitialLetters(bookId, words)
+        : [];
+    const letterWrap = document.getElementById('bc-toolbar-letter-wrap');
+    const letterLabel = document.getElementById('bc-toolbar-letter-label');
+    const letterMenu = document.getElementById('bc-toolbar-letter-menu');
+    if (letterWrap && letterMenu) {
+        if (letterList.length > 1) {
+            if (letterLabel) letterLabel.textContent = '全部首字母';
+            letterMenu.innerHTML = `
+                <div class="md3-custom-select-option selected" data-value="all" onclick="selectMd3Option('bc-toolbar-letter', 'all', '全部首字母', 'setBookContentLetterFilter')">
+                    <span>全部首字母</span>
+                    <span class="material-symbols-rounded" style="font-size:16px;">check</span>
+                </div>
+                ${letterList.map(l => {
+                    const upper = String(l).toUpperCase();
+                    const safeVal = escapeHtml(l);
+                    const safeLbl = escapeHtml(upper);
+                    return `
+                    <div class="md3-custom-select-option" data-value="${safeVal}" onclick="selectMd3Option('bc-toolbar-letter', '${safeVal}', '${safeLbl}', 'setBookContentLetterFilter')">
+                        <span>${safeLbl}</span>
+                    </div>
+                `;
+                }).join('')}
+            `;
+            letterWrap.style.display = 'inline-flex';
+        } else {
+            letterWrap.style.display = 'none';
         }
     }
-    bookContentState.useLetterSectionFallback = useLetterFallback;
+
+    // 2. 词书文件中的分类筛选下拉菜单（放在首字母下拉菜单旁边，仅当词书文件定义了非首字母分类时显示）
+    const fileSections = (typeof BookManager !== 'undefined' && typeof BookManager.getBookFileSections === 'function')
+        ? BookManager.getBookFileSections(bookId, words)
+        : [];
     const secWrap = document.getElementById('bc-toolbar-section-wrap');
     const secLabel = document.getElementById('bc-toolbar-section-label');
     const secMenu = document.getElementById('bc-toolbar-section-menu');
     if (secWrap && secMenu) {
-        if (secSet.size > 1) {
-            const sortedSecs = Array.from(secSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        if (fileSections.length > 1) {
+            const sortedSecs = sortBookSections(fileSections);
             if (secLabel) secLabel.textContent = '全部分类';
             secMenu.innerHTML = `
                 <div class="md3-custom-select-option selected" data-value="all" onclick="selectMd3Option('bc-toolbar-section', 'all', '全部分类', 'setBookContentSectionFilter')">
                     <span>全部分类</span>
                     <span class="material-symbols-rounded" style="font-size:16px;">check</span>
                 </div>
-                ${sortedSecs.map(s => `
-                    <div class="md3-custom-select-option" data-value="${escapeHtml(s)}" onclick="selectMd3Option('bc-toolbar-section', '${escapeHtml(s)}', '${escapeHtml(s.toUpperCase())}', 'setBookContentSectionFilter')">
-                        <span>${escapeHtml(s.toUpperCase())}</span>
+                ${sortedSecs.map(s => {
+                    const displayLabel = formatBookSectionLabel(s);
+                    const safeVal = escapeHtml(s);
+                    const safeLbl = escapeHtml(displayLabel);
+                    const jsVal = String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const jsLbl = String(displayLabel).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return `
+                    <div class="md3-custom-select-option" data-value="${safeVal}" onclick="selectMd3Option('bc-toolbar-section', '${jsVal}', '${jsLbl}', 'setBookContentSectionFilter')">
+                        <span>${safeLbl}</span>
                     </div>
-                `).join('')}
+                `;
+                }).join('')}
             `;
             secWrap.style.display = 'inline-flex';
         } else {
             secWrap.style.display = 'none';
         }
+    }
+    const typeTabsEl = document.getElementById('bc-toolbar-type-tabs');
+    if (typeTabsEl) {
+        const showTypeTabs = !isShiCiContent && doesBookSupportTypes(bookMeta || bookId);
+        typeTabsEl.style.display = showTypeTabs ? '' : 'none';
     }
     const searchWrapEl = document.getElementById('bc-expandable-search-wrap');
     if (searchWrapEl) searchWrapEl.classList.remove('expanded');
@@ -22255,7 +22945,8 @@ function renderBookContentFilterBar() {
 }
 
 function setBookContentFilter(kind, val) {
-    if (kind === 'section') bookContentState.activeSection = val;
+    if (kind === 'letter') bookContentState.activeLetter = val;
+    else if (kind === 'section') bookContentState.activeSection = val;
     else if (kind === 'type') bookContentState.activeType = val;
     else if (kind === 'mastery') bookContentState.activeMasteryFilter = val;
     else if (kind === 'star') bookContentState.activeStarOnly = Boolean(val);
@@ -22358,12 +23049,18 @@ function applyBookContentFilters() {
             if (!isPh) return false;
         }
 
-        // 分类筛选（兼容显式 section 与首字母回退分类）
+        // 按首字母筛选（独立维度）
+        if (bookContentState.activeLetter && bookContentState.activeLetter !== 'all') {
+            const firstLetter = (typeof BookManager !== 'undefined' && typeof BookManager.getWordInitialLetter === 'function')
+                ? BookManager.getWordInitialLetter(w)
+                : (w.word || '').trim().charAt(0).toLowerCase();
+            if (firstLetter !== bookContentState.activeLetter.toLowerCase()) return false;
+        }
+
+        // 按词书文件中的分类筛选（独立维度，与首字母筛选互不干扰并可组合）
         if (bookContentState.activeSection && bookContentState.activeSection !== 'all') {
             const explicitSec = String(w.section || '').trim().replace(/^板块\s*/i, '').toLowerCase();
-            const fallbackLetter = (w.word || '').trim().charAt(0).toLowerCase();
-            const wSec = bookContentState.useLetterSectionFallback ? fallbackLetter : (explicitSec || fallbackLetter);
-            if (wSec !== bookContentState.activeSection.toLowerCase()) return false;
+            if (explicitSec !== bookContentState.activeSection.toLowerCase()) return false;
         }
 
         if (!q) return true;
@@ -22384,10 +23081,14 @@ function applyBookContentFilters() {
             meaningString = String(w.meaning || w.trans || '');
         }
 
+        const topExamplesString = Array.isArray(w.examples)
+            ? w.examples.map(e => (e && ((e.en || e.sentence || '') + ' ' + (e.zh || e.source || ''))) || '').join(' ')
+            : '';
         const derivString = Array.isArray(w.derivatives) ? w.derivatives.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
         const noteString = String(w.note || '');
+        const secString = String(w.section || '');
 
-        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${derivString} ${noteString}`.toLowerCase();
+        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${noteString} ${secString}`.toLowerCase();
         return fullHaystack.includes(q);
     });
 
@@ -22541,6 +23242,47 @@ function highlightTargetWordInSentence(sentence, targetWord) {
     }
 
     let result = safeSentence;
+    const isMultiWord = cleanTarget.includes(' ');
+    if (isMultiWord) {
+        // 先尝试整短语直接匹配；若含 sb./sth./one's/... 等占位符则对核心实词做关键词高亮
+        const escapedFull = cleanTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        let matchedExact = false;
+        try {
+            const fullRe = new RegExp(`\\b${escapedFull}\\b`, 'gi');
+            if (fullRe.test(result)) {
+                result = result.replace(fullRe, '<strong class="bc-ex-keyword">$&</strong>');
+                matchedExact = true;
+            }
+        } catch (e) {}
+        if (!matchedExact) {
+            const placeholderStop = new Set([
+                'sb', 'sth', "sb's", "one's", 'oneself', 'doing', 'do', 'be', 'a', 'an', 'the',
+                'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'as', 'it', 'that', 'is', 'are', 'or', 'and', 'not'
+            ]);
+            const phraseTokens = cleanTarget
+                .replace(/[()（）…,.]/g, ' ')
+                .replace(/\//g, ' ')
+                .split(/\s+/)
+                .map(t => t.trim())
+                .filter(t => t && /^[a-zA-Z'-]+$/.test(t) && t.length >= 3 && !placeholderStop.has(t.toLowerCase()));
+            const uniqueTokens = Array.from(new Set(phraseTokens.map(t => t.toLowerCase())));
+            uniqueTokens.forEach(tok => {
+                const escapedTok = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const stem = tok.replace(/(?:e|y)$/i, '');
+                const escapedStem = stem.length >= 3 ? stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : escapedTok;
+                const pat = `\\b(?:${escapedTok}|${escapedStem}(?:s|es|ed|d|ing|ies|ied|er|est|ly)?)\\b`;
+                try {
+                    // 避免替换已插入的 HTML 标签内部
+                    result = result.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, text) => {
+                        if (tag) return tag;
+                        return text.replace(new RegExp(pat, 'gi'), '<strong class="bc-ex-keyword">$&</strong>');
+                    });
+                } catch (e) {}
+            });
+        }
+        return result;
+    }
+
     candidates.forEach(cand => {
         const escapedTarget = cand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         let patternStr = `\\b${escapedTarget}\\b`;
@@ -23240,8 +23982,11 @@ function getBookScopeSummaryText(bookId) {
     const filter = BookManager.getBookStudyFilter(bookId);
     if (!filter || filter.isAll) return '全部范围';
     const parts = [];
+    if (Array.isArray(filter.letters) && filter.letters.length > 0) {
+        parts.push(filter.letters.length <= 2 ? filter.letters.map(l => String(l).toUpperCase()).join(', ') : `${filter.letters.length}个首字母`);
+    }
     if (Array.isArray(filter.sections) && filter.sections.length > 0) {
-        parts.push(filter.sections.length <= 2 ? filter.sections.map(s => s.toUpperCase()).join(',') : `${filter.sections.length}个分类`);
+        parts.push(filter.sections.length <= 2 ? filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ') : `${filter.sections.length}个分类`);
     }
     if (Array.isArray(filter.types) && filter.types.length === 1) {
         parts.push(filter.types[0] === 'phrase' ? '仅词组' : '仅单词');
@@ -23883,6 +24628,7 @@ document.addEventListener('wheel', (e) => {
 // ---------------------------------------------------------
 
 let currentDropdownSectionBookId = null;
+let currentDropdownSectionMode = 'section'; // 'letter' | 'section'
 let currentDropdownSectionWords = [];
 let activeSectionTriggerBtn = null;
 
@@ -23891,13 +24637,16 @@ let currentDropdownTypeWords = [];
 let activeTypeTriggerBtn = null;
 
 /* ==========================================================================
-   板块筛选下拉菜单 (Section Dropdown - 垂直下拉列表，每行一个板块)
+   首字母 / 词书分类筛选下拉菜单 (区分按首字母分类与词书文件中的分类)
    ========================================================================== */
 
 /**
- * 展开/收起板块筛选下拉菜单
+ * 展开/收起首字母或词书分类筛选下拉菜单
+ * @param {Event} event
+ * @param {string} bookId
+ * @param {'auto'|'letter'|'section'} mode
  */
-async function toggleBookSectionDropdown(event, bookId) {
+async function toggleBookSectionDropdown(event, bookId, mode = 'auto') {
     if (event) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
@@ -23912,22 +24661,28 @@ async function toggleBookSectionDropdown(event, bookId) {
     const menuEl = document.getElementById('menu-book-section-dropdown');
     if (!menuEl) return;
 
-    if (currentDropdownSectionBookId === bookId && menuEl.style.display !== 'none') {
+    const resolvedMode = (mode === 'letter' || mode === 'section')
+        ? mode
+        : (doesBookSupportFileSections(bookId) ? 'section' : 'letter');
+
+    if (currentDropdownSectionBookId === bookId && currentDropdownSectionMode === resolvedMode && menuEl.style.display !== 'none') {
         closeBookSectionDropdown();
         return;
     }
 
     currentDropdownSectionBookId = bookId;
+    currentDropdownSectionMode = resolvedMode;
     activeSectionTriggerBtn = event ? (event.currentTarget || (event.target && event.target.closest('.book-card-filter-btn, .me-recent-book-scope-pill')) || event.target) : null;
 
+    const isLetterMode = resolvedMode === 'letter';
     const titleEl = document.getElementById('sf-sec-dropdown-title');
     if (titleEl) {
-        titleEl.textContent = '选择分类';
+        titleEl.textContent = isLetterMode ? '选择首字母' : '选择分类';
     }
 
     const listEl = document.getElementById('sf-dropdown-sections-grid');
     if (listEl) {
-        listEl.innerHTML = '<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">加载分类中...</div>';
+        listEl.innerHTML = `<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">${isLetterMode ? '加载首字母中...' : '加载分类中...'}</div>`;
     }
 
     mountAnchoredBookDropdown(menuEl, activeSectionTriggerBtn, 'left');
@@ -23936,60 +24691,72 @@ async function toggleBookSectionDropdown(event, bookId) {
     if (typeof BookManager !== 'undefined') {
         words = await BookManager.loadBookData(bookId);
     }
+    if (currentDropdownSectionBookId !== bookId || currentDropdownSectionMode !== resolvedMode) return;
     currentDropdownSectionWords = words || [];
 
     const savedFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(bookId) : null;
 
-    const sectionCounts = {};
-    const sectionList = [];
+    const itemCounts = {};
+    const itemDisplayMap = {};
+    let itemList = [];
 
-    currentDropdownSectionWords.forEach(w => {
-        if (!w) return;
-        const sec = (w.section || '').trim().toLowerCase();
-        if (sec) {
-            if (!sectionCounts[sec]) {
-                sectionCounts[sec] = 0;
-                sectionList.push(sec);
-            }
-            sectionCounts[sec]++;
-        }
-    });
-
-    if (sectionList.length === 0 && currentDropdownSectionWords.length > 0) {
+    if (isLetterMode) {
         const letterSet = new Set();
         currentDropdownSectionWords.forEach(w => {
-            const first = (w.word || '').trim().charAt(0).toLowerCase();
+            const first = (typeof BookManager !== 'undefined' && typeof BookManager.getWordInitialLetter === 'function')
+                ? BookManager.getWordInitialLetter(w)
+                : ((w && w.word) ? String(w.word).trim().charAt(0).toLowerCase() : '');
             if (/^[a-z]$/.test(first)) {
                 letterSet.add(first);
-                sectionCounts[first] = (sectionCounts[first] || 0) + 1;
+                itemCounts[first] = (itemCounts[first] || 0) + 1;
+                itemDisplayMap[first] = first.toUpperCase();
             }
         });
-        if (letterSet.size >= 2) {
-            sectionList.push(...Array.from(letterSet).sort());
-        }
+        itemList = Array.from(letterSet).sort();
     } else {
-        sectionList.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        const fileSecs = (typeof BookManager !== 'undefined' && typeof BookManager.getBookFileSections === 'function')
+            ? BookManager.getBookFileSections(bookId, currentDropdownSectionWords)
+            : [];
+        const allowedLower = new Set(fileSecs.map(s => String(s || '').trim().toLowerCase()));
+        currentDropdownSectionWords.forEach(w => {
+            if (!w) return;
+            const rawSec = String(w.section || '').trim().replace(/^板块\s*/i, '');
+            const sec = rawSec.toLowerCase();
+            if (sec && (allowedLower.size === 0 || allowedLower.has(sec))) {
+                if (!itemCounts[sec]) {
+                    itemCounts[sec] = 0;
+                    itemDisplayMap[sec] = formatBookSectionLabel(rawSec);
+                    itemList.push(sec);
+                }
+                itemCounts[sec]++;
+            }
+        });
+        itemList = sortBookSections(itemList);
     }
 
     if (listEl) {
-        if (sectionList.length > 0) {
-            const selectedSet = (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll)
-                ? new Set(savedFilter.sections.map(s => s.toLowerCase()))
+        if (itemList.length > 0) {
+            const savedArr = isLetterMode
+                ? (savedFilter && Array.isArray(savedFilter.letters) && !savedFilter.isAll ? savedFilter.letters : null)
+                : (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll ? savedFilter.sections : null);
+            const selectedSet = savedArr
+                ? new Set(savedArr.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
                 : null;
 
-            listEl.innerHTML = sectionList.map(sec => {
-                const isChecked = selectedSet ? selectedSet.has(sec) : true;
-                const count = sectionCounts[sec] || 0;
+            listEl.innerHTML = itemList.map(key => {
+                const isChecked = selectedSet ? selectedSet.has(key) : true;
+                const count = itemCounts[key] || 0;
+                const displayLabel = itemDisplayMap[key] || (isLetterMode ? key.toUpperCase() : formatBookSectionLabel(key, bookId));
                 return `
                     <label class="book-dd-check-row ${isChecked ? 'active' : ''}">
-                        <input type="checkbox" value="${escapeHtml(sec)}" ${isChecked ? 'checked' : ''} onchange="handleSectionDropdownChange()" class="book-dd-checkbox">
-                        <span class="book-dd-row-name">${escapeHtml(sec.toUpperCase())}</span>
+                        <input type="checkbox" value="${escapeHtml(key)}" ${isChecked ? 'checked' : ''} onchange="handleSectionDropdownChange()" class="book-dd-checkbox">
+                        <span class="book-dd-row-name">${escapeHtml(displayLabel)}</span>
                         <span class="book-dd-row-count">${count} 词</span>
                     </label>
                 `;
             }).join('');
         } else {
-            listEl.innerHTML = '<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">暂无独立分类</div>';
+            listEl.innerHTML = `<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">${isLetterMode ? '暂无首字母分类' : '暂无词书文件分类'}</div>`;
         }
     }
 
@@ -24046,6 +24813,7 @@ function handleSectionDropdownChange() {
 
 function applyBookSectionDropdown() {
     const bookId = currentDropdownSectionBookId;
+    const isLetterMode = currentDropdownSectionMode === 'letter';
     if (!bookId) {
         closeBookSectionDropdown();
         return;
@@ -24053,19 +24821,25 @@ function applyBookSectionDropdown() {
 
     const sectionCbs = Array.from(document.querySelectorAll('#sf-dropdown-sections-grid input[type="checkbox"]'));
     const totalCount = sectionCbs.length;
-    const selectedSections = sectionCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
+    const selectedItems = sectionCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
 
-    if (totalCount > 0 && selectedSections.length === 0) {
-        if (typeof showToast === 'function') showToast('请至少勾选一个分类');
+    if (totalCount > 0 && selectedItems.length === 0) {
+        if (typeof showToast === 'function') showToast(isLetterMode ? '请至少勾选一个首字母' : '请至少勾选一个分类');
         return;
     }
 
     const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
-    const isAllSections = (totalCount === 0 || selectedSections.length === totalCount);
+    const isAllItems = (totalCount === 0 || selectedItems.length === totalCount);
 
-    curFilter.sections = isAllSections ? null : selectedSections;
+    if (isLetterMode) {
+        curFilter.letters = isAllItems ? null : selectedItems;
+    } else {
+        curFilter.sections = isAllItems ? null : selectedItems;
+    }
+    const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
+    const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
     const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
-    curFilter.isAll = isAllSections && isAllTypes;
+    curFilter.isAll = isAllLetters && isAllSections && isAllTypes;
 
     if (typeof BookManager !== 'undefined') {
         BookManager.setBookStudyFilter(bookId, curFilter);
@@ -24078,7 +24852,11 @@ function applyBookSectionDropdown() {
     if (typeof renderMeRecentBookCard === 'function') renderMeRecentBookCard();
 
     if (typeof showToast === 'function') {
-        showToast(isAllSections ? '已选择全部板块' : `已选择 ${selectedSections.length} 个板块`);
+        if (isLetterMode) {
+            showToast(isAllItems ? '已选择全部首字母' : `已选择 ${selectedItems.length} 个首字母`);
+        } else {
+            showToast(isAllItems ? '已选择全部分类' : `已选择 ${selectedItems.length} 个分类`);
+        }
     }
 }
 
@@ -24189,8 +24967,9 @@ function handleTypeDropdownRowChange() {
         const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
         const isAllTypes = (allowWord && allowPhrase);
         curFilter.types = isAllTypes ? null : [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null].filter(Boolean);
+        const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
         const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
-        curFilter.isAll = isAllTypes && isAllSections;
+        curFilter.isAll = isAllTypes && isAllLetters && isAllSections;
 
         if (typeof BookManager !== 'undefined') {
             BookManager.setBookStudyFilter(bookId, curFilter);
@@ -24259,9 +25038,12 @@ window.clearAllSelectedBooksInCurrentMode = clearAllSelectedBooksInCurrentMode;
 window.promptCreateLocalCategory = promptCreateLocalCategory;
 window.promptRenameCurrentCategory = promptRenameCurrentCategory;
 window.promptDeleteCurrentCategory = promptDeleteCurrentCategory;
+window.doesBookSupportFileSections = doesBookSupportFileSections;
+window.doesBookSupportInitialLetters = doesBookSupportInitialLetters;
 window.doesBookSupportSections = doesBookSupportSections;
 window.doesBookSupportTypes = doesBookSupportTypes;
 window.doesBookSupportFilter = doesBookSupportFilter;
+window.getBookLetterFilterSummaryText = getBookLetterFilterSummaryText;
 window.getBookSectionFilterSummaryText = getBookSectionFilterSummaryText;
 window.getBookTypeFilterSummaryText = getBookTypeFilterSummaryText;
 window.getBookFilterSummaryText = getBookFilterSummaryText;
@@ -24328,6 +25110,12 @@ function setBookContentTypeFilter(type) {
     applyBookContentFilters();
 }
 window.setBookContentTypeFilter = setBookContentTypeFilter;
+
+function setBookContentLetterFilter(letter) {
+    bookContentState.activeLetter = letter;
+    applyBookContentFilters();
+}
+window.setBookContentLetterFilter = setBookContentLetterFilter;
 
 function setBookContentSectionFilter(sec) {
     bookContentState.activeSection = sec;
@@ -24443,11 +25231,10 @@ window.updateAllBooksButtonVisibility = updateAllBooksButtonVisibility;
 
 let leaderboardSource = 'thirdparty'; // 'official' | 'thirdparty'
 let leaderboardActiveTab = 'level'; // 第三方排行榜子 Tab: 'level' | 'wordle'
-let officialLeaderboardSubTab = 'rank'; // 官方排行榜子 Tab: 'rank' | 'wordle' | 'words'
+let officialLeaderboardSubTab = 'words'; // 官方排行榜子 Tab: 'words' (最左) | 'rank'
 let officialLeaderboardPeriodMap = {
-    rank: 'all',
-    wordle: 'day',
-    words: 'day' // 'day' -> board 3 (每日刷词榜), 'week' -> board 4 (每周刷词榜)
+    words: 'week', // 'week' -> board 4 (刷词周榜), 'month' -> board 3 (刷词月榜), 'all' -> board 5 (刷词总榜)
+    rank: 'all'
 };
 let leaderboardPreviousView = 'view-hub';
 let wordleLeaderboardDate = (new Date()).toISOString().slice(0, 10);
@@ -24455,6 +25242,13 @@ let wordleLeaderboardSort = 'time'; // 'time' | 'attempts'
 let _leaderboardPromptInFlight = false;
 let _leaderboardVisibilityUpdating = false;
 let _leaderboardVisibilityPendingTarget = null;
+
+function isInToyLeaderboardEnv() {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+    if (typeof isToyEnvironment === 'function') return isToyEnvironment();
+    return Boolean((typeof isBilibiliToy !== 'undefined' && isBilibiliToy) || (typeof window !== 'undefined' && window.isBilibiliToy));
+}
+window.isInToyLeaderboardEnv = isInToyLeaderboardEnv;
 
 function isBiliAuthorizedLeaderboardUser() {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
@@ -24694,8 +25488,8 @@ window.maybePromptLeaderboardOptIn = maybePromptLeaderboardOptIn;
 
 function updateLeaderboardSourceHeaderUI() {
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
-    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
-    const canShowSourceTabs = !isOffline && isBiliAuth;
+    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
+    const canShowSourceTabs = canViewOfficial;
     const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
     const offTab = document.getElementById('tab-lb-source-official');
     const tpTab = document.getElementById('tab-lb-source-thirdparty');
@@ -24733,8 +25527,8 @@ function updateLeaderboardSourceHeaderUI() {
 
 function switchLeaderboardSource(source) {
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
-    const isBiliAuth = isBiliAuthorizedLeaderboardUser();
-    const target = (isOffline || !isBiliAuth || source !== 'official') ? 'thirdparty' : 'official';
+    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
+    const target = (isOffline || !canViewOfficial || source !== 'official') ? 'thirdparty' : 'official';
     leaderboardSource = target;
     updateLeaderboardSourceHeaderUI();
 
@@ -24765,13 +25559,12 @@ function openLeaderboardView(tab = 'level') {
         stopDailyTimer();
     }
 
-    // 只有 B站授权用户可以查看官方排行榜；非 B站授权用户默认且强制进入第三方排行榜
-    const canViewOfficial = isBiliAuthorizedLeaderboardUser() &&
-        typeof window !== 'undefined' && window.toy && typeof window.toy.getRankList === 'function';
+    // 只要在 Toy 环境内都可以查看官方排行榜（非官方授权用户不计入榜中，仅可查看榜单）；若从 Wordle 入口打开则切至第三方 Wordle 榜
+    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
 
-    if (canViewOfficial) {
+    if (canViewOfficial && tab !== 'wordle') {
         leaderboardSource = 'official';
-        officialLeaderboardSubTab = (tab === 'wordle') ? 'wordle' : 'rank';
+        officialLeaderboardSubTab = 'words';
     } else {
         leaderboardSource = 'thirdparty';
     }
@@ -25682,36 +26475,32 @@ async function renderWordleLeaderboard() {
 
 /* ==========================================================================
    B站官方排行榜管理器（Toy JS SDK 原生排行榜）
-   - 严格隔离：仅向 B站授权用户展示，且只收集 B站授权用户的成绩数据
+   - 查看权限：只要在 Toy 环境内均可查看官方排行榜
+   - 上榜权限：仅 B站官方授权用户计入榜中并可同步成绩，非官方授权用户仅支持查看榜单
    - 榜位分配（1~5）：
        board 1: 排位段位总分榜（all / month / week）
-       board 2: Wordle 极速榜（负秒数存储，用时越短分数越大、排名越靠前；day / week / month / all）
-       board 3: 每日刷词榜（day，当日累计刷词数）
-       board 4: 每周刷词榜（week，本周累计刷词数）
+       board 3: 刷词月榜（month，本月累计刷词数）
+       board 4: 刷词周榜（week，本周累计刷词数）
+       board 5: 刷词总榜（all，累计刷词总数）
    - 遵循频率限制最佳实践：结算时事件上报、去重防重复提交、本地缓存列表、手动刷新、307044 退避
    ========================================================================== */
 const OFFICIAL_LEADERBOARD_BOARDS = {
     RANK: 1,
-    WORDLE: 2,
-    DAILY_WORDS: 3,
-    WEEKLY_WORDS: 4
+    MONTHLY_WORDS: 3,
+    WEEKLY_WORDS: 4,
+    TOTAL_WORDS: 5
 };
 
 const OFFICIAL_PERIOD_OPTIONS = {
+    words: [
+        { key: 'week', label: '周榜' },
+        { key: 'month', label: '月榜' },
+        { key: 'all', label: '总榜' }
+    ],
     rank: [
         { key: 'all', label: '总榜' },
         { key: 'month', label: '月榜' },
         { key: 'week', label: '周榜' }
-    ],
-    wordle: [
-        { key: 'day', label: '今日' },
-        { key: 'week', label: '本周' },
-        { key: 'month', label: '本月' },
-        { key: 'all', label: '历史' }
-    ],
-    words: [
-        { key: 'day', label: '每日' },
-        { key: 'week', label: '每周' }
     ]
 };
 
@@ -25724,6 +26513,10 @@ const OfficialLeaderboardManager = {
     _isLoading: false,
     _isSyncing: false,
     _supportCache: {},
+
+    canViewInEnv() {
+        return isInToyLeaderboardEnv();
+    },
 
     isBiliAuthorizedUser() {
         return isBiliAuthorizedLeaderboardUser();
@@ -25758,6 +26551,11 @@ const OfficialLeaderboardManager = {
         const diff = day === 0 ? 6 : (day - 1);
         const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diff);
         return `W_${mon.getFullYear()}-${String(mon.getMonth() + 1).padStart(2, '0')}-${String(mon.getDate()).padStart(2, '0')}`;
+    },
+
+    _getMonthKey() {
+        const now = new Date();
+        return `M_${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     },
 
     _getSubmittedMap() {
@@ -25847,39 +26645,41 @@ const OfficialLeaderboardManager = {
         return this.submitScoreSafe(this.BOARDS.RANK, val, 'rank_all', options);
     },
 
-    async submitWordleSpeed(elapsedSeconds, options = {}) {
-        if (!this.isBiliAuthorizedUser()) return { skipped: true };
-        const sec = Math.max(1, Math.min(16777215, Math.round(Number(elapsedSeconds) || 0)));
-        if (!Number.isFinite(sec) || sec <= 0) return { skipped: true };
-        // 利用 SDK 负分特性：用时越短，负分越大（如 -18 > -45），排序越靠前
-        const negScore = -sec;
-        return this.submitScoreSafe(this.BOARDS.WORDLE, negScore, `wordle_${this._getDateKey()}`, options);
-    },
-
     async syncStudyWordCounts(options = {}) {
         if (!this.isBiliAuthorizedUser()) return { skipped: true };
         if (typeof DailyStudyTracker === 'undefined') return { skipped: true };
-        const todayCount = (typeof DailyStudyTracker.getTodayWordCount === 'function')
-            ? DailyStudyTracker.getTodayWordCount()
-            : 0;
         const weekCount = (typeof DailyStudyTracker.getCurrentWeekWordCount === 'function')
             ? DailyStudyTracker.getCurrentWeekWordCount()
             : 0;
+        const monthCount = (typeof DailyStudyTracker.getCurrentMonthWordCount === 'function')
+            ? DailyStudyTracker.getCurrentMonthWordCount()
+            : 0;
+        const totalCount = (typeof DailyStudyTracker.getTotalWordCount === 'function')
+            ? DailyStudyTracker.getTotalWordCount()
+            : 0;
 
         const results = {};
-        if (todayCount > 0) {
-            results.daily = await this.submitScoreSafe(
-                this.BOARDS.DAILY_WORDS,
-                todayCount,
-                `words_day_${this._getDateKey()}`,
-                options
-            );
-        }
         if (weekCount > 0) {
             results.weekly = await this.submitScoreSafe(
                 this.BOARDS.WEEKLY_WORDS,
                 weekCount,
                 `words_week_${this._getWeekKey()}`,
+                options
+            );
+        }
+        if (monthCount > 0 && !(results.weekly && results.weekly.rateLimited)) {
+            results.monthly = await this.submitScoreSafe(
+                this.BOARDS.MONTHLY_WORDS,
+                monthCount,
+                `words_month_${this._getMonthKey()}`,
+                options
+            );
+        }
+        if (totalCount > 0 && !(results.weekly && results.weekly.rateLimited) && !(results.monthly && results.monthly.rateLimited)) {
+            results.total = await this.submitScoreSafe(
+                this.BOARDS.TOTAL_WORDS,
+                totalCount,
+                'words_total_all',
                 options
             );
         }
@@ -25889,7 +26689,7 @@ const OfficialLeaderboardManager = {
     async syncAllMyScores(showFeedback = false) {
         if (!this.isBiliAuthorizedUser()) {
             if (showFeedback && typeof showToast === 'function') {
-                showToast('仅 B站授权用户可同步官方排行榜成绩');
+                showToast('仅 B站官方授权用户可同步成绩上榜');
             }
             return false;
         }
@@ -25904,37 +26704,25 @@ const OfficialLeaderboardManager = {
             let submittedAny = false;
             let hitRateLimit = false;
 
-            // 1. 排位段位总分
-            if (typeof LevelManager !== 'undefined' && u) {
+            // 1. 刷词周榜 / 月榜 / 总榜
+            const rWords = await this.syncStudyWordCounts({ force: showFeedback });
+            if (rWords) {
+                if ((rWords.weekly && rWords.weekly.ok) || (rWords.monthly && rWords.monthly.ok) || (rWords.total && rWords.total.ok)) {
+                    submittedAny = true;
+                }
+                if ((rWords.weekly && rWords.weekly.rateLimited) || (rWords.monthly && rWords.monthly.rateLimited) || (rWords.total && rWords.total.rateLimited)) {
+                    hitRateLimit = true;
+                }
+            }
+
+            // 2. 排位段位总分
+            if (!hitRateLimit && typeof LevelManager !== 'undefined' && u) {
                 const rankData = LevelManager.getUserRankData(u);
                 if (rankData && rankData.rating > 0) {
                     const r1 = await this.submitRankRating(rankData.rating, { force: showFeedback });
                     if (r1 && r1.ok) submittedAny = true;
                     if (r1 && r1.rateLimited) hitRateLimit = true;
                 }
-            }
-
-            // 2. 今日 Wordle 极速成绩（若今日已猜出）
-            if (!hitRateLimit && u) {
-                try {
-                    const raw = localStorage.getItem(`vocab_wordle_history_${u}`);
-                    if (raw) {
-                        const hist = JSON.parse(raw);
-                        const todayRec = hist && hist[this._getDateKey()];
-                        if (todayRec && todayRec.isWon && Number(todayRec.timeSpent) > 0) {
-                            const r2 = await this.submitWordleSpeed(todayRec.timeSpent, { force: showFeedback });
-                            if (r2 && r2.ok) submittedAny = true;
-                            if (r2 && r2.rateLimited) hitRateLimit = true;
-                        }
-                    }
-                } catch (e) { }
-            }
-
-            // 3. 每日 / 每周刷词数
-            if (!hitRateLimit) {
-                const r3 = await this.syncStudyWordCounts({ force: showFeedback });
-                if (r3 && ((r3.daily && r3.daily.ok) || (r3.weekly && r3.weekly.ok))) submittedAny = true;
-                if (r3 && ((r3.daily && r3.daily.rateLimited) || (r3.weekly && r3.weekly.rateLimited))) hitRateLimit = true;
             }
 
             if (showFeedback && typeof showToast === 'function') {
@@ -25955,26 +26743,27 @@ const OfficialLeaderboardManager = {
     },
 
     resolveActiveBoardAndPeriod() {
-        const sub = officialLeaderboardSubTab;
-        const period = officialLeaderboardPeriodMap[sub] || 'all';
+        const sub = (officialLeaderboardSubTab === 'rank') ? 'rank' : 'words';
+        const period = officialLeaderboardPeriodMap[sub] || (sub === 'rank' ? 'all' : 'week');
         if (sub === 'rank') {
             return { board: this.BOARDS.RANK, period, subTab: 'rank' };
         }
-        if (sub === 'wordle') {
-            return { board: this.BOARDS.WORDLE, period, subTab: 'wordle' };
+        // 刷词周榜 -> board 4 (week)；刷词月榜 -> board 3 (month)；刷词总榜 -> board 5 (all)
+        if (period === 'month') {
+            return { board: this.BOARDS.MONTHLY_WORDS, period: 'month', subTab: 'words' };
         }
-        // 每日刷词榜 -> board 3 (day)；每周刷词榜 -> board 4 (week)
-        if (period === 'week') {
-            return { board: this.BOARDS.WEEKLY_WORDS, period: 'week', subTab: 'words' };
+        if (period === 'all') {
+            return { board: this.BOARDS.TOTAL_WORDS, period: 'all', subTab: 'words' };
         }
-        return { board: this.BOARDS.DAILY_WORDS, period: 'day', subTab: 'words' };
+        return { board: this.BOARDS.WEEKLY_WORDS, period: 'week', subTab: 'words' };
     },
 
     async fetchBoardData(board, period, forceRefresh = false) {
-        if (!this.isBiliAuthorizedUser()) {
+        if (!this.canViewInEnv()) {
             return { blocked: true };
         }
-        const cacheKey = `${board}:${period}`;
+        const isBiliAuth = this.isBiliAuthorizedUser();
+        const cacheKey = `${board}:${period}:${isBiliAuth ? 'bili' : 'view'}`;
         const cached = this._readCache[cacheKey];
         if (!forceRefresh && cached && (Date.now() - cached.fetchedAt < this.CACHE_TTL_MS)) {
             return cached;
@@ -25985,7 +26774,7 @@ const OfficialLeaderboardManager = {
 
         const [canList, canMine] = await Promise.all([
             this.isAbilitySupported('getRankList'),
-            this.isAbilitySupported('getMyRank')
+            isBiliAuth ? this.isAbilitySupported('getMyRank') : Promise.resolve(false)
         ]);
         if (!canList) {
             return { unsupported: true };
@@ -25994,7 +26783,7 @@ const OfficialLeaderboardManager = {
         try {
             const [listRes, mineRes] = await Promise.all([
                 window.toy.getRankList({ board, period, limit: 50 }),
-                canMine
+                (isBiliAuth && canMine)
                     ? window.toy.getMyRank({ board, period }).catch(() => ({ ranked: false, rank: 0, score: 0 }))
                     : Promise.resolve({ ranked: false, rank: 0, score: 0 })
             ]);
@@ -26026,12 +26815,6 @@ function formatOfficialScoreDisplay(subTab, period, score) {
             : Math.min(9, Math.max(1, Math.ceil(num / 100) || 1));
         return `${tier}段 · ${num}分`;
     }
-    if (subTab === 'wordle') {
-        const sec = Math.max(1, Math.abs(Math.round(num)));
-        const mins = Math.floor(sec / 60);
-        const rem = sec % 60;
-        return mins > 0 ? `${mins}分${String(rem).padStart(2, '0')}秒` : `${sec}秒`;
-    }
     return `${Math.max(0, Math.round(num))} 词`;
 }
 
@@ -26039,7 +26822,7 @@ function renderOfficialPeriodChips() {
     const bar = document.getElementById('lb-official-period-bar');
     if (!bar) return;
     const opts = OFFICIAL_PERIOD_OPTIONS[officialLeaderboardSubTab] || [];
-    const activePeriod = officialLeaderboardPeriodMap[officialLeaderboardSubTab] || (opts[0] && opts[0].key) || 'all';
+    const activePeriod = officialLeaderboardPeriodMap[officialLeaderboardSubTab] || (opts[0] && opts[0].key) || 'week';
     const buttonsHtml = opts.map(opt => {
         const isActive = opt.key === activePeriod;
         return `
@@ -26052,10 +26835,12 @@ function renderOfficialPeriodChips() {
 }
 
 function updateOfficialSubTabsUI() {
+    if (!['words', 'rank'].includes(officialLeaderboardSubTab)) {
+        officialLeaderboardSubTab = 'words';
+    }
     const map = {
-        rank: document.getElementById('tab-lb-off-rank'),
-        wordle: document.getElementById('tab-lb-off-wordle'),
-        words: document.getElementById('tab-lb-off-words')
+        words: document.getElementById('tab-lb-off-words'),
+        rank: document.getElementById('tab-lb-off-rank')
     };
     Object.keys(map).forEach(k => {
         const btn = map[k];
@@ -26064,11 +26849,15 @@ function updateOfficialSubTabsUI() {
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
+    const syncBtn = document.getElementById('btn-lb-official-sync');
+    if (syncBtn) {
+        syncBtn.style.display = OfficialLeaderboardManager.isBiliAuthorizedUser() ? 'inline-flex' : 'none';
+    }
     renderOfficialPeriodChips();
 }
 
 function switchOfficialLeaderboardSubTab(subTab) {
-    if (!['rank', 'wordle', 'words'].includes(subTab)) return;
+    if (!['words', 'rank'].includes(subTab)) return;
     officialLeaderboardSubTab = subTab;
     updateOfficialSubTabsUI();
     renderOfficialLeaderboardView(false);
@@ -26093,8 +26882,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
     const myRankEl = document.getElementById('lb-official-my-rank');
     const listEl = document.getElementById('lb-official-list');
 
-    const isBiliAuth = OfficialLeaderboardManager.isBiliAuthorizedUser();
-    if (!isBiliAuth) {
+    if (!OfficialLeaderboardManager.canViewInEnv()) {
         if (contentEl) contentEl.style.display = 'none';
         leaderboardSource = 'thirdparty';
         updateLeaderboardSourceHeaderUI();
@@ -26102,6 +26890,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         return;
     }
 
+    const isBiliAuth = OfficialLeaderboardManager.isBiliAuthorizedUser();
     if (contentEl) contentEl.style.display = 'block';
     updateOfficialSubTabsUI();
 
@@ -26155,39 +26944,49 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         return;
     }
 
-    // 渲染“我的官方排名”横幅（严格用 mine.ranked 判断是否上榜，不能用 score）
+    // 渲染“我的官方排名”横幅（非 B站官方授权用户不计入榜中，仅提示查看状态并引导授权登录）
     if (myRankEl) {
-        const mine = data.mine || { ranked: false, rank: 0, score: 0 };
-        const myName = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '我';
-
         myRankEl.style.display = 'flex';
         myRankEl.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-radius:16px; background:linear-gradient(135deg, #fdf2f8, #fce7f3); color:#9d174d; margin-bottom:14px; border:1px solid rgba(251, 114, 153, 0.28);';
 
-        if (mine.ranked) {
-            myRankEl.innerHTML = `
-                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
-                    <span class="lb-official-rank-pill is-ranked">#${mine.rank}</span>
-                    <div style="min-width:0;">
-                        <div style="font-weight:800; font-size:0.92rem; color:#831843; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                            <span>${escapeHtml(myName)}</span>
-                            ${LEADERBOARD_BILI_BADGE_HTML}
-                        </div>
-                    </div>
-                </div>
-                <div style="font-size:1rem; font-weight:800; color:#be185d; flex-shrink:0; white-space:nowrap;">
-                    ${escapeHtml(formatOfficialScoreDisplay(subTab, period, mine.score))}
-                </div>
-            `;
-        } else {
-            const hintText = subTab === 'rank'
-                ? '完成排位或同步成绩即可上榜'
-                : (subTab === 'wordle' ? '通关 Wordle 即可上榜' : '完成背词或复习即可上榜');
+        if (!isBiliAuth) {
             myRankEl.innerHTML = `
                 <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
-                    <span class="lb-official-rank-pill is-unranked">未上榜</span>
-                    <span style="font-size:0.84rem; font-weight:600; color:#9d174d; line-height:1.35;">${hintText}</span>
+                    <span class="lb-official-rank-pill is-unranked">仅查看</span>
+                    <span style="font-size:0.84rem; font-weight:600; color:#9d174d; line-height:1.35;">非 B站官方授权用户不计入榜中，仅可查看榜单</span>
                 </div>
+                <button type="button" class="btn btn-filled btn-sm" onclick="goBiliAuthFromLeaderboard()" style="border-radius:9999px; background:#fb7299; color:#ffffff; flex-shrink:0;">去授权</button>
             `;
+        } else {
+            const mine = data.mine || { ranked: false, rank: 0, score: 0 };
+            const myName = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '我';
+
+            if (mine.ranked) {
+                myRankEl.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                        <span class="lb-official-rank-pill is-ranked">#${mine.rank}</span>
+                        <div style="min-width:0;">
+                            <div style="font-weight:800; font-size:0.92rem; color:#831843; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                                <span>${escapeHtml(myName)}</span>
+                                ${LEADERBOARD_BILI_BADGE_HTML}
+                            </div>
+                        </div>
+                    </div>
+                    <div style="font-size:1rem; font-weight:800; color:#be185d; flex-shrink:0; white-space:nowrap;">
+                        ${escapeHtml(formatOfficialScoreDisplay(subTab, period, mine.score))}
+                    </div>
+                `;
+            } else {
+                const hintText = subTab === 'rank'
+                    ? '完成排位或同步成绩即可上榜'
+                    : '完成背词、复习或同步成绩即可上榜';
+                myRankEl.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
+                        <span class="lb-official-rank-pill is-unranked">未上榜</span>
+                        <span style="font-size:0.84rem; font-weight:600; color:#9d174d; line-height:1.35;">${hintText}</span>
+                    </div>
+                `;
+            }
         }
     }
 
@@ -26202,8 +27001,8 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         return;
     }
 
-    const myNick = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
-    const mineObj = data.mine || {};
+    const myNick = (isBiliAuth && typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
+    const mineObj = isBiliAuth ? (data.mine || {}) : {};
 
     listEl.innerHTML = list.map((item) => {
         const rank = Number(item.rank) || 0;
@@ -26221,7 +27020,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
         let avatarSrc = (item.avatar && typeof item.avatar === 'string') ? item.avatar.trim() : '';
         if (avatarSrc.startsWith('//')) avatarSrc = 'https:' + avatarSrc;
 
-        const isMe = Boolean(mineObj.ranked && mineObj.rank === rank) || Boolean(myNick && item.nickname === myNick);
+        const isMe = isBiliAuth && (Boolean(mineObj.ranked && mineObj.rank === rank) || Boolean(myNick && item.nickname === myNick));
         const scoreStr = formatOfficialScoreDisplay(subTab, period, item.score);
 
         return `
@@ -26241,7 +27040,7 @@ async function renderOfficialLeaderboardView(forceRefresh = false) {
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; flex-shrink:0;">
-                    <span style="font-size:1.02rem; font-weight:800; color:${subTab === 'wordle' ? '#d94673' : '#0f172a'};">${escapeHtml(scoreStr)}</span>
+                    <span style="font-size:1.02rem; font-weight:800; color:#0f172a;">${escapeHtml(scoreStr)}</span>
                 </div>
             </div>
         `;
@@ -28644,9 +29443,6 @@ function submitRiddleRow() {
             stopDailyTimer();
             saveDailyWordleProgress();
             recordDailyWordleFinish(true);
-            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitWordleSpeed === 'function') {
-                window.OfficialLeaderboardManager.submitWordleSpeed(dailyWordleElapsedSeconds).catch(() => { });
-            }
         } else {
             stopDailyTimer();
             recordNormalWordleHistory(true);
@@ -32843,18 +33639,29 @@ function renderMeRecentBookCard() {
         : null;
     const hasUpdate = Boolean(bookMeta && bookMeta.isCloud && bookMeta.syncStatus === 'update_available');
 
-    const supportsSections = (typeof doesBookSupportSections === 'function') ? doesBookSupportSections(book) : false;
+    const supportsFileSections = (typeof doesBookSupportFileSections === 'function') ? doesBookSupportFileSections(book) : false;
+    const supportsInitialLetters = (typeof doesBookSupportInitialLetters === 'function') ? doesBookSupportInitialLetters(book) : false;
     const supportsTypes = (typeof doesBookSupportTypes === 'function') ? doesBookSupportTypes(book) : false;
-    const sectionSummary = (supportsSections && typeof getBookSectionFilterSummaryText === 'function')
+    const letterSummary = (supportsInitialLetters && typeof getBookLetterFilterSummaryText === 'function')
+        ? getBookLetterFilterSummaryText(book.id)
+        : '全部首字母';
+    const sectionSummary = (supportsFileSections && typeof getBookSectionFilterSummaryText === 'function')
         ? getBookSectionFilterSummaryText(book.id)
-        : '全部板块';
+        : '全部分类';
     const typeSummary = (supportsTypes && typeof getBookTypeFilterSummaryText === 'function')
         ? getBookTypeFilterSummaryText(book.id)
         : '全部类型';
 
     const scopeButtonsHtml = [
-        supportsSections
-            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="section" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}');" title="点击筛选学习板块">
+        supportsInitialLetters
+            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="letter" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}', 'letter');" title="点击按首字母筛选">
+                   <span class="material-symbols-rounded" style="font-size:13px;">tune</span>
+                   <span>${escapeHtml(letterSummary)}</span>
+                   <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">expand_more</span>
+               </button>`
+            : '',
+        supportsFileSections
+            ? `<button type="button" class="me-recent-book-scope-pill clickable" data-scope-type="section" data-book-id="${escapedId}" onclick="event.stopPropagation(); if (typeof toggleBookSectionDropdown === 'function') toggleBookSectionDropdown(event, '${escapedId}', 'section');" title="点击按词书分类筛选">
                    <span class="material-symbols-rounded" style="font-size:13px;">segment</span>
                    <span>${escapeHtml(sectionSummary)}</span>
                    <span class="material-symbols-rounded" style="font-size:13px; opacity:0.7;">expand_more</span>
@@ -32947,9 +33754,10 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
     const book = BookManager.getBookMeta ? BookManager.getBookMeta(bookId) : null;
     if (!book) return;
 
-    const supportsSections = typeof doesBookSupportSections === 'function' ? doesBookSupportSections(book) : false;
+    const supportsFileSections = typeof doesBookSupportFileSections === 'function' ? doesBookSupportFileSections(book) : false;
+    const supportsInitialLetters = typeof doesBookSupportInitialLetters === 'function' ? doesBookSupportInitialLetters(book) : false;
     const supportsTypes = typeof doesBookSupportTypes === 'function' ? doesBookSupportTypes(book) : false;
-    if (!supportsSections && !supportsTypes) {
+    if (!supportsFileSections && !supportsInitialLetters && !supportsTypes) {
         if (typeof showToast === 'function') showToast('该词书默认学习全部词汇');
         return;
     }
@@ -32964,45 +33772,56 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
         scopeMenu.style.display = 'flex';
     }
 
-    const words = supportsSections ? await BookManager.loadBookData(bookId) : [];
+    const words = (supportsFileSections || supportsInitialLetters) ? await BookManager.loadBookData(bookId) : [];
     if (scopeMenu.dataset.bookId !== bookId) return;
 
+    const isLetterScope = !supportsFileSections && supportsInitialLetters;
+    scopeMenu.dataset.scopeKind = isLetterScope ? 'letter' : 'section';
     const sectionCounts = {};
-    const sectionList = [];
-    if (supportsSections && Array.isArray(words)) {
-        words.forEach(w => {
-            if (!w) return;
-            const sec = (w.section || '').trim().toLowerCase();
-            if (sec) {
-                if (!sectionCounts[sec]) {
-                    sectionCounts[sec] = 0;
-                    sectionList.push(sec);
-                }
-                sectionCounts[sec]++;
-            }
-        });
-        if (sectionList.length === 0 && words.length > 0) {
+    const sectionDisplayMap = {};
+    let sectionList = [];
+    if ((supportsFileSections || supportsInitialLetters) && Array.isArray(words)) {
+        if (isLetterScope) {
             const letterSet = new Set();
             words.forEach(w => {
-                const first = (w.word || '').trim().charAt(0).toLowerCase();
+                const first = (typeof BookManager.getWordInitialLetter === 'function')
+                    ? BookManager.getWordInitialLetter(w)
+                    : ((w && w.word) ? String(w.word).trim().charAt(0).toLowerCase() : '');
                 if (/^[a-z]$/.test(first)) {
                     letterSet.add(first);
                     sectionCounts[first] = (sectionCounts[first] || 0) + 1;
+                    sectionDisplayMap[first] = first.toUpperCase();
                 }
             });
-            if (letterSet.size >= 2) {
-                sectionList.push(...Array.from(letterSet).sort());
-            }
+            sectionList = Array.from(letterSet).sort();
         } else {
-            sectionList.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+            words.forEach(w => {
+                if (!w) return;
+                const rawSec = String(w.section || '').trim().replace(/^板块\s*/i, '');
+                const sec = rawSec.toLowerCase();
+                if (sec) {
+                    if (!sectionCounts[sec]) {
+                        sectionCounts[sec] = 0;
+                        sectionDisplayMap[sec] = (typeof formatBookSectionLabel === 'function') ? formatBookSectionLabel(rawSec) : rawSec;
+                        sectionList.push(sec);
+                    }
+                    sectionCounts[sec]++;
+                }
+            });
+            if (typeof sortBookSections === 'function') {
+                sectionList = sortBookSections(sectionList);
+            }
         }
     }
 
     const savedFilter = BookManager.getBookStudyFilter(bookId) || {};
     const escapedBookId = escapeHtml(bookId);
-    const hasSectionOpts = supportsSections && sectionList.length > 0;
-    const selectedSet = (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll)
-        ? new Set(savedFilter.sections.map(s => s.toLowerCase()))
+    const hasSectionOpts = (supportsFileSections || supportsInitialLetters) && sectionList.length > 0;
+    const savedScopeArr = isLetterScope
+        ? (savedFilter && Array.isArray(savedFilter.letters) && !savedFilter.isAll ? savedFilter.letters : null)
+        : (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll ? savedFilter.sections : null);
+    const selectedSet = savedScopeArr
+        ? new Set(savedScopeArr.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
         : null;
     const isAllSecSelected = hasSectionOpts && (!selectedSet || selectedSet.size >= sectionList.length);
 
@@ -33015,17 +33834,18 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
             <span class="book-dd-title"><span class="material-symbols-rounded" style="font-size:16px; margin-right:4px;">tune</span>选择学习范围</span>
             ${hasSectionOpts ? `<label class="book-dd-select-all-chip" style="cursor:pointer;">
                 <input type="checkbox" id="me-scope-all-sections" ${isAllSecSelected ? 'checked' : ''} onchange="toggleAllMeScopeSections('${escapedBookId}', this.checked)">
-                <span>全选分类</span>
+                <span>${isLetterScope ? '全选首字母' : '全选分类'}</span>
             </label>` : ''}
         </div>
         ${hasSectionOpts ? `
-        <div class="me-scope-section-title">词书分类</div>
+        <div class="me-scope-section-title">${isLetterScope ? '按首字母筛选' : '词书分类'}</div>
         <div class="me-scope-sections-list">
             ${sectionList.map(sec => {
                 const checked = selectedSet ? selectedSet.has(sec) : true;
+                const displayLabel = sectionDisplayMap[sec] || (isLetterScope ? sec.toUpperCase() : (typeof formatBookSectionLabel === 'function' ? formatBookSectionLabel(sec, bookId) : sec));
                 return `<label class="book-dd-check-row ${checked ? 'active' : ''}">
                     <input type="checkbox" class="me-scope-sec-cb book-dd-checkbox" value="${escapeHtml(sec)}" ${checked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}')">
-                    <span class="book-dd-row-name">${escapeHtml(sec.toUpperCase())}</span>
+                    <span class="book-dd-row-name">${escapeHtml(displayLabel)}</span>
                     <span class="book-dd-row-count">${sectionCounts[sec] || 0} 词</span>
                 </label>`;
             }).join('')}
@@ -33106,19 +33926,26 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
     }
 
     const curFilter = BookManager.getBookStudyFilter(bookId) || {};
+    const scopeMenu = document.getElementById('me-recent-book-scope-menu');
+    const isLetterScope = Boolean(scopeMenu && scopeMenu.dataset.scopeKind === 'letter');
     if (secCbs.length > 0) {
-        const selectedSections = secCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
-        const isAllSecs = selectedSections.length === secCbs.length;
-        curFilter.sections = isAllSecs ? null : selectedSections;
+        const selectedVals = secCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
+        const isAllSelected = selectedVals.length === secCbs.length;
+        if (isLetterScope) {
+            curFilter.letters = isAllSelected ? null : selectedVals;
+        } else {
+            curFilter.sections = isAllSelected ? null : selectedVals;
+        }
     }
     if (wordCb && phraseCb) {
         const allowW = wordCb.checked;
         const allowP = phraseCb.checked;
         curFilter.types = (allowW && allowP) ? null : [allowW ? 'word' : null, allowP ? 'phrase' : null].filter(Boolean);
     }
+    const isAllLettersFinal = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSecsFinal = !curFilter.sections || curFilter.sections.length === 0;
     const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
-    curFilter.isAll = isAllSecsFinal && isAllTypesFinal;
+    curFilter.isAll = isAllLettersFinal && isAllSecsFinal && isAllTypesFinal;
 
     BookManager.setBookStudyFilter(bookId, curFilter);
     renderMeRecentBookCard();
@@ -39852,40 +40679,169 @@ function quickJoinLobbyRoom(code) {
     joinOnlineRoom();
 }
 
-function showWelcomeUpdateModal(log) {
-    const modal = document.getElementById('modal-welcome-update');
-    if (!modal) return;
-    const verEl = document.getElementById('welcome-update-ver');
-    const bodyEl = document.getElementById('welcome-update-body');
-    const currentLog = log || (typeof APP_CHANGELOG !== 'undefined' ? (APP_CHANGELOG.find(c => c.version === `v${APP_VERSION}`) || APP_CHANGELOG[0]) : null);
+let _versionUpdateToastTimer = null;
+let _versionUpdateToastPriorFocus = null;
 
-    if (verEl) verEl.innerText = currentLog ? currentLog.version : `v${APP_VERSION}`;
-    if (bodyEl && currentLog && Array.isArray(currentLog.items)) {
-        bodyEl.innerHTML = `
-            <div style="font-weight:600; font-size:0.92rem; margin-bottom:8px; color:var(--md-sys-color-on-surface);">主要更新与优化内容：</div>
-            <ul style="margin:0; padding-left:20px; display:flex; flex-direction:column; gap:6px; font-size:0.88rem; color:var(--md-sys-color-on-surface-variant); line-height:1.5;">
-                ${currentLog.items.map(item => `<li>${typeof escapeHtml === 'function' ? escapeHtml(item) : item}</li>`).join('')}
-            </ul>
-        `;
-    }
-    modal.classList.add('active');
+function _isVersionToastOpen(toastEl) {
+    if (!toastEl) return false;
+    try {
+        if (toastEl.matches(':popover-open')) return true;
+    } catch (e) { }
+    return toastEl.classList.contains(':popover-open');
 }
-window.showWelcomeUpdateModal = showWelcomeUpdateModal;
+
+function _clearVersionUpdateToastTimer() {
+    if (_versionUpdateToastTimer) {
+        clearTimeout(_versionUpdateToastTimer);
+        _versionUpdateToastTimer = null;
+    }
+}
+
+function _scheduleVersionUpdateToastAutoHide(toastEl, delayMs = 9000) {
+    _clearVersionUpdateToastTimer();
+    if (!toastEl) return;
+    _versionUpdateToastTimer = setTimeout(() => {
+        _versionUpdateToastTimer = null;
+        if (!_isVersionToastOpen(toastEl)) return;
+        // 若键盘焦点位于 Toast 内部，暂不自动关闭，等待焦点离开后再关闭
+        if (document.activeElement && toastEl.contains(document.activeElement)) {
+            return;
+        }
+        closeWelcomeUpdateToast();
+    }, delayMs);
+}
+
+function showWelcomeUpdateToast(log) {
+    const toastEl = document.getElementById('version-update-toast');
+    if (!toastEl) return;
+
+    // 避免在存在打开的 Modal 弹窗时弹出 Toast（此时背景为 inert）
+    if (document.querySelector('.modal-overlay.active')) {
+        return;
+    }
+
+    const titleEl = document.getElementById('version-update-toast-title');
+    const descEl = document.getElementById('version-update-toast-desc');
+    const currentLog = log || (typeof APP_CHANGELOG !== 'undefined'
+        ? (APP_CHANGELOG.find(c => c.version === `v${APP_VERSION}`) || APP_CHANGELOG[0])
+        : null);
+
+    const verStr = currentLog && currentLog.version ? currentLog.version : `v${APP_VERSION}`;
+    const firstHighlight = (currentLog && Array.isArray(currentLog.items) && currentLog.items.length > 0)
+        ? String(currentLog.items[0]).replace(/[。.]$/, '')
+        : '包含多项体验优化与问题修复';
+
+    const titleText = `已更新至 ${verStr}`;
+    const descText = `${firstHighlight} · 点击查看更新日志`;
+
+    if (titleEl) titleEl.textContent = titleText;
+    if (descEl) descEl.textContent = descText;
+
+    _versionUpdateToastPriorFocus = document.activeElement || null;
+
+    if (!toastEl.dataset.listenersBound) {
+        toastEl.dataset.listenersBound = '1';
+        toastEl.addEventListener('pointerenter', () => _clearVersionUpdateToastTimer());
+        toastEl.addEventListener('pointerleave', () => {
+            if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
+                _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
+            }
+        });
+        toastEl.addEventListener('focusin', () => _clearVersionUpdateToastTimer());
+        toastEl.addEventListener('focusout', () => {
+            setTimeout(() => {
+                if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
+                    _scheduleVersionUpdateToastAutoHide(toastEl, 4000);
+                }
+            }, 0);
+        });
+    }
+
+    try {
+        if (typeof toastEl.showPopover === 'function') {
+            if (!toastEl.matches(':popover-open')) {
+                toastEl.showPopover();
+            }
+        } else {
+            toastEl.classList.add(':popover-open');
+        }
+    } catch (e) {
+        toastEl.classList.add(':popover-open');
+    }
+
+    const announcement = `${titleText}，${descText}。Actions available`;
+    try {
+        if (typeof document.ariaNotify === 'function') {
+            document.ariaNotify(announcement, { priority: 'normal' });
+        } else {
+            const liveEl = document.getElementById('update-toast-live-region');
+            if (liveEl) {
+                liveEl.textContent = '';
+                setTimeout(() => { liveEl.textContent = announcement; }, 30);
+            }
+        }
+    } catch (e) { }
+
+    _scheduleVersionUpdateToastAutoHide(toastEl, 9000);
+}
+window.showWelcomeUpdateToast = showWelcomeUpdateToast;
+window.showWelcomeUpdateModal = showWelcomeUpdateToast;
+
+function closeWelcomeUpdateToast(event) {
+    if (event) event.stopPropagation();
+    _clearVersionUpdateToastTimer();
+    const toastEl = document.getElementById('version-update-toast');
+    const hadFocus = Boolean(toastEl && document.activeElement && toastEl.contains(document.activeElement));
+
+    if (toastEl) {
+        try {
+            if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
+                toastEl.hidePopover();
+            }
+        } catch (e) { }
+        toastEl.classList.remove(':popover-open');
+    }
+
+    if (hadFocus && _versionUpdateToastPriorFocus && typeof _versionUpdateToastPriorFocus.focus === 'function' && document.contains(_versionUpdateToastPriorFocus)) {
+        try { _versionUpdateToastPriorFocus.focus(); } catch (e) { }
+    }
+    _versionUpdateToastPriorFocus = null;
+
+    try {
+        if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+            SafeStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        }
+        localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+    } catch (e) { }
+}
+window.closeWelcomeUpdateToast = closeWelcomeUpdateToast;
+window.closeWelcomeUpdateModal = closeWelcomeUpdateToast;
+
+function openChangelogFromUpdateToast() {
+    closeWelcomeUpdateToast();
+    window.__targetSettingsSubview = 'changelog';
+    if (typeof switchView === 'function') {
+        switchView('view-settings');
+    } else if (typeof switchSettingsSubview === 'function') {
+        switchSettingsSubview('changelog');
+    }
+}
+window.openChangelogFromUpdateToast = openChangelogFromUpdateToast;
 
 function checkFirstOpenWelcome() {
-    const lastSeen = localStorage.getItem('vocab_last_seen_version');
+    const lastSeen = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+        ? (SafeStorage.getItem('vocab_last_seen_version') || localStorage.getItem('vocab_last_seen_version'))
+        : localStorage.getItem('vocab_last_seen_version');
     if (lastSeen !== APP_VERSION) {
-        showWelcomeUpdateModal();
-        localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        try {
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_last_seen_version', APP_VERSION);
+            }
+            localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        } catch (e) { }
+        showWelcomeUpdateToast();
     }
 }
-
-function closeWelcomeUpdateModal() {
-    const modal = document.getElementById('modal-welcome-update');
-    if (modal) modal.classList.remove('active');
-    localStorage.setItem('vocab_last_seen_version', APP_VERSION);
-}
-window.closeWelcomeUpdateModal = closeWelcomeUpdateModal;
 
 window.addEventListener('beforeunload', () => {
     if (isPlayingMatch) {
@@ -46132,7 +47088,7 @@ function renderSettingsBookFilterBar(words) {
     }
 
     if (hasSections) {
-        sections.sort((a, b) => a.localeCompare(b));
+        const orderedSections = (typeof sortBookSections === 'function') ? sortBookSections(sections) : sections;
         html += `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size:0.78rem; font-weight:700; color:var(--md-sys-color-primary); white-space:nowrap;">板块分类:</span>
@@ -46142,13 +47098,16 @@ function renderSettingsBookFilterBar(words) {
                         onclick="setSettingsViewingFilterSection('all')">
                         全部板块
                     </button>
-                    ${sections.map(sec => `
+                    ${orderedSections.map(sec => {
+                        const label = (typeof formatBookSectionLabel === 'function') ? formatBookSectionLabel(sec) : sec;
+                        return `
                         <button type="button" class="btn btn-sm ${settingsViewingActiveSection === sec ? 'btn-filled' : 'btn-tonal'}"
                             style="height:26px; font-size:0.75rem; padding:0 8px; border-radius:13px; white-space:nowrap; flex-shrink:0;"
                             onclick="setSettingsViewingFilterSection('${escapeHtml(sec)}')">
-                            ${sec.toUpperCase()} (${secCounts[sec] || 0})
+                            ${escapeHtml(label)} (${secCounts[sec] || 0})
                         </button>
-                    `).join('')}
+                    `;
+                    }).join('')}
                 </div>
             </div>
         `;
@@ -50897,8 +51856,20 @@ window.toggleGaoKaoSenseExamples = toggleGaoKaoSenseExamples;
 
 function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOptions) {
     const isLocal = src.type === 'book' && isLocalCustomBook(src.bookId);
-    const isGaoKao = Boolean(src.isGaoKao || src.bookId === 'books/高中/高中考纲.json' || src.bookName === '高中考纲');
-    const wordNote = (isGaoKao && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
+    const isRichBook = Boolean(
+        src.isGaoKao ||
+        src.bookId === 'books/高中/高中考纲.json' ||
+        src.bookName === '高中考纲' ||
+        (src.rawWord && (
+            (Array.isArray(src.rawWord.examples) && src.rawWord.examples.length > 0) ||
+            (Array.isArray(src.rawWord.senses) && src.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
+            (Array.isArray(src.rawWord.derivatives) && src.rawWord.derivatives.length > 0) ||
+            (Array.isArray(src.rawWord.discriminations) && src.rawWord.discriminations.length > 0) ||
+            (Array.isArray(src.rawWord.antonyms) && src.rawWord.antonyms.length > 0) ||
+            Boolean(src.rawWord.note)
+        ))
+    );
+    const wordNote = (isRichBook && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
     const highlightTarget = (src.rawWord && src.rawWord.word) || (currentSearchExplainsData && currentSearchExplainsData.word) || '';
 
     const segmentsHtml = src.segments.map((seg, segIdx) => {
@@ -50949,13 +51920,13 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
         } else {
             const items = Array.isArray(seg.items) ? seg.items : [{
                 transText: seg.pieces.map(p => p.text).join('； '),
-                hasExamples: (isGaoKao && Array.isArray(seg.examples) && seg.examples.length > 0),
+                hasExamples: (isRichBook && Array.isArray(seg.examples) && seg.examples.length > 0),
                 examples: seg.examples || []
             }];
 
             const inlineItemsHtml = items.map((it, itIdx) => {
                 const popupId = `gaokao-sense-examples-popup-${segIdx}-${itIdx}`;
-                const hasEx = Boolean(isGaoKao && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
+                const hasEx = Boolean(isRichBook && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
                 if (hasEx) {
                     return `<span class="gaokao-sense-meaning-underlined" data-popup-id="${popupId}" onclick="toggleGaoKaoSenseExamples('${popupId}', this)" title="点击展开/收起【${escapeHtml(it.transText)}】的释义例句">${escapeHtml(it.transText)}</span>`;
                 }
@@ -50963,7 +51934,7 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
             }).join('； ');
 
             const popupsHtml = items.map((it, itIdx) => {
-                const hasEx = Boolean(isGaoKao && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
+                const hasEx = Boolean(isRichBook && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
                 if (!hasEx) return '';
                 const popupId = `gaokao-sense-examples-popup-${segIdx}-${itIdx}`;
                 return `
@@ -51009,6 +51980,15 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
     const relatedBlock = document.getElementById('search-related-block');
     const extraContainer = document.getElementById('search-gaokao-extra-sections');
     const isGaoKaoActive = Boolean(gaoKaoSrc && (gaoKaoSrc.isGaoKao || gaoKaoSrc.bookId === 'books/高中/高中考纲.json' || gaoKaoSrc.bookName === '高中考纲'));
+    const hasRichExtraData = Boolean(
+        gaoKaoSrc && gaoKaoSrc.rawWord && (
+            (Array.isArray(gaoKaoSrc.rawWord.examples) && gaoKaoSrc.rawWord.examples.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.senses) && gaoKaoSrc.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
+            (Array.isArray(gaoKaoSrc.rawWord.derivatives) && gaoKaoSrc.rawWord.derivatives.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.discriminations) && gaoKaoSrc.rawWord.discriminations.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0)
+        )
+    );
 
     // 当处于《高中考纲》选项卡下，删除（隐藏）相关链接栏；切换到其他选项卡时恢复
     if (relatedBlock) {
@@ -51021,7 +52001,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
     }
 
     if (!extraContainer) return;
-    if (!isGaoKaoActive || !gaoKaoSrc.rawWord) {
+    if ((!isGaoKaoActive && !hasRichExtraData) || !gaoKaoSrc || !gaoKaoSrc.rawWord) {
         extraContainer.style.display = 'none';
         extraContainer.innerHTML = '';
         return;
@@ -54173,16 +55153,24 @@ async function bootstrapApp() {
         v.setAttribute('aria-hidden', 'true');
     });
 
-    // 1. 首先初始化并等待 IndexedDB 本地数据库恢复所有离线 KV 数据 (解决 PWA/Toy 添加到主屏幕数据重置)
-    if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
-        try {
-            await VocabOfflineDB.init();
-            if (typeof loadSingleConfig === 'function') loadSingleConfig();
-        } catch (e) { }
-    }
+    // 1. 首先并行等待 IndexedDB 与 PWA CacheStorage 恢复所有离线 KV 数据（确保在分配游客号、判断更新日志与活动已读前恢复完成）
+    try {
+        const restoreJobs = [];
+        if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
+            restoreJobs.push(VocabOfflineDB.init().catch(() => null));
+        }
+        if (typeof PwaCacheBackup !== 'undefined' && typeof PwaCacheBackup.restore === 'function') {
+            restoreJobs.push(PwaCacheBackup.restore().catch(() => false));
+        }
+        if (restoreJobs.length > 0) {
+            await Promise.all(restoreJobs);
+        }
+        if (typeof loadSingleConfig === 'function') loadSingleConfig();
+    } catch (e) { }
 
-    // 2. 检查 Toy 云端是否有持久化账号、登录态、游客身份或统计数据（保障添加到主屏幕及独立窗口持久化）
-    const hasToyApi = typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function';
+    // 2. 仅在真实 Toy 平台环境下检查 Toy 云端持久化账号、登录态、游客身份或统计数据
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : false;
+    const hasToyApi = inToyEnv && typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function';
     if (hasToyApi) {
         try {
             const fetchPromise = window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name']);
@@ -54207,7 +55195,6 @@ async function bootstrapApp() {
                 if (gid && /^游客_\d{4,}$/.test(gid)) {
                     window.__cachedToyGuestId = gid;
                     SafeStorage.setItem('vocab_guest_name', gid);
-                    if (typeof setCookie === 'function') setCookie('vocab_guest_name', gid, 365);
                 }
                 if (tData.toy_stats) {
                     try {
@@ -54222,9 +55209,9 @@ async function bootstrapApp() {
         } catch (e) { }
     }
 
-    // 3. 从已恢复的存储中刷新当前登录用户 Profile 与设备账号列表
+    // 3. 从已完整恢复的存储中刷新当前登录用户 Profile；仅在确实无任何历史账号与游客号时才生成新的唯一游客号
     if (typeof refreshCurrentUserProfileFromStorage === 'function') {
-        refreshCurrentUserProfileFromStorage();
+        refreshCurrentUserProfileFromStorage(true);
     }
     if (typeof renderAuthUsersList === 'function') {
         renderAuthUsersList();

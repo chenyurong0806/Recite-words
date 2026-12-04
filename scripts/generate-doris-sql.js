@@ -47,6 +47,16 @@ CREATE POLICY "Allow anon read doris_books"
 -- 4. 插入 Doris 词书数据
 `;
 
+function countBookItems(data) {
+  if (Array.isArray(data)) return data.length;
+  if (data && typeof data === 'object') {
+    if (Array.isArray(data.words)) return data.words.length;
+    if (Array.isArray(data.list)) return data.list.length;
+    return Object.values(data).reduce((sum, v) => sum + (Array.isArray(v) ? v.length : 0), 0);
+  }
+  return 0;
+}
+
 files.forEach(f => {
   const filePath = path.join(dorisDir, f);
   const name = f.replace(/\.json$/i, '');
@@ -59,7 +69,7 @@ files.forEach(f => {
     console.error('Parse error in', f, e.message);
     return;
   }
-  const count = Array.isArray(words) ? words.length : 0;
+  const count = countBookItems(words);
   // 转义 SQL 字符串中的单引号
   const jsonStr = JSON.stringify(words).replace(/'/g, "''");
   const nameSafe = name.replace(/'/g, "''");

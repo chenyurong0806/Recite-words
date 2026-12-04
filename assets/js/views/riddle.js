@@ -2371,9 +2371,6 @@ function submitRiddleRow() {
             stopDailyTimer();
             saveDailyWordleProgress();
             recordDailyWordleFinish(true);
-            if (typeof window !== 'undefined' && window.OfficialLeaderboardManager && typeof window.OfficialLeaderboardManager.submitWordleSpeed === 'function') {
-                window.OfficialLeaderboardManager.submitWordleSpeed(dailyWordleElapsedSeconds).catch(() => { });
-            }
         } else {
             stopDailyTimer();
             recordNormalWordleHistory(true);

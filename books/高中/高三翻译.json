@@ -5351,5 +5351,1847 @@
         }
       ]
     }
+  ],
+  "Wordbank 10": [
+    {
+      "name": "there is any need for sb. to do sth.",
+      "trans": [
+        "某人有必要做某事"
+      ],
+      "mistake": [
+        "necessary",
+        "point",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "As an ordinary middle school student, I don't think there is any need for you to worry about not being able to afford products of famous brands.",
+          "zh": "作为一名普通的中学生，我不认为你有必要为买不起名牌而烦恼。"
+        }
+      ]
+    },
+    {
+      "name": "worry about sth.",
+      "trans": [
+        "为某事烦恼",
+        "担心某事"
+      ],
+      "mistake": [
+        "for",
+        "with",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "As an ordinary middle school student, I don't think there is any need for you to worry about not being able to afford products of famous brands.",
+          "zh": "作为一名普通的中学生，我不认为你有必要为买不起名牌而烦恼。"
+        }
+      ]
+    },
+    {
+      "name": "be able to afford sth.",
+      "trans": [
+        "买得起某物",
+        "负担得起某物"
+      ],
+      "mistake": [
+        "offer",
+        "pay",
+        "cost"
+      ],
+      "examples": [
+        {
+          "en": "I don't think there is any need for you to worry about not being able to afford products of famous brands.",
+          "zh": "我不认为你有必要为买不起名牌而烦恼。"
+        }
+      ]
+    },
+    {
+      "name": "products of famous brands",
+      "trans": [
+        "名牌产品",
+        "名牌"
+      ],
+      "mistake": [
+        "produce",
+        "signs",
+        "marks"
+      ],
+      "examples": [
+        {
+          "en": "As an ordinary middle school student, I don't think there is any need for you to worry about not being able to afford products of famous brands.",
+          "zh": "作为一名普通的中学生，我不认为你有必要为买不起名牌而烦恼。"
+        }
+      ]
+    },
+    {
+      "name": "object to doing sth.",
+      "trans": [
+        "反对做某事"
+      ],
+      "mistake": [
+        "for",
+        "against",
+        "do"
+      ],
+      "examples": [
+        {
+          "en": "Whoever objects to carrying out the plan which may have a profound impact on the future development of the company must provide enough reasons.",
+          "zh": "无论是谁反对执行这个可能对公司未来发展有深远影响的计划，都必须给出足够的理由。"
+        }
+      ]
+    },
+    {
+      "name": "carry out the plan",
+      "trans": [
+        "执行计划",
+        "实施计划"
+      ],
+      "mistake": [
+        "on",
+        "off",
+        "perform"
+      ],
+      "examples": [
+        {
+          "en": "Whoever objects to carrying out the plan which may have a profound impact on the future development of the company must provide enough reasons.",
+          "zh": "无论是谁反对执行这个可能对公司未来发展有深远影响的计划，都必须给出足够的理由。"
+        }
+      ]
+    },
+    {
+      "name": "have a profound impact on sth.",
+      "trans": [
+        "对某事有深远影响"
+      ],
+      "mistake": [
+        "deeply",
+        "to",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Whoever objects to carrying out the plan which may have a profound impact on the future development of the company must provide enough reasons.",
+          "zh": "无论是谁反对执行这个可能对公司未来发展有深远影响的计划，都必须给出足够的理由。"
+        }
+      ]
+    },
+    {
+      "name": "It never occurred to me that ...",
+      "trans": [
+        "我从来没有想到……"
+      ],
+      "mistake": [
+        "happened",
+        "thought",
+        "what"
+      ],
+      "examples": [
+        {
+          "en": "It never occurred to me that he should be elected president, and he must have bribed the officials concerned.",
+          "zh": "我从来没有想到他会当选主席，他一定是贿赂了某些相关的官员。"
+        }
+      ]
+    },
+    {
+      "name": "be elected president",
+      "trans": [
+        "当选主席",
+        "当选总统"
+      ],
+      "mistake": [
+        "selected",
+        "chosen",
+        "as"
+      ],
+      "examples": [
+        {
+          "en": "It never occurred to me that he should be elected president, and he must have bribed the officials concerned.",
+          "zh": "我从来没有想到他会当选主席，他一定是贿赂了某些相关的官员。"
+        }
+      ]
+    },
+    {
+      "name": "must have done sth.",
+      "trans": [
+        "一定做过某事"
+      ],
+      "mistake": [
+        "should",
+        "might",
+        "did"
+      ],
+      "examples": [
+        {
+          "en": "It never occurred to me that he should be elected president, and he must have bribed the officials concerned.",
+          "zh": "我从来没有想到他会当选主席，他一定是贿赂了某些相关的官员。"
+        }
+      ]
+    },
+    {
+      "name": "the officials concerned",
+      "trans": [
+        "相关的官员",
+        "有关官员"
+      ],
+      "mistake": [
+        "concerning",
+        "officers",
+        "related"
+      ],
+      "examples": [
+        {
+          "en": "It never occurred to me that he should be elected president, and he must have bribed the officials concerned.",
+          "zh": "我从来没有想到他会当选主席，他一定是贿赂了某些相关的官员。"
+        }
+      ]
+    },
+    {
+      "name": "It is widely acknowledged that ...",
+      "trans": [
+        "众所周知……",
+        "普遍认为……"
+      ],
+      "mistake": [
+        "broadly",
+        "knowing",
+        "what"
+      ],
+      "examples": [
+        {
+          "en": "It is widely acknowledged that the more careful we are in the exam, the fewer mistakes we will make.",
+          "zh": "众所周知，我们在考试中越仔细，犯的错误就越少。"
+        }
+      ]
+    },
+    {
+      "name": "the more ... the fewer ...",
+      "trans": [
+        "越……，越少……"
+      ],
+      "mistake": [
+        "less",
+        "much",
+        "little"
+      ],
+      "examples": [
+        {
+          "en": "It is widely acknowledged that the more careful we are in the exam, the fewer mistakes we will make.",
+          "zh": "众所周知，我们在考试中越仔细，犯的错误就越少。"
+        }
+      ]
+    },
+    {
+      "name": "make mistakes",
+      "trans": [
+        "犯错误"
+      ],
+      "mistake": [
+        "do",
+        "take",
+        "faults"
+      ],
+      "examples": [
+        {
+          "en": "It is widely acknowledged that the more careful we are in the exam, the fewer mistakes we will make.",
+          "zh": "众所周知，我们在考试中越仔细，犯的错误就越少。"
+        }
+      ]
+    },
+    {
+      "name": "It's considerate of sb. to do sth.",
+      "trans": [
+        "某人做某事真是考虑周到"
+      ],
+      "mistake": [
+        "considerable",
+        "for",
+        "thought"
+      ],
+      "examples": [
+        {
+          "en": "It's so considerate of you to offer to arrange all the accommodation for us during the trip.",
+          "zh": "你真是考虑周到，主动提出为我们安排旅游期间的所有食宿。"
+        }
+      ]
+    },
+    {
+      "name": "offer to do sth.",
+      "trans": [
+        "主动提出做某事"
+      ],
+      "mistake": [
+        "provide",
+        "doing",
+        "give"
+      ],
+      "examples": [
+        {
+          "en": "It's so considerate of you to offer to arrange all the accommodation for us during the trip.",
+          "zh": "你真是考虑周到，主动提出为我们安排旅游期间的所有食宿。"
+        }
+      ]
+    },
+    {
+      "name": "arrange all the accommodation",
+      "trans": [
+        "安排所有食宿",
+        "安排住宿"
+      ],
+      "mistake": [
+        "manage",
+        "accommodate",
+        "prepare"
+      ],
+      "examples": [
+        {
+          "en": "It's so considerate of you to offer to arrange all the accommodation for us during the trip.",
+          "zh": "你真是考虑周到，主动提出为我们安排旅游期间的所有食宿。"
+        }
+      ]
+    },
+    {
+      "name": "be named after sb.",
+      "trans": [
+        "以某人命名"
+      ],
+      "mistake": [
+        "by",
+        "for",
+        "as"
+      ],
+      "examples": [
+        {
+          "en": "Many planets are named after the scientists who first discovered them.",
+          "zh": "许多小行星都是以最初发现它们的科学家命名的。"
+        }
+      ]
+    },
+    {
+      "name": "be occupied in doing sth.",
+      "trans": [
+        "忙于做某事"
+      ],
+      "mistake": [
+        "with",
+        "on",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "His parents were always occupied in doing business, paying little attention to his study and life.",
+          "zh": "他的父母总是忙于做生意，没有对他学习和生活足够的关心。"
+        }
+      ]
+    },
+    {
+      "name": "do business",
+      "trans": [
+        "做生意"
+      ],
+      "mistake": [
+        "make",
+        "take",
+        "deal"
+      ],
+      "examples": [
+        {
+          "en": "His parents were always occupied in doing business, paying little attention to his study and life.",
+          "zh": "他的父母总是忙于做生意，没有对他学习和生活足够的关心。"
+        }
+      ]
+    },
+    {
+      "name": "pay little attention to sth.",
+      "trans": [
+        "对某事关心甚少",
+        "几乎不关注某事"
+      ],
+      "mistake": [
+        "few",
+        "at",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "His parents were always occupied in doing business, paying little attention to his study and life.",
+          "zh": "他的父母总是忙于做生意，没有对他学习和生活足够的关心。"
+        }
+      ]
+    },
+    {
+      "name": "the rise in unemployment rate",
+      "trans": [
+        "失业率的上升"
+      ],
+      "mistake": [
+        "raise",
+        "of",
+        "employ"
+      ],
+      "examples": [
+        {
+          "en": "The economists think that the rise in unemployment rate might not necessarily be related to the policies released by the government recently.",
+          "zh": "经济学家们认为失业率的上升未必与政府最近出台的政策有关。"
+        }
+      ]
+    },
+    {
+      "name": "not necessarily",
+      "trans": [
+        "未必",
+        "不一定"
+      ],
+      "mistake": [
+        "necessary",
+        "need",
+        "never"
+      ],
+      "examples": [
+        {
+          "en": "The economists think that the rise in unemployment rate might not necessarily be related to the policies released by the government recently.",
+          "zh": "经济学家们认为失业率的上升未必与政府最近出台的政策有关。"
+        }
+      ]
+    },
+    {
+      "name": "be related to sth.",
+      "trans": [
+        "与某事有关"
+      ],
+      "mistake": [
+        "with",
+        "for",
+        "about"
+      ],
+      "examples": [
+        {
+          "en": "The economists think that the rise in unemployment rate might not necessarily be related to the policies released by the government recently.",
+          "zh": "经济学家们认为失业率的上升未必与政府最近出台的政策有关。"
+        }
+      ]
+    },
+    {
+      "name": "policies released by the government",
+      "trans": [
+        "政府出台的政策",
+        "政府发布的政策"
+      ],
+      "mistake": [
+        "made",
+        "published",
+        "open"
+      ],
+      "examples": [
+        {
+          "en": "The economists think that the rise in unemployment rate might not necessarily be related to the policies released by the government recently.",
+          "zh": "经济学家们认为失业率的上升未必与政府最近出台的政策有关。"
+        }
+      ]
+    },
+    {
+      "name": "at the press conference",
+      "trans": [
+        "在新闻发布会上"
+      ],
+      "mistake": [
+        "on",
+        "in",
+        "news"
+      ],
+      "examples": [
+        {
+          "en": "The spokesperson of the government declared at the press conference that the highway parallel to the coast would be open to the traffic next month.",
+          "zh": "政府发言人在新闻发布会上宣布，那条与海岸平行的高速公路下月通车。"
+        }
+      ]
+    },
+    {
+      "name": "parallel to the coast",
+      "trans": [
+        "与海岸平行的"
+      ],
+      "mistake": [
+        "with",
+        "along",
+        "flat"
+      ],
+      "examples": [
+        {
+          "en": "The spokesperson of the government declared at the press conference that the highway parallel to the coast would be open to the traffic next month.",
+          "zh": "政府发言人在新闻发布会上宣布，那条与海岸平行的高速公路下月通车。"
+        }
+      ]
+    },
+    {
+      "name": "be open to traffic",
+      "trans": [
+        "通车",
+        "对交通开放"
+      ],
+      "mistake": [
+        "for",
+        "in",
+        "opened"
+      ],
+      "examples": [
+        {
+          "en": "The spokesperson of the government declared at the press conference that the highway parallel to the coast would be open to the traffic next month.",
+          "zh": "政府发言人在新闻发布会上宣布，那条与海岸平行的高速公路下月通车。"
+        }
+      ]
+    },
+    {
+      "name": "undergo several failures",
+      "trans": [
+        "屡屡受挫",
+        "经历多次失败"
+      ],
+      "mistake": [
+        "underwent",
+        "suffer",
+        "fail"
+      ],
+      "examples": [
+        {
+          "en": "Not until he underwent several failures in the interviews did he realize that lack of qualifications was likely to be a major obstacle to finding a job.",
+          "zh": "直到他在面试中屡屡受挫才明白学历不足可能成为求职过程中的主要障碍。"
+        }
+      ]
+    },
+    {
+      "name": "lack of qualifications",
+      "trans": [
+        "学历不足",
+        "缺乏资质"
+      ],
+      "mistake": [
+        "short",
+        "quality",
+        "degree"
+      ],
+      "examples": [
+        {
+          "en": "Not until he underwent several failures in the interviews did he realize that lack of qualifications was likely to be a major obstacle to finding a job.",
+          "zh": "直到他在面试中屡屡受挫才明白学历不足可能成为求职过程中的主要障碍。"
+        }
+      ]
+    },
+    {
+      "name": "a major obstacle to doing sth.",
+      "trans": [
+        "做某事的主要障碍"
+      ],
+      "mistake": [
+        "of",
+        "for",
+        "do"
+      ],
+      "examples": [
+        {
+          "en": "Not until he underwent several failures in the interviews did he realize that lack of qualifications was likely to be a major obstacle to finding a job.",
+          "zh": "直到他在面试中屡屡受挫才明白学历不足可能成为求职过程中的主要障碍。"
+        }
+      ]
+    }
+  ],
+  "翻译加油站3": [
+    {
+      "name": "forget doing sth.",
+      "trans": [
+        "忘记已经做过某事"
+      ],
+      "mistake": [
+        "to",
+        "did",
+        "done"
+      ],
+      "examples": [
+        {
+          "en": "Mother forgot buying cucumbers for neighbors two days ago.",
+          "zh": "妈妈忘记了两天前已经给邻居买过黄瓜。"
+        }
+      ]
+    },
+    {
+      "name": "go camping",
+      "trans": [
+        "去野营",
+        "去露营"
+      ],
+      "mistake": [
+        "camp",
+        "for",
+        "make"
+      ],
+      "examples": [
+        {
+          "en": "Every holiday and festival, my family go camping on the outskirts/in the suburb/in the suburban areas so that we can enjoy a cozy and comfortable/relaxing life.",
+          "zh": "每逢节假日，我们一家就会去郊外野营，为的就是享受悠闲惬意的生活。"
+        }
+      ]
+    },
+    {
+      "name": "on the outskirts",
+      "trans": [
+        "在郊外",
+        "在市郊"
+      ],
+      "mistake": [
+        "in",
+        "at",
+        "outskirt"
+      ],
+      "examples": [
+        {
+          "en": "Every holiday and festival, my family go camping on the outskirts/in the suburb/in the suburban areas so that we can enjoy a cozy and comfortable/relaxing life.",
+          "zh": "每逢节假日，我们一家就会去郊外野营，为的就是享受悠闲惬意的生活。"
+        }
+      ]
+    },
+    {
+      "name": "in the suburban areas",
+      "trans": [
+        "在郊区",
+        "在郊外"
+      ],
+      "mistake": [
+        "on",
+        "suburb",
+        "urban"
+      ],
+      "examples": [
+        {
+          "en": "Every holiday and festival, my family go camping on the outskirts/in the suburb/in the suburban areas so that we can enjoy a cozy and comfortable/relaxing life.",
+          "zh": "每逢节假日，我们一家就会去郊外野营，为的就是享受悠闲惬意的生活。"
+        }
+      ]
+    },
+    {
+      "name": "a cozy and relaxing life",
+      "trans": [
+        "悠闲惬意的生活"
+      ],
+      "mistake": [
+        "relaxed",
+        "lazy",
+        "quiet"
+      ],
+      "examples": [
+        {
+          "en": "Every holiday and festival, my family go camping on the outskirts/in the suburb/in the suburban areas so that we can enjoy a cozy and comfortable/relaxing life.",
+          "zh": "每逢节假日，我们一家就会去郊外野营，为的就是享受悠闲惬意的生活。"
+        }
+      ]
+    },
+    {
+      "name": "be too demanding on sth.",
+      "trans": [
+        "对某事过于苛求"
+      ],
+      "mistake": [
+        "demanded",
+        "for",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Don't be too demanding on the intensity and frequency of exercise, for long-term persistence/workout can make a difference.",
+          "zh": "切莫苛求运动强度和频率，细水长流方能见效。"
+        }
+      ]
+    },
+    {
+      "name": "the intensity and frequency of exercise",
+      "trans": [
+        "运动强度和频率"
+      ],
+      "mistake": [
+        "intense",
+        "frequent",
+        "sports"
+      ],
+      "examples": [
+        {
+          "en": "Don't be too demanding on the intensity and frequency of exercise, for long-term persistence/workout can make a difference.",
+          "zh": "切莫苛求运动强度和频率，细水长流方能见效。"
+        }
+      ]
+    },
+    {
+      "name": "long-term persistence",
+      "trans": [
+        "细水长流",
+        "长期坚持"
+      ],
+      "mistake": [
+        "insistence",
+        "long-time",
+        "keep"
+      ],
+      "examples": [
+        {
+          "en": "Don't be too demanding on the intensity and frequency of exercise, for long-term persistence/workout can make a difference.",
+          "zh": "切莫苛求运动强度和频率，细水长流方能见效。"
+        }
+      ]
+    },
+    {
+      "name": "make a difference",
+      "trans": [
+        "见效",
+        "起作用",
+        "产生影响"
+      ],
+      "mistake": [
+        "do",
+        "different",
+        "effect"
+      ],
+      "examples": [
+        {
+          "en": "Don't be too demanding on the intensity and frequency of exercise, for long-term persistence/workout can make a difference.",
+          "zh": "切莫苛求运动强度和频率，细水长流方能见效。"
+        }
+      ]
+    },
+    {
+      "name": "take hundreds of years to construct",
+      "trans": [
+        "历经数百年才修建而成"
+      ],
+      "mistake": [
+        "spend",
+        "cost",
+        "build"
+      ],
+      "examples": [
+        {
+          "en": "Although this canal, which took hundreds of years to construct, is no longer as prosperous as it used to be, it is still an important waterway running from the east to the west.",
+          "zh": "这条运河（历经数百年才修建而成），如今虽无昔日繁荣之景，但仍然是横跨东西的重要水道。"
+        }
+      ]
+    },
+    {
+      "name": "no longer as prosperous as ...",
+      "trans": [
+        "不再像……那样繁荣",
+        "已无昔日繁荣之景"
+      ],
+      "mistake": [
+        "not",
+        "prosperity",
+        "than"
+      ],
+      "examples": [
+        {
+          "en": "Although this canal, which took hundreds of years to construct, is no longer as prosperous as it used to be, it is still an important waterway running from the east to the west.",
+          "zh": "这条运河（历经数百年才修建而成），如今虽无昔日繁荣之景，但仍然是横跨东西的重要水道。"
+        }
+      ]
+    },
+    {
+      "name": "run from the east to the west",
+      "trans": [
+        "横跨东西",
+        "自东向西延伸"
+      ],
+      "mistake": [
+        "cross",
+        "go",
+        "through"
+      ],
+      "examples": [
+        {
+          "en": "Although this canal, which took hundreds of years to construct, is no longer as prosperous as it used to be, it is still an important waterway running from the east to the west.",
+          "zh": "这条运河（历经数百年才修建而成），如今虽无昔日繁荣之景，但仍然是横跨东西的重要水道。"
+        }
+      ]
+    },
+    {
+      "name": "not nearly as ... as ...",
+      "trans": [
+        "远没有……那么……"
+      ],
+      "mistake": [
+        "near",
+        "so",
+        "than"
+      ],
+      "examples": [
+        {
+          "en": "The sand here is not nearly as soft as I imagined.",
+          "zh": "这里的沙子远没有我想象中的那么细软。"
+        }
+      ]
+    },
+    {
+      "name": "make a difference to sb.",
+      "trans": [
+        "对某人产生效果",
+        "对某人起作用"
+      ],
+      "mistake": [
+        "for",
+        "on",
+        "different"
+      ],
+      "examples": [
+        {
+          "en": "Physical exercise won't make a difference to you until you keep doing it for some time/a period of time.",
+          "zh": "你需要坚持一段时间才能感觉到体育锻炼的效果。"
+        }
+      ]
+    },
+    {
+      "name": "keep doing sth. for a period of time",
+      "trans": [
+        "坚持做某事一段时间"
+      ],
+      "mistake": [
+        "to",
+        "in",
+        "during"
+      ],
+      "examples": [
+        {
+          "en": "Physical exercise won't make a difference to you until you keep doing it for some time/a period of time.",
+          "zh": "你需要坚持一段时间才能感觉到体育锻炼的效果。"
+        }
+      ]
+    },
+    {
+      "name": "make a list of sth.",
+      "trans": [
+        "把某物列一张清单"
+      ],
+      "mistake": [
+        "do",
+        "write",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "You'd better make a list of what you want to buy, or you are sure to forget to take one or two things in the supermarket.",
+          "zh": "最好把你想买的东西列一张清单，不然到了超市你一定会忘了拿一两样。"
+        }
+      ]
+    },
+    {
+      "name": "be sure to do sth.",
+      "trans": [
+        "一定会做某事"
+      ],
+      "mistake": [
+        "certainly",
+        "doing",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "You'd better make a list of what you want to buy, or you are sure to forget to take one or two things in the supermarket.",
+          "zh": "最好把你想买的东西列一张清单，不然到了超市你一定会忘了拿一两样。"
+        }
+      ]
+    },
+    {
+      "name": "forget to do sth.",
+      "trans": [
+        "忘记要做某事"
+      ],
+      "mistake": [
+        "doing",
+        "done",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "You'd better make a list of what you want to buy, or you are sure to forget to take one or two things in the supermarket.",
+          "zh": "最好把你想买的东西列一张清单，不然到了超市你一定会忘了拿一两样。"
+        }
+      ]
+    },
+    {
+      "name": "insist on doing sth.",
+      "trans": [
+        "坚持做某事"
+      ],
+      "mistake": [
+        "in",
+        "to",
+        "do"
+      ],
+      "examples": [
+        {
+          "en": "Although criticized by millions of users, the social media platform still insists on charging for a series of new functions.",
+          "zh": "尽管被数以百万计的用户批评了，这个社交媒体平台仍然坚持将对一系列的新功能收费。"
+        }
+      ]
+    },
+    {
+      "name": "charge for sth.",
+      "trans": [
+        "对某物收费"
+      ],
+      "mistake": [
+        "cost",
+        "of",
+        "on"
+      ],
+      "examples": [
+        {
+          "en": "Although criticized by millions of users, the social media platform still insists on charging for a series of new functions.",
+          "zh": "尽管被数以百万计的用户批评了，这个社交媒体平台仍然坚持将对一系列的新功能收费。"
+        }
+      ]
+    },
+    {
+      "name": "a series of new functions",
+      "trans": [
+        "一系列的新功能"
+      ],
+      "mistake": [
+        "serious",
+        "set",
+        "uses"
+      ],
+      "examples": [
+        {
+          "en": "Although criticized by millions of users, the social media platform still insists on charging for a series of new functions.",
+          "zh": "尽管被数以百万计的用户批评了，这个社交媒体平台仍然坚持将对一系列的新功能收费。"
+        }
+      ]
+    },
+    {
+      "name": "compare with sth.",
+      "trans": [
+        "与某物相提并论",
+        "媲美某物"
+      ],
+      "mistake": [
+        "to",
+        "as",
+        "by"
+      ],
+      "examples": [
+        {
+          "en": "Although this work of art can't compare with the other items in the museum in how delicate it is, its value lies in the material it is made of.",
+          "zh": "虽然这件艺术品的精美程度无法与博物馆内的其他物品相提并论，但它的价值在于它所使用的材料。"
+        }
+      ]
+    },
+    {
+      "name": "this work of art",
+      "trans": [
+        "这件艺术品"
+      ],
+      "mistake": [
+        "works",
+        "piece",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Although this work of art can't compare with the other items in the museum in how delicate it is, its value lies in the material it is made of.",
+          "zh": "虽然这件艺术品的精美程度无法与博物馆内的其他物品相提并论，但它的价值在于它所使用的材料。"
+        }
+      ]
+    },
+    {
+      "name": "lie in sth.",
+      "trans": [
+        "在于某事"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "lay"
+      ],
+      "examples": [
+        {
+          "en": "Although this work of art can't compare with the other items in the museum in how delicate it is, its value lies in the material it is made of.",
+          "zh": "虽然这件艺术品的精美程度无法与博物馆内的其他物品相提并论，但它的价值在于它所使用的材料。"
+        }
+      ]
+    },
+    {
+      "name": "be made of sth.",
+      "trans": [
+        "由某材料制成"
+      ],
+      "mistake": [
+        "from",
+        "by",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Although this work of art can't compare with the other items in the museum in how delicate it is, its value lies in the material it is made of.",
+          "zh": "虽然这件艺术品的精美程度无法与博物馆内的其他物品相提并论，但它的价值在于它所使用的材料。"
+        }
+      ]
+    },
+    {
+      "name": "one good show after another",
+      "trans": [
+        "好戏连台",
+        "一个接一个的好节目"
+      ],
+      "mistake": [
+        "other",
+        "the",
+        "by"
+      ],
+      "examples": [
+        {
+          "en": "The New Year performance presented one good show after another, including sweet/pleasant songs and beautiful dances, so that the viewers could welcome the coming of the new year in the festive atmosphere.",
+          "zh": "这场新年演出好戏连台，有悦耳动听的歌曲，美轮美奂的舞蹈，观众们在喜庆的气氛中迎接新年的到来。"
+        }
+      ]
+    },
+    {
+      "name": "sweet/pleasant songs",
+      "trans": [
+        "悦耳动听的歌曲"
+      ],
+      "mistake": [
+        "pleased",
+        "pleasure",
+        "music"
+      ],
+      "examples": [
+        {
+          "en": "The New Year performance presented one good show after another, including sweet/pleasant songs and beautiful dances, so that the viewers could welcome the coming of the new year in the festive atmosphere.",
+          "zh": "这场新年演出好戏连台，有悦耳动听的歌曲，美轮美奂的舞蹈，观众们在喜庆的气氛中迎接新年的到来。"
+        }
+      ]
+    },
+    {
+      "name": "in the festive atmosphere",
+      "trans": [
+        "在喜庆的气氛中"
+      ],
+      "mistake": [
+        "on",
+        "festival",
+        "air"
+      ],
+      "examples": [
+        {
+          "en": "The New Year performance presented one good show after another, including sweet/pleasant songs and beautiful dances, so that the viewers could welcome the coming of the new year in the festive atmosphere.",
+          "zh": "这场新年演出好戏连台，有悦耳动听的歌曲，美轮美奂的舞蹈，观众们在喜庆的气氛中迎接新年的到来。"
+        }
+      ]
+    }
+  ],
+  "Wordbank 11": [
+    {
+      "name": "be highly praised for sth.",
+      "trans": [
+        "因某事受到高度赞扬"
+      ],
+      "mistake": [
+        "with",
+        "of",
+        "prize"
+      ],
+      "examples": [
+        {
+          "en": "He was highly praised for his great passion for work, so he was promoted to manager last month.",
+          "zh": "他因对工作充满热情而受到高度赞扬，上个月被升职为经理。"
+        }
+      ]
+    },
+    {
+      "name": "passion for work",
+      "trans": [
+        "对工作的热情"
+      ],
+      "mistake": [
+        "to",
+        "in",
+        "patient"
+      ],
+      "examples": [
+        {
+          "en": "He was highly praised for his great passion for work, so he was promoted to manager last month.",
+          "zh": "他因对工作充满热情而受到高度赞扬，上个月被升职为经理。"
+        }
+      ]
+    },
+    {
+      "name": "be promoted to ...",
+      "trans": [
+        "被升职为……",
+        "被提拔为……"
+      ],
+      "mistake": [
+        "as",
+        "for",
+        "into"
+      ],
+      "examples": [
+        {
+          "en": "He was highly praised for his great passion for work, so he was promoted to manager last month.",
+          "zh": "他因对工作充满热情而受到高度赞扬，上个月被升职为经理。"
+        }
+      ]
+    },
+    {
+      "name": "it remains a question whether ...",
+      "trans": [
+        "……还是个问题",
+        "……仍是未知数"
+      ],
+      "mistake": [
+        "if",
+        "that",
+        "stays"
+      ],
+      "examples": [
+        {
+          "en": "It remains a question whether the proposal that we should do away with the College Entrance Examination can be put into practice.",
+          "zh": "废除高考的提议能否付诸实践还是个问题。"
+        }
+      ]
+    },
+    {
+      "name": "do away with sth.",
+      "trans": [
+        "废除某事",
+        "取消某事"
+      ],
+      "mistake": [
+        "off",
+        "out",
+        "from"
+      ],
+      "examples": [
+        {
+          "en": "It remains a question whether the proposal that we should do away with the College Entrance Examination can be put into practice.",
+          "zh": "废除高考的提议能否付诸实践还是个问题。"
+        }
+      ]
+    },
+    {
+      "name": "put sth. into practice",
+      "trans": [
+        "把某事付诸实践",
+        "实施某事"
+      ],
+      "mistake": [
+        "in",
+        "to",
+        "bring"
+      ],
+      "examples": [
+        {
+          "en": "It remains a question whether the proposal to abolish the College Entrance Examination can be put into practice.",
+          "zh": "废除高考的提议能否付诸实践还是个问题。"
+        }
+      ]
+    },
+    {
+      "name": "persuade sb. not to do sth.",
+      "trans": [
+        "劝说某人不要做某事"
+      ],
+      "mistake": [
+        "advise",
+        "doing",
+        "from"
+      ],
+      "examples": [
+        {
+          "en": "I had planned to persuade her not to marry the lawyer, but she persisted in doing so.",
+          "zh": "我原本打算劝她不要和那个律师结婚，但她却一意孤行。"
+        }
+      ]
+    },
+    {
+      "name": "persist in doing sth.",
+      "trans": [
+        "坚持做某事",
+        "执意做某事"
+      ],
+      "mistake": [
+        "on",
+        "to",
+        "insist"
+      ],
+      "examples": [
+        {
+          "en": "I had planned to persuade her not to marry the lawyer, but she persisted in doing so.",
+          "zh": "我原本打算劝她不要和那个律师结婚，但她却一意孤行。"
+        }
+      ]
+    },
+    {
+      "name": "if time permits",
+      "trans": [
+        "如果时间允许"
+      ],
+      "mistake": [
+        "allows",
+        "permitted",
+        "permitting"
+      ],
+      "examples": [
+        {
+          "en": "If time permits, I propose postponing making the decision in case of unexpected situations.",
+          "zh": "如果时间允许，我提议延迟做出决定以防突发情况。"
+        }
+      ]
+    },
+    {
+      "name": "postpone doing sth.",
+      "trans": [
+        "推迟做某事",
+        "延迟做某事"
+      ],
+      "mistake": [
+        "to",
+        "delay",
+        "put"
+      ],
+      "examples": [
+        {
+          "en": "If time permits, I propose postponing making the decision in case of unexpected situations.",
+          "zh": "如果时间允许，我提议延迟做出决定以防突发情况。"
+        }
+      ]
+    },
+    {
+      "name": "in case of sth.",
+      "trans": [
+        "以防某事",
+        "万一发生某事"
+      ],
+      "mistake": [
+        "for",
+        "that",
+        "with"
+      ],
+      "examples": [
+        {
+          "en": "If time permits, I propose postponing making the decision in case of unexpected situations.",
+          "zh": "如果时间允许，我提议延迟做出决定以防突发情况。"
+        }
+      ]
+    },
+    {
+      "name": "given the reality",
+      "trans": [
+        "鉴于现实情况",
+        "鉴于实情"
+      ],
+      "mistake": [
+        "giving",
+        "for",
+        "fact"
+      ],
+      "examples": [
+        {
+          "en": "Given the reality in China, the governments of all levels should do their part and give priority to the economic development in poverty-stricken areas.",
+          "zh": "鉴于中国的实情，各级政府应该尽自己的职责，优先发展落后地区的经济。"
+        }
+      ]
+    },
+    {
+      "name": "do one's part",
+      "trans": [
+        "尽自己的职责",
+        "尽一份力"
+      ],
+      "mistake": [
+        "make",
+        "take",
+        "role"
+      ],
+      "examples": [
+        {
+          "en": "Given the reality in China, the governments of all levels should do their part and give priority to the economic development in poverty-stricken areas.",
+          "zh": "鉴于中国的实情，各级政府应该尽自己的职责，优先发展落后地区的经济。"
+        }
+      ]
+    },
+    {
+      "name": "give priority to sth.",
+      "trans": [
+        "优先考虑某事",
+        "优先发展某事"
+      ],
+      "mistake": [
+        "for",
+        "on",
+        "take"
+      ],
+      "examples": [
+        {
+          "en": "Given the reality in China, the governments of all levels should do their part and give priority to the economic development in poverty-stricken areas.",
+          "zh": "鉴于中国的实情，各级政府应该尽自己的职责，优先发展落后地区的经济。"
+        }
+      ]
+    },
+    {
+      "name": "poverty-stricken areas",
+      "trans": [
+        "贫困地区",
+        "落后地区"
+      ],
+      "mistake": [
+        "poor",
+        "struck",
+        "places"
+      ],
+      "examples": [
+        {
+          "en": "Given the reality in China, the governments of all levels should do their part and give priority to the economic development in poverty-stricken areas.",
+          "zh": "鉴于中国的实情，各级政府应该尽自己的职责，优先发展落后地区的经济。"
+        }
+      ]
+    },
+    {
+      "name": "provided that ...",
+      "trans": [
+        "如果……",
+        "倘若……"
+      ],
+      "mistake": [
+        "providing",
+        "which",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "Provided that you persevere in studies, you are sure to have a promising future.",
+          "zh": "如果你坚持不懈地学习，一定前途无量。"
+        }
+      ]
+    },
+    {
+      "name": "persevere in sth.",
+      "trans": [
+        "坚持不懈地做某事"
+      ],
+      "mistake": [
+        "on",
+        "with",
+        "preserve"
+      ],
+      "examples": [
+        {
+          "en": "Provided that you persevere in studies, you are sure to have a promising future.",
+          "zh": "如果你坚持不懈地学习，一定前途无量。"
+        }
+      ]
+    },
+    {
+      "name": "have a promising future",
+      "trans": [
+        "前途无量",
+        "有光明的前途"
+      ],
+      "mistake": [
+        "promised",
+        "bright",
+        "prospect"
+      ],
+      "examples": [
+        {
+          "en": "Provided that you persevere in studies, you are sure to have a promising future.",
+          "zh": "如果你坚持不懈地学习，一定前途无量。"
+        }
+      ]
+    },
+    {
+      "name": "take pride in sth.",
+      "trans": [
+        "对某事引以为豪",
+        "以某事为荣"
+      ],
+      "mistake": [
+        "of",
+        "proud",
+        "make"
+      ],
+      "examples": [
+        {
+          "en": "What his mother took pride in was that he presented his potential for music to all the audience present at the concert.",
+          "zh": "令他母亲引以为豪的是在音乐会上，他向所有在场的观众展现了他在音乐方面的潜能。"
+        }
+      ]
+    },
+    {
+      "name": "present sth. to sb.",
+      "trans": [
+        "向某人展现某物",
+        "向某人呈现某物"
+      ],
+      "mistake": [
+        "for",
+        "with",
+        "show"
+      ],
+      "examples": [
+        {
+          "en": "What his mother took pride in was that he presented his potential for music to all the audience present at the concert.",
+          "zh": "令他母亲引以为豪的是在音乐会上，他向所有在场的观众展现了他在音乐方面的潜能。"
+        }
+      ]
+    },
+    {
+      "name": "potential for music",
+      "trans": [
+        "在音乐方面的潜能"
+      ],
+      "mistake": [
+        "in",
+        "of",
+        "ability"
+      ],
+      "examples": [
+        {
+          "en": "What his mother took pride in was that he presented his potential for music to all the audience present at the concert.",
+          "zh": "令他母亲引以为豪的是在音乐会上，他向所有在场的观众展现了他在音乐方面的潜能。"
+        }
+      ]
+    },
+    {
+      "name": "audience present",
+      "trans": [
+        "在场的观众"
+      ],
+      "mistake": [
+        "presenting",
+        "attending",
+        "here"
+      ],
+      "examples": [
+        {
+          "en": "What his mother took pride in was that he presented his potential for music to all the audience present at the concert.",
+          "zh": "令他母亲引以为豪的是在音乐会上，他向所有在场的观众展现了他在音乐方面的潜能。"
+        }
+      ]
+    },
+    {
+      "name": "play an important part in doing sth.",
+      "trans": [
+        "在做某事上起重要作用"
+      ],
+      "mistake": [
+        "on",
+        "take",
+        "role"
+      ],
+      "examples": [
+        {
+          "en": "The ban played an important part in preserving social order, popular with / among parents in particular.",
+          "zh": "这个禁令在维护社会治安上起了很重要的作用，尤其受家长们的欢迎。"
+        }
+      ]
+    },
+    {
+      "name": "preserve social order",
+      "trans": [
+        "维护社会治安",
+        "维护社会秩序"
+      ],
+      "mistake": [
+        "reserve",
+        "protect",
+        "law"
+      ],
+      "examples": [
+        {
+          "en": "The ban played an important part in preserving social order, popular with / among parents in particular.",
+          "zh": "这个禁令在维护社会治安上起了很重要的作用，尤其受家长们的欢迎。"
+        }
+      ]
+    },
+    {
+      "name": "be popular with/among sb.",
+      "trans": [
+        "受某人欢迎"
+      ],
+      "mistake": [
+        "in",
+        "for",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "The ban played an important part in preserving social order, popular with / among parents in particular.",
+          "zh": "这个禁令在维护社会治安上起了很重要的作用，尤其受家长们的欢迎。"
+        }
+      ]
+    },
+    {
+      "name": "in particular",
+      "trans": [
+        "尤其",
+        "特别"
+      ],
+      "mistake": [
+        "on",
+        "for",
+        "special"
+      ],
+      "examples": [
+        {
+          "en": "The ban played an important part in preserving social order, popular with / among parents in particular.",
+          "zh": "这个禁令在维护社会治安上起了很重要的作用，尤其受家长们的欢迎。"
+        }
+      ]
+    },
+    {
+      "name": "now that ...",
+      "trans": [
+        "既然……"
+      ],
+      "mistake": [
+        "since",
+        "which",
+        "what"
+      ],
+      "examples": [
+        {
+          "en": "Now that he has paid a heavy price for breaking his promise, there is no point in criticizing him any more.",
+          "zh": "既然他已为他的不守信付出了沉重的代价，再批评他就没有任何意义了。"
+        }
+      ]
+    },
+    {
+      "name": "pay a heavy price for sth.",
+      "trans": [
+        "为某事付出沉重的代价"
+      ],
+      "mistake": [
+        "cost",
+        "spend",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "Now that he has paid a heavy price for breaking his promise, there is no point in criticizing him any more.",
+          "zh": "既然他已为他的不守信付出了沉重的代价，再批评他就没有任何意义了。"
+        }
+      ]
+    },
+    {
+      "name": "break one's promise",
+      "trans": [
+        "不守信",
+        "违背诺言"
+      ],
+      "mistake": [
+        "lose",
+        "fail",
+        "word"
+      ],
+      "examples": [
+        {
+          "en": "Now that he has paid a heavy price for breaking his promise, there is no point in criticizing him any more.",
+          "zh": "既然他已为他的不守信付出了沉重的代价，再批评他就没有任何意义了。"
+        }
+      ]
+    },
+    {
+      "name": "there is no point in doing sth.",
+      "trans": [
+        "做某事没有任何意义"
+      ],
+      "mistake": [
+        "to",
+        "sense",
+        "meaning"
+      ],
+      "examples": [
+        {
+          "en": "Now that he has paid a heavy price for breaking his promise, there is no point in criticizing him any more.",
+          "zh": "既然他已为他的不守信付出了沉重的代价，再批评他就没有任何意义了。"
+        }
+      ]
+    },
+    {
+      "name": "be grateful to sb. for sth.",
+      "trans": [
+        "因某事感激某人"
+      ],
+      "mistake": [
+        "with",
+        "of",
+        "thankful"
+      ],
+      "examples": [
+        {
+          "en": "We are grateful to our teacher for providing us with many good books, which enables us to benefit a lot from reading.",
+          "zh": "我们很感激老师给我们提供了很多好书，这使我们从阅读中受益匪浅。"
+        }
+      ]
+    },
+    {
+      "name": "provide sb. with sth.",
+      "trans": [
+        "给某人提供某物"
+      ],
+      "mistake": [
+        "for",
+        "to",
+        "offer"
+      ],
+      "examples": [
+        {
+          "en": "We are grateful to our teacher for providing us with many good books, which enables us to benefit a lot from reading.",
+          "zh": "我们很感激老师给我们提供了很多好书，这使我们从阅读中受益匪浅。"
+        }
+      ]
+    },
+    {
+      "name": "benefit a lot from sth.",
+      "trans": [
+        "从某事中受益匪浅"
+      ],
+      "mistake": [
+        "by",
+        "of",
+        "gain"
+      ],
+      "examples": [
+        {
+          "en": "We are grateful to our teacher for providing us with many good books, which enables us to benefit a lot from reading.",
+          "zh": "我们很感激老师给我们提供了很多好书，这使我们从阅读中受益匪浅。"
+        }
+      ]
+    },
+    {
+      "name": "prefer to do ... rather than do ...",
+      "trans": [
+        "宁愿做……也不愿做……"
+      ],
+      "mistake": [
+        "doing",
+        "instead",
+        "more"
+      ],
+      "examples": [
+        {
+          "en": "He preferred to be put into prison rather than pay off all the debts, which proved to be stupid.",
+          "zh": "他宁愿坐牢也不愿还清债务，最终证明是愚蠢的。"
+        }
+      ]
+    },
+    {
+      "name": "be put into prison",
+      "trans": [
+        "坐牢",
+        "被关进监狱"
+      ],
+      "mistake": [
+        "in",
+        "send",
+        "jail"
+      ],
+      "examples": [
+        {
+          "en": "He preferred to be put into prison rather than pay off all the debts, which proved to be stupid.",
+          "zh": "他宁愿坐牢也不愿还清债务，最终证明是愚蠢的。"
+        }
+      ]
+    },
+    {
+      "name": "pay off debts",
+      "trans": [
+        "还清债务"
+      ],
+      "mistake": [
+        "back",
+        "out",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "He preferred to be put into prison rather than pay off all the debts, which proved to be stupid.",
+          "zh": "他宁愿坐牢也不愿还清债务，最终证明是愚蠢的。"
+        }
+      ]
+    },
+    {
+      "name": "prove to be ...",
+      "trans": [
+        "最终证明是……",
+        "结果证明是……"
+      ],
+      "mistake": [
+        "being",
+        "as",
+        "turn"
+      ],
+      "examples": [
+        {
+          "en": "He preferred to be put into prison rather than pay off all the debts, which proved to be stupid.",
+          "zh": "他宁愿坐牢也不愿还清债务，最终证明是愚蠢的。"
+        }
+      ]
+    },
+    {
+      "name": "permit sb. to do sth.",
+      "trans": [
+        "允许某人做某事"
+      ],
+      "mistake": [
+        "doing",
+        "let",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "You should permit yourself to make mistakes rather than be particular about yourself, because life is far from perfect.",
+          "zh": "你应该允许自己犯错而不要百般挑剔自己，因为生活远非完美。"
+        }
+      ]
+    },
+    {
+      "name": "be particular about sth.",
+      "trans": [
+        "对某事挑剔",
+        "对某事讲究"
+      ],
+      "mistake": [
+        "with",
+        "for",
+        "special"
+      ],
+      "examples": [
+        {
+          "en": "You should permit yourself to make mistakes rather than be particular about yourself, because life is far from perfect.",
+          "zh": "你应该允许自己犯错而不要百般挑剔自己，因为生活远非完美。"
+        }
+      ]
+    },
+    {
+      "name": "be far from perfect",
+      "trans": [
+        "远非完美"
+      ],
+      "mistake": [
+        "away",
+        "to",
+        "out"
+      ],
+      "examples": [
+        {
+          "en": "You should permit yourself to make mistakes rather than be particular about yourself, because life is far from perfect.",
+          "zh": "你应该允许自己犯错而不要百般挑剔自己，因为生活远非完美。"
+        }
+      ]
+    },
+    {
+      "name": "instead of doing sth.",
+      "trans": [
+        "没有做某事",
+        "代替做某事"
+      ],
+      "mistake": [
+        "to",
+        "do",
+        "without"
+      ],
+      "examples": [
+        {
+          "en": "Instead of answering it, he pretended not to have heard his father's question.",
+          "zh": "他没有回答父亲的问题，而是假装没有听到。"
+        }
+      ]
+    },
+    {
+      "name": "pretend not to have done sth.",
+      "trans": [
+        "假装没有做过某事"
+      ],
+      "mistake": [
+        "doing",
+        "that",
+        "did"
+      ],
+      "examples": [
+        {
+          "en": "Instead of answering it, he pretended not to have heard his father's question.",
+          "zh": "他没有回答父亲的问题，而是假装没有听到。"
+        }
+      ]
+    },
+    {
+      "name": "bear in mind that ...",
+      "trans": [
+        "牢记……",
+        "记住……"
+      ],
+      "mistake": [
+        "keep",
+        "on",
+        "heart"
+      ],
+      "examples": [
+        {
+          "en": "As teenagers, we must bear in mind that we have the duty to pass on great Chinese traditions from generation to generation.",
+          "zh": "作为青少年，我们必须牢记我们有责任将中国传统文化一代一代传下去。"
+        }
+      ]
+    },
+    {
+      "name": "have the duty to do sth.",
+      "trans": [
+        "有责任做某事",
+        "有义务做某事"
+      ],
+      "mistake": [
+        "of",
+        "for",
+        "doing"
+      ],
+      "examples": [
+        {
+          "en": "As teenagers, we must bear in mind that we have the duty to pass on great Chinese traditions from generation to generation.",
+          "zh": "作为青少年，我们必须牢记我们有责任将中国传统文化一代一代传下去。"
+        }
+      ]
+    },
+    {
+      "name": "pass on sth.",
+      "trans": [
+        "将某物传下去",
+        "传承某物"
+      ],
+      "mistake": [
+        "down",
+        "away",
+        "over"
+      ],
+      "examples": [
+        {
+          "en": "As teenagers, we must bear in mind that we have the duty to pass on great Chinese traditions from generation to generation.",
+          "zh": "作为青少年，我们必须牢记我们有责任将中国传统文化一代一代传下去。"
+        }
+      ]
+    },
+    {
+      "name": "from generation to generation",
+      "trans": [
+        "一代一代",
+        "代代相传"
+      ],
+      "mistake": [
+        "by",
+        "for",
+        "generations"
+      ],
+      "examples": [
+        {
+          "en": "As teenagers, we must bear in mind that we have the duty to pass on great Chinese traditions from generation to generation.",
+          "zh": "作为青少年，我们必须牢记我们有责任将中国传统文化一代一代传下去。"
+        }
+      ]
+    }
   ]
 }

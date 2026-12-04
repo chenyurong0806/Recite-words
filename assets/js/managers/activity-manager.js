@@ -141,9 +141,10 @@ function openActivityModal() {
         },
 
         isToyPlatform() {
+            if (typeof isToyEnvironment === 'function') return isToyEnvironment();
             return Boolean(
                 (typeof isBilibiliToy !== 'undefined' && isBilibiliToy) ||
-                (typeof window !== 'undefined' && (window.isBilibiliToy || window.toy || window.__cachedToyGuestId))
+                (typeof window !== 'undefined' && (window.isBilibiliToy || window.__toyHandshakeSucceeded || window.__toyContainerState || window.__cachedToyGuestId))
             );
         },
 
@@ -156,7 +157,17 @@ function openActivityModal() {
             return u.startsWith('游客') || u === 'guest';
         },
 
+        canParticipateActivity(act = null) {
+            if (!this.isAvailable()) return false;
+            const p = act ? (act.platform || act.targetPlatform) : 'toy';
+            if (p === 'toy' || p === 'bilibili_toy') {
+                return this.isToyPlatform();
+            }
+            return true;
+        },
+
         canDetectTasks() {
+            if (!this.isToyPlatform()) return false;
             if (this.isGuest()) return false;
             if (typeof window === 'undefined') return false;
             return Boolean(
@@ -169,6 +180,7 @@ function openActivityModal() {
         },
 
         canFetchAuthorVideos() {
+            if (!this.isToyPlatform()) return false;
             return Boolean(
                 typeof window !== 'undefined' &&
                 window.toy &&
@@ -709,13 +721,8 @@ function openActivityModal() {
         },
 
         isActivitySupported(act) {
-            if (!act) return false;
-            const isToy = this.isToyPlatform();
-            const p = act.platform || act.targetPlatform;
-            if (!p || p === 'all') return true;
-            if (p === 'toy' || p === 'bilibili_toy') return isToy;
-            if (p === 'web') return !isToy;
-            return true;
+            // 非 Toy 环境也支持查看全部活动内容，仅限制参与与领奖
+            return Boolean(act);
         },
 
         getAvailableActivities() {
@@ -1077,6 +1084,10 @@ function openActivityModal() {
         },
 
         async claimActivityTaskReward(activityId, taskId, bvid = null) {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
                 return;
@@ -1163,6 +1174,10 @@ function openActivityModal() {
 
         async claimVideoTaskReward(bvid, actionKey) {
             if (!bvid || !actionKey) return;
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以参与活动！');
                 return;
@@ -1250,6 +1265,10 @@ function openActivityModal() {
         },
 
         async claimAllReadyVideoRewards() {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('登录账号才可以领取奖励！');
                 return;
@@ -1334,6 +1353,10 @@ function openActivityModal() {
 
         openVideo(bvid) {
             if (!bvid) return;
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
                 return;
@@ -1354,6 +1377,10 @@ function openActivityModal() {
         },
 
         doActivityAction(action, payload = null) {
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
+                return;
+            }
             if (this.isGuest()) {
                 if (typeof showToast === 'function') showToast('请登录账号后参与活动！');
                 return;
@@ -1509,13 +1536,19 @@ function openActivityModal() {
                 }
             });
 
+            const isToy = this.isToyPlatform();
             const bannerHtml = `
                 <section class="activity-center-banner">
                     <div class="activity-center-banner-content">
                         <h4>完成任务，赢取排位道具</h4>
-                        <p>奖励领取后将自动存放到「我 → 我的道具」中。</p>
+                        <p>${isToy ? '奖励领取后将自动存放到「我 → 我的道具」中。' : '当前为非 Toy 环境，仅支持查看活动内容，请前往 B站 Toy 内参与任务并领取奖励。'}</p>
                     </div>
-                    ${totalClaimable > 0 ? `
+                    ${!isToy ? `
+                        <div class="activity-center-banner-pill">
+                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                            <span>仅限 Toy 参与</span>
+                        </div>
+                    ` : (totalClaimable > 0 ? `
                         <div class="activity-center-banner-pill is-ready">
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>${totalClaimable} 项奖励可领</span>
@@ -1525,7 +1558,7 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
                             <span>${availActivities.length} 个活动进行中</span>
                         </div>
-                    `}
+                    `)}
                 </section>
             `;
 
@@ -1671,10 +1704,18 @@ function openActivityModal() {
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
 
+            const isToyEnv = this.isToyPlatform();
             const isGuestUser = this.isGuest();
 
             let guestNoticeHtml = '';
-            if (isGuestUser) {
+            if (!isToyEnv) {
+                guestNoticeHtml = `
+                    <div class="activity-guest-banner">
+                        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                        <span>当前为非 B站 Toy 环境，仅支持查看活动内容，无法参与任务或领取奖励。请前往 B站 Toy 内参与！</span>
+                    </div>
+                `;
+            } else if (isGuestUser) {
                 guestNoticeHtml = `
                     <div class="activity-guest-banner">
                         <span class="material-symbols-rounded" aria-hidden="true">lock</span>
@@ -1727,7 +1768,7 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>已领 ${stats.claimedTasks} / ${stats.totalTasks} 项</span>
                         </span>
-                        ${stats.claimableTasks > 0 ? `
+                        ${isToyEnv && stats.claimableTasks > 0 ? `
                             <button type="button" class="activity-claim-all-btn" ${this._isClaimingAll ? 'disabled' : `onclick="ActivityManager.claimAllReadyVideoRewards()"`}>
                                 <span class="material-symbols-rounded ${this._isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${this._isClaimingAll ? 'sync' : 'done_all'}</span>
                                 <span>${this._isClaimingAll ? '领取中...' : `一键领取 (${stats.claimableTasks})`}</span>
@@ -1784,7 +1825,21 @@ function openActivityModal() {
             let hintText = '';
             let btnHtml = '';
 
-            if (isClaimed) {
+            const isToyEnv = this.isToyPlatform();
+            if (!isToyEnv) {
+                statusTag = isClaimed
+                    ? `<span class="activity-status-pill is-done">已领取</span>`
+                    : `<span class="activity-status-pill is-tag">仅限 Toy 参与</span>`;
+                hintText = isClaimed
+                    ? '奖励已发放至「我 → 我的道具」'
+                    : '当前环境仅支持查看活动内容，请在 B站 Toy 内参与并领奖';
+                btnHtml = `
+                    <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                        <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                        <span>${isClaimed ? '已领取' : '仅限 Toy 参与'}</span>
+                    </button>
+                `;
+            } else if (isClaimed) {
                 statusTag = `<span class="activity-status-pill is-done">已领取</span>`;
                 hintText = '奖励已发放至「我 → 我的道具」';
                 btnHtml = `
@@ -1855,6 +1910,63 @@ function openActivityModal() {
         },
 
         _renderVideoInteractionList() {
+            const isToyEnv = this.isToyPlatform();
+            if (!isToyEnv && this._relatedVideos.length === 0) {
+                return `
+                    <article class="activity-task-card">
+                        <div class="activity-task-card-header">
+                            <div class="activity-task-title-wrap">
+                                <span class="activity-detail-hero-icon">
+                                    <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                                </span>
+                                <div class="activity-task-title-block">
+                                    <div class="activity-detail-hero-title-row">
+                                        <h3 class="activity-task-card-title">视频互动任务说明</h3>
+                                        <span class="activity-detail-type-badge">仅限 Toy 参与</span>
+                                    </div>
+                                    <p class="activity-task-card-sub">在 B站 Toy 内打开本活动页，可自动获取作者全部含“${RELATED_VIDEO_KEYWORD}”的视频并核验三连互动状态。</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="activity-video-actions-grid" style="margin-top:12px;">
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">thumb_up</span>
+                                    <span class="activity-slot-label">点赞视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">star</span>
+                                    <span class="activity-slot-label">收藏视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                            <div class="activity-video-action-slot is-pending">
+                                <div class="activity-slot-top">
+                                    <span class="material-symbols-rounded activity-slot-icon" aria-hidden="true">workspace_premium</span>
+                                    <span class="activity-slot-label">投币视频</span>
+                                </div>
+                                <div class="activity-slot-reward">排位翻倍卡 ×1</div>
+                                <button type="button" class="activity-slot-btn is-claimed" disabled>
+                                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                                    <span>仅限 Toy</span>
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }
+
             if (this._isLoadingVideos && this._relatedVideos.length === 0) {
                 return `
                     <div class="activity-video-loading">
@@ -1888,7 +2000,15 @@ function openActivityModal() {
                 let stateClass = 'is-pending';
                 let btnHtml = '';
 
-                if (isClaimed) {
+                if (!isToyEnv) {
+                    stateClass = isClaimed ? 'is-claimed' : 'is-pending';
+                    btnHtml = `
+                        <button type="button" class="activity-slot-btn is-claimed" disabled>
+                            <span class="material-symbols-rounded" aria-hidden="true">${isClaimed ? 'check_circle' : 'lock'}</span>
+                            <span>${isClaimed ? '已领取' : '仅限 Toy'}</span>
+                        </button>
+                    `;
+                } else if (isClaimed) {
                     stateClass = 'is-claimed';
                     btnHtml = `
                         <button type="button" class="activity-slot-btn is-claimed" disabled>
@@ -2007,6 +2127,11 @@ function openActivityModal() {
         async detectAndRefresh(activityId = null) {
             const targetId = activityId || this._activeDetailId;
             if (!targetId) return;
+
+            if (!this.isToyPlatform()) {
+                if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与核验');
+                return;
+            }
 
             if (targetId === 'act_bili_video_interaction') {
                 if (typeof showToast === 'function') showToast('正在同步视频与互动状态...');

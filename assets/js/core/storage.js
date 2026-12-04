@@ -167,6 +167,20 @@ if (typeof window !== 'undefined') {
     });
 }
 
+function _getCookieSecurityPart() {
+    const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    let inCrossOriginFrame = false;
+    try {
+        inCrossOriginFrame = typeof window !== 'undefined' && window.self !== window.top;
+    } catch (e) {
+        inCrossOriginFrame = true;
+    }
+    if (isSecure) {
+        return inCrossOriginFrame ? '; SameSite=None; Secure' : '; SameSite=Lax; Secure';
+    }
+    return '; SameSite=Lax';
+}
+
 function getCookie(name) {
     try {
         if (typeof document === 'undefined' || !document.cookie) return null;
@@ -181,8 +195,7 @@ function setCookie(name, val, days = 365) {
     try {
         if (typeof document === 'undefined') return;
         const expires = new Date(Date.now() + days * 864e5).toUTCString();
-        const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
-        const secPart = isSecure ? '; SameSite=None; Secure' : '; SameSite=Lax';
+        const secPart = _getCookieSecurityPart();
         document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(val)}; expires=${expires}; path=/${secPart}`;
     } catch (e) { }
 }
@@ -190,16 +203,214 @@ function setCookie(name, val, days = 365) {
 function removeCookie(name) {
     try {
         if (typeof document === 'undefined') return;
-        document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+        const encoded = encodeURIComponent(name);
+        const expired = 'expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
+        document.cookie = `${encoded}=; ${expired}${_getCookieSecurityPart()}`;
+        document.cookie = `${encoded}=; ${expired}; SameSite=Lax`;
+        if (typeof window !== 'undefined' && window.location.protocol === 'https:') {
+            document.cookie = `${encoded}=; ${expired}; SameSite=None; Secure`;
+            document.cookie = `${encoded}=; ${expired}; SameSite=Lax; Secure`;
+        }
     } catch (e) { }
 }
 window.getCookie = getCookie;
 window.setCookie = setCookie;
 window.removeCookie = removeCookie;
 
+// 仅允许极少数体积小的关键状态键写入 Cookie，彻底避免 Cookie 超过 4KB 上限导致登录态/版本标记被挤出淘汰
+const COOKIE_WHITELIST_KEYS = new Set([
+    'vocab_auth_session',
+    'vocab_pk_user',
+    'vocab_guest_name',
+    'vocab_user_logged_out',
+    'vocab_last_seen_version',
+    'vocab_local_current_user',
+    'vocab_device_unique_id'
+]);
+
+const CRITICAL_PERSIST_KEYS = new Set([
+    'vocab_auth_session',
+    'vocab_device_accounts',
+    'vocab_pk_user',
+    'vocab_guest_name',
+    'vocab_user_logged_out',
+    'vocab_last_seen_version',
+    'vocab_local_current_user',
+    'vocab_device_unique_id'
+]);
+
+function _shouldMirrorToCookie(key) {
+    if (!key) return false;
+    if (COOKIE_WHITELIST_KEYS.has(key)) return true;
+    if (key.startsWith('vocab_read_activities_')) return true;
+    return false;
+}
+
+function _compactAuthSessionForStorage(strVal, maxAvatarLen = 300) {
+    try {
+        const p = JSON.parse(strVal);
+        if (p && typeof p === 'object') {
+            const avatar = (typeof p.avatar === 'string' && p.avatar.length <= maxAvatarLen) ? p.avatar : '';
+            return JSON.stringify({
+                isLoggedIn: Boolean(p.isLoggedIn),
+                type: p.type || 'cloud',
+                username: p.username || '',
+                avatar,
+                openId: p.openId || ''
+            });
+        }
+    } catch (e) { }
+    return strVal;
+}
+
 // 申请持久化存储（防止移动端/PWA/Toy添加到主屏幕后本地存储被系统清理）
 if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
     navigator.storage.persist().catch(() => {});
+}
+
+// PWA CacheStorage 冗余持久层：在 iOS/Android 独立 PWA 环境下作为 localStorage + IndexedDB 之外的第三重稳定持久化保障
+const PwaCacheBackup = {
+    CACHE_NAME: 'vocab-pwa-persist-v1',
+    STATE_URL: '/_vocab_pwa_state_v1.json',
+    _saveTimer: null,
+    _restored: false,
+
+    isSupported() {
+        try {
+            return typeof window !== 'undefined' &&
+                (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+                typeof window.caches !== 'undefined' &&
+                typeof window.caches.open === 'function' &&
+                typeof Response === 'function';
+        } catch (e) {
+            return false;
+        }
+    },
+
+    _collectPersistableSnapshot() {
+        const snapshot = {};
+        const addPair = (k, v) => {
+            if (!k || v === null || v === undefined) return;
+            if (!k.startsWith('vocab_') && k !== 'single_vocab_books') return;
+            const s = String(v);
+            // 避免把超大 base64 头像塞进快速快照，影响读写速度
+            if (k === 'vocab_auth_session') {
+                snapshot[k] = _compactAuthSessionForStorage(s, 300);
+            } else if (s.length <= 65536) {
+                snapshot[k] = s;
+            }
+        };
+        try {
+            if (SafeStorage.isAvailable && window.localStorage) {
+                for (let i = 0; i < window.localStorage.length; i++) {
+                    const k = window.localStorage.key(i);
+                    addPair(k, window.localStorage.getItem(k));
+                }
+            }
+        } catch (e) { }
+        Object.keys(memoryStorageMap).forEach(k => addPair(k, memoryStorageMap[k]));
+        return snapshot;
+    },
+
+    async flushNow() {
+        if (!this.isSupported()) return false;
+        if (this._saveTimer) {
+            clearTimeout(this._saveTimer);
+            this._saveTimer = null;
+        }
+        try {
+            const snapshot = this._collectPersistableSnapshot();
+            const cache = await window.caches.open(this.CACHE_NAME);
+            const res = new Response(JSON.stringify({ updatedAt: Date.now(), kv: snapshot }), {
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+            });
+            await cache.put(this.STATE_URL, res);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    scheduleSave(immediate = false) {
+        if (!this.isSupported()) return;
+        if (immediate) {
+            this.flushNow().catch(() => { });
+            return;
+        }
+        if (this._saveTimer) return;
+        this._saveTimer = setTimeout(() => {
+            this._saveTimer = null;
+            this.flushNow().catch(() => { });
+        }, 350);
+    },
+
+    async restore() {
+        if (this._restored || !this.isSupported()) return false;
+        this._restored = true;
+        try {
+            const cache = await window.caches.open(this.CACHE_NAME);
+            const match = await cache.match(this.STATE_URL);
+            if (!match) return false;
+            const payload = await match.json();
+            const kv = payload && payload.kv && typeof payload.kv === 'object' ? payload.kv : null;
+            if (!kv) return false;
+            let restoredAny = false;
+            Object.keys(kv).forEach(k => {
+                const v = kv[k];
+                if (v === null || v === undefined) return;
+                if (_shouldRestorePersistedKey(k, String(v))) {
+                    memoryStorageMap[k] = String(v);
+                    try {
+                        if (SafeStorage.isAvailable) {
+                            window.localStorage.setItem(k, String(v));
+                        }
+                    } catch (e) { }
+                    restoredAny = true;
+                }
+            });
+            return restoredAny;
+        } catch (e) {
+            return false;
+        }
+    }
+};
+if (typeof window !== 'undefined') {
+    window.PwaCacheBackup = PwaCacheBackup;
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                PwaCacheBackup.flushNow().catch(() => { });
+            }
+        });
+    }
+    window.addEventListener('pagehide', () => {
+        PwaCacheBackup.flushNow().catch(() => { });
+    });
+}
+
+function _shouldRestorePersistedKey(key, persistedVal) {
+    if (!key || persistedVal === null || persistedVal === undefined || persistedVal === '') return false;
+    let cur = null;
+    try {
+        cur = SafeStorage.isAvailable ? window.localStorage.getItem(key) : null;
+    } catch (e) { }
+    if (cur === null || cur === '' || cur === 'null' || cur === 'undefined') {
+        return true;
+    }
+    // 若当前 localStorage 仅存有临时游客值，而持久化层存有正式登录账号，优先恢复正式登录态
+    if (key === 'vocab_pk_user' && String(cur).startsWith('游客') && !String(persistedVal).startsWith('游客')) {
+        return true;
+    }
+    if (key === 'vocab_auth_session') {
+        try {
+            const curObj = JSON.parse(cur);
+            const perObj = JSON.parse(persistedVal);
+            if ((!curObj || !curObj.isLoggedIn) && perObj && perObj.isLoggedIn && perObj.username) {
+                return true;
+            }
+        } catch (e) { }
+    }
+    return false;
 }
 
 const memoryStorageMap = {};
@@ -223,6 +434,9 @@ const SafeStorage = {
                 if (val !== null) return val;
             }
         } catch (e) { }
+        if (Object.prototype.hasOwnProperty.call(memoryStorageMap, key)) {
+            return memoryStorageMap[key];
+        }
         // 苹果设备与移动端/独立容器兜底：尝试从 Cookie 读取
         try {
             const cookieVal = getCookie(key);
@@ -234,7 +448,7 @@ const SafeStorage = {
                 return cookieVal;
             }
         } catch (e) { }
-        return Object.prototype.hasOwnProperty.call(memoryStorageMap, key) ? memoryStorageMap[key] : null;
+        return null;
     },
 
     setItem(key, value) {
@@ -248,18 +462,29 @@ const SafeStorage = {
         } catch (e) {
             console.warn('[SafeStorage] localStorage.setItem failed, retained in memory:', key, e);
         }
-        // 对于关键用户标识及中短配置（< 3.5KB），同步存入 Cookie 确保独立容器与移动端持久化
-        if (strVal.length < 3500) {
-            try {
-                setCookie(key, strVal, 365);
-            } catch (e) { }
+        // 仅对精简白名单关键键写入 Cookie，确保永不超 4KB Cookie 容量导致登录态与版本已读标记被驱逐
+        if (_shouldMirrorToCookie(key)) {
+            const cookiePayload = (key === 'vocab_auth_session')
+                ? _compactAuthSessionForStorage(strVal, 200)
+                : strVal;
+            if (cookiePayload.length < 1024) {
+                try {
+                    setCookie(key, cookiePayload, 365);
+                } catch (e) { }
+            }
         }
         // 异步镜像至 IndexedDB，保障 PWA/Toy 独立窗口全量本地持久化
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.saveKV === 'function') {
             VocabOfflineDB.saveKV(key, strVal).catch(() => {});
         }
+        // 同步镜像至 PWA CacheStorage（关键认证/版本/活动状态立即落盘，其余防抖合批）
+        if (typeof PwaCacheBackup !== 'undefined') {
+            const isCritical = CRITICAL_PERSIST_KEYS.has(key) || key.startsWith('vocab_read_activities_');
+            PwaCacheBackup.scheduleSave(isCritical);
+        }
         // 如果运行在 Toy 平台环境，将关键账号与登录凭证合批防抖写入云存储（遵守 value ≤ 1024 UTF-8 字节与防 307044 限流最佳实践）
-        if (typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : false;
+        if (inToyEnv && typeof window !== 'undefined' && (key === 'vocab_auth_session' || key === 'vocab_device_accounts' || key === 'vocab_pk_user' || key === 'vocab_guest_name')) {
             try {
                 const toyPayload = {};
                 if (key === 'vocab_auth_session') {
@@ -321,6 +546,9 @@ const SafeStorage = {
         if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.deleteKV === 'function') {
             VocabOfflineDB.deleteKV(key).catch(() => {});
         }
+        if (typeof PwaCacheBackup !== 'undefined') {
+            PwaCacheBackup.scheduleSave(CRITICAL_PERSIST_KEYS.has(key));
+        }
     },
 
     clear() {
@@ -366,7 +594,7 @@ const VocabOfflineDB = {
                 };
                 request.onsuccess = (e) => {
                     this.db = e.target.result;
-                    // 同步从 IndexedDB 恢复可能缺失的 localStorage 关键数据 (如账号信息、段位等)
+                    // 同步从 IndexedDB 恢复可能缺失的 localStorage 关键数据 (如账号信息、版本已读、活动已读、段位等)
                     try {
                         if (!this.db.objectStoreNames.contains('kv_store')) {
                             resolve(this.db);
@@ -381,15 +609,16 @@ const VocabOfflineDB = {
                             list.forEach(item => {
                                 if (item && item.k && item.v !== undefined) {
                                     idbKeys.add(item.k);
-                                    memoryStorageMap[item.k] = item.v;
-                                    try {
-                                        if (SafeStorage.isAvailable) {
-                                            const cur = window.localStorage.getItem(item.k);
-                                            if (cur === null || cur === '' || cur === 'null' || cur === 'undefined') {
+                                    if (_shouldRestorePersistedKey(item.k, item.v)) {
+                                        memoryStorageMap[item.k] = item.v;
+                                        try {
+                                            if (SafeStorage.isAvailable) {
                                                 window.localStorage.setItem(item.k, item.v);
                                             }
-                                        }
-                                    } catch (err) { }
+                                        } catch (err) { }
+                                    } else if (!Object.prototype.hasOwnProperty.call(memoryStorageMap, item.k)) {
+                                        memoryStorageMap[item.k] = item.v;
+                                    }
                                 }
                             });
                             // 反向同步：若 localStorage 中存在 vocab_ 开头的数据但 IndexedDB 中尚未建立，自动同步进 IndexedDB

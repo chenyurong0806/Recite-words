@@ -5478,40 +5478,169 @@ function quickJoinLobbyRoom(code) {
     joinOnlineRoom();
 }
 
-function showWelcomeUpdateModal(log) {
-    const modal = document.getElementById('modal-welcome-update');
-    if (!modal) return;
-    const verEl = document.getElementById('welcome-update-ver');
-    const bodyEl = document.getElementById('welcome-update-body');
-    const currentLog = log || (typeof APP_CHANGELOG !== 'undefined' ? (APP_CHANGELOG.find(c => c.version === `v${APP_VERSION}`) || APP_CHANGELOG[0]) : null);
+let _versionUpdateToastTimer = null;
+let _versionUpdateToastPriorFocus = null;
 
-    if (verEl) verEl.innerText = currentLog ? currentLog.version : `v${APP_VERSION}`;
-    if (bodyEl && currentLog && Array.isArray(currentLog.items)) {
-        bodyEl.innerHTML = `
-            <div style="font-weight:600; font-size:0.92rem; margin-bottom:8px; color:var(--md-sys-color-on-surface);">主要更新与优化内容：</div>
-            <ul style="margin:0; padding-left:20px; display:flex; flex-direction:column; gap:6px; font-size:0.88rem; color:var(--md-sys-color-on-surface-variant); line-height:1.5;">
-                ${currentLog.items.map(item => `<li>${typeof escapeHtml === 'function' ? escapeHtml(item) : item}</li>`).join('')}
-            </ul>
-        `;
-    }
-    modal.classList.add('active');
+function _isVersionToastOpen(toastEl) {
+    if (!toastEl) return false;
+    try {
+        if (toastEl.matches(':popover-open')) return true;
+    } catch (e) { }
+    return toastEl.classList.contains(':popover-open');
 }
-window.showWelcomeUpdateModal = showWelcomeUpdateModal;
+
+function _clearVersionUpdateToastTimer() {
+    if (_versionUpdateToastTimer) {
+        clearTimeout(_versionUpdateToastTimer);
+        _versionUpdateToastTimer = null;
+    }
+}
+
+function _scheduleVersionUpdateToastAutoHide(toastEl, delayMs = 9000) {
+    _clearVersionUpdateToastTimer();
+    if (!toastEl) return;
+    _versionUpdateToastTimer = setTimeout(() => {
+        _versionUpdateToastTimer = null;
+        if (!_isVersionToastOpen(toastEl)) return;
+        // 若键盘焦点位于 Toast 内部，暂不自动关闭，等待焦点离开后再关闭
+        if (document.activeElement && toastEl.contains(document.activeElement)) {
+            return;
+        }
+        closeWelcomeUpdateToast();
+    }, delayMs);
+}
+
+function showWelcomeUpdateToast(log) {
+    const toastEl = document.getElementById('version-update-toast');
+    if (!toastEl) return;
+
+    // 避免在存在打开的 Modal 弹窗时弹出 Toast（此时背景为 inert）
+    if (document.querySelector('.modal-overlay.active')) {
+        return;
+    }
+
+    const titleEl = document.getElementById('version-update-toast-title');
+    const descEl = document.getElementById('version-update-toast-desc');
+    const currentLog = log || (typeof APP_CHANGELOG !== 'undefined'
+        ? (APP_CHANGELOG.find(c => c.version === `v${APP_VERSION}`) || APP_CHANGELOG[0])
+        : null);
+
+    const verStr = currentLog && currentLog.version ? currentLog.version : `v${APP_VERSION}`;
+    const firstHighlight = (currentLog && Array.isArray(currentLog.items) && currentLog.items.length > 0)
+        ? String(currentLog.items[0]).replace(/[。.]$/, '')
+        : '包含多项体验优化与问题修复';
+
+    const titleText = `已更新至 ${verStr}`;
+    const descText = `${firstHighlight} · 点击查看更新日志`;
+
+    if (titleEl) titleEl.textContent = titleText;
+    if (descEl) descEl.textContent = descText;
+
+    _versionUpdateToastPriorFocus = document.activeElement || null;
+
+    if (!toastEl.dataset.listenersBound) {
+        toastEl.dataset.listenersBound = '1';
+        toastEl.addEventListener('pointerenter', () => _clearVersionUpdateToastTimer());
+        toastEl.addEventListener('pointerleave', () => {
+            if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
+                _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
+            }
+        });
+        toastEl.addEventListener('focusin', () => _clearVersionUpdateToastTimer());
+        toastEl.addEventListener('focusout', () => {
+            setTimeout(() => {
+                if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
+                    _scheduleVersionUpdateToastAutoHide(toastEl, 4000);
+                }
+            }, 0);
+        });
+    }
+
+    try {
+        if (typeof toastEl.showPopover === 'function') {
+            if (!toastEl.matches(':popover-open')) {
+                toastEl.showPopover();
+            }
+        } else {
+            toastEl.classList.add(':popover-open');
+        }
+    } catch (e) {
+        toastEl.classList.add(':popover-open');
+    }
+
+    const announcement = `${titleText}，${descText}。Actions available`;
+    try {
+        if (typeof document.ariaNotify === 'function') {
+            document.ariaNotify(announcement, { priority: 'normal' });
+        } else {
+            const liveEl = document.getElementById('update-toast-live-region');
+            if (liveEl) {
+                liveEl.textContent = '';
+                setTimeout(() => { liveEl.textContent = announcement; }, 30);
+            }
+        }
+    } catch (e) { }
+
+    _scheduleVersionUpdateToastAutoHide(toastEl, 9000);
+}
+window.showWelcomeUpdateToast = showWelcomeUpdateToast;
+window.showWelcomeUpdateModal = showWelcomeUpdateToast;
+
+function closeWelcomeUpdateToast(event) {
+    if (event) event.stopPropagation();
+    _clearVersionUpdateToastTimer();
+    const toastEl = document.getElementById('version-update-toast');
+    const hadFocus = Boolean(toastEl && document.activeElement && toastEl.contains(document.activeElement));
+
+    if (toastEl) {
+        try {
+            if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
+                toastEl.hidePopover();
+            }
+        } catch (e) { }
+        toastEl.classList.remove(':popover-open');
+    }
+
+    if (hadFocus && _versionUpdateToastPriorFocus && typeof _versionUpdateToastPriorFocus.focus === 'function' && document.contains(_versionUpdateToastPriorFocus)) {
+        try { _versionUpdateToastPriorFocus.focus(); } catch (e) { }
+    }
+    _versionUpdateToastPriorFocus = null;
+
+    try {
+        if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+            SafeStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        }
+        localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+    } catch (e) { }
+}
+window.closeWelcomeUpdateToast = closeWelcomeUpdateToast;
+window.closeWelcomeUpdateModal = closeWelcomeUpdateToast;
+
+function openChangelogFromUpdateToast() {
+    closeWelcomeUpdateToast();
+    window.__targetSettingsSubview = 'changelog';
+    if (typeof switchView === 'function') {
+        switchView('view-settings');
+    } else if (typeof switchSettingsSubview === 'function') {
+        switchSettingsSubview('changelog');
+    }
+}
+window.openChangelogFromUpdateToast = openChangelogFromUpdateToast;
 
 function checkFirstOpenWelcome() {
-    const lastSeen = localStorage.getItem('vocab_last_seen_version');
+    const lastSeen = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+        ? (SafeStorage.getItem('vocab_last_seen_version') || localStorage.getItem('vocab_last_seen_version'))
+        : localStorage.getItem('vocab_last_seen_version');
     if (lastSeen !== APP_VERSION) {
-        showWelcomeUpdateModal();
-        localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        try {
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_last_seen_version', APP_VERSION);
+            }
+            localStorage.setItem('vocab_last_seen_version', APP_VERSION);
+        } catch (e) { }
+        showWelcomeUpdateToast();
     }
 }
-
-function closeWelcomeUpdateModal() {
-    const modal = document.getElementById('modal-welcome-update');
-    if (modal) modal.classList.remove('active');
-    localStorage.setItem('vocab_last_seen_version', APP_VERSION);
-}
-window.closeWelcomeUpdateModal = closeWelcomeUpdateModal;
 
 window.addEventListener('beforeunload', () => {
     if (isPlayingMatch) {

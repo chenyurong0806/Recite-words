@@ -9,13 +9,13 @@ const path = require('path');
 
 const rootDir = path.resolve(__dirname, '..');
 const booksDir = path.join(rootDir, 'books');
-const categories = ['高中', '初中', '大学', '实词', '翻译', '其他'];
+const categories = ['高中', '初中', '大学', '实词', '其他'];
 const books = [];
 
 // 词组难度加成上限：纯词组词书较同级纯单词词书额外增加 +0.8 难度系数（按词组占比线性加成，上限封顶 5.0）
 const PHRASE_DIFFICULTY_MAX_BONUS = 0.8;
 
-// 15 本云端公开词书基础词阶难度（wordDifficulty 为不含词组加成的词阶基准，实词词书因一字多义语境辨析难度较高已显著提高）
+// 16 本云端公开词书基础词阶难度（wordDifficulty 为不含词组加成的词阶基准，实词词书因一字多义语境辨析难度较高已显著提高）
 // 最终基础难度 difficulty = min(5.0, round(wordDifficulty + phraseRatio * PHRASE_DIFFICULTY_MAX_BONUS, 1))
 // 星级 stars = clamp(1, 5, round(difficulty * 2) / 2)
 const BOOK_DIFFICULTY_RATINGS = {
@@ -26,11 +26,12 @@ const BOOK_DIFFICULTY_RATINGS = {
   'books/高中/高考阅读高频.json': { wordDifficulty: 2.8, difficultyLabel: '高考阅读' },
   'books/高中/高考真题高频.json': { wordDifficulty: 3.0, difficultyLabel: '高考真题' },
   'books/高中/高中518词组.json': { wordDifficulty: 2.6, difficultyLabel: '高中短语' },
-  'books/翻译/高中翻译.json': { wordDifficulty: 3.0, difficultyLabel: '高中翻译' },
+  'books/高中/高中翻译.json': { wordDifficulty: 3.0, difficultyLabel: '高中翻译' },
   'books/高中/高中考纲.json': { wordDifficulty: 3.8, difficultyLabel: '高中全纲' },
   'books/大学/四级词汇.json': { wordDifficulty: 4.0, difficultyLabel: '大学四级' },
   'books/高中/高中考纲词组.json': { wordDifficulty: 3.4, difficultyLabel: '考纲词组' },
-  'books/翻译/高三翻译.json': { wordDifficulty: 3.5, difficultyLabel: '高三翻译' },
+  'books/高中/高三翻译.json': { wordDifficulty: 3.5, difficultyLabel: '高三翻译' },
+  'books/高中/SSP翻译.json': { wordDifficulty: 3.5, difficultyLabel: 'SSP翻译' },
   'books/实词/高中300实词.json': { wordDifficulty: 4.5, difficultyLabel: '高中实词' },
   'books/大学/六级词汇.json': { wordDifficulty: 4.5, difficultyLabel: '大学六级' },
   'books/大学/考研/考研红宝书.json': { wordDifficulty: 5.0, difficultyLabel: '考研高阶' }
@@ -68,6 +69,13 @@ function extractBookItems(d) {
   return [];
 }
 
+function extractBookSections(d) {
+  if (!d || Array.isArray(d) || typeof d !== 'object') return null;
+  if (Array.isArray(d.words) || Array.isArray(d.list)) return null;
+  const keys = Object.keys(d).filter(k => Array.isArray(d[k]) && d[k].length > 0);
+  return keys.length >= 2 ? keys : null;
+}
+
 function scan(dir, cat) {
   if (!fs.existsSync(dir)) return;
   const items = fs.readdirSync(dir);
@@ -81,8 +89,10 @@ function scan(dir, cat) {
       const content = fs.readFileSync(full, 'utf8');
       let count = 0;
       let phraseCount = 0;
+      let sections = null;
       try {
         const d = JSON.parse(content);
+        sections = extractBookSections(d);
         const list = extractBookItems(d);
         count = list.length;
         for (const it of list) {
@@ -103,6 +113,9 @@ function scan(dir, cat) {
         size: stat.size,
         updatedAt: Math.round(stat.mtimeMs)
       };
+      if (sections && sections.length >= 2) {
+        entry.sections = sections;
+      }
       if (ratingMeta) {
         const phraseBonus = Math.round(phraseRatio * PHRASE_DIFFICULTY_MAX_BONUS * 100) / 100;
         const difficulty = Math.min(5.0, Math.round((ratingMeta.wordDifficulty + phraseBonus) * 10) / 10);

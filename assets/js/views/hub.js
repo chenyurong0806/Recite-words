@@ -614,9 +614,11 @@ function switchView(viewId, options = {}) {
             }
         } else if (viewId === 'view-settings') {
             if (typeof switchSettingsSubview === 'function') {
-                const mainSub = document.getElementById('settings-subview-main');
-                if (mainSub) mainSub.classList.add('no-enter-anim');
-                switchSettingsSubview('main', true, { preserveScroll: isBackIntent });
+                const targetSub = window.__targetSettingsSubview || 'main';
+                window.__targetSettingsSubview = null;
+                const subEl = document.getElementById(`settings-subview-${targetSub}`);
+                if (subEl) subEl.classList.add('no-enter-anim');
+                switchSettingsSubview(targetSub, true, { preserveScroll: isBackIntent && targetSub === 'main' });
             }
         } else if (viewId === 'view-online') {
             const inRoomEl = document.getElementById('online-in-room');

@@ -23,7 +23,7 @@ let manageBooksActiveCategory = '我的';
 let manageBooksPreviousView = 'view-book-selector';
 let activeActionBookId = null;
 
-const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '翻译', '其他', 'Doris'];
+const BOOK_CATEGORIES = ['我的', '全部', '本地', '初中', '高中', '大学', '实词', '其他', 'Doris'];
 
 /**
  * 判断当前选择词书模式是否处于排位赛模式
@@ -1779,39 +1779,103 @@ function updateSingleBookCardInView(bookId, viewType = 'selector') {
 window.updateSingleBookCardInView = updateSingleBookCardInView;
 
 /**
- * 判断词书是否支持板块分类筛选（如《高中考纲》等包含明确首字母或主题分块的词书）
+ * 格式化板块/分类标签：仅对单个英文字母（如高中考纲 a~z）转大写，其余（如 Daily 5、Wordbank 1、10月刊、单词/词组/翻译）保留原样
+ */
+function formatBookSectionLabel(sec, bookId = null) {
+    const raw = String(sec || '').trim();
+    if (!raw) return '';
+    if (/^[a-z]$/i.test(raw)) return raw.toUpperCase();
+    if (bookId && typeof BookManager !== 'undefined' && typeof BookManager.getBookSections === 'function') {
+        const known = BookManager.getBookSections(bookId) || [];
+        const matched = known.find(k => String(k || '').trim().toLowerCase() === raw.toLowerCase());
+        if (matched) return String(matched).trim();
+    }
+    return raw;
+}
+window.formatBookSectionLabel = formatBookSectionLabel;
+
+/**
+ * 板块排序策略：若全部为单英文字母（a~z）则按字母序排列；否则保留词书原始定义顺序（如 单词/词组/翻译、10月刊/11月刊、Daily 5 -> Wordbank 11）
+ */
+function sortBookSections(sections) {
+    const list = Array.isArray(sections) ? sections.filter(Boolean) : [];
+    if (list.length <= 1) return list;
+    const isAllSingleLetters = list.every(s => /^[a-z]$/i.test(String(s).trim()));
+    if (isAllSingleLetters) {
+        return [...list].sort((a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base' }));
+    }
+    return [...list];
+}
+window.sortBookSections = sortBookSections;
+
+/**
+ * 判断词书是否包含“词书文件中的分类”（严格排除单纯按 A-Z 首字母分桶的词书）
  * @param {object|string} book - 词书元数据对象或词书ID
  * @returns {boolean}
  */
-function doesBookSupportSections(book) {
+function doesBookSupportFileSections(book) {
     if (!book) return false;
     const bookId = typeof book === 'string' ? book : (book.id || '');
-    const bookName = typeof book === 'string' ? '' : (book.name || '');
+    const isSingleLetterList = (arr) => (typeof BookManager !== 'undefined' && typeof BookManager.isSingleLetterSectionList === 'function')
+        ? BookManager.isSingleLetterSectionList(arr)
+        : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
 
-    if (bookId.includes('考纲') || bookName.includes('考纲')) {
+    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && !isSingleLetterList(book.sections)) {
         return true;
     }
 
-    if (typeof BookManager !== 'undefined' && BookManager.bookCache) {
-        const words = BookManager.bookCache[bookId] || (typeof book === 'object' && Array.isArray(book.words) ? book.words : null);
-        if (words && words.length > 0) {
-            const seenSec = new Set();
-            for (let i = 0; i < words.length; i++) {
-                const s = words[i] && words[i].section;
-                if (s && !seenSec.has(s)) {
-                    seenSec.add(s);
-                    if (seenSec.size >= 2) return true;
-                }
+    if (typeof BookManager !== 'undefined') {
+        if (typeof BookManager.getBookFileSections === 'function') {
+            const words = (typeof book === 'object' && Array.isArray(book.words) && book.words.length > 0) ? book.words : null;
+            const fileSecs = BookManager.getBookFileSections(bookId, words);
+            if (fileSecs && fileSecs.length >= 2) return true;
+        }
+        if (typeof BookManager.getBookMeta === 'function') {
+            const meta = BookManager.getBookMeta(bookId);
+            if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && !isSingleLetterList(meta.sections)) {
+                return true;
             }
         }
     }
 
-    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookSections === 'function') {
-        const sections = BookManager.getBookSections(bookId);
-        if (sections && sections.length > 1) return true;
-    }
-
     return false;
+}
+
+/**
+ * 判断词书是否支持“按首字母分类”筛选（如高中考纲、初中考纲等以首字母分块的英文词书）
+ * @param {object|string} book - 词书元数据对象或词书ID
+ * @returns {boolean}
+ */
+function doesBookSupportInitialLetters(book) {
+    if (!book) return false;
+    const bookId = typeof book === 'string' ? book : (book.id || '');
+    const bookName = typeof book === 'string' ? '' : (book.name || '');
+    if (typeof isBookShiCi === 'function' && isBookShiCi(book)) return false;
+
+    const isSingleLetterList = (arr) => (typeof BookManager !== 'undefined' && typeof BookManager.isSingleLetterSectionList === 'function')
+        ? BookManager.isSingleLetterSectionList(arr)
+        : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
+
+    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && isSingleLetterList(book.sections)) {
+        return true;
+    }
+    if (bookId.includes('考纲') || bookName.includes('考纲')) {
+        return true;
+    }
+    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookMeta === 'function') {
+        const meta = BookManager.getBookMeta(bookId);
+        if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && isSingleLetterList(meta.sections)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * 兼容函数：判断词书是否支持词书文件分类或首字母分类筛选
+ */
+function doesBookSupportSections(book) {
+    return doesBookSupportFileSections(book) || doesBookSupportInitialLetters(book);
 }
 
 /**
@@ -1824,8 +1888,8 @@ function doesBookSupportTypes(book) {
     const bookId = typeof book === 'string' ? book : (book.id || '');
     const bookName = typeof book === 'string' ? '' : (book.name || '');
 
-    // 纯词组词书不展示类型筛选
-    if (bookId.includes('词组') || bookName.includes('词组')) {
+    // 纯词组词书与翻译词书不展示单词/词组类型筛选
+    if (bookId.includes('词组') || bookName.includes('词组') || bookId.includes('翻译') || bookName.includes('翻译')) {
         return false;
     }
 
@@ -1844,7 +1908,12 @@ function doesBookSupportTypes(book) {
                 else if (t === 'phrase') hasPhrase = true;
                 if (hasWord && hasPhrase) return true;
             }
+            return false;
         }
+    }
+
+    if (typeof book === 'object' && typeof book.phraseRatio === 'number' && book.phraseRatio > 0.05 && book.phraseRatio < 0.95) {
+        return true;
     }
 
     return false;
@@ -1855,7 +1924,24 @@ function doesBookSupportFilter(book) {
 }
 
 /**
- * 获取板块筛选按钮摘要文字
+ * 获取首字母筛选按钮摘要文字
+ * @param {string} bookId
+ * @returns {string}
+ */
+function getBookLetterFilterSummaryText(bookId) {
+    if (!bookId || typeof BookManager === 'undefined') return '全部首字母';
+    const filter = BookManager.getBookStudyFilter(bookId);
+    if (!filter || filter.isAll || !Array.isArray(filter.letters) || filter.letters.length === 0) {
+        return '全部首字母';
+    }
+    if (filter.letters.length <= 2) {
+        return filter.letters.map(l => String(l || '').toUpperCase()).join(', ');
+    }
+    return `${filter.letters.length} 个首字母`;
+}
+
+/**
+ * 获取词书文件分类筛选按钮摘要文字
  * @param {string} bookId 
  * @returns {string}
  */
@@ -1866,7 +1952,7 @@ function getBookSectionFilterSummaryText(bookId) {
         return '全部分类';
     }
     if (filter.sections.length <= 2) {
-        return filter.sections.map(s => String(s).toUpperCase()).join(', ');
+        return filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ');
     }
     return `${filter.sections.length} 个分类`;
 }
@@ -1906,13 +1992,16 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
         ? BookManager.getBookDifficulty(b)
         : null;
 
-    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围
-    const hasSections = isRankedSelector ? false : doesBookSupportSections(b);
+    // 排位赛模式禁止筛选词书分类和类型；其他模式支持设置学习范围（首字母与词书文件中的分类严格区分）
+    const hasFileSections = isRankedSelector ? false : doesBookSupportFileSections(b);
+    const hasInitialLetters = isRankedSelector ? false : doesBookSupportInitialLetters(b);
     const hasTypes = isRankedSelector ? false : doesBookSupportTypes(b);
     const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
+    const hasActiveLetterFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.letters) && studyFilter.letters.length > 0);
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
     const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
-    const secSummary = hasSections ? getBookSectionFilterSummaryText(b.id) : '';
+    const letterSummary = hasInitialLetters ? getBookLetterFilterSummaryText(b.id) : '';
+    const secSummary = hasFileSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
 
     // 计算词书掌握度（与 BookManager.getBookMastery 保持一致）
@@ -2011,11 +2100,19 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
                                 <span class="book-card-diff-stars">${renderDifficultyStarsHtml(diffInfo.stars)}</span>
                                 <span class="book-card-diff-coeff">难度 ${diffInfo.difficulty.toFixed(1)}${isMasteryReduced ? '↓' : ''}</span>
                             </span>
-                        ` : ((hasSections || hasTypes) ? `
-                            ${hasSections ? `
+                        ` : ((hasInitialLetters || hasFileSections || hasTypes) ? `
+                            ${hasInitialLetters ? `
+                                <button type="button" class="book-card-filter-btn ${hasActiveLetterFilter ? 'has-filter' : ''}"
+                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}', 'letter')"
+                                    title="按首字母筛选学习范围">
+                                    <span class="book-card-filter-text">${escapeHtml(letterSummary)}</span>
+                                    <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
+                                </button>
+                            ` : ''}
+                            ${hasFileSections ? `
                                 <button type="button" class="book-card-filter-btn ${hasActiveSecFilter ? 'has-filter' : ''}"
-                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}')"
-                                    title="选择该词书的学习分类">
+                                    onclick="toggleBookSectionDropdown(event, '${escapeHtml(b.id)}', 'section')"
+                                    title="按词书文件中的分类筛选">
                                     <span class="book-card-filter-text">${escapeHtml(secSummary)}</span>
                                     <span class="material-symbols-rounded book-card-filter-caret">expand_more</span>
                                 </button>
@@ -2560,6 +2657,7 @@ const bookContentState = {
     rawWords: [],
     filteredWords: [],
     searchQuery: '',
+    activeLetter: 'all',
     activeSection: 'all',
     activeType: 'all',
     activePos: 'all',
@@ -2605,13 +2703,16 @@ function detectBookContentArchetype(bookMeta, words) {
         bookId.includes('phrase') || bookId.includes('翻译') || bookName.includes('翻译') ||
         bookName.includes('搭配');
     if (isPhraseBook) {
+        const hasPhraseExamples = Boolean(words && words.some(w => w && Array.isArray(w.examples) && w.examples.length > 0));
+        const secCount = new Set((words || []).map(w => w && w.section ? String(w.section).trim().toLowerCase() : '').filter(Boolean)).size;
+        const hasPhraseSections = secCount >= 2 || Boolean(bookMeta && Array.isArray(bookMeta.sections) && bookMeta.sections.length >= 2);
         return {
             key: 'phrase_mistake',
             label: bookName.includes('翻译') ? '翻译句式' : '短语搭配',
             icon: 'conversion_path',
-            hasExpandableDetails: false,
+            hasExpandableDetails: hasPhraseExamples,
             hasStarKey: false,
-            hasSections: false,
+            hasSections: hasPhraseSections,
             hasTypes: false
         };
     }
@@ -2703,6 +2804,7 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
 
     // 重置筛选项与展开状态
     bookContentState.searchQuery = '';
+    bookContentState.activeLetter = 'all';
     bookContentState.activeSection = 'all';
     bookContentState.activeType = 'all';
     bookContentState.activePos = 'all';
@@ -2712,52 +2814,79 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     bookContentState.allExpanded = false;
     bookContentState.expandedItemKeys.clear();
 
-    // 初始化内容工具栏：分类筛选下拉菜单与类型按钮组
+    // 初始化内容工具栏：独立区分「按首字母筛选」下拉菜单与「词书文件中的分类筛选」下拉菜单
     const isShiCiContent = (archetype && archetype.key === 'shici') || (typeof isShiCiBook === 'function' && isShiCiBook(bookMeta));
-    const secSet = new Set();
-    words.forEach(w => {
-        if (w && w.section) {
-            const cleanSec = String(w.section).trim().replace(/^板块\s*/i, '');
-            if (cleanSec) secSet.add(cleanSec);
-        }
-    });
-    let useLetterFallback = false;
-    if (secSet.size <= 1 && !isShiCiContent) {
-        const letterSet = new Set();
-        words.forEach(w => {
-            if (!w || !w.word) return;
-            const ch = String(w.word).trim().charAt(0).toLowerCase();
-            if (/^[a-z]$/.test(ch)) letterSet.add(ch);
-        });
-        if (letterSet.size > 1) {
-            secSet.clear();
-            letterSet.forEach(l => secSet.add(l));
-            useLetterFallback = true;
+
+    // 1. 按首字母筛选下拉菜单（非实词且包含 2 个以上英文首字母时显示）
+    const letterList = (!isShiCiContent && typeof BookManager !== 'undefined' && typeof BookManager.getBookInitialLetters === 'function')
+        ? BookManager.getBookInitialLetters(bookId, words)
+        : [];
+    const letterWrap = document.getElementById('bc-toolbar-letter-wrap');
+    const letterLabel = document.getElementById('bc-toolbar-letter-label');
+    const letterMenu = document.getElementById('bc-toolbar-letter-menu');
+    if (letterWrap && letterMenu) {
+        if (letterList.length > 1) {
+            if (letterLabel) letterLabel.textContent = '全部首字母';
+            letterMenu.innerHTML = `
+                <div class="md3-custom-select-option selected" data-value="all" onclick="selectMd3Option('bc-toolbar-letter', 'all', '全部首字母', 'setBookContentLetterFilter')">
+                    <span>全部首字母</span>
+                    <span class="material-symbols-rounded" style="font-size:16px;">check</span>
+                </div>
+                ${letterList.map(l => {
+                    const upper = String(l).toUpperCase();
+                    const safeVal = escapeHtml(l);
+                    const safeLbl = escapeHtml(upper);
+                    return `
+                    <div class="md3-custom-select-option" data-value="${safeVal}" onclick="selectMd3Option('bc-toolbar-letter', '${safeVal}', '${safeLbl}', 'setBookContentLetterFilter')">
+                        <span>${safeLbl}</span>
+                    </div>
+                `;
+                }).join('')}
+            `;
+            letterWrap.style.display = 'inline-flex';
+        } else {
+            letterWrap.style.display = 'none';
         }
     }
-    bookContentState.useLetterSectionFallback = useLetterFallback;
+
+    // 2. 词书文件中的分类筛选下拉菜单（放在首字母下拉菜单旁边，仅当词书文件定义了非首字母分类时显示）
+    const fileSections = (typeof BookManager !== 'undefined' && typeof BookManager.getBookFileSections === 'function')
+        ? BookManager.getBookFileSections(bookId, words)
+        : [];
     const secWrap = document.getElementById('bc-toolbar-section-wrap');
     const secLabel = document.getElementById('bc-toolbar-section-label');
     const secMenu = document.getElementById('bc-toolbar-section-menu');
     if (secWrap && secMenu) {
-        if (secSet.size > 1) {
-            const sortedSecs = Array.from(secSet).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        if (fileSections.length > 1) {
+            const sortedSecs = sortBookSections(fileSections);
             if (secLabel) secLabel.textContent = '全部分类';
             secMenu.innerHTML = `
                 <div class="md3-custom-select-option selected" data-value="all" onclick="selectMd3Option('bc-toolbar-section', 'all', '全部分类', 'setBookContentSectionFilter')">
                     <span>全部分类</span>
                     <span class="material-symbols-rounded" style="font-size:16px;">check</span>
                 </div>
-                ${sortedSecs.map(s => `
-                    <div class="md3-custom-select-option" data-value="${escapeHtml(s)}" onclick="selectMd3Option('bc-toolbar-section', '${escapeHtml(s)}', '${escapeHtml(s.toUpperCase())}', 'setBookContentSectionFilter')">
-                        <span>${escapeHtml(s.toUpperCase())}</span>
+                ${sortedSecs.map(s => {
+                    const displayLabel = formatBookSectionLabel(s);
+                    const safeVal = escapeHtml(s);
+                    const safeLbl = escapeHtml(displayLabel);
+                    const jsVal = String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const jsLbl = String(displayLabel).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return `
+                    <div class="md3-custom-select-option" data-value="${safeVal}" onclick="selectMd3Option('bc-toolbar-section', '${jsVal}', '${jsLbl}', 'setBookContentSectionFilter')">
+                        <span>${safeLbl}</span>
                     </div>
-                `).join('')}
+                `;
+                }).join('')}
             `;
             secWrap.style.display = 'inline-flex';
         } else {
             secWrap.style.display = 'none';
         }
+    }
+    const typeTabsEl = document.getElementById('bc-toolbar-type-tabs');
+    if (typeTabsEl) {
+        const showTypeTabs = !isShiCiContent && doesBookSupportTypes(bookMeta || bookId);
+        typeTabsEl.style.display = showTypeTabs ? '' : 'none';
     }
     const searchWrapEl = document.getElementById('bc-expandable-search-wrap');
     if (searchWrapEl) searchWrapEl.classList.remove('expanded');
@@ -2832,7 +2961,8 @@ function renderBookContentFilterBar() {
 }
 
 function setBookContentFilter(kind, val) {
-    if (kind === 'section') bookContentState.activeSection = val;
+    if (kind === 'letter') bookContentState.activeLetter = val;
+    else if (kind === 'section') bookContentState.activeSection = val;
     else if (kind === 'type') bookContentState.activeType = val;
     else if (kind === 'mastery') bookContentState.activeMasteryFilter = val;
     else if (kind === 'star') bookContentState.activeStarOnly = Boolean(val);
@@ -2935,12 +3065,18 @@ function applyBookContentFilters() {
             if (!isPh) return false;
         }
 
-        // 分类筛选（兼容显式 section 与首字母回退分类）
+        // 按首字母筛选（独立维度）
+        if (bookContentState.activeLetter && bookContentState.activeLetter !== 'all') {
+            const firstLetter = (typeof BookManager !== 'undefined' && typeof BookManager.getWordInitialLetter === 'function')
+                ? BookManager.getWordInitialLetter(w)
+                : (w.word || '').trim().charAt(0).toLowerCase();
+            if (firstLetter !== bookContentState.activeLetter.toLowerCase()) return false;
+        }
+
+        // 按词书文件中的分类筛选（独立维度，与首字母筛选互不干扰并可组合）
         if (bookContentState.activeSection && bookContentState.activeSection !== 'all') {
             const explicitSec = String(w.section || '').trim().replace(/^板块\s*/i, '').toLowerCase();
-            const fallbackLetter = (w.word || '').trim().charAt(0).toLowerCase();
-            const wSec = bookContentState.useLetterSectionFallback ? fallbackLetter : (explicitSec || fallbackLetter);
-            if (wSec !== bookContentState.activeSection.toLowerCase()) return false;
+            if (explicitSec !== bookContentState.activeSection.toLowerCase()) return false;
         }
 
         if (!q) return true;
@@ -2961,10 +3097,14 @@ function applyBookContentFilters() {
             meaningString = String(w.meaning || w.trans || '');
         }
 
+        const topExamplesString = Array.isArray(w.examples)
+            ? w.examples.map(e => (e && ((e.en || e.sentence || '') + ' ' + (e.zh || e.source || ''))) || '').join(' ')
+            : '';
         const derivString = Array.isArray(w.derivatives) ? w.derivatives.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
         const noteString = String(w.note || '');
+        const secString = String(w.section || '');
 
-        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${derivString} ${noteString}`.toLowerCase();
+        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${noteString} ${secString}`.toLowerCase();
         return fullHaystack.includes(q);
     });
 
@@ -3118,6 +3258,47 @@ function highlightTargetWordInSentence(sentence, targetWord) {
     }
 
     let result = safeSentence;
+    const isMultiWord = cleanTarget.includes(' ');
+    if (isMultiWord) {
+        // 先尝试整短语直接匹配；若含 sb./sth./one's/... 等占位符则对核心实词做关键词高亮
+        const escapedFull = cleanTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        let matchedExact = false;
+        try {
+            const fullRe = new RegExp(`\\b${escapedFull}\\b`, 'gi');
+            if (fullRe.test(result)) {
+                result = result.replace(fullRe, '<strong class="bc-ex-keyword">$&</strong>');
+                matchedExact = true;
+            }
+        } catch (e) {}
+        if (!matchedExact) {
+            const placeholderStop = new Set([
+                'sb', 'sth', "sb's", "one's", 'oneself', 'doing', 'do', 'be', 'a', 'an', 'the',
+                'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'as', 'it', 'that', 'is', 'are', 'or', 'and', 'not'
+            ]);
+            const phraseTokens = cleanTarget
+                .replace(/[()（）…,.]/g, ' ')
+                .replace(/\//g, ' ')
+                .split(/\s+/)
+                .map(t => t.trim())
+                .filter(t => t && /^[a-zA-Z'-]+$/.test(t) && t.length >= 3 && !placeholderStop.has(t.toLowerCase()));
+            const uniqueTokens = Array.from(new Set(phraseTokens.map(t => t.toLowerCase())));
+            uniqueTokens.forEach(tok => {
+                const escapedTok = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const stem = tok.replace(/(?:e|y)$/i, '');
+                const escapedStem = stem.length >= 3 ? stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : escapedTok;
+                const pat = `\\b(?:${escapedTok}|${escapedStem}(?:s|es|ed|d|ing|ies|ied|er|est|ly)?)\\b`;
+                try {
+                    // 避免替换已插入的 HTML 标签内部
+                    result = result.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, text) => {
+                        if (tag) return tag;
+                        return text.replace(new RegExp(pat, 'gi'), '<strong class="bc-ex-keyword">$&</strong>');
+                    });
+                } catch (e) {}
+            });
+        }
+        return result;
+    }
+
     candidates.forEach(cand => {
         const escapedTarget = cand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         let patternStr = `\\b${escapedTarget}\\b`;
@@ -3817,8 +3998,11 @@ function getBookScopeSummaryText(bookId) {
     const filter = BookManager.getBookStudyFilter(bookId);
     if (!filter || filter.isAll) return '全部范围';
     const parts = [];
+    if (Array.isArray(filter.letters) && filter.letters.length > 0) {
+        parts.push(filter.letters.length <= 2 ? filter.letters.map(l => String(l).toUpperCase()).join(', ') : `${filter.letters.length}个首字母`);
+    }
     if (Array.isArray(filter.sections) && filter.sections.length > 0) {
-        parts.push(filter.sections.length <= 2 ? filter.sections.map(s => s.toUpperCase()).join(',') : `${filter.sections.length}个分类`);
+        parts.push(filter.sections.length <= 2 ? filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ') : `${filter.sections.length}个分类`);
     }
     if (Array.isArray(filter.types) && filter.types.length === 1) {
         parts.push(filter.types[0] === 'phrase' ? '仅词组' : '仅单词');
@@ -4460,6 +4644,7 @@ document.addEventListener('wheel', (e) => {
 // ---------------------------------------------------------
 
 let currentDropdownSectionBookId = null;
+let currentDropdownSectionMode = 'section'; // 'letter' | 'section'
 let currentDropdownSectionWords = [];
 let activeSectionTriggerBtn = null;
 
@@ -4468,13 +4653,16 @@ let currentDropdownTypeWords = [];
 let activeTypeTriggerBtn = null;
 
 /* ==========================================================================
-   板块筛选下拉菜单 (Section Dropdown - 垂直下拉列表，每行一个板块)
+   首字母 / 词书分类筛选下拉菜单 (区分按首字母分类与词书文件中的分类)
    ========================================================================== */
 
 /**
- * 展开/收起板块筛选下拉菜单
+ * 展开/收起首字母或词书分类筛选下拉菜单
+ * @param {Event} event
+ * @param {string} bookId
+ * @param {'auto'|'letter'|'section'} mode
  */
-async function toggleBookSectionDropdown(event, bookId) {
+async function toggleBookSectionDropdown(event, bookId, mode = 'auto') {
     if (event) {
         event.stopPropagation();
         if (typeof event.preventDefault === 'function') event.preventDefault();
@@ -4489,22 +4677,28 @@ async function toggleBookSectionDropdown(event, bookId) {
     const menuEl = document.getElementById('menu-book-section-dropdown');
     if (!menuEl) return;
 
-    if (currentDropdownSectionBookId === bookId && menuEl.style.display !== 'none') {
+    const resolvedMode = (mode === 'letter' || mode === 'section')
+        ? mode
+        : (doesBookSupportFileSections(bookId) ? 'section' : 'letter');
+
+    if (currentDropdownSectionBookId === bookId && currentDropdownSectionMode === resolvedMode && menuEl.style.display !== 'none') {
         closeBookSectionDropdown();
         return;
     }
 
     currentDropdownSectionBookId = bookId;
+    currentDropdownSectionMode = resolvedMode;
     activeSectionTriggerBtn = event ? (event.currentTarget || (event.target && event.target.closest('.book-card-filter-btn, .me-recent-book-scope-pill')) || event.target) : null;
 
+    const isLetterMode = resolvedMode === 'letter';
     const titleEl = document.getElementById('sf-sec-dropdown-title');
     if (titleEl) {
-        titleEl.textContent = '选择分类';
+        titleEl.textContent = isLetterMode ? '选择首字母' : '选择分类';
     }
 
     const listEl = document.getElementById('sf-dropdown-sections-grid');
     if (listEl) {
-        listEl.innerHTML = '<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">加载分类中...</div>';
+        listEl.innerHTML = `<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">${isLetterMode ? '加载首字母中...' : '加载分类中...'}</div>`;
     }
 
     mountAnchoredBookDropdown(menuEl, activeSectionTriggerBtn, 'left');
@@ -4513,60 +4707,72 @@ async function toggleBookSectionDropdown(event, bookId) {
     if (typeof BookManager !== 'undefined') {
         words = await BookManager.loadBookData(bookId);
     }
+    if (currentDropdownSectionBookId !== bookId || currentDropdownSectionMode !== resolvedMode) return;
     currentDropdownSectionWords = words || [];
 
     const savedFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(bookId) : null;
 
-    const sectionCounts = {};
-    const sectionList = [];
+    const itemCounts = {};
+    const itemDisplayMap = {};
+    let itemList = [];
 
-    currentDropdownSectionWords.forEach(w => {
-        if (!w) return;
-        const sec = (w.section || '').trim().toLowerCase();
-        if (sec) {
-            if (!sectionCounts[sec]) {
-                sectionCounts[sec] = 0;
-                sectionList.push(sec);
-            }
-            sectionCounts[sec]++;
-        }
-    });
-
-    if (sectionList.length === 0 && currentDropdownSectionWords.length > 0) {
+    if (isLetterMode) {
         const letterSet = new Set();
         currentDropdownSectionWords.forEach(w => {
-            const first = (w.word || '').trim().charAt(0).toLowerCase();
+            const first = (typeof BookManager !== 'undefined' && typeof BookManager.getWordInitialLetter === 'function')
+                ? BookManager.getWordInitialLetter(w)
+                : ((w && w.word) ? String(w.word).trim().charAt(0).toLowerCase() : '');
             if (/^[a-z]$/.test(first)) {
                 letterSet.add(first);
-                sectionCounts[first] = (sectionCounts[first] || 0) + 1;
+                itemCounts[first] = (itemCounts[first] || 0) + 1;
+                itemDisplayMap[first] = first.toUpperCase();
             }
         });
-        if (letterSet.size >= 2) {
-            sectionList.push(...Array.from(letterSet).sort());
-        }
+        itemList = Array.from(letterSet).sort();
     } else {
-        sectionList.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+        const fileSecs = (typeof BookManager !== 'undefined' && typeof BookManager.getBookFileSections === 'function')
+            ? BookManager.getBookFileSections(bookId, currentDropdownSectionWords)
+            : [];
+        const allowedLower = new Set(fileSecs.map(s => String(s || '').trim().toLowerCase()));
+        currentDropdownSectionWords.forEach(w => {
+            if (!w) return;
+            const rawSec = String(w.section || '').trim().replace(/^板块\s*/i, '');
+            const sec = rawSec.toLowerCase();
+            if (sec && (allowedLower.size === 0 || allowedLower.has(sec))) {
+                if (!itemCounts[sec]) {
+                    itemCounts[sec] = 0;
+                    itemDisplayMap[sec] = formatBookSectionLabel(rawSec);
+                    itemList.push(sec);
+                }
+                itemCounts[sec]++;
+            }
+        });
+        itemList = sortBookSections(itemList);
     }
 
     if (listEl) {
-        if (sectionList.length > 0) {
-            const selectedSet = (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll)
-                ? new Set(savedFilter.sections.map(s => s.toLowerCase()))
+        if (itemList.length > 0) {
+            const savedArr = isLetterMode
+                ? (savedFilter && Array.isArray(savedFilter.letters) && !savedFilter.isAll ? savedFilter.letters : null)
+                : (savedFilter && Array.isArray(savedFilter.sections) && !savedFilter.isAll ? savedFilter.sections : null);
+            const selectedSet = savedArr
+                ? new Set(savedArr.map(s => String(s || '').trim().replace(/^板块\s*/i, '').toLowerCase()))
                 : null;
 
-            listEl.innerHTML = sectionList.map(sec => {
-                const isChecked = selectedSet ? selectedSet.has(sec) : true;
-                const count = sectionCounts[sec] || 0;
+            listEl.innerHTML = itemList.map(key => {
+                const isChecked = selectedSet ? selectedSet.has(key) : true;
+                const count = itemCounts[key] || 0;
+                const displayLabel = itemDisplayMap[key] || (isLetterMode ? key.toUpperCase() : formatBookSectionLabel(key, bookId));
                 return `
                     <label class="book-dd-check-row ${isChecked ? 'active' : ''}">
-                        <input type="checkbox" value="${escapeHtml(sec)}" ${isChecked ? 'checked' : ''} onchange="handleSectionDropdownChange()" class="book-dd-checkbox">
-                        <span class="book-dd-row-name">${escapeHtml(sec.toUpperCase())}</span>
+                        <input type="checkbox" value="${escapeHtml(key)}" ${isChecked ? 'checked' : ''} onchange="handleSectionDropdownChange()" class="book-dd-checkbox">
+                        <span class="book-dd-row-name">${escapeHtml(displayLabel)}</span>
                         <span class="book-dd-row-count">${count} 词</span>
                     </label>
                 `;
             }).join('');
         } else {
-            listEl.innerHTML = '<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">暂无独立分类</div>';
+            listEl.innerHTML = `<div style="padding:16px; font-size:0.8rem; color:var(--md-sys-color-outline); text-align:center;">${isLetterMode ? '暂无首字母分类' : '暂无词书文件分类'}</div>`;
         }
     }
 
@@ -4623,6 +4829,7 @@ function handleSectionDropdownChange() {
 
 function applyBookSectionDropdown() {
     const bookId = currentDropdownSectionBookId;
+    const isLetterMode = currentDropdownSectionMode === 'letter';
     if (!bookId) {
         closeBookSectionDropdown();
         return;
@@ -4630,19 +4837,25 @@ function applyBookSectionDropdown() {
 
     const sectionCbs = Array.from(document.querySelectorAll('#sf-dropdown-sections-grid input[type="checkbox"]'));
     const totalCount = sectionCbs.length;
-    const selectedSections = sectionCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
+    const selectedItems = sectionCbs.filter(cb => cb.checked).map(cb => cb.value.toLowerCase());
 
-    if (totalCount > 0 && selectedSections.length === 0) {
-        if (typeof showToast === 'function') showToast('请至少勾选一个分类');
+    if (totalCount > 0 && selectedItems.length === 0) {
+        if (typeof showToast === 'function') showToast(isLetterMode ? '请至少勾选一个首字母' : '请至少勾选一个分类');
         return;
     }
 
     const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
-    const isAllSections = (totalCount === 0 || selectedSections.length === totalCount);
+    const isAllItems = (totalCount === 0 || selectedItems.length === totalCount);
 
-    curFilter.sections = isAllSections ? null : selectedSections;
+    if (isLetterMode) {
+        curFilter.letters = isAllItems ? null : selectedItems;
+    } else {
+        curFilter.sections = isAllItems ? null : selectedItems;
+    }
+    const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
+    const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
     const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
-    curFilter.isAll = isAllSections && isAllTypes;
+    curFilter.isAll = isAllLetters && isAllSections && isAllTypes;
 
     if (typeof BookManager !== 'undefined') {
         BookManager.setBookStudyFilter(bookId, curFilter);
@@ -4655,7 +4868,11 @@ function applyBookSectionDropdown() {
     if (typeof renderMeRecentBookCard === 'function') renderMeRecentBookCard();
 
     if (typeof showToast === 'function') {
-        showToast(isAllSections ? '已选择全部板块' : `已选择 ${selectedSections.length} 个板块`);
+        if (isLetterMode) {
+            showToast(isAllItems ? '已选择全部首字母' : `已选择 ${selectedItems.length} 个首字母`);
+        } else {
+            showToast(isAllItems ? '已选择全部分类' : `已选择 ${selectedItems.length} 个分类`);
+        }
     }
 }
 
@@ -4766,8 +4983,9 @@ function handleTypeDropdownRowChange() {
         const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
         const isAllTypes = (allowWord && allowPhrase);
         curFilter.types = isAllTypes ? null : [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null].filter(Boolean);
+        const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
         const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
-        curFilter.isAll = isAllTypes && isAllSections;
+        curFilter.isAll = isAllTypes && isAllLetters && isAllSections;
 
         if (typeof BookManager !== 'undefined') {
             BookManager.setBookStudyFilter(bookId, curFilter);
@@ -4836,9 +5054,12 @@ window.clearAllSelectedBooksInCurrentMode = clearAllSelectedBooksInCurrentMode;
 window.promptCreateLocalCategory = promptCreateLocalCategory;
 window.promptRenameCurrentCategory = promptRenameCurrentCategory;
 window.promptDeleteCurrentCategory = promptDeleteCurrentCategory;
+window.doesBookSupportFileSections = doesBookSupportFileSections;
+window.doesBookSupportInitialLetters = doesBookSupportInitialLetters;
 window.doesBookSupportSections = doesBookSupportSections;
 window.doesBookSupportTypes = doesBookSupportTypes;
 window.doesBookSupportFilter = doesBookSupportFilter;
+window.getBookLetterFilterSummaryText = getBookLetterFilterSummaryText;
 window.getBookSectionFilterSummaryText = getBookSectionFilterSummaryText;
 window.getBookTypeFilterSummaryText = getBookTypeFilterSummaryText;
 window.getBookFilterSummaryText = getBookFilterSummaryText;
@@ -4905,6 +5126,12 @@ function setBookContentTypeFilter(type) {
     applyBookContentFilters();
 }
 window.setBookContentTypeFilter = setBookContentTypeFilter;
+
+function setBookContentLetterFilter(letter) {
+    bookContentState.activeLetter = letter;
+    applyBookContentFilters();
+}
+window.setBookContentLetterFilter = setBookContentLetterFilter;
 
 function setBookContentSectionFilter(sec) {
     bookContentState.activeSection = sec;

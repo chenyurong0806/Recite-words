@@ -1198,7 +1198,7 @@ function renderSettingsBookFilterBar(words) {
     }
 
     if (hasSections) {
-        sections.sort((a, b) => a.localeCompare(b));
+        const orderedSections = (typeof sortBookSections === 'function') ? sortBookSections(sections) : sections;
         html += `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size:0.78rem; font-weight:700; color:var(--md-sys-color-primary); white-space:nowrap;">板块分类:</span>
@@ -1208,13 +1208,16 @@ function renderSettingsBookFilterBar(words) {
                         onclick="setSettingsViewingFilterSection('all')">
                         全部板块
                     </button>
-                    ${sections.map(sec => `
+                    ${orderedSections.map(sec => {
+                        const label = (typeof formatBookSectionLabel === 'function') ? formatBookSectionLabel(sec) : sec;
+                        return `
                         <button type="button" class="btn btn-sm ${settingsViewingActiveSection === sec ? 'btn-filled' : 'btn-tonal'}"
                             style="height:26px; font-size:0.75rem; padding:0 8px; border-radius:13px; white-space:nowrap; flex-shrink:0;"
                             onclick="setSettingsViewingFilterSection('${escapeHtml(sec)}')">
-                            ${sec.toUpperCase()} (${secCounts[sec] || 0})
+                            ${escapeHtml(label)} (${secCounts[sec] || 0})
                         </button>
-                    `).join('')}
+                    `;
+                    }).join('')}
                 </div>
             </div>
         `;

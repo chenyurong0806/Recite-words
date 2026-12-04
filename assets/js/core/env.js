@@ -14,8 +14,8 @@ var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window
 ========================================================================== */
 const isBilibiliToy = (() => {
     try {
-        // 0. window.toy SDK 或缓存凭证存在
-        if (typeof window !== 'undefined' && (Boolean(window.toy) || Boolean(window.__cachedToyGuestId))) return true;
+        // 0. 已通过 Toy 宿主握手或存在缓存凭证
+        if (typeof window !== 'undefined' && (Boolean(window.__toyHandshakeSucceeded) || Boolean(window.__toyContainerState) || Boolean(window.__cachedToyGuestId))) return true;
 
         // 1. URL 参数标记 (支持测试 ?bilibili=1 / ?bili_toy=1 / ?toy=1)
         const urlParams = new URLSearchParams(window.location.search);
@@ -43,6 +43,18 @@ const isBilibiliToy = (() => {
     }
     return false;
 })();
+
+function isToyEnvironment() {
+    if (isBilibiliToy) return true;
+    if (typeof window !== 'undefined') {
+        if (window.__toyHandshakeSucceeded || window.__toyContainerState || window.__cachedToyGuestId) return true;
+    }
+    return false;
+}
+if (typeof window !== 'undefined') {
+    window.isBilibiliToy = isBilibiliToy;
+    window.isToyEnvironment = isToyEnvironment;
+}
 
 // 沙箱环境（如 B 站 Toy）防护：避免 alert() 在无 allow-modals 的 iframe 中报错
 if (typeof window !== 'undefined') {
@@ -521,6 +533,7 @@ if (typeof window !== 'undefined') {
                 // 非 B 站 App 环境（如 Web 端），保持普通浏览器布局
                 return;
             }
+            window.__toyHandshakeSucceeded = true;
 
             // 1. 先订阅 onContainerChange（开始监听后会立即推送一次完整状态，并跟进后续旋转/尺寸/沉浸态变化）
             if (canListen) {

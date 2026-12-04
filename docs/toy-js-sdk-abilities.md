@@ -1,6 +1,6 @@
 # Toy JS SDK 能力清单
 
-> 更新时间：2026-11-17
+> 更新时间：2026-12-03
 
 Toy JS SDK 为你的 Toy 页面提供与 B站 App / Web 环境交互的能力。
 
@@ -23,7 +23,7 @@ Toy JS SDK 为你的 Toy 页面提供与 B站 App / Web 环境交互的能力。
 判断当前环境是否支持指定能力。
 
 参数：
-- `ability`: string（必填）- 能力名称：navigate | saveImageToAlbum | share | getQrCode | sharePicture | closeBrowser | getUserProfile | getCloudStorage | setCloudStorage | removeCloudStorage | getAuthorProfile | getAuthorVideos | getAuthorVideoRange | getAuthorRelation | getVideoUserActions | submitScore | getRankList | getMyRank | requestCamera | requestMicrophone | stopMedia | onContainerChange | getContainerState | setContainerMode | onPlayerChange | getPlayerState | setPlayerState | onPageClose | checkInputSafety | getSharedStorage | setSharedStorage | removeSharedStorage | getChargeUnlock | openChargePanel | getAnnualReport
+- `ability`: string（必填）- 能力名称：navigate | saveImageToAlbum | share | getQrCode | sharePicture | closeBrowser | getUserProfile | getCloudStorage | setCloudStorage | removeCloudStorage | getAuthorProfile | getAuthorVideos | getAuthorVideoRange | getAuthorRelation | getVideoUserActions | submitScore | getRankList | getMyRank | clearScore | requestCamera | requestMicrophone | stopMedia | onContainerChange | getContainerState | setContainerMode | onPlayerChange | getPlayerState | setPlayerState | onPageClose | checkInputSafety | getSharedStorage | setSharedStorage | removeSharedStorage | getChargeUnlock | openChargePanel | getAnnualReport
 
 返回值：`Promise<boolean>`
 
@@ -38,19 +38,32 @@ if (ok) {
 
 跳转到指定页面（需用户手势触发）。
 
+- shop 可跳转到任意 B站小店。小店主账号 mid 可在「小店后台 → 店铺信息设置 → 店铺主账号」查看。
+- creative 可跳转到任意创意。创意 ID 可在「创作中心 → 收益中心 → 创意企划」查看。
+- item 要求 Toy 作者在「创作中心 → 收益管理 → 悬赏带货」开通带货权限，且商品属于该作者关联的小店（包括主账号、官方号、授权号、子账号）。
+- 哔哩哔哩 App 内的 item 跳转需要 9.22.0 或以上版本。入口调用失败时，请提示用户「请检查当前哔哩哔哩APP是否已更新至9.22.0及以上版本，请更新后重试」。
+- 商品未满足带货权限或小店关联要求时，交易落地页会展示失败原因。请在开发时实际打开商品页验证，SDK 调用成功只表示已发起跳转。
+- 平台负责生成商业跳转地址和归因参数。旧版 App 不识别商业跳转类型时，SDK 会抛出 unsupported。App 内发布预览缺少当前 Toy 的作者身份，shop 和 item 会抛出 jsb_error，请进入实际 Toy 验证。
+
 参数：
-- `type`: string（必填）- 页面类型：video | space | search | opus | tribee | toy | topic；非法值由 SDK 拦截并抛出 invalid_param
-- `id`: string（必填）- 资源 ID，如视频 BV 号、用户 mid、动态 id、话题 topic_id
-- `extra`: Record<string, string>（可选）- 额外参数，透传给目标页面
+- `type`: string（必填）- 站内页面支持 video、space、search、opus、tribee、toy、topic。商业页面支持 shop（小店详情）、creative（创意详情）、item（商品详情）。非法类型会抛出 invalid_param。
+- `id`: string（必填）- 站内资源标识，例如视频 BV 号、用户 mid、动态 ID 或话题 topic_id。商业跳转中，shop 填小店主账号 mid，creative 填创意 ID，item 填小店商品 ID。商业 ID 须为 1 到 20 位纯数字字符串，否则会抛出 invalid_param。
+- `extra`: Record<string, string>（可选）- 站内跳转可将额外参数透传给目标页面。商业跳转请省略 extra，传入非空 extra 会抛出 invalid_param。
 
 返回值：`Promise<void>`
 
 ```js
+// 站内跳转
 await toy.navigate({
   type: 'video',
   id: 'BV1Hh411S7Ys',
   extra: { from: 'toy' }
 })
+
+// 商业跳转：每行是独立示例，在对应入口的点击事件中调用
+await toy.navigate({ type: 'shop', id: '946974' }) // B站小店主账号 mid
+await toy.navigate({ type: 'creative', id: '59' }) // 创意 ID
+await toy.navigate({ type: 'item', id: '41944362' }) // 小店商品 ID
 ```
 
 ### toy.saveImageToAlbum(req)
@@ -543,6 +556,20 @@ const mine = await toy.getMyRank({ board: 1, period: 'week' })
 // mine: { ranked: true, rank: 12, score: 88 }
 ```
 
+### toy.clearScore(req?)
+
+清除当前登录用户本人在指定榜位的成绩（需用户已登录），每个榜位的总 / 月 / 周 / 日榜一并清除。用于 Toy 依据自己的数据判定该玩家分数不合理时撤销其成绩；只能清本人，不能指定他人。清除后玩家仍可重新提交。
+
+参数：
+- `boards`: number[]（可选）- 要清除的榜位，每项固定 1 ~ 5；不传或空数组按榜位 1，重复值去重，任一非法整单拒绝
+
+返回值：`Promise<void>（未上榜或重复清除也是成功；清除失败时 reject）`
+
+```js
+// boards 可传多个，不传按 board 1；成功无返回内容，失败时 reject
+await toy.clearScore({ boards: [1, 3] })
+```
+
 ### toy.requestCamera(options?)
 
 申请摄像头业务授权和系统权限，并返回浏览器原生 MediaStream；必须由用户手势触发。
@@ -763,7 +790,7 @@ App 内 Toy 是全屏展示：顶部的系统状态栏、胶囊导航和底部�
 
 - safeArea 的单位是 CSS px，包含 top / right / bottom / left，可直接用于布局，不需要再除 devicePixelRatio。
 - safeArea 是沉浸态下顶部状态栏与底部系统导航栏占用的空间；非沉浸态下通常为 0（容器已经让开）。
-- 容器右上角的按钮区域被视为安全区域，不计入 safeArea：内容若会与它重叠，需要自行在右上角留白。
+- 容器右上角的胶囊按钮已计入 safeArea.top：按 top 留白即可避开它，不需要再单独给右上角留白。
 - 方向和尺寸会变：首屏读一次不够，用 onContainerChange 跟进，或在 resize / 旋转后重新 getContainerState()。
 - 仅 B站 App 内支持；Web 端没有容器，调用容器能力会抛 unsupported，按普通浏览器布局即可。
 
@@ -814,6 +841,7 @@ const off = toy.onContainerChange((next) => {
 | submitScore | ✅ | ✅ |
 | getRankList | ✅ | ✅ |
 | getMyRank | ✅ | ✅ |
+| clearScore | ✅ | ✅ |
 | requestCamera | ✅ | ✅ |
 | requestMicrophone | ✅ | ✅ |
 | stopMedia | ✅ | ✅ |
@@ -842,9 +870,9 @@ const off = toy.onContainerChange((next) => {
 - 云存储（`getCloudStorage` / `setCloudStorage` / `removeCloudStorage`）：需用户已登录，按「登录用户 + Toy」双维度隔离，跟随登录态跨设备持久化，但不触发用户数据确认。value 为字符串，存对象请自行 `JSON.stringify` / `JSON.parse`。写入 / 删除失败时 Promise 会 reject，请用 `try/catch` 处理。
 - 云存储容量限制：单个 Toy 最多存储 128 个 key-value；key 只能含字母、数字、下划线和短横线，≤128 字节；value ≤1024 字节。超出均由服务端拦截返回错误。
 - 云存储中以 `__` 开头的 key 为平台保留 key，Toy 不能读取、写入或删除。
-- 排行榜（`submitScore` / `getRankList` / `getMyRank`）：按「toy + 榜位 board + 周期 period」隔离，跟随登录态跨设备持久化，端内端外均走 HTTP、行为一致。board 固定 1 ~ 5（含义由 toy 自定义），不传默认 1；period 为 all / month / week / day，不传按 all（总榜，永久）。
+- 排行榜（`submitScore` / `getRankList` / `getMyRank` / `clearScore`）：按「toy + 榜位 board + 周期 period」隔离，跟随登录态跨设备持久化，端内端外均走 HTTP、行为一致。board 固定 1 ~ 5（含义由 toy 自定义），不传默认 1；period 为 all / month / week / day，不传按 all（总榜，永久）。
 - 排行榜分数：整数，取值范围 -16777216 ~ 16777215，允许 0 / 负数；排序固定从高到低，同分时先达成者靠前（先到先赢），名次唯一、不并列。
-- `submitScore` / `getMyRank` 需用户已登录，`submitScore` 首次提交前由平台完成用户数据确认，`getRankList` 游客可读；`getMyRank` 判断是否上榜必须用 `ranked` 字段，不能用 `score`。失败（未登录、参数非法等）时 Promise 会 reject，请用 `try/catch` 处理。
+- `submitScore` / `getMyRank` 需用户已登录，`submitScore` 首次提交前由平台完成用户数据确认，`getRankList` 游客可读；`clearScore` 需登录且只能清当前用户本人的成绩；`getMyRank` 判断是否上榜必须用 `ranked` 字段，不能用 `score`。失败（未登录、参数非法等）时 Promise 会 reject，请用 `try/catch` 处理。
 - 媒体能力已在 B站 App 和 Web 端公开。摄像头与麦克风分别通过 `requestCamera`、`requestMicrophone` 独立申请业务授权和系统权限；前者仅接受 facingMode，后者不接受参数；两者必须由用户手势触发，实际结果仍受系统权限和设备状态影响。
 - 使用摄像头或麦克风结束后必须调用 `stopMedia`，确认媒体轨道停止并释放设备。
 - 容器状态（`onContainerChange` / `getContainerState` / `setContainerMode`）仅 B站 App 内支持。`onContainerChange` 同步返回取消函数，调用后先收到一次完整状态；`getContainerState` 调用一次即可获取一次当前容器状态，`changedFields` 为空数组。状态包含 `deviceType`（phone / tablet / desktop / unknown）、CSS px 单位的 `viewport` 与 `safeArea`、`orientation`（portrait / landscape）和 `immersive`。

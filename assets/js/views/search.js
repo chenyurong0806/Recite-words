@@ -2976,8 +2976,20 @@ window.toggleGaoKaoSenseExamples = toggleGaoKaoSenseExamples;
 
 function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOptions) {
     const isLocal = src.type === 'book' && isLocalCustomBook(src.bookId);
-    const isGaoKao = Boolean(src.isGaoKao || src.bookId === 'books/高中/高中考纲.json' || src.bookName === '高中考纲');
-    const wordNote = (isGaoKao && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
+    const isRichBook = Boolean(
+        src.isGaoKao ||
+        src.bookId === 'books/高中/高中考纲.json' ||
+        src.bookName === '高中考纲' ||
+        (src.rawWord && (
+            (Array.isArray(src.rawWord.examples) && src.rawWord.examples.length > 0) ||
+            (Array.isArray(src.rawWord.senses) && src.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
+            (Array.isArray(src.rawWord.derivatives) && src.rawWord.derivatives.length > 0) ||
+            (Array.isArray(src.rawWord.discriminations) && src.rawWord.discriminations.length > 0) ||
+            (Array.isArray(src.rawWord.antonyms) && src.rawWord.antonyms.length > 0) ||
+            Boolean(src.rawWord.note)
+        ))
+    );
+    const wordNote = (isRichBook && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
     const highlightTarget = (src.rawWord && src.rawWord.word) || (currentSearchExplainsData && currentSearchExplainsData.word) || '';
 
     const segmentsHtml = src.segments.map((seg, segIdx) => {
@@ -3028,13 +3040,13 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
         } else {
             const items = Array.isArray(seg.items) ? seg.items : [{
                 transText: seg.pieces.map(p => p.text).join('； '),
-                hasExamples: (isGaoKao && Array.isArray(seg.examples) && seg.examples.length > 0),
+                hasExamples: (isRichBook && Array.isArray(seg.examples) && seg.examples.length > 0),
                 examples: seg.examples || []
             }];
 
             const inlineItemsHtml = items.map((it, itIdx) => {
                 const popupId = `gaokao-sense-examples-popup-${segIdx}-${itIdx}`;
-                const hasEx = Boolean(isGaoKao && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
+                const hasEx = Boolean(isRichBook && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
                 if (hasEx) {
                     return `<span class="gaokao-sense-meaning-underlined" data-popup-id="${popupId}" onclick="toggleGaoKaoSenseExamples('${popupId}', this)" title="点击展开/收起【${escapeHtml(it.transText)}】的释义例句">${escapeHtml(it.transText)}</span>`;
                 }
@@ -3042,7 +3054,7 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
             }).join('； ');
 
             const popupsHtml = items.map((it, itIdx) => {
-                const hasEx = Boolean(isGaoKao && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
+                const hasEx = Boolean(isRichBook && it.hasExamples && Array.isArray(it.examples) && it.examples.length > 0);
                 if (!hasEx) return '';
                 const popupId = `gaokao-sense-examples-popup-${segIdx}-${itIdx}`;
                 return `
@@ -3088,6 +3100,15 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
     const relatedBlock = document.getElementById('search-related-block');
     const extraContainer = document.getElementById('search-gaokao-extra-sections');
     const isGaoKaoActive = Boolean(gaoKaoSrc && (gaoKaoSrc.isGaoKao || gaoKaoSrc.bookId === 'books/高中/高中考纲.json' || gaoKaoSrc.bookName === '高中考纲'));
+    const hasRichExtraData = Boolean(
+        gaoKaoSrc && gaoKaoSrc.rawWord && (
+            (Array.isArray(gaoKaoSrc.rawWord.examples) && gaoKaoSrc.rawWord.examples.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.senses) && gaoKaoSrc.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
+            (Array.isArray(gaoKaoSrc.rawWord.derivatives) && gaoKaoSrc.rawWord.derivatives.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.discriminations) && gaoKaoSrc.rawWord.discriminations.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0)
+        )
+    );
 
     // 当处于《高中考纲》选项卡下，删除（隐藏）相关链接栏；切换到其他选项卡时恢复
     if (relatedBlock) {
@@ -3100,7 +3121,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
     }
 
     if (!extraContainer) return;
-    if (!isGaoKaoActive || !gaoKaoSrc.rawWord) {
+    if ((!isGaoKaoActive && !hasRichExtraData) || !gaoKaoSrc || !gaoKaoSrc.rawWord) {
         extraContainer.style.display = 'none';
         extraContainer.innerHTML = '';
         return;

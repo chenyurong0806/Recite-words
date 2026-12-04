@@ -1954,17 +1954,32 @@ async function fetchDorisBooksFromSupabase() {
             throw error;
         }
         if (Array.isArray(data) && data.length > 0) {
-            const formatted = data.map(item => ({
-                id: item.id.startsWith('doris_') ? item.id : `doris_${item.id}`,
-                name: item.name,
-                rawName: item.name,
-                category: 'Doris',
-                count: item.count || (Array.isArray(item.words) ? item.words.length : 0),
-                words: item.words || [],
-                updatedAt: item.updated_at ? new Date(item.updated_at).getTime() : Date.now(),
-                isDoris: true,
-                isCloud: true
-            }));
+            const formatted = data.map(item => {
+                const rawWords = item.words || [];
+                let derivedCount = item.count || 0;
+                let derivedSections = null;
+                if (Array.isArray(rawWords)) {
+                    if (!derivedCount) derivedCount = rawWords.length;
+                } else if (rawWords && typeof rawWords === 'object') {
+                    const secKeys = Object.keys(rawWords).filter(k => Array.isArray(rawWords[k]) && rawWords[k].length > 0);
+                    if (secKeys.length >= 2) derivedSections = secKeys;
+                    if (!derivedCount) {
+                        derivedCount = secKeys.reduce((sum, k) => sum + rawWords[k].length, 0);
+                    }
+                }
+                return {
+                    id: item.id.startsWith('doris_') ? item.id : `doris_${item.id}`,
+                    name: item.name,
+                    rawName: item.name,
+                    category: 'Doris',
+                    count: derivedCount,
+                    sections: derivedSections,
+                    words: rawWords,
+                    updatedAt: item.updated_at ? new Date(item.updated_at).getTime() : Date.now(),
+                    isDoris: true,
+                    isCloud: true
+                };
+            });
             try {
                 localStorage.setItem('vocab_cached_doris_books', JSON.stringify(formatted));
             } catch (e) { }

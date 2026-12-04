@@ -4,16 +4,16 @@
  */
 
 // ==========================================================================
-// 1. 内存音频缓存池与发音上下文管理 (手机端防打断后台音频混音引擎)
+// 1. 内存音频缓存池与发音上下文管理 (移动端兼容复用播放引擎)
 // ==========================================================================
-const AudioCache = new Map(); // 缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
-const WebAudioBufferCache = new Map(); // 缓存解码后的 Web Audio AudioBuffer，供手机端无打断混音秒播
-const OriginCorsSupportMap = new Map(); // 记录各音频源是否支持 CORS fetch，避免重复探测拖慢播放
+const AudioCache = new Map(); // 桌面端缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
 const MAX_CACHE_SIZE = 60;
+const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 let currentActiveAudio = null;
-let currentActiveBufferSource = null;
-let sharedAudioContext = null;
-let isMobileAudioSessionPrimed = false;
+let sharedMobileAudio = null;
+let isMobileAudioUnlocked = false;
+let isMobileAudioPlayingWord = false;
+let mobileSpeechFallbackTimer = null;
 
 function isMobileAudioDevice() {
     if (typeof navigator === 'undefined') return false;
@@ -23,85 +23,84 @@ function isMobileAudioDevice() {
     return false;
 }
 
-function getSharedAudioContext() {
-    if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!sharedAudioContext) {
-        try {
-            sharedAudioContext = new AudioCtx({ latencyHint: 'interactive' });
-        } catch (e) {
-            try {
-                sharedAudioContext = new AudioCtx();
-            } catch (e2) {
-                return null;
-            }
-        }
-    }
-    return sharedAudioContext;
-}
-
-// 手机端配置环境混音音频会话（ambient），尽量避免播放单词发音时打断后台音乐/播客等音频内容
-function ensureMobileAmbientAudioSession() {
-    if (!isMobileAudioDevice()) return false;
-    let ambientApplied = false;
+// 手机端使用 playback 音频会话：确保 iPhone 静音拨片开启时依然能正常发出单词发音
+function ensureMobilePlaybackAudioSession() {
+    if (!isMobileAudioDevice()) return;
     try {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
-            if (navigator.audioSession.type !== 'ambient') {
-                navigator.audioSession.type = 'ambient';
+            if (navigator.audioSession.type !== 'playback') {
+                navigator.audioSession.type = 'playback';
             }
-            ambientApplied = (navigator.audioSession.type === 'ambient');
-        }
-    } catch (e) { }
-    return ambientApplied;
-}
-
-// 在首次用户手势时以 ambient 模式预热 Web Audio 上下文，帮助 iOS/WebKit 锁定混音会话
-function primeMobileAmbientAudioOnGesture() {
-    if (!isMobileAudioDevice()) return;
-    ensureMobileAmbientAudioSession();
-    if (isMobileAudioSessionPrimed) return;
-    try {
-        const ctx = getSharedAudioContext();
-        if (ctx) {
-            if (ctx.state === 'suspended') {
-                ctx.resume().catch(() => { });
-            }
-            // 播放 1 帧静音采样以在当前手势内激活 ambient 音频会话，避免后续播放抢占后台音乐焦点
-            const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 22050);
-            const src = ctx.createBufferSource();
-            src.buffer = silentBuf;
-            src.connect(ctx.destination);
-            src.start(0);
-            isMobileAudioSessionPrimed = true;
         }
     } catch (e) { }
 }
 
-function releaseMobileMediaSessionState() {
+function getSharedMobileAudio() {
+    if (typeof Audio === 'undefined') return null;
+    if (!sharedMobileAudio) {
+        const audio = new Audio();
+        audio.playsInline = true;
+        audio.preload = 'auto';
+        try {
+            audio.setAttribute('playsinline', '');
+            audio.setAttribute('webkit-playsinline', '');
+            audio.setAttribute('x-webkit-airplay', 'deny');
+            if ('disableRemotePlayback' in audio) {
+                audio.disableRemotePlayback = true;
+            }
+        } catch (e) { }
+        sharedMobileAudio = audio;
+    }
+    return sharedMobileAudio;
+}
+
+// 在首次用户手势时解锁共享的移动端 HTMLAudioElement，确保后续点击及切题自动发音均可通过 iOS/Android 播放策略校验
+function unlockMobileAudioOnGesture() {
     if (!isMobileAudioDevice()) return;
+    ensureMobilePlaybackAudioSession();
+    if (isMobileAudioUnlocked || isMobileAudioPlayingWord) return;
     try {
-        if (typeof navigator !== 'undefined' && navigator.mediaSession && 'playbackState' in navigator.mediaSession) {
-            navigator.mediaSession.playbackState = 'none';
+        const audio = getSharedMobileAudio();
+        if (!audio) return;
+        const prevMuted = audio.muted;
+        audio.muted = true;
+        audio.src = SILENT_WAV_DATA_URI;
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => {
+                if (!isMobileAudioPlayingWord) {
+                    try { audio.pause(); } catch (e) { }
+                    audio.muted = prevMuted;
+                } else {
+                    audio.muted = false;
+                }
+                isMobileAudioUnlocked = true;
+            }).catch(() => {
+                audio.muted = false;
+            });
+        } else {
+            audio.muted = false;
+            isMobileAudioUnlocked = true;
         }
     } catch (e) { }
 }
 
 function stopCurrentWordPlayback() {
-    if (currentActiveBufferSource) {
-        try {
-            currentActiveBufferSource.onended = null;
-            currentActiveBufferSource.stop(0);
-            currentActiveBufferSource.disconnect();
-        } catch (e) { }
-        currentActiveBufferSource = null;
+    if (mobileSpeechFallbackTimer) {
+        clearTimeout(mobileSpeechFallbackTimer);
+        mobileSpeechFallbackTimer = null;
     }
+    isMobileAudioPlayingWord = false;
     if (currentActiveAudio) {
         try {
+            currentActiveAudio.onended = null;
+            currentActiveAudio.onerror = null;
             if (!currentActiveAudio.paused && !currentActiveAudio.ended) {
                 currentActiveAudio.pause();
             }
-            currentActiveAudio.currentTime = 0;
+            if (currentActiveAudio !== sharedMobileAudio) {
+                currentActiveAudio.currentTime = 0;
+            }
         } catch (e) { }
         currentActiveAudio = null;
     }
@@ -115,93 +114,7 @@ function setLruCache(map, key, value) {
     map.set(key, value);
 }
 
-function getUrlOriginSafe(url) {
-    try {
-        return new URL(url, typeof window !== 'undefined' ? window.location.href : 'https://localhost').origin;
-    } catch (e) {
-        return '';
-    }
-}
-
-function playDecodedAudioBuffer(audioBuffer) {
-    const ctx = getSharedAudioContext();
-    if (!ctx || !audioBuffer) return false;
-    try {
-        ensureMobileAmbientAudioSession();
-        if (ctx.state === 'suspended') {
-            ctx.resume().catch(() => { });
-        }
-        const source = ctx.createBufferSource();
-        source.buffer = audioBuffer;
-        source.connect(ctx.destination);
-        currentActiveBufferSource = source;
-        source.onended = () => {
-            if (currentActiveBufferSource === source) {
-                currentActiveBufferSource = null;
-            }
-            try { source.disconnect(); } catch (e) { }
-        };
-        source.start(0);
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-/**
- * 手机端优先尝试 Web Audio API (AudioBufferSourceNode) 混音播放：
- * 若目标音频源支持 CORS 或当前 WebView 允许跨域拉取，可实现 iOS/Android 双端完全不打断后台音频；
- * 若环境或音频源不支持 CORS，立即记录并无缝降级至 ambient HTMLAudio / 原生语音。
- */
-async function tryPlayMobileWebAudioMixing(url, cacheKey) {
-    if (!isMobileAudioDevice()) return false;
-    const ctx = getSharedAudioContext();
-    if (!ctx || typeof fetch !== 'function') return false;
-
-    if (cacheKey && WebAudioBufferCache.has(cacheKey)) {
-        return playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey));
-    }
-
-    const origin = getUrlOriginSafe(url);
-    if (origin && OriginCorsSupportMap.get(origin) === false) {
-        return false;
-    }
-
-    let timeoutId = null;
-    try {
-        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-        if (controller) {
-            timeoutId = setTimeout(() => controller.abort(), 2200);
-        }
-        const res = await fetch(url, {
-            mode: 'cors',
-            credentials: 'omit',
-            signal: controller ? controller.signal : undefined
-        });
-        if (timeoutId) clearTimeout(timeoutId);
-        if (!res || !res.ok || res.type === 'opaque') {
-            if (origin) OriginCorsSupportMap.set(origin, false);
-            return false;
-        }
-        const arrayBuf = await res.arrayBuffer();
-        if (!arrayBuf || arrayBuf.byteLength === 0) return false;
-        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
-        if (!decoded) return false;
-        if (origin) OriginCorsSupportMap.set(origin, true);
-        if (cacheKey) setLruCache(WebAudioBufferCache, cacheKey, decoded);
-        return playDecodedAudioBuffer(decoded);
-    } catch (e) {
-        if (timeoutId) clearTimeout(timeoutId);
-        // CORS 拦截在浏览器中表现为 TypeError，记录该源后后续发音零延迟直接走降级通道
-        if (origin && e && e.name !== 'AbortError') {
-            OriginCorsSupportMap.set(origin, false);
-        }
-        return false;
-    }
-}
-
 function createWordAudioElement(url) {
-    ensureMobileAmbientAudioSession();
     const audio = new Audio();
     audio.playsInline = true;
     try {
@@ -212,23 +125,24 @@ function createWordAudioElement(url) {
             audio.disableRemotePlayback = true;
         }
     } catch (e) { }
-    audio.preload = isMobileAudioDevice() ? 'none' : 'auto';
+    audio.preload = 'auto';
     audio.src = url;
     return audio;
 }
 
-ensureMobileAmbientAudioSession();
+ensureMobilePlaybackAudioSession();
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            ensureMobileAmbientAudioSession();
+            ensureMobilePlaybackAudioSession();
         }
     });
-    document.addEventListener('pointerdown', primeMobileAmbientAudioOnGesture, { passive: true });
-    document.addEventListener('touchstart', primeMobileAmbientAudioOnGesture, { passive: true });
+    document.addEventListener('pointerdown', unlockMobileAudioOnGesture, { passive: true });
+    document.addEventListener('touchstart', unlockMobileAudioOnGesture, { passive: true });
+    document.addEventListener('click', unlockMobileAudioOnGesture, { passive: true });
 }
 if (typeof window !== 'undefined') {
-    window.addEventListener('pageshow', ensureMobileAmbientAudioSession, { passive: true });
+    window.addEventListener('pageshow', ensureMobilePlaybackAudioSession, { passive: true });
 }
 
 // ==========================================================================
@@ -281,24 +195,47 @@ function detectAudioCategory(text) {
 function speakNative(text, lang = 'en-US', rate = 0.95) {
     if (typeof window === 'undefined' || !window.speechSynthesis) return false;
     try {
-        ensureMobileAmbientAudioSession();
+        ensureMobilePlaybackAudioSession();
+        if (mobileSpeechFallbackTimer) {
+            clearTimeout(mobileSpeechFallbackTimer);
+            mobileSpeechFallbackTimer = null;
+        }
         if (window.speechSynthesis.paused) {
             window.speechSynthesis.resume();
         }
-        window.speechSynthesis.cancel(); // 停止当前正在播放的声音，防止重叠
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
-        u.rate = rate;
-        u.pitch = 1.0;
-
-        // 尝试选取更优质的自然人声
-        const voices = window.speechSynthesis.getVoices();
-        if (voices && voices.length > 0) {
-            const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
-            if (matched) u.voice = matched;
+        const needCancel = Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+        if (needCancel) {
+            window.speechSynthesis.cancel();
         }
 
-        window.speechSynthesis.speak(u);
+        const doSpeak = () => {
+            try {
+                const u = new SpeechSynthesisUtterance(text);
+                u.lang = lang;
+                u.rate = rate;
+                u.pitch = 1.0;
+
+                const voices = window.speechSynthesis.getVoices();
+                if (voices && voices.length > 0) {
+                    const matched = voices.find(v => v.lang && v.lang.toLowerCase().startsWith(lang.toLowerCase().slice(0, 2)));
+                    if (matched) u.voice = matched;
+                }
+
+                window.speechSynthesis.speak(u);
+            } catch (e2) {
+                console.warn('[Audio] speakNative inner error:', e2);
+            }
+        };
+
+        // iOS Safari 在 cancel() 后立即 speak() 会吞掉新语音，延迟 60ms 规避该 WebKit 缺陷
+        if (needCancel && isMobileAudioDevice()) {
+            mobileSpeechFallbackTimer = setTimeout(() => {
+                mobileSpeechFallbackTimer = null;
+                doSpeak();
+            }, 60);
+        } else {
+            doSpeak();
+        }
         return true;
     } catch (e) {
         console.warn('[Audio] speakNative error:', e);
@@ -343,6 +280,74 @@ function updatePronunciationSettingsChips() {
 // ==========================================================================
 let audioPlayRequestSeq = 0;
 
+function playMobileSharedAudioChain(urls, fallbackText, fallbackLang, fallbackRate, reqSeq) {
+    if (!Array.isArray(urls) || urls.length === 0) {
+        if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+        return;
+    }
+    const audio = getSharedMobileAudio();
+    if (!audio) {
+        if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+        return;
+    }
+
+    const playAtIndex = (idx) => {
+        if (reqSeq !== audioPlayRequestSeq) return;
+        if (idx >= urls.length) {
+            isMobileAudioPlayingWord = false;
+            if (currentActiveAudio === audio) currentActiveAudio = null;
+            if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
+            return;
+        }
+
+        const url = urls[idx];
+        let hasAdvanced = false;
+        const advance = () => {
+            if (hasAdvanced || reqSeq !== audioPlayRequestSeq) return;
+            hasAdvanced = true;
+            playAtIndex(idx + 1);
+        };
+
+        ensureMobilePlaybackAudioSession();
+        isMobileAudioPlayingWord = true;
+        currentActiveAudio = audio;
+        audio.muted = false;
+        audio.volume = 1;
+        audio.onended = () => {
+            if (reqSeq === audioPlayRequestSeq) {
+                isMobileAudioPlayingWord = false;
+                if (currentActiveAudio === audio) currentActiveAudio = null;
+            }
+        };
+        audio.onerror = advance;
+
+        try {
+            if (audio.src !== url) {
+                audio.src = url;
+                audio.load();
+            } else {
+                try { audio.currentTime = 0; } catch (e) { }
+            }
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.then === 'function') {
+                playPromise.then(() => {
+                    isMobileAudioUnlocked = true;
+                    if (reqSeq !== audioPlayRequestSeq) {
+                        try { audio.pause(); } catch (e) { }
+                    }
+                }).catch(advance);
+            } else {
+                isMobileAudioUnlocked = true;
+            }
+        } catch (e) {
+            advance();
+        }
+    };
+
+    // 在用户手势同步调用栈内立刻触发 play()，绝不先 await 异步网络探测导致手势失效
+    playAtIndex(0);
+}
+
 function playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq) {
     if (!Array.isArray(urls) || urls.length === 0) {
         if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
@@ -364,13 +369,11 @@ function playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallback
             if (hasAdvanced) return;
             hasAdvanced = true;
             if (currentActiveAudio === audio) currentActiveAudio = null;
-            releaseMobileMediaSessionState();
             playAtIndex(idx + 1);
         };
 
         audio.onended = () => {
             if (currentActiveAudio === audio) currentActiveAudio = null;
-            releaseMobileMediaSessionState();
         };
         audio.onerror = advance;
 
@@ -395,29 +398,25 @@ function playAudioUrlsWithDegradation({ urls, cacheKey, fallbackText = null, fal
     const reqSeq = ++audioPlayRequestSeq;
     const isMobile = isMobileAudioDevice();
 
-    // 1. 手机端优先命中 Web Audio Buffer 缓存，0ms 延迟且完全不打断后台音乐
-    if (isMobile && cacheKey && WebAudioBufferCache.has(cacheKey)) {
-        if (playDecodedAudioBuffer(WebAudioBufferCache.get(cacheKey))) {
-            return;
-        }
+    // 1. 手机端直接使用复用且已解锁的共享 HTMLAudioElement 同步触发播放，彻底解决异步 fetch 破坏用户手势与 iOS 静音无声问题
+    if (isMobile) {
+        playMobileSharedAudioChain(urls, fallbackText, fallbackLang, fallbackRate, reqSeq);
+        return;
     }
 
-    // 2. 命中 HTMLAudio 缓存（手机端会在播放前重新断言 ambient 混音会话）
+    // 2. 桌面端命中 HTMLAudio 缓存，0ms 秒播
     if (cacheKey && AudioCache.has(cacheKey)) {
         const cachedAudio = AudioCache.get(cacheKey);
         try {
-            ensureMobileAmbientAudioSession();
             cachedAudio.currentTime = 0;
             currentActiveAudio = cachedAudio;
             cachedAudio.onended = () => {
                 if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-                releaseMobileMediaSessionState();
             };
             const p = cachedAudio.play();
             if (p && typeof p.catch === 'function') {
                 p.catch(() => {
                     if (currentActiveAudio === cachedAudio) currentActiveAudio = null;
-                    releaseMobileMediaSessionState();
                     if (fallbackText) speakNative(fallbackText, fallbackLang, fallbackRate);
                 });
             }
@@ -427,26 +426,7 @@ function playAudioUrlsWithDegradation({ urls, cacheKey, fallbackText = null, fal
         }
     }
 
-    // 3. 手机端优先尝试 Web Audio API 混音通道（若支持 CORS/WebView 跨域则彻底不打断后台音频）
-    if (isMobile && Array.isArray(urls) && urls.length > 0) {
-        const firstOrigin = getUrlOriginSafe(urls[0]);
-        const corsBlocked = firstOrigin && OriginCorsSupportMap.get(firstOrigin) === false;
-        if (!corsBlocked && getSharedAudioContext() && typeof fetch === 'function') {
-            (async () => {
-                for (let i = 0; i < urls.length; i++) {
-                    if (reqSeq !== audioPlayRequestSeq) return;
-                    const played = await tryPlayMobileWebAudioMixing(urls[i], cacheKey);
-                    if (played) return;
-                }
-                if (reqSeq !== audioPlayRequestSeq) return;
-                // 环境/音频源不支持 Web Audio 混音时，平滑降级至 ambient HTMLAudio / 本地语音
-                playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
-            })();
-            return;
-        }
-    }
-
-    // 4. 标准播放 / 降级通道（iOS 17+ 仍受 ambient audioSession 保护，不打断后台音乐）
+    // 3. 桌面端标准网络播放 + 本地语音兜底
     playHtmlAudioChain(urls, cacheKey, fallbackText, fallbackLang, fallbackRate, reqSeq);
 }
 
@@ -457,10 +437,9 @@ function playWordAudio(rawText, type = null) {
         type = Number(type);
     }
     if (!rawText) return;
-    ensureMobileAmbientAudioSession();
-    primeMobileAmbientAudioOnGesture();
+    ensureMobilePlaybackAudioSession();
 
-    // 停止正在播放的单词发音实例（不影响后台其他应用音频）
+    // 停止正在播放的单词发音实例
     stopCurrentWordPlayback();
 
     const cleanText = cleanAudioText(rawText);
@@ -537,7 +516,7 @@ function playWordAudio(rawText, type = null) {
 
 function playNetworkAudioFallback(url, fallbackText = null, lang = 'en-US') {
     try {
-        ensureMobileAmbientAudioSession();
+        ensureMobilePlaybackAudioSession();
         playAudioUrlsWithDegradation({
             urls: [url],
             cacheKey: null,
