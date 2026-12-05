@@ -1,6 +1,6 @@
 /**
  * 危机合约：溯迹行动 - 核心规则引擎与战斗状态机
- * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 1000 分）与核心规则规范。
+ * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 940 分）与核心规则规范。
  * 纯逻辑模块，与 DOM 解耦，可同时在浏览器与 Node.js 中直接测试。
  */
 (function (global) {
@@ -206,7 +206,7 @@
             'haz_time2', 'haz_hp2', 'haz_chase2', 'haz_zero_s', 'pro_allin'
           ];
         case 'max': {
-          // 自动计算最高分组合（满配 1000 分）
+          // 自动计算最高分组合（满配 940 分）
           const chosen = [];
           const byGroup = Object.create(null);
           for (const c of this.contracts) {
@@ -321,12 +321,12 @@
     }
   }
 
-  function getCrisisRank(score, maxScore = 1000) {
+  function getCrisisRank(score, maxScore = 940) {
     if (score >= maxScore) return { code: 'MAX', label: '终末满配', tier: 'max' };
-    if (score >= 750) return { code: 'SSS', label: '绝境危机', tier: 'sss' };
-    if (score >= 550) return { code: 'SS', label: '极危封锁', tier: 'ss' };
-    if (score >= 350) return { code: 'S', label: '高危合约', tier: 's' };
-    if (score >= 200) return { code: 'A', label: '警戒协议', tier: 'a' };
+    if (score >= 700) return { code: 'SSS', label: '绝境危机', tier: 'sss' };
+    if (score >= 520) return { code: 'SS', label: '极危封锁', tier: 'ss' };
+    if (score >= 340) return { code: 'S', label: '高危合约', tier: 's' };
+    if (score >= 180) return { code: 'A', label: '警戒协议', tier: 'a' };
     if (score > 0) return { code: 'B', label: '常规试炼', tier: 'b' };
     return { code: 'STD', label: '标准演练', tier: 'std' };
   }

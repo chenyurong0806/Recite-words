@@ -335,6 +335,8 @@
 
   /* ==========================================================================
      释义格式化（支持 dom_rare / sig_single / sig_nopos 精准叠加）
+     - 普通模式 (single=false)：优先按多词性轮询展示（最多 3 条释义），与孤义孤岛拉开差距
+     - 孤义孤岛 (single=true)：仅保留 1 个词性下的释义（最多 3 条，隐藏其余词性）
      ========================================================================== */
   function formatWordMeaning(entry, opts = {}) {
     const rare = Boolean(opts.rare);
@@ -352,13 +354,69 @@
       ordered = rareFirst;
     }
 
+    const maxGlosses = 3;
+    let picked = [];
+
     if (single) {
-      const [pos, gloss] = ordered[0];
-      return (!noPos && pos) ? `${pos} ${gloss}` : gloss;
+      // 孤义孤岛：仅保留 1 个词性下的释义（最多 3 条，隐藏其余词性）
+      const targetPos = ordered[0][0] || '';
+      const seenGloss = new Set();
+      for (const [pos, g] of ordered) {
+        if ((pos || '') !== targetPos) continue;
+        if (!g || seenGloss.has(g)) continue;
+        seenGloss.add(g);
+        picked.push([pos || '', g]);
+        if (picked.length >= maxGlosses) break;
+      }
+      if (picked.length === 0) {
+        picked.push([ordered[0][0] || '', ordered[0][1]]);
+      }
+    } else {
+      // 普通模式：优先展示多个词性的释义（轮询各词性最多取 3 条）
+      const posOrder = [];
+      const posBuckets = new Map();
+      for (const [pos, g] of ordered) {
+        if (!g) continue;
+        const k = pos || '';
+        if (!posBuckets.has(k)) {
+          posBuckets.set(k, []);
+          posOrder.push(k);
+        }
+        const bucket = posBuckets.get(k);
+        if (!bucket.includes(g)) bucket.push(g);
+      }
+
+      if (posOrder.length >= 2) {
+        const seenGlobal = new Set();
+        let depth = 0;
+        while (picked.length < maxGlosses) {
+          let progressed = false;
+          for (const k of posOrder) {
+            const bucket = posBuckets.get(k);
+            if (depth < bucket.length) {
+              progressed = true;
+              const g = bucket[depth];
+              if (!seenGlobal.has(`${k}|${g}`)) {
+                seenGlobal.add(`${k}|${g}`);
+                picked.push([k, g]);
+                if (picked.length >= maxGlosses) break;
+              }
+            }
+          }
+          if (!progressed) break;
+          depth++;
+        }
+      } else {
+        const seenGloss = new Set();
+        for (const [pos, g] of ordered) {
+          if (!g || seenGloss.has(g)) continue;
+          seenGloss.add(g);
+          picked.push([pos || '', g]);
+          if (picked.length >= maxGlosses) break;
+        }
+      }
     }
 
-    // 正常（非孤义）展示最多 3 个不同释义，按词性紧凑合并
-    const picked = ordered.slice(0, 3);
     if (noPos) {
       const uniqueGlosses = [];
       for (const [, g] of picked) {
@@ -610,7 +668,7 @@
     };
     const isOpt6 = activeSet.has('sig_opt6');
     const isConfuse = activeSet.has('sig_confuse');
-    const isRare = activeSet.has('dom_rare');
+    const isRare = activeSet.has('dom_rare') && Math.random() < 0.5;
     const isSingle = activeSet.has('sig_single');
     const isNoPos = activeSet.has('sig_nopos');
 
@@ -660,24 +718,48 @@
       mcqCandidates = allWords.slice();
     }
 
-    if (activeSet.has('dom_rare')) {
-      const multiSense = mcqCandidates.filter(item => Array.isArray(item.s) && item.s.length >= 2);
-      const singleSense = mcqCandidates.filter(item => !Array.isArray(item.s) || item.s.length < 2);
-      mcqCandidates = [...shuffle(multiSense), ...shuffle(singleSense)];
-    } else {
-      mcqCandidates = shuffle(mcqCandidates);
-    }
+    const isRareActive = activeSet.has('dom_rare');
+    const rareQuota = (isRareActive && config.mcqCount > 0)
+      ? Math.max(1, Math.round(config.mcqCount * 0.5))
+      : 0;
 
     const usedWords = new Set();
-    const pickedMcqWords = [];
-    for (const item of mcqCandidates) {
-      if (pickedMcqWords.length >= config.mcqCount) break;
-      const key = item.w.toLowerCase();
-      if (!usedWords.has(key)) {
-        usedWords.add(key);
-        pickedMcqWords.push(item);
+    const pickedMcqItems = [];
+
+    if (rareQuota > 0) {
+      // 僻义沉降：仅部分（约半数）单词选择题优先抽取多义词并启用非第一顺位释义
+      const multiSense = shuffle(mcqCandidates.filter(item => Array.isArray(item.s) && item.s.length >= 2));
+      const remainingPool = shuffle(mcqCandidates);
+
+      for (const item of multiSense) {
+        if (pickedMcqItems.length >= rareQuota) break;
+        const key = item.w.toLowerCase();
+        if (!usedWords.has(key)) {
+          usedWords.add(key);
+          pickedMcqItems.push({ entry: item, useRare: true });
+        }
+      }
+      for (const item of remainingPool) {
+        if (pickedMcqItems.length >= config.mcqCount) break;
+        const key = item.w.toLowerCase();
+        if (!usedWords.has(key)) {
+          usedWords.add(key);
+          pickedMcqItems.push({ entry: item, useRare: pickedMcqItems.length < rareQuota });
+        }
+      }
+    } else {
+      const shuffledMcq = shuffle(mcqCandidates);
+      for (const item of shuffledMcq) {
+        if (pickedMcqItems.length >= config.mcqCount) break;
+        const key = item.w.toLowerCase();
+        if (!usedWords.has(key)) {
+          usedWords.add(key);
+          pickedMcqItems.push({ entry: item, useRare: false });
+        }
       }
     }
+
+    const orderedMcqItems = shuffle(pickedMcqItems);
 
     // 2. 默写题候选池（过滤含连字符/撇号过怪异的词，优先纯字母 >=3 字母单词）
     const spellPool = shuffle(
@@ -700,16 +782,16 @@
     const mcqOptsBase = {
       opt6: activeSet.has('sig_opt6'),
       confuse: activeSet.has('sig_confuse'),
-      rare: activeSet.has('dom_rare'),
       single: activeSet.has('sig_single'),
       noPos: activeSet.has('sig_nopos')
     };
 
     const queue = [];
-    pickedMcqWords.forEach((entry, idx) => {
+    orderedMcqItems.forEach(({ entry, useRare }, idx) => {
       const isReversed = idx < config.revMcqCount;
       queue.push(buildWordMcqQuestion(entry, allWords, {
         ...mcqOptsBase,
+        rare: useRare,
         reversed: isReversed
       }));
     });

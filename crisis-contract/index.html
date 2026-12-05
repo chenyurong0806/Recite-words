@@ -394,16 +394,19 @@
               </div>
 
               <div class="domain-mix-bar-wrap">
-                <div class="domain-line">
-                  <span class="domain-dot" aria-hidden="true"></span>
-                  <span id="panel-domain" class="domain-name">基础通用词库</span>
-                  <span id="panel-mix-brief" class="mix-brief tabular">选义 20</span>
-                </div>
-                <div class="mix-bar" aria-hidden="true">
-                  <div id="mix-seg-mcq" class="mix-seg is-mcq" style="flex-grow:20;"></div>
-                  <div id="mix-seg-rev" class="mix-seg is-rev" style="flex-grow:0;"></div>
-                  <div id="mix-seg-phr" class="mix-seg is-phr" style="flex-grow:0;"></div>
-                  <div id="mix-seg-spl" class="mix-seg is-spl" style="flex-grow:0;"></div>
+                <div class="mix-bar" aria-label="题型配比">
+                  <div id="mix-col-mcq" class="mix-seg-col is-mcq" style="flex-grow:20;">
+                    <span id="mix-label-mcq" class="mix-seg-label tabular">选择 20</span>
+                    <div id="mix-seg-mcq" class="mix-seg is-mcq"></div>
+                  </div>
+                  <div id="mix-col-phr" class="mix-seg-col is-phr" style="flex-grow:0;" hidden>
+                    <span id="mix-label-phr" class="mix-seg-label tabular">词组 0</span>
+                    <div id="mix-seg-phr" class="mix-seg is-phr"></div>
+                  </div>
+                  <div id="mix-col-spl" class="mix-seg-col is-spl" style="flex-grow:0;" hidden>
+                    <span id="mix-label-spl" class="mix-seg-label tabular">默写 0</span>
+                    <div id="mix-seg-spl" class="mix-seg is-spl"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -451,7 +454,7 @@
               <div id="difficulty-banner" class="difficulty-banner" data-rank="std">
                 <div class="diff-left">
                   <span id="panel-rank-label" class="diff-status">标准演练</span>
-                  <span class="diff-sub tabular">评级 <strong id="panel-rank-code">STD</strong> / <span id="panel-max-score">1000</span></span>
+                  <span class="diff-sub tabular">评级 <strong id="panel-rank-code">STD</strong> / <span id="panel-max-score">940</span></span>
                 </div>
                 <div class="diff-score-wrap">
                   <span id="panel-score" class="diff-score tabular">0</span>
@@ -471,22 +474,10 @@
                   <span class="clear-btn-label">重置</span>
                 </button>
                 <button type="button" id="btn-deploy-main" class="tac-deploy-btn">
-                  <span class="tac-deploy-accent" aria-hidden="true"></span>
-                  <span class="tac-deploy-emblem" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none">
-                      <polygon points="12,2.5 21.5,12 12,21.5 2.5,12" stroke="currentColor" stroke-width="1.9"/>
-                      <polygon points="10.2,8.4 16.4,12 10.2,15.6" fill="currentColor"/>
-                    </svg>
-                  </span>
-                  <span class="tac-deploy-copy">
-                    <span class="tac-deploy-main">开始行动</span>
-                    <span class="tac-deploy-sub">OPERATION DEPLOY</span>
-                  </span>
-                  <span class="tac-deploy-arrow" aria-hidden="true">
-                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M4 10h11M11 5l5 5-5 5"/>
-                    </svg>
-                  </span>
+                  <svg class="tac-deploy-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <polygon points="7,4.5 19.5,12 7,19.5" fill="currentColor"/>
+                  </svg>
+                  <span class="tac-deploy-main">开始行动</span>
                 </button>
               </div>
             </div>
@@ -748,11 +739,14 @@
                 </div>
 
                 <div class="result-score-row">
-                  <div class="result-big-score-wrap">
-                    <span id="result-big-score" class="result-big-score tabular">0</span>
-                    <span id="result-max-score" class="result-max-score tabular">/ 1000</span>
+                  <div class="result-score-primary">
+                    <div class="result-big-score-wrap">
+                      <span id="result-big-score" class="result-big-score tabular">0</span>
+                      <span id="result-max-score" class="result-max-score tabular">/ 940</span>
+                    </div>
+                    <span id="result-new-badge" class="result-new-badge" hidden>★ 新纪录</span>
                   </div>
-                  <span id="result-new-badge" class="result-new-badge" hidden>★ 新纪录</span>
+                  <div id="result-selected-icons" class="result-selected-icons" aria-label="本次行动已选危机指标图标"></div>
                 </div>
               </div>
 
@@ -761,17 +755,11 @@
 
             <div class="result-actions">
               <button type="button" id="btn-retry-same" class="tac-redeploy-btn">
-                <span class="tac-redeploy-accent" aria-hidden="true"></span>
-                <span class="tac-redeploy-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-                    <path d="M3 3v5h5"/>
-                  </svg>
-                </span>
-                <span class="tac-redeploy-copy">
-                  <span class="tac-redeploy-main">同配再战</span>
-                  <span class="tac-redeploy-sub">REDEPLOY</span>
-                </span>
+                <svg class="tac-redeploy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                  <path d="M3 3v5h5"/>
+                </svg>
+                <span class="tac-redeploy-main">同配再战</span>
               </button>
               <button type="button" id="btn-back-lobby" class="md3-tonal-btn">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -790,28 +778,8 @@
             </div>
           </div>
 
-          <!-- 右列：可收起合约配置 + 可收起溯迹复盘 + 下方 Toy 云端危机排行榜 -->
+          <!-- 右列：可收起溯迹复盘 + 下方 Toy 云端危机排行榜 -->
           <div class="result-right-col">
-            <details id="result-contracts-details" class="result-accordion is-contracts" open>
-              <summary class="result-accordion-summary">
-                <span class="result-acc-title">合约配置</span>
-                <span id="result-contract-count" class="result-panel-meta tabular"></span>
-              </summary>
-              <div class="result-accordion-body">
-                <div id="result-contracts-wrap" class="result-contracts-wrap"></div>
-                <div class="result-contracts-foot">
-                  <button type="button" id="btn-result-share-loadout" class="manifest-io-btn">
-                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
-                      <polyline points="16 6 12 2 8 6"/>
-                      <line x1="12" y1="2" x2="12" y2="15"/>
-                    </svg>
-                    <span>分享此配置</span>
-                  </button>
-                </div>
-              </div>
-            </details>
-
             <details id="result-log-details" class="result-accordion is-log" open>
               <summary class="result-accordion-summary">
                 <span class="result-acc-title">溯迹复盘</span>
@@ -1062,7 +1030,7 @@
     <div class="dialog-body">
       <h2>基础配置</h2>
       <ul>
-        <li>默认 <strong>20 题</strong> · <strong>240s</strong> · <strong>6 HP</strong>；34 项指标自由叠加，满配 <strong>1000 分</strong>。</li>
+        <li>默认 <strong>20 题</strong> · <strong>240s</strong> · <strong>6 HP</strong>；34 项指标自由叠加，满配 <strong>940 分</strong>。</li>
         <li><strong>OR 互斥组</strong>单选自动替换；箭头连线代表<strong>前置解锁</strong>条件。</li>
       </ul>
       <h2>容错与胜负</h2>
@@ -1234,19 +1202,19 @@
           <span>20 题 · 240s · 6 HP</span>
         </button>
         <button type="button" class="preset-option-card" data-preset="recruit">
-          <div class="preset-opt-head"><strong>新兵试炼</strong><span class="preset-opt-score tabular">80</span></div>
+          <div class="preset-opt-head"><strong>新兵试炼</strong><span class="preset-opt-score tabular">115</span></div>
           <span>初中考纲 · 纠缠 I · 词性失真 · 沙漏 I</span>
         </button>
         <button type="button" class="preset-option-card" data-preset="veteran">
-          <div class="preset-opt-head"><strong>高危旧约</strong><span class="preset-opt-score tabular">400</span></div>
+          <div class="preset-opt-head"><strong>高危旧约</strong><span class="preset-opt-score tabular">385</span></div>
           <span>高中考纲 · 双极逆转 · 六重回响 · 脆弱 I · 时间虹吸</span>
         </button>
         <button type="button" class="preset-option-card" data-preset="lockdown">
-          <div class="preset-opt-head"><strong>全境封锁</strong><span class="preset-opt-score tabular">785</span></div>
+          <div class="preset-opt-head"><strong>全境封锁</strong><span class="preset-opt-score tabular">715</span></div>
           <span>考研深渊 · 短语潮汐 · 弥漫 · 脆弱 II · 零容错 · 孤注一掷</span>
         </button>
         <button type="button" class="preset-option-card is-max" data-preset="max">
-          <div class="preset-opt-head"><strong>终末满配 · MAX</strong><span class="preset-opt-score tabular">1000</span></div>
+          <div class="preset-opt-head"><strong>终末满配 · MAX</strong><span class="preset-opt-score tabular">940</span></div>
           <span>全互斥组顶配 + 全独立指标</span>
         </button>
       </div>

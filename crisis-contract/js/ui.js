@@ -11,22 +11,62 @@
   const Audio = window.CrisisAudio;
   const Bridge = window.CrisisBridge;
 
+  /* 34 项指标专属独一无二战术图标 + 6 项分类概览图标（24x24 明日方舟风几何剪影） */
   const ICONS = {
+    /* ---- 分类概览图标 ---- */
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
-    layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
-    filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
-    compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
     shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
-    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
-    grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
-    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
-    eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/>',
     lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     hourglass: '<path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
-    shieldOff: '<path d="M19.69 14a6.9 6.9 0 0 0 .31-2V5l-8-3-3.16 1.18"/><path d="M4.73 4.73 4 5v7c0 6 8 10 8 10a20.29 20.29 0 0 0 5.62-4.38"/><line x1="1" y1="1" x2="23" y2="23"/>',
-    skull: '<circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M8 20v2h8v-2"/><path d="M12.5 17l-.5-1-.5 1h1z"/><path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/>',
+    grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
     zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
-    rotateCcw: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
+
+    /* ---- 1. 词典地层 (6) ---- */
+    dom_1: '<path d="M3 6.5L11 4.5v13l-8 2z" fill="currentColor" fill-opacity="0.16"/><path d="M11 4.5L19 6.5v6.5"/><line x1="6" y1="10" x2="8.8" y2="9.3"/><line x1="6" y1="13.5" x2="8.8" y2="12.8"/><path d="M18.5 15v5.5M17 15h3M17 20.5h3" stroke-width="1.8"/>',
+    dom_2: '<polygon points="11,2.5 19.5,7 2.5,7" fill="currentColor" stroke="none"/><path d="M5 8.5v9M11 8.5v9M17 8.5v4.5M3 18.5h11"/><path d="M16.5 15v5.5M19.5 15v5.5M15.3 15h5.4M15.3 20.5h5.4" stroke-width="1.7"/>',
+    dom_3: '<polygon points="12,2.5 19,6.5 12,11 5,6.5" fill="currentColor" stroke="none"/><path d="M3.5 10.5l8.5 4.8 8.5-4.8"/><path d="M4.5 14.5l7.5 4.2 2.2-1.2"/><path d="M15.2 15.6v5.2M17.8 15.6v5.2M20.4 15.6v5.2M14.3 15.6h7M14.3 20.8h7" stroke-width="1.5"/>',
+    dom_short1: '<polygon points="3,4 20,4 13.5,11.5 13.5,18.5 9.5,16.5 9.5,11.5" fill="currentColor" fill-opacity="0.18"/><circle cx="11.5" cy="20.6" r="1.4" fill="currentColor" stroke="none"/><path d="M19.5 14.5v5.5M18 14.5h3M18 20h3" stroke-width="1.7"/>',
+    dom_short2: '<polygon points="2.5,3.5 19.5,3.5 14,10.5 8,10.5" fill="currentColor" stroke="none"/><path d="M6.5 12.5h9M8 15.5h6"/><circle cx="7" cy="19.2" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="20.2" r="1.2" fill="currentColor" stroke="none"/><path d="M16.5 14.5v5.5M19.5 14.5v5.5M15.5 14.5h5M15.5 20h5" stroke-width="1.6"/>',
+    dom_rare: '<path d="M2.5 8.5c2.2-1.6 4.4-1.6 6.6 0s4.4 1.6 6.6 0 3.6-1.4 5.8 0"/><polygon points="12,11 16,15.5 12,21.5 8,15.5" fill="currentColor" stroke="none"/><path d="M12 2.5v6M9.5 6.2L12 8.7l2.5-2.5"/>',
+
+    /* ---- 2. 题型改写 (7) ---- */
+    mode_phr1: '<rect x="3" y="7" width="8.5" height="6.5" rx="3.2"/><rect x="9.5" y="10.5" width="8.5" height="6.5" rx="3.2"/><path d="M19.8 14.8v5.4M18.4 14.8h2.8M18.4 20.2h2.8" stroke-width="1.7"/>',
+    mode_phr2: '<polygon points="8,4 13,9 8,14 3,9" fill="currentColor" fill-opacity="0.18"/><polygon points="15,6 20,11 15,16 10,11" fill="currentColor" fill-opacity="0.18"/><line x1="8" y1="9" x2="15" y2="11"/><path d="M16.5 15.2v5.2M19.5 15.2v5.2M15.5 15.2h5M15.5 20.4h5" stroke-width="1.6"/>',
+    mode_phr_add: '<path d="M2.5 15.5c2.5-3 5.2-3 7.5 0s5 3 7.5 0"/><path d="M2.5 20c2.5-2.8 5.2-2.8 7.5 0s5 2.8 7.5 0"/><path d="M17.5 3.5v7M14 7h7" stroke-width="2.3"/><polygon points="5,5 10.5,5 7.75,10" fill="currentColor" stroke="none"/>',
+    mode_spell1: '<polygon points="16.5,3 20.5,7 9.5,18 4.5,19 5.5,14" fill="currentColor" fill-opacity="0.18"/><line x1="14" y1="5.5" x2="18" y2="9.5"/><line x1="4" y1="21" x2="13.5" y2="21"/><path d="M19.5 14.8v5.5M18 14.8h3M18 20.3h3" stroke-width="1.7"/>',
+    mode_spell2: '<path d="M3.5 5h10v13h-10z" fill="currentColor" fill-opacity="0.14"/><line x1="6" y1="9" x2="11" y2="9"/><line x1="6" y1="13" x2="10" y2="13"/><path d="M11.5 14.5L20 6l-2-2-8.5 8.5" fill="currentColor" stroke="none"/><path d="M16.5 15v5.4M19.5 15v5.4M15.5 15h5M15.5 20.4h5" stroke-width="1.6"/>',
+    mode_spell_add: '<rect x="3" y="4.5" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="10" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="15.5" width="12.5" height="3.2" fill="currentColor" stroke="none"/><path d="M18 4v8M14 8h8" stroke-width="2.3"/><polygon points="18,14 21,18.5 15,18.5" fill="currentColor" stroke="none"/>',
+    mode_rev: '<polygon points="15.5,3.5 21,8 15.5,12.5 15.5,9.5 4,9.5 4,6.5 15.5,6.5" fill="currentColor" stroke="none"/><polygon points="8.5,11.5 3,16 8.5,20.5 8.5,17.5 20,17.5 20,14.5 8.5,14.5" fill="currentColor" stroke="none"/>',
+
+    /* ---- 3. 信号干扰 (5) ---- */
+    sig_opt6: '<polygon points="12,2.5 20,7.2 20,16.8 12,21.5 4,16.8 4,7.2" fill="currentColor" fill-opacity="0.12"/><circle cx="12" cy="5.8" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="18.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><polygon points="12,9.5 14.5,12 12,14.5 9.5,12" fill="currentColor" stroke="none"/>',
+    sig_confuse: '<line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.4 2.2"/><polygon points="9.5,5.5 3.5,12 9.5,18.5" fill="currentColor" stroke="none"/><polygon points="14.5,5.5 20.5,12 14.5,18.5" fill="none" stroke-width="2"/>',
+    sig_nopos: '<path d="M4 7.5L9.5 4H20v9.5L14.5 17"/><circle cx="16.2" cy="7.8" r="1.3" fill="currentColor" stroke="none"/><path d="M3 20.5L21 2.5" stroke-width="2.2"/><path d="M4 12.5l6.5 6.5"/>',
+    sig_single: '<polygon points="12,3.5 16.2,14.5 7.8,14.5" fill="currentColor" stroke="none"/><path d="M4 17.5c2.2 1.8 5 2.8 8 2.8s5.8-1 8-2.8"/><path d="M3 13.5h3M18 13.5h3"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor" stroke="none"/>',
+    sig_fog: '<path d="M2.5 11.5C5 7.5 8.4 5.8 12 5.8s7 1.7 9.5 5.7"/><circle cx="12" cy="11.5" r="2.6" fill="currentColor" stroke="none"/><path d="M3 15.8h12M7.5 19.2h13.5" stroke-width="2.1"/>',
+
+    /* ---- 4. 神经封锁 (4) ---- */
+    sen_noanchor: '<path d="M3 8h6M15 8h6M3 8v4M6 8v2.5M18 8v2.5M21 8v4"/><path d="M10.5 14.2a2.2 2.2 0 1 1 3 2c-.9.5-1.5 1-1.5 2"/><circle cx="12" cy="20.6" r="1.2" fill="currentColor" stroke="none"/>',
+    sen_noback: '<polygon points="13.5,4 21,10.5 13.5,17 13.5,13 4,13 4,8 13.5,8" fill="currentColor" stroke="none"/><path d="M10.5 19.5H5.5L8 17"/><line x1="4" y1="21" x2="11.5" y2="15.5" stroke-width="2"/>',
+    sen_blind: '<rect x="2.5" y="5" width="19" height="14" rx="2" fill="currentColor" fill-opacity="0.14" stroke-width="2.1"/><circle cx="7.5" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="16.5" cy="12" r="2" fill="currentColor" stroke="none"/>',
+    sen_phr_reset: '<path d="M4.5 11.5A7.5 7.5 0 1 1 8.5 18.5"/><polyline points="2.5 8 4.5 12 8.5 10"/><rect x="10" y="9" width="3.6" height="3.6" fill="currentColor" stroke="none"/><rect x="14.8" y="13.5" width="3.6" height="3.6" fill="currentColor" stroke="none"/><rect x="8.8" y="14.5" width="3.2" height="3.2" fill="none" stroke-width="1.6"/>',
+
+    /* ---- 5. 危机升级 (10) ---- */
+    haz_time1: '<path d="M5.5 3.5h11M5.5 20.5h11"/><path d="M7 3.5v3.5l4 4.5-4 4.5v4.5M15 3.5v3.5l-4 4.5 4 4.5v4.5"/><polygon points="8.5,19 13.5,19 11,15" fill="currentColor" stroke="none"/><path d="M19.8 14.5v5.5M18.4 14.5h2.8M18.4 20h2.8" stroke-width="1.7"/>',
+    haz_time2: '<path d="M4.5 3.5h11M4.5 20.5h9.5"/><path d="M6 3.5l4 6.5-4 6.5M14 3.5l-4 6.5 2.5 4"/><polyline points="16.5 5 19.5 8 16.5 11"/><path d="M16.5 14.8v5.5M19.5 14.8v5.5M15.5 14.8h5M15.5 20.3h5" stroke-width="1.6"/>',
+    haz_hp1: '<path d="M11 3L4 6v5.8c0 4.6 3 7.8 7 9.2 1.8-.6 3.4-1.7 4.6-3.1"/><path d="M11 3l7 3v5.5"/><path d="M11.5 7.5l-2 4 3 1.2-1.8 3.8" stroke-width="2"/><path d="M19.6 14.8v5.5M18.2 14.8h2.8M18.2 20.3h2.8" stroke-width="1.7"/>',
+    haz_hp2: '<path d="M10.5 3L3.5 6v5.5c0 4.5 3 7.7 7 9.2V3z" fill="currentColor" fill-opacity="0.18"/><path d="M13 3.5L19 6v5.5c0 1.4-.3 2.7-.9 3.9"/><path d="M10.5 3L3.5 6v5.5c0 4.5 3 7.7 7 9.2"/><path d="M16.5 15v5.5M19.5 15v5.5M15.5 15h5M15.5 20.5h5" stroke-width="1.6"/>',
+    haz_hp3: '<polygon points="11,2.5 4,5.5 6,12 10.5,10" fill="currentColor" stroke="none"/><polygon points="13,3 19.5,6 17.5,12 13,10.5" fill="currentColor" stroke="none"/><polygon points="6.5,14.5 11.5,21 13.5,14" fill="currentColor" stroke="none"/><path d="M15.2 15.5v5.2M17.8 15.5v5.2M20.4 15.5v5.2M14.3 15.5h7M14.3 20.7h7" stroke-width="1.5"/>',
+    haz_mud: '<polygon points="12,13.5 16.5,7.5 13.8,7.5 13.8,3 10.2,3 10.2,7.5 7.5,7.5" fill="currentColor" stroke="none"/><path d="M2.5 16c2.4-1.8 4.8-1.8 7.2 0s4.8 1.8 7.2 0 2.6-1.4 4.6 0" stroke-width="2"/><path d="M4 20c2.2-1.5 4.4-1.5 6.6 0s4.4 1.5 6.6 0 2-1 2.8 0" stroke-width="2"/>',
+    haz_chase2: '<path d="M4 6.5L10.5 12 4 17.5" stroke-width="2.2"/><path d="M20 6.5L13.5 12 20 17.5" stroke-width="2.2"/><polygon points="12,3.5 14.5,7.5 9.5,7.5" fill="currentColor" stroke="none"/><polygon points="12,20.5 14.5,16.5 9.5,16.5" fill="currentColor" stroke="none"/>',
+    haz_chase3: '<circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><polygon points="12,6.5 14.8,13.5 12,17.5 9.2,13.5" fill="currentColor" stroke="none"/>',
+    haz_chase1: '<circle cx="12" cy="13" r="7.5"/><path d="M9.5 2.5h5M12 2.5v3"/><path d="M12 13l3-2.5"/><line x1="4" y1="20.5" x2="20" y2="5.5" stroke-width="2.2"/>',
+    haz_zero_s: '<polygon points="12,2.5 21.5,12 12,21.5 2.5,12" fill="currentColor" fill-opacity="0.16" stroke-width="2"/><path d="M10.2 9.2L12 7.5v9M9.8 16.5h4.4" stroke-width="2.2"/>',
+
+    /* ---- 6. 双刃协议 (2) ---- */
+    pro_siphon: '<path d="M19.5 12a7.5 7.5 0 1 1-4.2-6.8"/><polyline points="17 3 19.8 5.2 16.8 7.6"/><polygon points="12.8,7 8.5,13 12,13 11.2,17.5 15.8,11.5 12.2,11.5" fill="currentColor" stroke="none"/>',
+    pro_allin: '<polygon points="12,2.5 21.5,12 12,21.5 2.5,12" fill="none" stroke-width="1.9"/><path d="M12 3.2L3.2 12 12 20.8z" fill="currentColor" fill-opacity="0.22" stroke="none"/><path d="M15.2 9.5v5M12.7 12h5" stroke-width="2.2"/><circle cx="8.2" cy="12" r="1.5" fill="currentColor" stroke="none"/>'
   };
 
   /* 通用 UI 内联矢量图标（彻底杜绝图标字体缺字渲染） */
@@ -116,7 +156,7 @@
   };
 
   const DEFAULT_LOADING_TIPS = [
-    '自由组合 OR 互斥组与前置链路指标，可定制从标准演练到 1000 分终末满配的专属词汇行动。',
+    '自由组合 OR 互斥组与前置链路指标，可定制从标准演练到 940 分终末满配的专属词汇行动。',
     '词组搭配与单词默写默认拥有 1 次试错缓冲，启用「零容错」后将取消缓冲。',
     '电脑端选择题支持数字键 1–6 或字母键 A–F 极速选答，Enter 提交、Esc 清空。'
   ];
@@ -946,19 +986,23 @@
     hpDeltaEl.textContent = p.hpDelta !== 0 ? `${p.hpDelta}` : '';
     hpDeltaEl.className = `tele-d tabular ${p.hpDelta < 0 ? 'is-neg' : ''}`;
 
-    $('panel-domain').textContent = p.domainLabel;
-
-    // 题型配比条与精简图例
-    $('mix-seg-mcq').style.flexGrow = String(p.normalMcqCount);
-    $('mix-seg-rev').style.flexGrow = String(p.revMcqCount);
-    $('mix-seg-phr').style.flexGrow = String(p.phraseCount);
-    $('mix-seg-spl').style.flexGrow = String(p.spellCount);
-
-    const mixParts = [`选义${p.normalMcqCount}`];
-    if (p.revMcqCount > 0) mixParts.push(`逆转${p.revMcqCount}`);
-    if (p.phraseCount > 0) mixParts.push(`词组${p.phraseCount}`);
-    if (p.spellCount > 0) mixParts.push(`默写${p.spellCount}`);
-    $('panel-mix-brief').textContent = mixParts.join(' · ');
+    // 题型配比条（选义与逆转合并为「选择」，标注直接显示在对应段上方）
+    const mixConfigs = [
+      { colId: 'mix-col-mcq', labelId: 'mix-label-mcq', title: '选择', count: p.mcqCount },
+      { colId: 'mix-col-phr', labelId: 'mix-label-phr', title: '词组', count: p.phraseCount },
+      { colId: 'mix-col-spl', labelId: 'mix-label-spl', title: '默写', count: p.spellCount }
+    ];
+    for (const seg of mixConfigs) {
+      const colEl = $(seg.colId);
+      const labelEl = $(seg.labelId);
+      if (colEl) {
+        colEl.hidden = seg.count <= 0;
+        colEl.style.flexGrow = String(Math.max(0, seg.count));
+      }
+      if (labelEl) {
+        labelEl.textContent = `${seg.title} ${seg.count}`;
+      }
+    }
 
     // 已选指标清单（终末地风格 + 矢量垃圾桶单删按钮）
     $('panel-active-count').textContent = `${p.activeCount}`;
@@ -2372,17 +2416,30 @@
       </div>
     `).join('');
 
-    $('result-contract-count').textContent = `${summary.activeContracts.length} 项 · ${summary.attemptedScore}/${maxScore}`;
-    const cWrap = $('result-contracts-wrap');
-    if (summary.activeContracts.length === 0) {
-      cWrap.innerHTML = '<span style="font-size:0.74rem; color:var(--dark-ink-muted);">标准演练</span>';
-    } else {
-      cWrap.innerHTML = summary.activeContracts.map(c => `
-        <span class="active-mini-chip" data-tier="${escapeHtml(String(c.tier))}">
-          <span>${escapeHtml(SHORT_LABELS[c.id] || c.name)}</span>
-          <strong class="tabular">+${c.scoreValue}</strong>
-        </span>
-      `).join('');
+    const iconsWrap = $('result-selected-icons');
+    if (iconsWrap) {
+      if (summary.activeContracts.length === 0) {
+        iconsWrap.innerHTML = '<span class="result-icons-empty">标准演练 · 无危机指标</span>';
+      } else {
+        iconsWrap.innerHTML = summary.activeContracts.map((c, idx) => {
+          const shortName = SHORT_LABELS[c.id] || c.name;
+          const tip = `${c.name} (+${c.scoreValue}) · ${c.desc}`;
+          return `
+            <span
+              class="result-contract-icon-badge"
+              data-tier="${escapeHtml(String(c.tier))}"
+              style="--stagger-i:${idx};"
+              role="img"
+              tabindex="0"
+              aria-label="${escapeHtml(tip)}"
+              title="${escapeHtml(tip)}"
+              data-tooltip="${escapeHtml(shortName)} +${c.scoreValue}"
+            >
+              ${iconSvg(c.icon)}
+            </span>
+          `;
+        }).join('');
+      }
     }
 
     const logMeta = $('result-log-meta');
@@ -2845,13 +2902,16 @@
       Audio.playKeyTap();
       openShareLoadoutDialog();
     });
-    $('btn-result-share-loadout').addEventListener('click', () => {
-      Audio.playKeyTap();
-      const ids = state.lastSummary && Array.isArray(state.lastSummary.activeIds)
-        ? state.lastSummary.activeIds
-        : Array.from(state.manager.activeIds);
-      openShareLoadoutDialog(ids);
-    });
+    const btnResultShare = $('btn-result-share-loadout');
+    if (btnResultShare) {
+      btnResultShare.addEventListener('click', () => {
+        Audio.playKeyTap();
+        const ids = state.lastSummary && Array.isArray(state.lastSummary.activeIds)
+          ? state.lastSummary.activeIds
+          : Array.from(state.manager.activeIds);
+        openShareLoadoutDialog(ids);
+      });
+    }
     $('btn-copy-share-code').addEventListener('click', async () => {
       const input = $('share-code-output');
       const code = input ? input.value : '';
