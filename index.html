@@ -114,6 +114,44 @@
     </script>
     <!-- 引入主样式表 -->
     <link rel="stylesheet" href="./assets/css/style.css">
+    <!-- 危机合约 ↔ 词迹 跨页平滑过渡状态同步（首帧前防闪烁 + 原生 View Transition 协调） -->
+    <link rel="expect" href="#crisis-page-transition" blocking="render">
+    <style>
+        html[data-crisis-return="true"],
+        html[data-crisis-return="true"] body {
+            background: #0E1728 !important;
+        }
+    </style>
+    <script>
+        (function () {
+            var isReturningFromCrisis = false;
+            try {
+                var raw = sessionStorage.getItem('recite_crisis_transition');
+                if (raw) {
+                    var data = JSON.parse(raw);
+                    if (data && data.dir === 'exit' && (Date.now() - (data.ts || 0)) < 6000) {
+                        isReturningFromCrisis = true;
+                        if (data.mode !== 'vt') {
+                            document.documentElement.setAttribute('data-crisis-return', 'true');
+                        }
+                    }
+                }
+            } catch (e) { }
+            window.addEventListener('pagereveal', function (e) {
+                try {
+                    if (e && e.viewTransition) {
+                        document.documentElement.removeAttribute('data-crisis-return');
+                        if (isReturningFromCrisis) {
+                            try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) { }
+                            if (e.viewTransition.types) {
+                                e.viewTransition.types.add('to-recite');
+                            }
+                        }
+                    }
+                } catch (err) { }
+            });
+        })();
+    </script>
     <!-- Google Fonts 文本字体异步非阻塞加载（置于本地样式与图标字体之后，不抢占首屏连接） -->
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Roboto+Mono:wght@500;600&display=swap"
@@ -188,6 +226,27 @@
 </head>
 
 <body class="has-nav">
+    <!-- 词迹 ↔ 危机合约 跨页协议同步战术过渡帘幕（置于 body 顶部确保首帧零白屏） -->
+    <div id="crisis-page-transition" class="crisis-page-transition" hidden aria-hidden="true">
+        <div class="cpt-blade is-left"></div>
+        <div class="cpt-blade is-right"></div>
+        <div class="cpt-grid-overlay"></div>
+        <div class="cpt-seam-glow"></div>
+        <div class="cpt-stripe"></div>
+        <div class="cpt-center">
+            <div class="cpt-emblem">
+                <svg viewBox="0 0 56 56" fill="none">
+                    <polygon points="28,3 53,28 28,53 3,28" stroke="#FFE11A" stroke-width="1.8" opacity="0.9"/>
+                    <polygon points="28,11 45,28 28,45 11,28" stroke="#FFFFFF" stroke-width="1.4" opacity="0.55"/>
+                    <polygon points="28,19 37,28 28,37 19,28" fill="#FFE11A"/>
+                </svg>
+            </div>
+            <div id="cpt-kicker" class="cpt-kicker">PROTOCOL LINK // CC-01</div>
+            <div id="cpt-title" class="cpt-title">危机合约：溯迹行动</div>
+            <div class="cpt-telemetry-bar"><span></span></div>
+        </div>
+    </div>
+
     <!-- Google MD3 左侧导航栏 (桌面端) -->
     <nav id="app-nav-rail" class="md3-nav-rail">
         <div class="md3-nav-rail-menu">
@@ -5248,6 +5307,63 @@
             <button type="button" id="dialog-shop-purchase-confirm" class="btn btn-filled btn-sm" onclick="CoinManager.confirmPendingPurchase()" style="border-radius:999px; padding:0 20px;">确认兑换</button>
         </div>
     </dialog>
+
+    <script>
+        (function () {
+            function revealFromCrisis() {
+                var root = document.documentElement;
+                var curtain = document.getElementById('crisis-page-transition');
+                if (!curtain) return;
+                var returning = root.getAttribute('data-crisis-return') === 'true';
+                if (!returning) {
+                    try {
+                        var raw = sessionStorage.getItem('recite_crisis_transition');
+                        if (raw) {
+                            var d = JSON.parse(raw);
+                            if (d && d.dir === 'exit' && d.mode !== 'vt' && (Date.now() - (d.ts || 0)) < 6000) returning = true;
+                        }
+                    } catch (e) { }
+                }
+                if (!returning) {
+                    curtain.classList.remove('is-covered', 'is-returning');
+                    curtain.hidden = true;
+                    return;
+                }
+                try { sessionStorage.removeItem('recite_crisis_transition'); } catch (e) { }
+                var reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+                if (reduced) {
+                    root.removeAttribute('data-crisis-return');
+                    curtain.hidden = true;
+                    return;
+                }
+                var kicker = document.getElementById('cpt-kicker');
+                var title = document.getElementById('cpt-title');
+                if (kicker) kicker.textContent = 'SYNC COMPLETE // RECITE-WORDS';
+                if (title) title.textContent = '返回词迹主站';
+                curtain.classList.add('is-returning', 'is-covered');
+                curtain.hidden = false;
+                requestAnimationFrame(function () {
+                    root.removeAttribute('data-crisis-return');
+                    void curtain.offsetWidth;
+                    requestAnimationFrame(function () {
+                        curtain.classList.remove('is-covered');
+                        setTimeout(function () {
+                            curtain.classList.remove('is-returning');
+                            curtain.hidden = true;
+                        }, 360);
+                    });
+                });
+            }
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', revealFromCrisis);
+            } else {
+                revealFromCrisis();
+            }
+            window.addEventListener('pageshow', function (e) {
+                if (e && e.persisted) revealFromCrisis();
+            });
+        })();
+    </script>
 
 </body>
 

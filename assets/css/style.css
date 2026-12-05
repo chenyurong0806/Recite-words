@@ -4298,6 +4298,924 @@ body.hide-all-icons .ranked-diff-mult-icon {
     color: var(--md-sys-color-outline, #74777F);
 }
 
+/* ==========================================================================
+   活动中心：危机合约「溯迹行动」终末地风格大胆非对称卡片 & 视觉详情舞台
+   ========================================================================== */
+.activity-item-card.is-crisis-card.is-crisis-featured {
+    display: block !important;
+    padding: 0 !important;
+    background: linear-gradient(128deg, #0D1119 0%, #161D2C 56%, #1D2118 100%) !important;
+    border: 1px solid rgba(245, 224, 39, 0.45) !important;
+    border-radius: var(--md-shape-xl, 24px) !important;
+    box-shadow: none;
+    color: #F8FAFC;
+    position: relative;
+    overflow: hidden;
+    min-height: 112px;
+    transition: background-color var(--md-motion-expressive), border-color var(--md-motion-expressive), box-shadow var(--md-motion-expressive), transform var(--md-motion-standard);
+}
+
+.activity-item-card.is-crisis-card.is-crisis-featured:hover {
+    border-color: #F5E027 !important;
+    box-shadow: 0 6px 20px rgba(0, 97, 164, 0.08);
+}
+
+.crisis-card-wedge {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 24px;
+    background: linear-gradient(180deg, #F5E027 0%, #DEC300 100%);
+    clip-path: polygon(0 0, 100% 0, 56% 100%, 0 100%);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.crisis-card-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.crisis-card-main {
+    position: relative;
+    z-index: 3;
+    padding: 16px 20px 18px 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.crisis-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.crisis-card-kicker {
+    font-family: 'Roboto Mono', 'Google Sans', 'Noto Sans SC', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: #F5E027;
+}
+
+.crisis-card-title {
+    margin: 0 !important;
+    font-size: 1.24rem !important;
+    font-weight: 900 !important;
+    letter-spacing: 0.04em;
+    color: #FFFFFF !important;
+}
+
+.crisis-card-title .activity-card-stretched-btn {
+    color: #FFFFFF !important;
+    font-weight: 900;
+}
+
+.crisis-card-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 2px;
+}
+
+.crisis-card-score-pill {
+    font-family: 'Roboto Mono', 'Google Sans', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #CBD5E1;
+    font-variant-numeric: tabular-nums;
+}
+
+.crisis-card-score-pill strong {
+    font-size: 1.05rem;
+    font-weight: 900;
+    color: #F5E027;
+}
+
+.crisis-card-rank-tag {
+    font-family: 'Roboto Mono', sans-serif;
+    font-size: 0.68rem;
+    font-weight: 900;
+    padding: 2px 8px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #F8FAFC;
+    border-radius: 3px;
+}
+
+.crisis-card-arrow {
+    margin-inline-start: auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #0F172A;
+    display: grid;
+    place-items: center;
+    transition: transform 0.18s ease, background-color 0.18s ease;
+}
+
+.activity-item-card.is-crisis-card.is-crisis-featured:hover .crisis-card-arrow {
+    background: #F5E027;
+    transform: translateX(2px);
+}
+
+.crisis-card-arrow .material-symbols-rounded {
+    font-size: 18px;
+}
+
+.crisis-card-bottom-track {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: 3.5px;
+    background: rgba(255, 255, 255, 0.12);
+    z-index: 4;
+}
+
+.crisis-card-bottom-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38BDF8 0%, #F5E027 65%, #EF4444 100%);
+}
+
+.activity-status-pill.is-crisis-live {
+    background: #F5E027;
+    color: #0D1119;
+    border: none;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+}
+
+.activity-status-pill.is-crisis-max {
+    background: #DC2626;
+    color: #FFFFFF;
+    border: none;
+    font-weight: 900;
+}
+
+/* ---- 活动详情页：终末地风格全幅等轴测视觉舞台（大胆非对称构图） ---- */
+.crisis-ef-stage {
+    position: relative;
+    min-height: 492px;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #0A0D14;
+    border: 1px solid rgba(245, 224, 39, 0.34);
+    box-shadow: 0 18px 44px rgba(10, 14, 24, 0.32);
+    color: #F8FAFC;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 22px 24px 24px;
+    isolation: isolate;
+}
+
+.crisis-ef-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.crisis-ef-art {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.crisis-ef-vignette {
+    position: absolute;
+    inset: 0;
+    background:
+        linear-gradient(180deg, rgba(8, 11, 18, 0.56) 0%, transparent 32%, transparent 56%, rgba(8, 11, 18, 0.82) 100%),
+        linear-gradient(270deg, rgba(8, 11, 18, 0.68) 0%, transparent 48%);
+}
+
+/* 左上极简坐标标记 */
+.crisis-ef-top-left {
+    position: absolute;
+    top: 20px;
+    left: 22px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+}
+
+.crisis-ef-kicker-bar {
+    width: 3px;
+    height: 28px;
+    background: linear-gradient(180deg, #F5E027 0%, #38BDF8 100%);
+}
+
+.crisis-ef-kicker-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+    font-family: 'Roboto Mono', 'Google Sans', sans-serif;
+}
+
+.crisis-ef-kicker-text span {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: rgba(248, 250, 252, 0.88);
+}
+
+.crisis-ef-kicker-text small {
+    font-size: 0.58rem;
+    letter-spacing: 0.14em;
+    color: rgba(203, 213, 225, 0.62);
+}
+
+/* 右上角大胆非对称标题簇 */
+.crisis-ef-title-cluster {
+    position: relative;
+    z-index: 3;
+    align-self: flex-end;
+    text-align: right;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.crisis-ef-title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.crisis-ef-main-title {
+    margin: 0;
+    font-size: clamp(1.48rem, 3.2vw, 2.05rem);
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    color: #FFFFFF;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+}
+
+.crisis-ef-main-title span {
+    color: #F5E027;
+}
+
+.crisis-ef-title-rule {
+    width: 3px;
+    height: 36px;
+    background: #FFFFFF;
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.45);
+}
+
+.crisis-ef-badge-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.crisis-ef-pill-volt {
+    padding: 3px 12px;
+    border-radius: 9999px;
+    background: #F5E027;
+    color: #0A0D14;
+    font-size: 0.72rem;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+}
+
+.crisis-ef-pill-ghost {
+    font-family: 'Roboto Mono', sans-serif;
+    padding: 2px 9px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 42, 0.56);
+    color: #E2E8F0;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+
+.crisis-ef-warning-line {
+    margin-top: 2px;
+    font-size: 0.84rem;
+    font-weight: 800;
+    color: #F5E027;
+    letter-spacing: 0.04em;
+}
+
+.crisis-ef-tagline {
+    margin: 0;
+    font-size: clamp(0.68rem, 1.32vw, 0.82rem);
+    line-height: 1.45;
+    color: rgba(226, 232, 240, 0.88);
+    white-space: nowrap;
+    max-width: none;
+}
+
+/* 底部非对称自由构图（已精简左下徽章，聚焦右下最高纪录与前往入口） */
+.crisis-ef-bottom-stage {
+    position: relative;
+    z-index: 3;
+    margin-top: auto;
+    padding-top: 88px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 20px;
+}
+
+/* 左下：错位叠放的高对比战术卡片（参考终末地「合约任务 / 机密圣所」双浮条） */
+.crisis-ef-left-cluster {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-start;
+}
+
+.crisis-ef-float-tile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 196px;
+    padding: 9px 16px 9px 11px;
+    border-radius: 3px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.34);
+    transition: transform 0.18s ease;
+}
+
+.crisis-ef-float-tile.is-volt {
+    background: linear-gradient(96deg, #E8F020 0%, #F7FBDF 56%, rgba(255, 255, 255, 0.96) 100%);
+    color: #0D1119;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+
+.crisis-ef-float-tile.is-light {
+    margin-left: 16px;
+    background: rgba(248, 250, 252, 0.94);
+    color: #0F172A;
+    border-left: 4px solid #0D1119;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.crisis-ef-tile-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 2px;
+    background: #0D1119;
+    color: #F5E027;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+}
+
+.crisis-ef-tile-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.crisis-ef-tile-body {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+}
+
+.crisis-ef-tile-label {
+    font-size: 0.68rem;
+    font-weight: 800;
+    opacity: 0.72;
+}
+
+.crisis-ef-tile-val {
+    font-family: 'Roboto Mono', 'Google Sans', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+}
+
+.crisis-ef-tile-val small {
+    font-size: 0.74rem;
+    color: #0061A4;
+}
+
+/* 右下：巨幅最高纪录 + 微型图标矩阵 + 标志性白色「前往」胶囊按钮 */
+.crisis-ef-right-cluster {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+}
+
+.crisis-ef-record-block {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.crisis-ef-record-tag {
+    padding: 3px 10px;
+    background: linear-gradient(90deg, rgba(37, 99, 235, 0.85), rgba(14, 165, 233, 0.65));
+    color: #FFFFFF;
+    font-size: 0.72rem;
+    font-weight: 800;
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+    align-self: center;
+}
+
+.crisis-ef-record-score {
+    font-family: 'Roboto Mono', 'Google Sans', sans-serif;
+    font-size: clamp(2.4rem, 5.2vw, 3.4rem);
+    font-weight: 900;
+    line-height: 0.9;
+    color: #F5E027;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 4px 20px rgba(245, 224, 39, 0.35);
+}
+
+.crisis-ef-record-max {
+    font-family: 'Roboto Mono', sans-serif;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: rgba(203, 213, 225, 0.72);
+}
+
+.crisis-ef-progress-rail {
+    width: 224px;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 9999px;
+    overflow: hidden;
+}
+
+.crisis-ef-progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38BDF8 0%, #F5E027 72%, #EF4444 100%);
+}
+
+.crisis-ef-emblems-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.crisis-ef-emblem-chip {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 48px;
+    height: 48px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #E2E8F0;
+    font-size: 0.62rem;
+    font-weight: 800;
+    backdrop-filter: blur(6px);
+}
+
+.crisis-ef-emblem-chip svg {
+    width: 17px;
+    height: 17px;
+    color: #38BDF8;
+}
+
+.crisis-ef-emblem-chip.is-volt {
+    border-color: rgba(245, 224, 39, 0.55);
+}
+
+.crisis-ef-emblem-chip.is-volt svg {
+    color: #F5E027;
+}
+
+/* 标志性终末地风格白色「前往」胶囊按钮 */
+.crisis-ef-go-btn {
+    margin-top: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    min-width: 224px;
+    min-height: 46px;
+    padding: 5px 7px 5px 18px;
+    border: 1.5px solid rgba(255, 255, 255, 0.9);
+    border-radius: 9999px;
+    background: rgba(248, 250, 252, 0.95);
+    color: #0D1119;
+    font-size: 0.96rem;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+    transition: background-color 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+}
+
+.crisis-ef-go-track {
+    flex: 1 1 0;
+    height: 1.5px;
+    background: rgba(15, 23, 42, 0.22);
+    position: relative;
+}
+
+.crisis-ef-go-track i {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #0D1119;
+}
+
+.crisis-ef-go-label {
+    flex-shrink: 0;
+}
+
+.crisis-ef-go-circle {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #0D1119;
+    color: #F5E027;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease;
+}
+
+.crisis-ef-go-circle svg {
+    width: 17px;
+    height: 17px;
+}
+
+.crisis-ef-go-btn:hover {
+    background: #F5E027;
+    border-color: #FEF08A;
+    transform: translateY(-1px);
+    box-shadow: 0 12px 28px rgba(245, 224, 39, 0.3);
+}
+
+.crisis-ef-go-btn:hover .crisis-ef-go-circle {
+    transform: translateX(2px);
+}
+
+.crisis-ef-go-btn:active {
+    transform: scale(0.985);
+}
+
+@media (max-width: 640px) {
+    .crisis-ef-stage {
+        min-height: 450px;
+        padding: 18px 16px 18px;
+    }
+    .crisis-ef-top-left {
+        position: static;
+        margin-bottom: 10px;
+    }
+    .crisis-ef-title-cluster {
+        max-width: 100%;
+    }
+    .crisis-ef-bottom-stage {
+        flex-direction: column;
+        align-items: stretch;
+        padding-top: 34px;
+        gap: 16px;
+    }
+    .crisis-ef-left-cluster {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .crisis-ef-float-tile {
+        min-width: 0;
+        flex: 1 1 140px;
+        padding: 8px 10px;
+    }
+    .crisis-ef-float-tile.is-light {
+        margin-left: 0;
+    }
+    .crisis-ef-right-cluster {
+        align-items: flex-end;
+    }
+    .crisis-ef-go-btn {
+        width: 100%;
+    }
+}
+
+/* 危机合约活动详情页：手机端自动横屏适配（兼容 Toy 原生横屏与移动浏览器 CSS 90° 横屏） */
+html.crisis-detail-landscape-active .activity-detail-page-wrapper {
+    max-width: min(980px, 100%) !important;
+    padding: 8px 16px 14px !important;
+}
+
+html.crisis-detail-landscape-active .crisis-ef-stage {
+    min-height: clamp(280px, calc(100dvh - 78px), 520px);
+    padding: 16px 22px 18px;
+}
+
+html.crisis-detail-landscape-active .crisis-ef-bottom-stage {
+    padding-top: 24px;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail.active {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    width: 100vh;
+    width: 100dvh;
+    height: 100vw;
+    height: 100dvw;
+    transform-origin: top left;
+    transform: translateX(100vw) rotate(90deg);
+    transform: translateX(100dvw) rotate(90deg);
+    z-index: 2600;
+    background: var(--md-sys-color-background, #F8F9FF);
+    overflow-y: auto;
+    padding: 0;
+    margin: 0;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .activity-detail-page-wrapper {
+    max-width: 100% !important;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 16px 12px !important;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .activity-detail-page-body {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .crisis-ef-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 14px 20px 16px;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .crisis-ef-top-left {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    margin-bottom: 0;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .crisis-ef-bottom-stage {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding-top: 16px;
+}
+
+html[data-crisis-detail-force-landscape="true"] #view-activity-detail .crisis-ef-go-btn {
+    width: auto;
+    min-width: 210px;
+}
+
+/* ==========================================================================
+   词迹 ↔ 危机合约 跨页协议同步过渡（View Transitions + 精工双层快门帘幕）
+   ========================================================================== */
+@view-transition {
+    navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    @view-transition {
+        navigation: none;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    :active-view-transition-type(to-recite)::view-transition-old(root) {
+        animation: reciteVtOut 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    :active-view-transition-type(to-recite)::view-transition-new(root) {
+        animation: reciteVtIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+}
+
+@keyframes reciteVtOut {
+    to { transform: scale(0.988); opacity: 0; }
+}
+@keyframes reciteVtIn {
+    from { transform: scale(1.012); opacity: 0; }
+}
+
+.crisis-page-transition {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    pointer-events: auto;
+}
+
+.crisis-page-transition[hidden] {
+    display: none !important;
+}
+
+.cpt-blade {
+    position: absolute;
+    inset-block: -12%;
+    inline-size: 64%;
+    will-change: transform;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cpt-blade.is-left {
+    inset-inline-start: -10%;
+    background: linear-gradient(148deg, #0D1422 0%, #172642 62%, #1E3A68 100%);
+    clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%);
+    transform: translateX(-114%);
+}
+
+.cpt-blade.is-right {
+    inset-inline-end: -10%;
+    background: linear-gradient(328deg, #0E1728 0%, #142B4F 58%, #0061A4 100%);
+    clip-path: polygon(16% 0, 100% 0, 100% 100%, 0 100%);
+    transform: translateX(114%);
+}
+
+.cpt-grid-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background-image:
+        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    background-size: 36px 36px;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+
+.cpt-seam-glow {
+    position: absolute;
+    inset-block: -14%;
+    inline-size: 96px;
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 225, 26, 0.22) 48%, rgba(56, 189, 248, 0.2) 55%, transparent 100%);
+    transform: rotate(10.5deg) scaleY(0);
+    opacity: 0;
+    transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+    z-index: 2;
+    pointer-events: none;
+}
+
+.cpt-stripe {
+    position: absolute;
+    inset-block: -14%;
+    inline-size: 3px;
+    background: linear-gradient(180deg, transparent 0%, #FFE11A 25%, #FFFFFF 50%, #38BDF8 75%, transparent 100%);
+    transform: rotate(10.5deg) scaleY(0);
+    opacity: 0;
+    transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.26s ease;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.cpt-center {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    color: #FFFFFF;
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+    transition: opacity 0.26s ease, transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cpt-emblem {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 10px;
+    transform: rotate(-22deg) scale(0.84);
+    transition: transform 0.44s cubic-bezier(0.16, 1, 0.3, 1);
+    filter: drop-shadow(0 0 16px rgba(255, 225, 26, 0.38));
+}
+
+.cpt-emblem svg {
+    width: 100%;
+    height: 100%;
+}
+
+.cpt-kicker {
+    font-family: 'Roboto Mono', 'Google Sans', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.26em;
+    color: #FFE11A;
+}
+
+.cpt-title {
+    margin-top: 6px;
+    font-size: clamp(1.35rem, 3vw, 2.05rem);
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+}
+
+.cpt-telemetry-bar {
+    margin-top: 14px;
+    width: 168px;
+    height: 2.5px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+}
+
+.cpt-telemetry-bar span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, #38BDF8, #FFE11A);
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.crisis-page-transition.is-covered .cpt-blade.is-left,
+.crisis-page-transition.is-covered .cpt-blade.is-right {
+    transform: translateX(0%);
+}
+
+.crisis-page-transition.is-covered .cpt-grid-overlay {
+    opacity: 1;
+}
+
+.crisis-page-transition.is-covered .cpt-seam-glow,
+.crisis-page-transition.is-covered .cpt-stripe {
+    transform: rotate(10.5deg) scaleY(1);
+    opacity: 1;
+}
+
+.crisis-page-transition.is-covered .cpt-center {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.crisis-page-transition.is-covered .cpt-emblem {
+    transform: rotate(0deg) scale(1);
+}
+
+.crisis-page-transition.is-covered .cpt-telemetry-bar span {
+    transform: scaleX(1);
+}
+
+html[data-crisis-return="true"] .crisis-page-transition {
+    display: grid !important;
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-blade {
+    transition: none;
+    transform: translateX(0%);
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-grid-overlay {
+    transition: none;
+    opacity: 1;
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-seam-glow,
+html[data-crisis-return="true"] .crisis-page-transition .cpt-stripe {
+    transition: none;
+    transform: rotate(10.5deg) scaleY(1);
+    opacity: 1;
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-center {
+    transition: none;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-emblem {
+    transition: none;
+    transform: rotate(0deg) scale(1);
+}
+html[data-crisis-return="true"] .crisis-page-transition .cpt-telemetry-bar span {
+    transition: none;
+    transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cpt-blade,
+    .cpt-stripe,
+    .cpt-center,
+    .cpt-emblem {
+        transition-property: opacity;
+        transition-duration: 0.14s;
+    }
+}
+
 .activity-empty-state {
     text-align: center;
     padding: 56px 20px;

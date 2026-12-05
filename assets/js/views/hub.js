@@ -545,6 +545,11 @@ function switchView(viewId, options = {}) {
             window.setLocalDuelLandscapeMode(viewId === 'view-local-duel').catch(() => { });
         }
 
+        // 离开危机合约活动详情页时自动恢复竖屏
+        if (viewId !== 'view-activity-detail' && typeof ActivityManager !== 'undefined' && ActivityManager._crisisDetailLandscapeActive && typeof ActivityManager._setCrisisDetailLandscape === 'function') {
+            ActivityManager._setCrisisDetailLandscape(false);
+        }
+
         const targetSubKey = (viewId === 'view-me')
             ? (window.__targetMeSubview || 'main')
             : 'main';

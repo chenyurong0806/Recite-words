@@ -38,6 +38,7 @@
       "index.html",
       "package.json",
       "assets/**/*",
+      "crisis-contract/**/*",
       "!assets/js/index.bundle.js"
     ],
     "win": {

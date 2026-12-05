@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#E6EDF7">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>危机合约：溯迹行动 · 词迹</title>
+  <link rel="icon" type="image/png" href="../assets/images/icon-web.png" sizes="512x512">
+
+  <!-- Google Fonts：非阻塞加载，避免网络延迟卡住跨页过渡 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500;700&family=Roboto:wght@400;500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Roboto+Mono:wght@500;600;700&display=swap"
+    media="print" onload="this.media='all'">
+  <noscript>
+    <link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500;700&family=Roboto:wght@400;500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Roboto+Mono:wght@500;600;700&display=swap">
+  </noscript>
+
+  <!-- 阻塞首帧渲染直到主舞台解析完成，保障跨文档 View Transition 零白屏 -->
+  <link rel="expect" href="#crisis-stage" blocking="render">
+  <style>
+    html[data-page-enter="from-recite"],
+    html[data-page-enter="from-recite"] body {
+      background: #0E1728 !important;
+    }
+  </style>
+
+  <!-- 首帧前同步判断手机竖屏、智能页面缩放与跨页过渡状态，避免切换闪烁 -->
+  <script>
+    (function () {
+      try {
+        var ua = navigator.userAgent || '';
+        var isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        var isMobileUa = /Android|iPhone|iPod|Mobile|HarmonyOS|MicroMessenger|BiliApp/i.test(ua);
+        var minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
+        var maxSide = Math.max(window.innerWidth || 0, window.innerHeight || 0);
+        var isPortrait = (window.innerWidth || 0) < (window.innerHeight || 0);
+        var isMob = (isCoarse || isMobileUa) && minSide > 0 && minSide <= 600;
+        if (isMob) {
+          document.documentElement.classList.add('is-mobile-device');
+          if (isPortrait) {
+            document.documentElement.setAttribute('data-force-landscape', 'true');
+          }
+        }
+        // 首帧前应用已保存或智能推荐的页面缩放，消除加载跳动
+        var savedScale = null;
+        try {
+          var sRaw = localStorage.getItem('crisis_trace_settings_v1');
+          if (sRaw) {
+            var sObj = JSON.parse(sRaw);
+            if (sObj && typeof sObj.pageScale === 'number' && sObj.pageScale >= 0.7 && sObj.pageScale <= 1.35) {
+              savedScale = sObj.pageScale;
+            }
+          }
+        } catch (_) {}
+        if (savedScale == null) {
+          if (isMob) {
+            savedScale = maxSide <= 700 ? 0.85 : 0.90;
+          } else if (window.innerWidth >= 2200) {
+            savedScale = 1.10;
+          } else if (window.innerWidth <= 1280 || window.innerHeight <= 720) {
+            savedScale = 0.95;
+          } else {
+            savedScale = 1;
+          }
+        }
+        document.documentElement.style.setProperty('--page-scale', String(savedScale));
+      } catch (_) {}
+
+      try {
+        var raw = sessionStorage.getItem('recite_crisis_transition');
+        if (raw) {
+          var data = JSON.parse(raw);
+          if (data && data.dir === 'enter' && (Date.now() - (data.ts || 0)) < 6000) {
+            if (data.mode !== 'vt') {
+              document.documentElement.setAttribute('data-page-enter', 'from-recite');
+            }
+          }
+        }
+      } catch (_) {}
+    })();
+  </script>
+
+  <link rel="stylesheet" href="./css/crisis.css">
+
+  <!-- 跨文档 View Transition 方向标记（原生丝滑过渡时自动抑制兜底帘幕，避免双重动画） -->
+  <script>
+    window.addEventListener('pagereveal', function (e) {
+      try {
+        if (e && e.viewTransition) {
+          document.documentElement.removeAttribute('data-page-enter');
+          try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) {}
+          if (e.viewTransition.types) {
+            e.viewTransition.types.add('to-crisis');
+          }
+        }
+      } catch (_) {}
+    });
+  </script>
+
+  <!-- 安全拦截独立非 B站宿主环境下的 Toy SDK 握手超时 -->
+  <script>
+    window.addEventListener('unhandledrejection', function (event) {
+      if (event && event.reason) {
+        var msg = String(event.reason.message || event.reason);
+        if (msg.includes('ToySDK') || msg.includes('handshake') || (event.reason && event.reason.name === 'ToyError')) {
+          event.preventDefault();
+        }
+      }
+    });
+    if (window.location.protocol !== 'file:') {
+      var toyScript = document.createElement('script');
+      toyScript.async = true;
+      toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
+      toyScript.onload = function () {
+        try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (_) {}
+      };
+      document.head.appendChild(toyScript);
+    }
+  </script>
+</head>
+
+<body>
+  <!-- 全屏视口外壳：手机端竖屏未原生旋转时自动平滑旋转 90° 进入横屏 -->
+  <div id="crisis-stage" class="crisis-stage" data-screen="lobby">
+    <!-- ================================================================
+         顶部全局导航栏（轻盈浮动游戏顶栏 · 开始行动后自动隐藏）
+         ================================================================ -->
+    <header class="app-header">
+      <div class="header-left">
+        <button type="button" id="btn-back-recite" class="nav-tac-btn is-back" aria-label="返回词迹主站" hidden>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+          <span class="btn-label">词迹</span>
+        </button>
+
+        <div class="brand-lockup">
+          <div class="brand-text">
+            <span class="brand-kicker">// 危机合约 · 溯迹行动</span>
+            <h1 class="brand-title">
+              <span id="header-screen-title">选择指标</span>
+            </h1>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-center lobby-only-ctrl">
+        <div class="best-record-pill" title="个人最高通关危机评分">
+          <span class="best-tri" aria-hidden="true"></span>
+          <span class="best-val tabular" id="header-best-score">0</span>
+          <span class="best-meta">
+            <span class="best-label">最高纪录</span>
+            <span class="best-rank" id="header-best-rank">STD</span>
+          </span>
+        </div>
+      </div>
+
+      <nav class="header-actions" aria-label="终端功能">
+        <button type="button" id="btn-open-records" class="nav-tac-btn is-mission lobby-only-ctrl" aria-label="个人战绩档案">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2"/>
+            <path d="M8 8h8M8 12h8M8 16h5"/>
+          </svg>
+          <span class="btn-label">战绩</span>
+        </button>
+
+        <button type="button" id="btn-open-leaderboard" class="nav-tac-btn is-leaderboard lobby-only-ctrl" aria-label="危机合约排行榜">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 21h8M12 17v4"/>
+            <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
+            <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
+            <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
+          </svg>
+          <span class="btn-label">排行榜</span>
+        </button>
+
+        <button type="button" id="btn-open-presets" class="nav-tac-btn is-preset-trigger lobby-only-ctrl" aria-label="快捷预设方案" aria-haspopup="dialog">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="currentColor" stroke="none"/>
+            <line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+            <line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="btn-label">预设</span>
+        </button>
+
+        <button type="button" id="btn-open-settings" class="nav-icon-btn is-settings-btn" aria-label="终端设置" title="终端设置" aria-haspopup="dialog">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+
+        <button type="button" id="btn-open-briefing" class="nav-icon-btn" aria-label="规则简报" title="规则简报">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="12" y1="10.5" x2="12" y2="16.5"/>
+            <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/>
+          </svg>
+        </button>
+
+        <button type="button" id="btn-toggle-audio" class="nav-icon-btn is-audio-btn" aria-pressed="false" aria-label="关闭战术音效" title="战术音效：已开启">
+          <svg id="icon-audio-on" class="ui-icon audio-icon-on" viewBox="0 0 24 24" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.18"/>
+            <path d="M15.2 8.8a4.6 4.6 0 0 1 0 6.4"/>
+            <path d="M18.6 5.6a9.2 9.2 0 0 1 0 12.8"/>
+          </svg>
+          <svg id="icon-audio-off" class="ui-icon audio-icon-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H2v6h4l5 4V5z"/>
+            <line x1="16.5" y1="9.5" x2="22" y2="15"/>
+            <line x1="22" y1="9.5" x2="16.5" y2="15"/>
+            <line x1="3" y1="3" x2="21" y2="21" stroke-width="2.2"/>
+          </svg>
+        </button>
+
+        <button type="button" id="btn-request-fullscreen-landscape" class="nav-icon-btn is-rotate-assist" aria-label="尝试全屏原生横屏" hidden>
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="7" width="16" height="10" rx="2"/>
+            <path d="M9 3h6M19 15l2 2-2 2"/>
+          </svg>
+        </button>
+      </nav>
+    </header>
+
+    <!-- ================================================================
+         主屏幕容器
+         ================================================================ -->
+    <main class="app-main" id="main-content">
+      <!-- ==============================================================
+           SCREEN 1: 战前合约整备终端 (LOBBY — 明亮无容器化游戏拓扑画布 × 悬浮战术翼)
+           ============================================================== -->
+      <section id="screen-lobby" class="screen is-active" aria-label="合约配置终端">
+        <div class="lobby-workspace">
+          <!-- 左侧：明亮银钛战术大气画布 -->
+          <div class="lobby-canvas-pane">
+            <!-- 大气战术背景元素层（体积光束、等高测绘线、漂浮棱镜、雷达圆环、巨幅字标） -->
+            <div class="canvas-atmosphere" aria-hidden="true">
+              <svg class="canvas-atmo-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                  <linearGradient id="akSkyLight" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#F7FAFF"/>
+                    <stop offset="48%" stop-color="#E7EFFA"/>
+                    <stop offset="100%" stop-color="#D4E0F0"/>
+                  </linearGradient>
+                  <radialGradient id="akCobaltMist" cx="16%" cy="84%" r="52%">
+                    <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.16"/>
+                    <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.06"/>
+                    <stop offset="100%" stop-color="#E7EFFA" stop-opacity="0"/>
+                  </radialGradient>
+                  <radialGradient id="akCrimsonMist" cx="82%" cy="18%" r="48%">
+                    <stop offset="0%" stop-color="#E11D2E" stop-opacity="0.12"/>
+                    <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.05"/>
+                    <stop offset="100%" stop-color="#E7EFFA" stop-opacity="0"/>
+                  </radialGradient>
+                  <linearGradient id="akSlashBeam" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78"/>
+                    <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+                  </linearGradient>
+                </defs>
+
+                <rect width="1440" height="900" fill="url(#akSkyLight)"/>
+                <rect width="1440" height="900" fill="url(#akCobaltMist)"/>
+                <rect width="1440" height="900" fill="url(#akCrimsonMist)"/>
+
+                <!-- 大胆斜切日光体积光束 -->
+                <polygon points="740,0 1080,0 640,900 340,900" fill="url(#akSlashBeam)" opacity="0.65"/>
+                <polygon points="1150,0 1440,0 1440,420 960,900 840,900" fill="#0F172A" opacity="0.032"/>
+                <polygon points="0,680 340,900 0,900" fill="#0061A4" opacity="0.05"/>
+
+                <!-- 测绘等高曲线与雷达准星 -->
+                <g class="atmo-radar-spin" stroke="#0F172A" stroke-opacity="0.07" fill="none">
+                  <circle cx="1080" cy="430" r="230" stroke-width="1.2"/>
+                  <circle cx="1080" cy="430" r="345" stroke-width="1.1" stroke-dasharray="8 12"/>
+                  <circle cx="1080" cy="430" r="470" stroke-width="0.9" stroke-dasharray="2 16"/>
+                </g>
+                <g stroke="#0F172A" stroke-opacity="0.065" fill="none" stroke-width="1">
+                  <line x1="680" y1="430" x2="1420" y2="430"/>
+                  <line x1="1080" y1="40" x2="1080" y2="850"/>
+                  <path d="M -40 240 Q 260 180 520 310 T 1140 260 T 1500 340" stroke-opacity="0.05"/>
+                  <path d="M -40 580 Q 320 500 620 640 T 1220 570 T 1520 670" stroke-opacity="0.05"/>
+                </g>
+
+                <!-- 建筑水印大字 -->
+                <text x="1390" y="190" text-anchor="end" font-family="Roboto, Noto Sans SC, sans-serif" font-weight="900" font-size="148" letter-spacing="10" fill="#0F172A" opacity="0.042">TRACEBACK</text>
+                <text x="1390" y="232" text-anchor="end" font-family="Roboto Mono, Noto Sans SC, sans-serif" font-weight="700" font-size="18" letter-spacing="10" fill="#D92329" opacity="0.22">CONTINGENCY CONTRACT // TACTICAL MATRIX</text>
+                <text x="36" y="856" font-family="Roboto, Noto Sans SC, sans-serif" font-weight="900" font-size="88" letter-spacing="8" fill="#0F172A" opacity="0.036">OPERATION // 01</text>
+
+                <!-- 悬浮几何棱镜碎片 -->
+                <g class="atmo-float-shards">
+                  <polygon points="1245,672 1265,692 1245,712 1225,692" fill="#D92329" opacity="0.18"/>
+                  <polygon points="1286,634 1296,644 1286,654 1276,644" fill="#F2D600" opacity="0.45"/>
+                  <polygon points="184,142 198,156 184,170 170,156" fill="#0061A4" opacity="0.18"/>
+                  <polygon points="560,780 572,792 560,804 548,792" fill="#0F172A" opacity="0.09"/>
+                </g>
+
+                <!-- 四角工业取景标尺 -->
+                <g stroke="#0F172A" stroke-opacity="0.18" stroke-width="1.5" fill="none">
+                  <polyline points="22,52 22,22 52,22"/>
+                  <polyline points="1388,22 1418,22 1418,52"/>
+                  <polyline points="1418,848 1418,878 1388,878"/>
+                </g>
+              </svg>
+              <div class="canvas-scan-vignette"></div>
+            </div>
+
+            <!-- 顶部轻量悬浮图例与展开/收起全部控制 -->
+            <div class="canvas-topbar">
+              <div class="canvas-legend" aria-label="图谱关系图例">
+                <span class="legend-chip"><span class="legend-or-tag">OR</span> 互斥</span>
+                <span class="legend-chip"><span class="legend-line" aria-hidden="true"></span> 前置</span>
+                <span class="legend-chip"><span class="legend-ban" aria-hidden="true">⊘</span> 冲突</span>
+              </div>
+              <div class="canvas-expand-controls" role="group" aria-label="指标组展开与收起控制">
+                <button type="button" id="btn-expand-all" class="canvas-fold-btn is-active" aria-pressed="true">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <polyline points="7 7 12 12 17 7"/>
+                    <polyline points="7 13 12 18 17 13"/>
+                  </svg>
+                  <span>展开全部</span>
+                </button>
+                <button type="button" id="btn-collapse-all" class="canvas-fold-btn" aria-pressed="false">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <polyline points="17 11 12 6 7 11"/>
+                    <polyline points="17 17 12 12 7 17"/>
+                  </svg>
+                  <span>收起全部</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 统一拓扑画布视口：电脑端显示滑动条+右下角缩放条，手机端自由平移与双指缩放 -->
+            <div id="graph-scroll-viewport" class="graph-scroll-viewport" tabindex="0" role="region" aria-label="危机合约指标拓扑">
+              <div id="graph-zoom-sizer" class="graph-zoom-sizer">
+                <div id="graph-stage-inner" class="graph-stage-inner">
+                  <svg id="graph-connectors-svg" class="graph-connectors-svg" aria-hidden="true"></svg>
+                  <div id="contract-graph-mount" class="contract-graph-mount"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部计数状态徽章 + 右下角电脑端缩放滑动条 / 手机端视角复位 -->
+            <div class="canvas-bottom-dock">
+              <div class="canvas-status-pill tabular" id="canvas-selected-summary">
+                <strong>0</strong> / 34
+              </div>
+
+              <button type="button" id="btn-mobile-canvas-reset" class="canvas-mobile-reset-btn" hidden aria-label="重置画布视角">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+                </svg>
+                <span>复位视角</span>
+              </button>
+
+              <div class="canvas-zoom-dock" id="canvas-zoom-dock" role="group" aria-label="画布缩放控制">
+                <button type="button" id="btn-canvas-zoom-out" class="canvas-zoom-step-btn" aria-label="缩小画布" title="缩小">−</button>
+                <label for="canvas-zoom-slider" class="visually-hidden">画布缩放比例</label>
+                <input type="range" id="canvas-zoom-slider" class="tac-range-slider is-canvas-zoom" min="55" max="150" step="5" value="100" aria-valuetext="100%">
+                <button type="button" id="btn-canvas-zoom-in" class="canvas-zoom-step-btn" aria-label="放大画布" title="放大">+</button>
+                <button type="button" id="btn-canvas-zoom-reset" class="canvas-zoom-pct tabular" title="点击重置为 100%">100%</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧：明亮通透战术总控翼（开放式无繁重盒子） -->
+          <aside class="manifest-sidebar" aria-label="行动参数与已选指标清单">
+            <!-- 1. 开放式斜切遥测参数带 -->
+            <div class="manifest-telemetry">
+              <div class="tele-row">
+                <div class="tele-chip">
+                  <span class="tele-k">题量</span>
+                  <div class="tele-v-row">
+                    <strong id="panel-count" class="tele-v tabular">20</strong>
+                    <span id="panel-count-delta" class="tele-d tabular"></span>
+                  </div>
+                </div>
+                <div class="tele-chip">
+                  <span class="tele-k">倒计时</span>
+                  <div class="tele-v-row">
+                    <strong id="panel-time" class="tele-v tabular">240s</strong>
+                    <span id="panel-time-delta" class="tele-d tabular"></span>
+                  </div>
+                </div>
+                <div class="tele-chip">
+                  <span class="tele-k">血条</span>
+                  <div class="tele-v-row">
+                    <strong id="panel-hp" class="tele-v tabular">6 HP</strong>
+                    <span id="panel-hp-delta" class="tele-d tabular"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="domain-mix-bar-wrap">
+                <div class="domain-line">
+                  <span class="domain-dot" aria-hidden="true"></span>
+                  <span id="panel-domain" class="domain-name">基础通用词库</span>
+                  <span id="panel-mix-brief" class="mix-brief tabular">选义 20</span>
+                </div>
+                <div class="mix-bar" aria-hidden="true">
+                  <div id="mix-seg-mcq" class="mix-seg is-mcq" style="flex-grow:20;"></div>
+                  <div id="mix-seg-rev" class="mix-seg is-rev" style="flex-grow:0;"></div>
+                  <div id="mix-seg-phr" class="mix-seg is-phr" style="flex-grow:0;"></div>
+                  <div id="mix-seg-spl" class="mix-seg is-spl" style="flex-grow:0;"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. 轻量无框焦点检视带 -->
+            <div id="inspector-card" class="inspector-card" aria-live="polite">
+              <div class="inspector-head">
+                <span id="inspector-badge" class="inspector-badge">预览</span>
+                <span id="inspector-title" class="inspector-title">悬停或点击左侧节点</span>
+                <span id="inspector-score" class="inspector-score tabular"></span>
+              </div>
+              <p id="inspector-desc" class="inspector-desc">点击指标集标题栏可单独收起或展开该组。</p>
+              <div id="inspector-meta" class="inspector-meta"></div>
+            </div>
+
+            <!-- 3. 已激活指标清单（含分享/导入指标快捷入口） -->
+            <div class="manifest-list-header">
+              <div class="manifest-list-title-wrap">
+                <span class="manifest-list-title">已选指标</span>
+                <span id="panel-active-count" class="manifest-list-count tabular">0</span>
+              </div>
+              <div class="manifest-io-actions">
+                <button type="button" id="btn-share-loadout" class="manifest-io-btn" title="生成并分享当前指标代码">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+                    <polyline points="16 6 12 2 8 6"/>
+                    <line x1="12" y1="2" x2="12" y2="15"/>
+                  </svg>
+                  <span>分享</span>
+                </button>
+                <button type="button" id="btn-import-loadout" class="manifest-io-btn" title="粘贴分享码导入指标配置">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+                    <polyline points="8 10 12 14 16 10"/>
+                    <line x1="12" y1="2" x2="12" y2="14"/>
+                  </svg>
+                  <span>导入</span>
+                </button>
+              </div>
+            </div>
+            <div id="active-manifest-list" class="active-manifest-list" aria-label="已激活危机指标列表"></div>
+
+            <!-- 4. 底部终末地行动启动坞 -->
+            <div class="manifest-launch-dock">
+              <div id="difficulty-banner" class="difficulty-banner" data-rank="std">
+                <div class="diff-left">
+                  <span id="panel-rank-label" class="diff-status">标准演练</span>
+                  <span class="diff-sub tabular">评级 <strong id="panel-rank-code">STD</strong> / <span id="panel-max-score">1000</span></span>
+                </div>
+                <div class="diff-score-wrap">
+                  <span id="panel-score" class="diff-score tabular">0</span>
+                  <span class="diff-tri-emblem" aria-hidden="true"></span>
+                </div>
+                <div class="diff-progress-track" aria-hidden="true">
+                  <div id="panel-threat-bar" class="diff-progress-fill"></div>
+                </div>
+              </div>
+
+              <div class="launch-btn-row">
+                <button type="button" id="btn-clear-all" class="clear-circle-btn" aria-label="重置清空全部已选指标" title="重置清空">
+                  <svg class="ui-icon clear-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                  <span class="clear-btn-label">重置</span>
+                </button>
+                <button type="button" id="btn-deploy-main" class="tac-deploy-btn">
+                  <span class="tac-deploy-accent" aria-hidden="true"></span>
+                  <span class="tac-deploy-emblem" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                      <polygon points="12,2.5 21.5,12 12,21.5 2.5,12" stroke="currentColor" stroke-width="1.9"/>
+                      <polygon points="10.2,8.4 16.4,12 10.2,15.6" fill="currentColor"/>
+                    </svg>
+                  </span>
+                  <span class="tac-deploy-copy">
+                    <span class="tac-deploy-main">开始行动</span>
+                    <span class="tac-deploy-sub">OPERATION DEPLOY</span>
+                  </span>
+                  <span class="tac-deploy-arrow" aria-hidden="true">
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M4 10h11M11 5l5 5-5 5"/>
+                    </svg>
+                  </span>
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==============================================================
+           SCREEN 2: 危机作战终端 (BATTLE ARENA — 明亮沉浸场景 × 无容器化游戏 HUD)
+           ============================================================== -->
+      <section id="screen-battle" class="screen" aria-label="作战终端">
+        <!-- 明亮高沉浸战术场景背景层（高空云光、斜切天穹光柱、透视大地网格、全息雷达环、漂浮晶棱） -->
+        <div class="battle-atmosphere" aria-hidden="true">
+          <svg class="battle-atmo-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="btDaySky" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#EEF4FC"/>
+                <stop offset="46%" stop-color="#DCE7F5"/>
+                <stop offset="100%" stop-color="#C8D7EC"/>
+              </linearGradient>
+              <radialGradient id="btSunGlow" cx="24%" cy="18%" r="54%">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+                <stop offset="42%" stop-color="#BAE6FD" stop-opacity="0.34"/>
+                <stop offset="100%" stop-color="#DCE7F5" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="btWarmGlow" cx="84%" cy="74%" r="52%">
+                <stop offset="0%" stop-color="#FDE047" stop-opacity="0.18"/>
+                <stop offset="55%" stop-color="#F43F5E" stop-opacity="0.09"/>
+                <stop offset="100%" stop-color="#C8D7EC" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="btBeamA" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+                <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="btBeamB" x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#0284C7" stop-opacity="0.14"/>
+                <stop offset="100%" stop-color="#0284C7" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="btGridFade" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#0F172A" stop-opacity="0"/>
+                <stop offset="100%" stop-color="#0F172A" stop-opacity="0.16"/>
+              </linearGradient>
+              <linearGradient id="btMonolith" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78"/>
+                <stop offset="60%" stop-color="#94A3B8" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#334155" stop-opacity="0.12"/>
+              </linearGradient>
+            </defs>
+
+            <!-- 明亮天穹基底与氛围漫光 -->
+            <rect width="1600" height="900" fill="url(#btDaySky)"/>
+            <rect width="1600" height="900" fill="url(#btSunGlow)"/>
+            <rect width="1600" height="900" fill="url(#btWarmGlow)"/>
+
+            <!-- 巨幅斜切建筑光幕与几何切面 -->
+            <polygon points="180,0 520,0 160,900 -80,900" fill="url(#btBeamA)"/>
+            <polygon points="940,0 1320,0 820,900 540,900" fill="url(#btBeamA)" opacity="0.58"/>
+            <polygon points="1220,0 1600,0 1600,520 1100,900 980,900" fill="url(#btBeamB)"/>
+            <polygon points="0,730 1600,610 1600,900 0,900" fill="#B8CAE2" opacity="0.34"/>
+
+            <!-- 远景抽象尖塔与悬浮建筑剪影（终末地式空旷宏大感） -->
+            <g opacity="0.58">
+              <polygon points="1180,680 1315,250 1405,190 1355,390 1440,680" fill="url(#btMonolith)"/>
+              <polygon points="1240,560 1355,270 1378,295 1272,585" fill="#FFFFFF" opacity="0.65"/>
+              <polygon points="130,695 235,440 330,695" fill="url(#btMonolith)" opacity="0.72"/>
+              <polygon points="1450,710 1545,450 1620,710" fill="url(#btMonolith)" opacity="0.65"/>
+            </g>
+
+            <!-- 远景透视战术地平网格 -->
+            <g stroke="url(#btGridFade)" stroke-width="1.15" fill="none">
+              <line x1="0" y1="615" x2="1600" y2="615"/>
+              <line x1="0" y1="665" x2="1600" y2="665"/>
+              <line x1="0" y1="735" x2="1600" y2="735"/>
+              <line x1="0" y1="825" x2="1600" y2="825"/>
+              <line x1="800" y1="530" x2="40" y2="900"/>
+              <line x1="800" y1="530" x2="360" y2="900"/>
+              <line x1="800" y1="530" x2="620" y2="900"/>
+              <line x1="800" y1="530" x2="800" y2="900"/>
+              <line x1="800" y1="530" x2="980" y2="900"/>
+              <line x1="800" y1="530" x2="1240" y2="900"/>
+              <line x1="800" y1="530" x2="1560" y2="900"/>
+            </g>
+
+            <!-- 中央全息测绘环（缓慢旋转，增强游戏临场感） -->
+            <g class="battle-halo-spin" fill="none">
+              <circle cx="800" cy="400" r="290" stroke="#0061A4" stroke-opacity="0.11" stroke-width="1.3" stroke-dasharray="14 10"/>
+              <circle cx="800" cy="400" r="385" stroke="#0F172A" stroke-opacity="0.065" stroke-width="1" stroke-dasharray="3 16"/>
+              <path d="M 520 400 A 280 280 0 0 1 700 138" stroke="#D92329" stroke-opacity="0.22" stroke-width="2.4"/>
+              <path d="M 1080 400 A 280 280 0 0 1 910 658" stroke="#0061A4" stroke-opacity="0.22" stroke-width="2.4"/>
+            </g>
+
+            <!-- 悬浮动态晶体碎片 -->
+            <g class="battle-float-shards">
+              <polygon points="186,210 206,230 186,250 166,230" fill="#0061A4" opacity="0.2"/>
+              <polygon points="228,274 238,284 228,294 218,284" fill="#F2D600" opacity="0.58"/>
+              <polygon points="1392,265 1414,287 1392,309 1370,287" fill="#D92329" opacity="0.18"/>
+              <polygon points="1338,192 1350,204 1338,216 1326,204" fill="#0F172A" opacity="0.12"/>
+              <polygon points="310,635 322,647 310,659 298,647" fill="#FFFFFF" opacity="0.72"/>
+              <polygon points="1245,620 1259,634 1245,648 1231,634" fill="#0284C7" opacity="0.22"/>
+            </g>
+
+            <!-- 大尺度斜体建筑水印与边角战术标尺 -->
+            <text x="1550" y="846" text-anchor="end" font-family="Roboto, Noto Sans SC, sans-serif" font-weight="900" font-size="168" letter-spacing="12" fill="#0F172A" opacity="0.036">TRACEBACK</text>
+            <text x="48" y="138" font-family="Roboto Mono, Noto Sans SC, sans-serif" font-weight="700" font-size="13" letter-spacing="6" fill="#0F172A" opacity="0.22">FIELD SYNC // LIVE OPERATION</text>
+            <g stroke="#0F172A" stroke-opacity="0.18" stroke-width="1.6" fill="none">
+              <polyline points="26,64 26,26 64,26"/>
+              <polyline points="1536,26 1574,26 1574,64"/>
+              <polyline points="26,836 26,874 64,874"/>
+              <polyline points="1536,874 1574,874 1574,836"/>
+            </g>
+          </svg>
+          <div class="battle-ambient-pulse"></div>
+        </div>
+
+        <div id="battle-shell" class="battle-shell">
+          <!-- 无容器化悬浮游戏 HUD（左上血条 · 中央进度与连击 · 右上大倒计时） -->
+          <div class="battle-hud">
+            <div class="hud-left">
+              <button type="button" id="btn-abort-battle" class="hud-abort-btn" aria-label="中止行动">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                <span>撤离</span>
+              </button>
+
+              <div class="hp-module">
+                <div class="hp-top">
+                  <span class="hp-tag">血条</span>
+                  <strong id="hud-hp-text" class="tabular">6/6</strong>
+                  <span id="hud-allin-heal" class="allin-heal-bar" hidden></span>
+                </div>
+                <div id="hud-hp-blocks" class="hp-blocks" aria-label="生命血条"></div>
+              </div>
+            </div>
+
+            <div class="hud-center">
+              <div class="hud-progress-row">
+                <span id="hud-progress-text" class="hud-progress-text tabular">Q 01 / 20</span>
+                <div class="hud-center-badges">
+                  <span id="hud-combo-badge" class="hud-combo-badge tabular">×0</span>
+                </div>
+              </div>
+              <div id="hud-progress-track" class="hud-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="hud-progress-fill" class="hud-progress-fill"></div>
+              </div>
+            </div>
+
+            <div class="hud-right">
+              <div id="hud-timer-box" class="timer-box">
+                <span class="timer-label">TIME</span>
+                <span id="hud-timer-val" class="timer-value tabular">04:00.0</span>
+                <span id="hud-siphon-float" class="siphon-float" aria-hidden="true">+3.0s</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 无边框开放式题目主舞台（直接悬浮在战术背景之上，大胆构图） -->
+          <div id="question-stage" class="question-stage">
+            <div class="stage-meta-row">
+              <span id="q-type-tag" class="q-type-tag">看词选义</span>
+              <div class="stage-right-indicators">
+                <span id="q-kbd-chip" class="kbd-mode-chip" hidden>全键盘</span>
+                <span id="q-siphon-chip" class="siphon-window-chip tabular" hidden>虹吸 +3s · 5.0s</span>
+                <span id="q-attempt-chip" class="attempt-chip" hidden>最后机会</span>
+              </div>
+            </div>
+
+            <div id="stage-content-grid" class="stage-content-grid">
+              <div id="prompt-panel" class="prompt-panel">
+                <span class="prompt-corner is-tl" aria-hidden="true"></span>
+                <span class="prompt-corner is-br" aria-hidden="true"></span>
+                <div id="prompt-main" class="prompt-main">---</div>
+                <div id="prompt-sub" class="prompt-sub"></div>
+                <div class="fog-overlay" aria-hidden="true">
+                  <span class="fog-title">SIGNAL OBSCURED // 弥漫</span>
+                  <span class="fog-sub">凭记忆作答</span>
+                </div>
+                <!-- 柔和分段词条窗口进度条（支持单弥漫、单虹吸、及弥漫+虹吸双分段标注） -->
+                <div id="prompt-effect-bar" class="prompt-effect-bar" hidden aria-hidden="true">
+                  <div id="effect-seg-fog" class="effect-seg is-fog" hidden>
+                    <span class="effect-seg-label">环境：弥漫</span>
+                    <div class="effect-seg-track"><div id="effect-fill-fog" class="effect-seg-fill"></div></div>
+                  </div>
+                  <div id="effect-seg-siphon" class="effect-seg is-siphon" hidden>
+                    <span class="effect-seg-label">协议：时间虹吸</span>
+                    <div class="effect-seg-track"><div id="effect-fill-siphon" class="effect-seg-fill"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="question-body" class="question-body"></div>
+            </div>
+
+            <div id="battle-feedback" class="battle-feedback" role="status">
+              <span id="battle-feedback-text"></span>
+              <span id="battle-feedback-sub" class="tabular"></span>
+            </div>
+
+            <!-- 泥沼 / 迟滞罚时 3 秒冻结遮罩 -->
+            <div id="freeze-overlay" class="freeze-overlay" aria-live="assertive">
+              <div id="freeze-title" class="freeze-title">环境：泥沼冻结</div>
+              <div id="freeze-countdown" class="freeze-countdown tabular">3.0s</div>
+              <div class="freeze-bar-track">
+                <div id="freeze-bar-fill" class="freeze-bar-fill" style="inline-size:100%;"></div>
+              </div>
+              <div id="freeze-sub" class="freeze-sub">操作锁定 · 倒计时持续流逝</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==============================================================
+           SCREEN 3: 行动结算报告 (RESULT — 开放式游戏战报构图 + 入场过渡动效)
+           ============================================================== -->
+      <section id="screen-result" class="screen" aria-label="行动结算报告">
+        <!-- 结算背景氛围层 -->
+        <div class="result-atmosphere" aria-hidden="true">
+          <svg class="result-atmo-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <linearGradient id="rsBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#F5F8FD"/>
+                <stop offset="52%" stop-color="#E1EBF7"/>
+                <stop offset="100%" stop-color="#CDDCEB"/>
+              </linearGradient>
+              <linearGradient id="rsGoldBeam" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FFE11A" stop-opacity="0.34"/>
+                <stop offset="100%" stop-color="#FFE11A" stop-opacity="0"/>
+              </linearGradient>
+              <linearGradient id="rsRedBeam" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#E11D2E" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#E11D2E" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <rect width="1600" height="900" fill="url(#rsBgGrad)"/>
+            <polygon class="rs-beam-win" points="280,0 760,0 320,900 -100,900" fill="url(#rsGoldBeam)"/>
+            <polygon class="rs-beam-fail" points="280,0 760,0 320,900 -100,900" fill="url(#rsRedBeam)"/>
+            <polygon points="1080,0 1600,0 1600,640 940,900" fill="#FFFFFF" opacity="0.48"/>
+            <g stroke="#0F172A" stroke-opacity="0.07" fill="none">
+              <circle cx="420" cy="420" r="280" stroke-width="1.2" stroke-dasharray="10 12"/>
+              <circle cx="420" cy="420" r="390" stroke-width="1"/>
+            </g>
+            <text id="result-bg-watermark" x="48" y="852" font-family="Roboto, Noto Sans SC, sans-serif" font-weight="900" font-size="172" letter-spacing="14" fill="#0F172A" opacity="0.045">COMPLETE</text>
+          </svg>
+        </div>
+
+        <div class="result-shell">
+          <!-- 左列：开放式大尺度战果区 + 固定底部操作栏（确保手机端永不被遮挡） -->
+          <div class="result-left-col">
+            <div class="result-left-scroll">
+              <div id="result-hero" class="result-hero">
+                <div class="result-hero-top">
+                  <div class="result-title-stack">
+                    <div id="result-kicker" class="result-kicker">OPERATION COMPLETE</div>
+                    <h2 id="result-headline" class="result-headline">突破成功</h2>
+                    <p id="result-subline" class="result-subline"></p>
+                  </div>
+                  <div id="result-rank-emblem" class="rank-emblem" data-rank="std">
+                    <div id="result-rank-code" class="rank-emblem-code">STD</div>
+                    <div id="result-rank-label" class="rank-emblem-label">标准演练</div>
+                  </div>
+                </div>
+
+                <div class="result-score-row">
+                  <div class="result-big-score-wrap">
+                    <span id="result-big-score" class="result-big-score tabular">0</span>
+                    <span id="result-max-score" class="result-max-score tabular">/ 1000</span>
+                  </div>
+                  <span id="result-new-badge" class="result-new-badge" hidden>★ 新纪录</span>
+                </div>
+              </div>
+
+              <div id="result-stats-grid" class="result-stats-grid"></div>
+            </div>
+
+            <div class="result-actions">
+              <button type="button" id="btn-retry-same" class="tac-redeploy-btn">
+                <span class="tac-redeploy-accent" aria-hidden="true"></span>
+                <span class="tac-redeploy-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                </span>
+                <span class="tac-redeploy-copy">
+                  <span class="tac-redeploy-main">同配再战</span>
+                  <span class="tac-redeploy-sub">REDEPLOY</span>
+                </span>
+              </button>
+              <button type="button" id="btn-back-lobby" class="md3-tonal-btn">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="5" cy="12" r="2.2"/><path d="M7.2 12H12M12 6.5v11M12 6.5h4M12 17.5h4"/>
+                  <rect x="16" y="4.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>
+                  <rect x="16" y="15.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>
+                </svg>
+                <span>调整指标</span>
+              </button>
+              <button type="button" id="btn-result-recite" class="md3-outline-btn" hidden>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
+                </svg>
+                <span>返回词迹</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 右列：可收起合约配置 + 可收起溯迹复盘 + 下方 Toy 云端危机排行榜 -->
+          <div class="result-right-col">
+            <details id="result-contracts-details" class="result-accordion is-contracts" open>
+              <summary class="result-accordion-summary">
+                <span class="result-acc-title">合约配置</span>
+                <span id="result-contract-count" class="result-panel-meta tabular"></span>
+              </summary>
+              <div class="result-accordion-body">
+                <div id="result-contracts-wrap" class="result-contracts-wrap"></div>
+                <div class="result-contracts-foot">
+                  <button type="button" id="btn-result-share-loadout" class="manifest-io-btn">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+                      <polyline points="16 6 12 2 8 6"/>
+                      <line x1="12" y1="2" x2="12" y2="15"/>
+                    </svg>
+                    <span>分享此配置</span>
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            <details id="result-log-details" class="result-accordion is-log" open>
+              <summary class="result-accordion-summary">
+                <span class="result-acc-title">溯迹复盘</span>
+                <span id="result-log-meta" class="result-panel-meta tabular"></span>
+              </summary>
+              <div class="result-accordion-body">
+                <div class="log-filter-pills">
+                  <button type="button" id="btn-log-all" class="filter-chip is-active">全部</button>
+                  <button type="button" id="btn-log-mistakes" class="filter-chip">错题 / 追击</button>
+                </div>
+                <div id="result-log-list" class="battle-log-list"></div>
+              </div>
+            </details>
+
+            <details id="result-leaderboard-details" class="result-accordion is-leaderboard" open>
+              <summary class="result-accordion-summary is-leaderboard-summary">
+                <span class="result-lb-title-group">
+                  <svg class="ui-icon result-lb-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M8 21h8M12 17v4"/>
+                    <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
+                    <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
+                    <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
+                  </svg>
+                  <span class="result-acc-title">危机排行榜</span>
+                  <span id="result-lb-source" class="lb-source-tag">Toy 云端</span>
+                </span>
+                <button type="button" id="btn-result-lb-refresh" class="manifest-io-btn result-lb-refresh-btn" aria-label="刷新排行榜">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+                    <polyline points="21 3 21 9 15 9"/>
+                  </svg>
+                  <span>刷新</span>
+                </button>
+              </summary>
+              <div class="result-accordion-body">
+                <div id="result-lb-my-rank" class="lb-my-rank-bar" hidden></div>
+                <div id="result-leaderboard-list" class="result-leaderboard-list"></div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ================================================================
+         终末地风格「开始行动」全屏加载画面 (ENDFIELD LOADING SCREEN)
+         ================================================================ -->
+    <div id="deploy-loader" class="deploy-loader" hidden>
+      <div class="loader-scenery" aria-hidden="true">
+        <svg class="loader-scene-svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="efSky" x1="0%" y1="0%" x2="80%" y2="100%">
+              <stop offset="0%" stop-color="#1E2942"/>
+              <stop offset="42%" stop-color="#2D3E63"/>
+              <stop offset="78%" stop-color="#475987"/>
+              <stop offset="100%" stop-color="#1C263D"/>
+            </linearGradient>
+            <radialGradient id="efRiftGlow" cx="67%" cy="30%" r="48%">
+              <stop offset="0%" stop-color="#E0E7FF" stop-opacity="0.92"/>
+              <stop offset="30%" stop-color="#93C5FD" stop-opacity="0.54"/>
+              <stop offset="68%" stop-color="#6366F1" stop-opacity="0.18"/>
+              <stop offset="100%" stop-color="#1E2942" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="efSpire" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#DBEAFE" stop-opacity="0.95"/>
+              <stop offset="48%" stop-color="#4F6392"/>
+              <stop offset="100%" stop-color="#1B2338"/>
+            </linearGradient>
+            <linearGradient id="efWater" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#263452" stop-opacity="0.88"/>
+              <stop offset="100%" stop-color="#151D30" stop-opacity="0.96"/>
+            </linearGradient>
+          </defs>
+
+          <rect width="1600" height="900" fill="url(#efSky)"/>
+          <rect width="1600" height="900" fill="url(#efRiftGlow)"/>
+
+          <polygon points="880,580 1055,140 1210,75 1125,240 1190,480 1020,640" fill="url(#efSpire)" opacity="0.92"/>
+          <polygon points="942,425 1132,165 1165,198 985,468" fill="#EFF6FF" opacity="0.65"/>
+          <polygon points="730,610 860,370 960,590" fill="#2A395B" opacity="0.82"/>
+          <polygon points="1180,620 1345,320 1540,560 1600,660 1180,660" fill="#222E4B" opacity="0.88"/>
+
+          <g class="loader-float-shards">
+            <polygon points="525,115 568,145 552,292 504,258 498,176" fill="#222E4B" opacity="0.88"/>
+            <polygon points="776,122 818,136 802,212 762,186" fill="#2C3B5E" opacity="0.82"/>
+            <polygon points="768,266 798,284 785,365 752,338" fill="#354670" opacity="0.78"/>
+            <polygon points="622,226 646,240 638,290 614,272" fill="#3D5180" opacity="0.7"/>
+            <polygon points="1310,188 1356,174 1344,244 1302,226" fill="#354670" opacity="0.7"/>
+          </g>
+
+          <g fill="#1E2942" stroke="#BFDBFE" stroke-opacity="0.3" stroke-width="1.5">
+            <polygon points="860,520 1045,420 1135,535 950,635"/>
+            <polygon points="895,478 1030,404 1058,440 923,514"/>
+            <polygon points="942,438 1018,396 1034,418 958,460"/>
+            <polygon points="550,590 690,535 745,620 605,675" opacity="0.9"/>
+          </g>
+
+          <polygon points="0,515 240,445 480,565 760,670 0,720" fill="#1A243A"/>
+          <polygon points="720,695 1060,545 1380,490 1600,560 1600,900 720,900" fill="#192237"/>
+          <rect y="690" width="1600" height="210" fill="url(#efWater)"/>
+
+          <g stroke="#93C5FD" stroke-opacity="0.34" stroke-width="2" fill="none">
+            <ellipse cx="900" cy="775" rx="160" ry="18"/>
+            <ellipse cx="900" cy="775" rx="108" ry="11"/>
+            <ellipse cx="900" cy="775" rx="56" ry="5"/>
+            <ellipse cx="1090" cy="835" rx="135" ry="14" stroke="#60A5FA" stroke-opacity="0.28"/>
+          </g>
+        </svg>
+        <div class="loader-vignette"></div>
+      </div>
+
+      <div class="loader-top-row">
+        <div class="loader-brand-stack">
+          <span class="loader-brand-eyebrow">词迹 · RECITE-WORDS</span>
+          <div class="loader-brand-main">
+            <span class="loader-brand-big">溯迹</span>
+            <span class="loader-brand-col">
+              <span>危机</span>
+              <span>合约</span>
+            </span>
+          </div>
+          <span class="loader-brand-en">CONTINGENCY CONTRACT // OPERATION TRACEBACK</span>
+        </div>
+
+        <div class="loader-mission-readout">
+          <div class="loader-mission-score tabular">
+            <span class="loader-mission-tag">目标评分</span>
+            <strong id="loader-score-val">0</strong>
+            <span id="loader-rank-val" class="loader-rank-pill">STD</span>
+          </div>
+          <div id="loader-params-val" class="loader-mission-params tabular">基础通用词库 · 20 题 · 240s · 6 HP</div>
+        </div>
+      </div>
+
+      <div class="loader-tips-area">
+        <div class="loader-telemetry-rail" aria-hidden="true">
+          <span class="rail-code">0001</span>
+          <span class="rail-line"></span>
+          <span class="rail-accent-bar"></span>
+          <span class="rail-line is-short"></span>
+          <span class="rail-arrows">››››</span>
+        </div>
+
+        <div class="loader-tips-content">
+          <span class="loader-tips-badge">TIPS:</span>
+          <div id="loader-tip-title" class="loader-tip-title">危机合约</div>
+          <p id="loader-tip-body" class="loader-tip-body">正在校验词典地层与战术题列，请做好作战准备。</p>
+        </div>
+      </div>
+
+      <div class="loader-bottom-bar">
+        <div class="loader-progress-row">
+          <span class="loader-bracket" aria-hidden="true">[</span>
+          <div
+            id="loader-progressbar"
+            class="loader-track"
+            role="progressbar"
+            aria-label="行动载入进度"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="loader-fill" class="loader-fill"></div>
+          </div>
+          <span class="loader-bracket" aria-hidden="true">]</span>
+          <span class="loader-now-text">NOW LOADING...</span>
+          <span class="loader-spinner-hex" aria-hidden="true"></span>
+        </div>
+
+        <div class="loader-foot-meta tabular">
+          <span class="loader-signal-bars" aria-hidden="true">
+            <i></i><i></i><i></i>
+          </span>
+          <span id="loader-foot-status">SYNC READY</span>
+          <span class="loader-foot-sep">·</span>
+          <span id="loader-foot-uid">RECITE-TRACEBACK</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         结算页面专属电影级战术过渡遮罩 (BATTLE -> RESULT)
+         ================================================================ -->
+    <div id="result-transition-curtain" class="result-transition-curtain" hidden aria-hidden="true">
+      <div class="rtc-blade is-top"></div>
+      <div class="rtc-blade is-bottom"></div>
+      <div class="rtc-slash-line"></div>
+      <div class="rtc-center">
+        <div id="rtc-kicker" class="rtc-kicker">OPERATION COMPLETE</div>
+        <div id="rtc-title" class="rtc-title">行动突破</div>
+        <div class="rtc-rank-row">
+          <span class="rtc-bar-line"></span>
+          <span id="rtc-rank" class="rtc-rank tabular">SSS</span>
+          <span class="rtc-bar-line"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================
+         词迹 ↔ 危机合约 跨页协议同步战术过渡帘幕
+         ================================================================ -->
+    <div id="page-transition-curtain" class="page-transition-curtain" hidden aria-hidden="true">
+      <div class="ptc-blade is-left"></div>
+      <div class="ptc-blade is-right"></div>
+      <div class="ptc-grid-overlay"></div>
+      <div class="ptc-seam-glow"></div>
+      <div class="ptc-accent-stripe"></div>
+      <div class="ptc-center">
+        <div class="ptc-emblem">
+          <svg viewBox="0 0 56 56" fill="none">
+            <polygon points="28,3 53,28 28,53 3,28" stroke="#FFE11A" stroke-width="1.8" opacity="0.9"/>
+            <polygon points="28,11 45,28 28,45 11,28" stroke="#FFFFFF" stroke-width="1.4" opacity="0.55"/>
+            <polygon points="28,19 37,28 28,37 19,28" fill="#FFE11A"/>
+          </svg>
+        </div>
+        <div id="ptc-kicker" class="ptc-kicker">PROTOCOL LINK // CC-01</div>
+        <div id="ptc-title" class="ptc-title">危机合约：溯迹行动</div>
+        <div class="ptc-telemetry-bar"><span></span></div>
+      </div>
+    </div>
+
+    <!-- 中央无障碍实时播报区 -->
+    <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- 浮动提示条 -->
+    <div id="tac-toast" class="tac-toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <!-- ================================================================
+       原生模态对话框组 (<dialog>)
+       ================================================================ -->
+  <!-- 1. 行动简报 / 核心规则说明 -->
+  <dialog id="dialog-briefing" class="md3-dialog" closedby="any" aria-labelledby="dialog-briefing-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><line x1="12" y1="10.5" x2="12" y2="16.5"/>
+          <circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <h1 id="dialog-briefing-title" class="dialog-title">行动规则简报</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭简报">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <h2>基础配置</h2>
+      <ul>
+        <li>默认 <strong>20 题</strong> · <strong>240s</strong> · <strong>6 HP</strong>；34 项指标自由叠加，满配 <strong>1000 分</strong>。</li>
+        <li><strong>OR 互斥组</strong>单选自动替换；箭头连线代表<strong>前置解锁</strong>条件。</li>
+      </ul>
+      <h2>容错与胜负</h2>
+      <ul>
+        <li><strong>选择题</strong>：答错扣 <strong>1 HP</strong>；词组 / 默写默认含 <strong>1 次试错缓冲</strong>（开启「零容错」取消）。</li>
+        <li><strong>词组搭配题</strong>：答错后默认标出正确词块并将错误词块放回（开启「全盘退回」后直接放回所有词块）。</li>
+        <li>倒计时归零前完成全部题目且 <code>HP &gt; 0</code> 即通关。</li>
+      </ul>
+      <h2>双刃协议</h2>
+      <ul>
+        <li><strong>时间虹吸</strong>：开局 -60s，所有题型 5 秒内答对 <code>+3s</code>。</li>
+        <li><strong>孤注一掷</strong>：隐藏进度至最后 3 题，扣血后连对 5 题回复 <code>+1 HP</code>。</li>
+      </ul>
+      <h2>快捷键与全键盘模式</h2>
+      <ul>
+        <li>可在顶部「设置」开启<strong>全键盘模式</strong>：选择题 <code>1-6</code> / <code>A-F</code> / 方向键，词组词块 <code>1-9</code> / <code>A-I</code>，默写直接键入，<code>Backspace</code> 撤回，<code>Enter</code> 提交，<code>Esc</code> 清空。</li>
+      </ul>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="ok" class="md3-filled-btn" autofocus>明白</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 2. 个人战绩档案 -->
+  <dialog id="dialog-records" class="md3-dialog" closedby="any" aria-labelledby="dialog-records-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="4" y="3" width="16" height="18" rx="2"/>
+          <path d="M8 8h8M8 12h8M8 16h5"/>
+        </svg>
+        <h1 id="dialog-records-title" class="dialog-title">溯迹战绩档案</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭战绩弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="records-content" class="records-list"></div>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 2b. 独立危机排行榜弹窗 -->
+  <dialog id="dialog-leaderboard" class="md3-dialog" closedby="any" aria-labelledby="dialog-leaderboard-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 21h8M12 17v4"/>
+          <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
+          <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
+          <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
+        </svg>
+        <h1 id="dialog-leaderboard-title" class="dialog-title">全服危机排行榜</h1>
+        <span id="dialog-lb-source" class="lb-source-tag">Toy 云端</span>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭排行榜弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="dialog-lb-my-rank" class="lb-my-rank-bar" hidden></div>
+      <div id="dialog-leaderboard-list" class="records-list"></div>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="btn-dialog-lb-refresh" class="md3-outline-btn">刷新榜单</button>
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 2c. 分享指标弹窗 -->
+  <dialog id="dialog-share-loadout" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-share-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+          <polyline points="16 6 12 2 8 6"/>
+          <line x1="12" y1="2" x2="12" y2="15"/>
+        </svg>
+        <h1 id="dialog-share-title" class="dialog-title">分享合约指标</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭分享弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div id="share-loadout-summary" class="io-summary-banner"></div>
+      <label for="share-code-output" class="io-field-label">配置分享码</label>
+      <div class="io-code-box">
+        <input id="share-code-output" class="io-code-input tabular" type="text" readonly>
+        <button type="button" id="btn-copy-share-code" class="md3-filled-btn io-inline-btn" autofocus>复制代码</button>
+      </div>
+      <div id="share-contracts-preview" class="io-preview-chips"></div>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="btn-copy-share-text" class="md3-outline-btn">复制完整文本</button>
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn">关闭</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 2d. 导入指标弹窗 -->
+  <dialog id="dialog-import-loadout" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-import-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+          <polyline points="8 10 12 14 16 10"/>
+          <line x1="12" y1="2" x2="12" y2="14"/>
+        </svg>
+        <h1 id="dialog-import-title" class="dialog-title">导入合约指标</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭导入弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <label for="import-code-input" class="io-field-label">粘贴分享码或包含分享码的文本</label>
+      <textarea id="import-code-input" class="io-textarea" rows="3" placeholder="例如：CC2-XXXXXXX-XX 或整段分享文本" autocomplete="off" spellcheck="false" autofocus></textarea>
+      <div id="import-preview-box" class="io-import-preview" aria-live="polite"></div>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="btn-paste-import" class="md3-outline-btn">粘贴</button>
+      <button type="button" id="btn-confirm-import" class="md3-filled-btn" disabled>确认导入</button>
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn">取消</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 3. 快捷合约预设弹窗 -->
+  <dialog id="dialog-presets" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-presets-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="currentColor" stroke="none"/>
+          <line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+          <line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor" stroke="none"/>
+        </svg>
+        <h1 id="dialog-presets-title" class="dialog-title">合约预设方案</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭预设弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div class="preset-dialog-grid" id="preset-dialog-grid">
+        <button type="button" class="preset-option-card" data-preset="clear">
+          <div class="preset-opt-head"><strong>重置清空</strong><span class="preset-opt-score tabular">0</span></div>
+          <span>20 题 · 240s · 6 HP</span>
+        </button>
+        <button type="button" class="preset-option-card" data-preset="recruit">
+          <div class="preset-opt-head"><strong>新兵试炼</strong><span class="preset-opt-score tabular">80</span></div>
+          <span>初中考纲 · 纠缠 I · 词性失真 · 沙漏 I</span>
+        </button>
+        <button type="button" class="preset-option-card" data-preset="veteran">
+          <div class="preset-opt-head"><strong>高危旧约</strong><span class="preset-opt-score tabular">400</span></div>
+          <span>高中考纲 · 双极逆转 · 六重回响 · 脆弱 I · 时间虹吸</span>
+        </button>
+        <button type="button" class="preset-option-card" data-preset="lockdown">
+          <div class="preset-opt-head"><strong>全境封锁</strong><span class="preset-opt-score tabular">785</span></div>
+          <span>考研深渊 · 短语潮汐 · 弥漫 · 脆弱 II · 零容错 · 孤注一掷</span>
+        </button>
+        <button type="button" class="preset-option-card is-max" data-preset="max">
+          <div class="preset-opt-head"><strong>终末满配 · MAX</strong><span class="preset-opt-score tabular">1000</span></div>
+          <span>全互斥组顶配 + 全独立指标</span>
+        </button>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 4. 中止行动确认 -->
+  <dialog id="dialog-abort" class="md3-dialog is-compact" closedby="closerequest" aria-labelledby="dialog-abort-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon is-danger" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+          <line x1="12" y1="9" x2="12" y2="13"/><circle cx="12" cy="17" r="1" fill="currentColor" stroke="none"/>
+        </svg>
+        <h1 id="dialog-abort-title" class="dialog-title">确认撤离？</h1>
+      </div>
+    </div>
+    <div class="dialog-body">
+      <p style="margin:0;">立即撤离将直接判定本次行动失败，进度不计入通关纪录。</p>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="cancel" class="md3-filled-btn" autofocus>继续作战</button>
+        <button type="submit" value="abort" class="md3-danger-btn">确认撤离</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- 5. 终端设置弹窗（页面缩放 · 词组自动提交 · 全键盘模式） -->
+  <dialog id="dialog-settings" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-settings-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <h1 id="dialog-settings-title" class="dialog-title">终端设置</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭设置弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body settings-dialog-body">
+      <div class="setting-row is-slider-row">
+        <div class="setting-row-head">
+          <div class="setting-info">
+            <label for="setting-page-scale" class="setting-title">页面缩放</label>
+            <span id="setting-scale-hint" class="setting-desc">根据当前设备智能推荐</span>
+          </div>
+          <div class="setting-scale-readout">
+            <strong id="setting-scale-val" class="tabular">100%</strong>
+            <button type="button" id="btn-reset-smart-scale" class="setting-mini-btn">智能推荐</button>
+          </div>
+        </div>
+        <div class="setting-slider-wrap">
+          <span class="setting-slider-bound tabular">75%</span>
+          <input type="range" id="setting-page-scale" class="tac-range-slider" min="75" max="130" step="5" value="100" aria-valuetext="100%" autofocus>
+          <span class="setting-slider-bound tabular">130%</span>
+        </div>
+      </div>
+
+      <label class="setting-row is-toggle-row" for="setting-phrase-autosubmit">
+        <div class="setting-info">
+          <span class="setting-title">词组搭配题填满自动提交</span>
+          <span class="setting-desc">最后一个空槽填满词块后自动校验提交</span>
+        </div>
+        <span class="tac-switch">
+          <input type="checkbox" id="setting-phrase-autosubmit">
+          <span class="tac-switch-track" aria-hidden="true"><span class="tac-switch-thumb"></span></span>
+        </span>
+      </label>
+
+      <label class="setting-row is-toggle-row" for="setting-full-keyboard">
+        <div class="setting-info">
+          <span class="setting-title">开启全键盘模式</span>
+          <span class="setting-desc">使用键盘选择选项（1-6 / A-F / 方向键）与词组词块（1-9 / A-I）</span>
+        </div>
+        <span class="tac-switch">
+          <input type="checkbox" id="setting-full-keyboard">
+          <span class="tac-switch-track" aria-hidden="true"><span class="tac-switch-thumb"></span></span>
+        </span>
+      </label>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-filled-btn">完成</button>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="./data/rules.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/lexicon.js"></script>
+  <script src="./js/engine.js"></script>
+  <script src="./js/toy-bridge.js"></script>
+  <script src="./js/ui.js"></script>
+</body>
+
+</html>
