@@ -583,10 +583,16 @@
                             <span>道具图鉴</span>
                         </button>
                     </div>
-                    <button type="button" class="btn btn-text btn-sm" onclick="ItemManager.fetchUserItems()" title="刷新道具" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px; border-radius:var(--md-shape-full);">
-                        <span class="material-symbols-rounded" style="font-size:17px;">refresh</span>
-                        <span>刷新</span>
-                    </button>
+                    <div style="display:inline-flex; align-items:center; gap:6px;">
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="if(typeof openShopView==='function')openShopView('view-me');" title="前往词币商店" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 12px; border-radius:var(--md-shape-full);">
+                            <span class="material-symbols-rounded" style="font-size:16px;">storefront</span>
+                            <span>词币商店</span>
+                        </button>
+                        <button type="button" class="btn btn-text btn-sm" onclick="ItemManager.fetchUserItems()" title="刷新道具" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px; border-radius:var(--md-shape-full);">
+                            <span class="material-symbols-rounded" style="font-size:17px;">refresh</span>
+                            <span>刷新</span>
+                        </button>
+                    </div>
                 </div>
             `;
 
@@ -618,10 +624,14 @@
                         </div>
                         <h4 style="margin:0 0 6px; font-weight:700;">背包空空如也</h4>
                         <p style="color:var(--md-sys-color-outline); font-size:0.85rem; margin:0 auto 16px; max-width:320px;">
-                            参与活动可以获取道具哟~
+                            参与日常活动赚取词币，即可在词币商店兑换道具哟~
                         </p>
-                        <div style="display:flex; justify-content:center; gap:10px;">
-                            <button type="button" class="btn btn-filled btn-sm" onclick="if(typeof openActivityView==='function')openActivityView();else if(typeof openActivityModal==='function')openActivityModal();else if(window.ActivityManager&&ActivityManager.openActivityModal)ActivityManager.openActivityModal();">
+                        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-filled btn-sm" onclick="if(typeof openShopView==='function')openShopView('view-me');">
+                                <span class="material-symbols-rounded" style="font-size:16px;">storefront</span>
+                                <span>前往词币商店</span>
+                            </button>
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="if(typeof openActivityView==='function')openActivityView();else if(typeof openActivityModal==='function')openActivityModal();else if(window.ActivityManager&&ActivityManager.openActivityModal)ActivityManager.openActivityModal();">
                                 <span class="material-symbols-rounded" style="font-size:16px;">celebration</span>
                                 <span>前往活动中心</span>
                             </button>

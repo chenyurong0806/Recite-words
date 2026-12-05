@@ -493,6 +493,12 @@
        ========================================================================== */
     let _isDownloadingPoster = false;
 
+    function notifyDailyFirstShareCompleted() {
+        if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+            CoinManager.recordDailyTaskComplete('daily_first_share');
+        }
+    }
+
     async function downloadPosterImage(base64Data, filename) {
         if (!base64Data) {
             if (typeof showToast === 'function') showToast('海报数据无效');
@@ -511,6 +517,7 @@
                 const res = await window.electronAPI.savePosterImage(base64Data, fname);
                 if (res && res.success) {
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地！');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 } else if (res && res.canceled) {
                     return false;
@@ -543,6 +550,7 @@
                 } catch (e) { }
             }, 1500);
             if (typeof showToast === 'function') showToast('海报已开始下载');
+            notifyDailyFirstShareCompleted();
             return true;
         } catch (e) {
             try {
@@ -556,6 +564,7 @@
                     try { document.body.removeChild(a); } catch (e) { }
                 }, 1000);
                 if (typeof showToast === 'function') showToast('海报已开始下载');
+                notifyDailyFirstShareCompleted();
                 return true;
             } catch (err) {
                 console.error('[Download poster error]', err);
@@ -600,6 +609,7 @@
                         hintMsg: '保存海报需要相册访问权限'
                     });
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地相册！');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 }
             } catch (e) {
@@ -654,6 +664,7 @@
                     }
                     await window.toy.sharePicture({ base64Data: safeBase64 });
                     if (typeof showToast === 'function') showToast('已拉起原生原图分享面板');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 }
             }
@@ -667,6 +678,7 @@
                             title: _currentPosterTitle || '词迹海报',
                             files: [posterFile]
                         });
+                        notifyDailyFirstShareCompleted();
                         return true;
                     }
                 } catch (webFileErr) {
@@ -681,10 +693,12 @@
                     try {
                         await window.toy.share({ path: 'index.html' });
                         if (typeof showToast === 'function') showToast('当前客户端暂不支持直接分享原图，已切换为链接分享');
+                        notifyDailyFirstShareCompleted();
                         return true;
                     } catch (err1) {
                         await window.toy.share({ path: '' });
                         if (typeof showToast === 'function') showToast('已拉起分享面板');
+                        notifyDailyFirstShareCompleted();
                         return true;
                     }
                 }
@@ -2322,7 +2336,7 @@
         }
     }
 
-    // 绑定弹窗背景点击关闭
+    // 绑定弹窗背景点击关闭 + 手机长按海报保存触发晒成绩任务完成
     function bindPosterModalEvents() {
         const modal = document.getElementById('modal-poster-preview');
         if (modal && !modal._boundClose) {
@@ -2331,6 +2345,13 @@
                 if (e.target === modal) {
                     closePosterPreviewModal();
                 }
+            });
+        }
+        const img = document.getElementById('poster-preview-img');
+        if (img && !img._boundShareTrack) {
+            img._boundShareTrack = true;
+            img.addEventListener('contextmenu', () => {
+                notifyDailyFirstShareCompleted();
             });
         }
     }

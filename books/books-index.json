@@ -1,6 +1,6 @@
 {
   "version": "2.10.0",
-  "generatedAt": 1796383267067,
+  "generatedAt": 1796392882017,
   "categories": [
     "高中",
     "初中",
@@ -266,6 +266,22 @@
       "stars": 5,
       "difficulty": 5,
       "difficultyLabel": "考研高阶"
+    },
+    {
+      "id": "books/大学/考研高频词组.json",
+      "name": "考研高频词组",
+      "category": "大学",
+      "path": "books/大学/考研高频词组.json",
+      "count": 488,
+      "phraseCount": 484,
+      "phraseRatio": 0.9918,
+      "size": 45257,
+      "updatedAt": 1796392826546,
+      "wordDifficulty": 3.8,
+      "phraseBonus": 0.79,
+      "stars": 4.5,
+      "difficulty": 4.6,
+      "difficultyLabel": "考研词组"
     },
     {
       "id": "books/实词/初中150实词.json",

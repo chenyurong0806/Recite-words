@@ -1233,6 +1233,9 @@ function endSingleGame() {
     if (typeof syncAllUserDataToCloud === 'function') {
         syncAllUserDataToCloud();
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+        CoinManager.recordDailyTaskComplete(isReviewMode ? 'daily_first_review' : 'daily_first_learn');
+    }
     renderResult();
     switchView('view-result');
 }
@@ -1760,6 +1763,10 @@ function renderMeView() {
                 } else {
                     myItemsRow.style.display = 'none';
                 }
+            }
+
+            if (typeof CoinManager !== 'undefined' && typeof CoinManager.updateAllBadges === 'function') {
+                CoinManager.updateAllBadges();
             }
         }
     }
@@ -2641,7 +2648,14 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
     const wordsRevLabelHtml = selectedDay ? '复习' : `${escapeHtml(rangeLabel)}复习`;
     const durLabelHtml = selectedDay ? `${dateBadgeHtml}学习时长` : `${escapeHtml(rangeLabel)}总时长`;
 
+    const checkinCalendarHtml = (typeof CoinManager !== 'undefined' && typeof CoinManager.renderCheckinCalendarHtml === 'function')
+        ? CoinManager.renderCheckinCalendarHtml()
+        : '';
+
     container.innerHTML = `
+        <!-- 签到日历 -->
+        ${checkinCalendarHtml}
+
         <!-- 图表1：每日新学与复习词数 -->
         <div class="detailed-chart-card">
             <div class="detailed-chart-header">

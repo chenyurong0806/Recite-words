@@ -34,6 +34,7 @@ const BookManager = {
         { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, phraseCount: 347, phraseRatio: 1, wordDifficulty: 1.8, phraseBonus: 0.8, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054, stars: 2.5, difficulty: 2.6, difficultyLabel: '初中搭配' },
         { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
         { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
+        { id: 'books/大学/考研高频词组.json', name: '考研高频词组', category: '大学', count: 488, phraseCount: 484, phraseRatio: 0.9918, wordDifficulty: 3.8, phraseBonus: 0.79, path: 'books/大学/考研高频词组.json', isCloud: true, size: 45257, updatedAt: 1796392826546, stars: 4.5, difficulty: 4.6, difficultyLabel: '考研词组' },
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
@@ -65,6 +66,7 @@ const BookManager = {
         'books/高中/SSP翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 107, phraseRatio: 1, phraseBonus: 0.8, difficulty: 4.3, difficultyLabel: 'SSP翻译', defaultCount: 107 },
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
+        'books/大学/考研高频词组.json': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 484, phraseRatio: 0.9918, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '考研词组', defaultCount: 488 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
     },
 

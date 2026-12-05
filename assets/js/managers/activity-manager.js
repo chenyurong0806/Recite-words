@@ -32,6 +32,9 @@ function openActivityView() {
     } else {
         window.ActivityManager.syncClaimsFromCloud({ force: true }).catch(() => { });
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+        CoinManager.syncFromCloud({ force: false }).catch(() => { });
+    }
 }
 
 function exitActivityView() {
@@ -667,6 +670,24 @@ function openActivityModal() {
 
         initActivitiesList() {
             this._activities = [
+                {
+                    id: 'act_daily_tasks',
+                    title: '日常活动 · 赚词币',
+                    type: 'daily',
+                    typeLabel: '每日重置',
+                    icon: 'coin',
+                    theme: 'gold',
+                    platform: 'all',
+                    rewardPreview: '每日最高 40~65 词币',
+                    summary: '每日签到、学习、复习、排位首胜与晒成绩均可领词币。',
+                    tasks: [
+                        { taskId: 'daily_checkin', title: '每日签到', rewardDesc: '+5 词币（第7天 +30）' },
+                        { taskId: 'daily_first_learn', title: '每日首组学习', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_first_review', title: '每日首组复习', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_ranked_first_win', title: '每日排位首胜', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_first_share', title: '每日首次晒成绩', rewardDesc: '+5 词币' }
+                    ]
+                },
                 {
                     id: 'act_bili_follow',
                     title: '关注作者 B 站账号',
@@ -1417,7 +1438,14 @@ function openActivityModal() {
                     count++;
                 }
 
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                        const dSum = CoinManager.getDailyTasksSummary();
+                        if (!dSum.isGuest) {
+                            count += dSum.claimableCount;
+                        }
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow;
                     if (r && r.completed && !r.claimed) {
                         count++;
@@ -1528,7 +1556,12 @@ function openActivityModal() {
             // 计算总待领取奖励数量用于顶部横幅提示
             let totalClaimable = 0;
             availActivities.forEach(act => {
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                        const dSum = CoinManager.getDailyTasksSummary();
+                        if (!dSum.isGuest) totalClaimable += dSum.claimableCount;
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow || {};
                     if (r.completed && !r.claimed) totalClaimable++;
                 } else if (act.id === 'act_bili_video_interaction') {
@@ -1536,19 +1569,35 @@ function openActivityModal() {
                 }
             });
 
-            const isToy = this.isToyPlatform();
+            const coinIconSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+            const coinBal = (typeof CoinManager !== 'undefined' && !CoinManager.isGuest()) ? CoinManager.getBalance() : null;
+            const coinBarHtml = `
+                <div class="activity-coin-toolbar">
+                    <div class="activity-coin-balance-chip" onclick="openShopView('view-activity')" role="button" tabindex="0" title="前往词币商店">
+                        ${coinIconSvg}
+                        <span>我的词币：</span>
+                        <strong class="coin-num-tabular" id="activity-coin-balance-val">${coinBal === null ? '未登录' : coinBal}</strong>
+                    </div>
+                    <div class="activity-coin-toolbar-actions">
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
+                            <span>词币商店</span>
+                        </button>
+                        <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
+                            <span>词币说明</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
             const bannerHtml = `
                 <section class="activity-center-banner">
                     <div class="activity-center-banner-content">
-                        <h4>完成任务，赢取排位道具</h4>
-                        <p>${isToy ? '奖励领取后将自动存放到「我 → 我的道具」中。' : '当前为非 Toy 环境，仅支持查看活动内容，请前往 B站 Toy 内参与任务并领取奖励。'}</p>
+                        <h4>参与活动，赢取词币与排位道具</h4>
+                        <p>词币可兑换排位道具，自动发放至「我的道具」。</p>
                     </div>
-                    ${!isToy ? `
-                        <div class="activity-center-banner-pill">
-                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
-                            <span>仅限 Toy 参与</span>
-                        </div>
-                    ` : (totalClaimable > 0 ? `
+                    ${totalClaimable > 0 ? `
                         <div class="activity-center-banner-pill is-ready">
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>${totalClaimable} 项奖励可领</span>
@@ -1558,8 +1607,9 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
                             <span>${availActivities.length} 个活动进行中</span>
                         </div>
-                    `)}
+                    `}
                 </section>
+                ${coinBarHtml}
             `;
 
             const cardsHtml = availActivities.map(act => {
@@ -1568,7 +1618,34 @@ function openActivityModal() {
                 let metaHint = '';
                 let progressBarHtml = '';
 
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    const dSum = (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function')
+                        ? CoinManager.getDailyTasksSummary()
+                        : null;
+                    if (dSum && !dSum.isGuest) {
+                        const pct = Math.round((dSum.claimedCount / dSum.totalCount) * 100);
+                        metaHint = `今日 ${dSum.claimedCount}/${dSum.totalCount}（+${dSum.earnedTodayCoins} 词币）· 连签 ${dSum.streak} 天`;
+                        progressBarHtml = `
+                            <div class="activity-card-progress">
+                                <div class="activity-card-progress-track">
+                                    <div class="activity-card-progress-fill" style="width:${pct}%;"></div>
+                                </div>
+                                <span class="activity-card-progress-pct">${pct}%</span>
+                            </div>
+                        `;
+                        if (dSum.claimedCount >= dSum.totalCount) {
+                            statusBadge = `<span class="activity-status-pill is-done">今日全达成</span>`;
+                        } else if (dSum.claimableCount > 0) {
+                            statusBadge = `<span class="activity-status-pill is-claimable">${dSum.claimableCount} 项可领</span>`;
+                            claimableNotice = true;
+                        } else {
+                            statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        }
+                    } else {
+                        statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        metaHint = '登录云端账号即可每日领词币';
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow || {};
                     if (r.claimed) {
                         statusBadge = `<span class="activity-status-pill is-done">已完成</span>`;
@@ -1608,10 +1685,14 @@ function openActivityModal() {
                     }
                 }
 
+                const iconInnerHtml = act.icon === 'coin'
+                    ? coinIconSvg
+                    : `<span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>`;
+
                 return `
                     <article class="activity-item-card ${claimableNotice ? 'has-claimable' : ''}">
                         <div class="activity-item-icon-box">
-                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
+                            ${iconInnerHtml}
                         </div>
                         <div class="activity-item-body">
                             <div class="activity-item-title-row">
@@ -1659,7 +1740,13 @@ function openActivityModal() {
                 switchView('view-activity-detail', { direction: 'forward' });
             }
 
-            if (activityId === 'act_bili_follow') {
+            if (activityId === 'act_daily_tasks') {
+                if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    CoinManager.syncFromCloud({ force: true }).then(() => {
+                        this._rerenderIfDetailActive(activityId);
+                    }).catch(() => { });
+                }
+            } else if (activityId === 'act_bili_follow') {
                 this.syncClaimsFromCloud({ force: true }).then(() => {
                     if (this.canDetectTasks()) {
                         return this.detectFollowTask();
@@ -1703,6 +1790,11 @@ function openActivityModal() {
 
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
+
+            if (act.id === 'act_daily_tasks') {
+                container.innerHTML = this._renderDailyTasksDetail();
+                return;
+            }
 
             const isToyEnv = this.isToyPlatform();
             const isGuestUser = this.isGuest();
@@ -1784,7 +1876,9 @@ function openActivityModal() {
                 <section class="activity-detail-hero">
                     <div class="activity-detail-hero-top">
                         <div class="activity-detail-hero-icon">
-                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
+                            ${act.icon === 'coin'
+                                ? '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>'
+                                : `<span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>`}
                         </div>
                         <div class="activity-detail-hero-info">
                             <div class="activity-detail-hero-title-row">
@@ -2124,9 +2218,202 @@ function openActivityModal() {
             `;
         },
 
+        _renderDailyTasksDetail() {
+            if (typeof CoinManager === 'undefined') {
+                return `<div class="activity-empty-state"><h4>日常活动加载中...</h4></div>`;
+            }
+
+            const summary = CoinManager.getDailyTasksSummary();
+            const isGuestUser = summary.isGuest;
+            const balance = CoinManager.getBalance();
+            const isCheckingIn = Boolean(CoinManager._isCheckingIn);
+            const isClaimingAll = Boolean(CoinManager._isClaimingAllDaily);
+
+            // 7日连续签到进度条
+            const completedCycleDays = summary.checkedInToday
+                ? summary.cycleDay
+                : Math.max(0, summary.cycleDay - 1);
+
+            const sevenDayStripHtml = [1, 2, 3, 4, 5, 6, 7].map(dayNum => {
+                const coins = dayNum === 7 ? 30 : 5;
+                const isDone = !isGuestUser && (dayNum <= completedCycleDays);
+                const isCurrentTarget = !isGuestUser && !summary.checkedInToday && (dayNum === summary.cycleDay);
+                const isTodayDone = !isGuestUser && summary.checkedInToday && (dayNum === summary.cycleDay);
+                const cls = [
+                    'daily-streak-node',
+                    dayNum === 7 ? 'is-day7' : '',
+                    isDone ? 'is-done' : '',
+                    isCurrentTarget ? 'is-today-target' : '',
+                    isTodayDone ? 'is-today-done' : ''
+                ].filter(Boolean).join(' ');
+                const coinSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+                return `
+                    <div class="${cls}">
+                        <span class="daily-streak-day-label">第${dayNum}天</span>
+                        <span class="daily-streak-coin-val">
+                            ${isDone ? '<span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>' : (dayNum === 7 ? '<span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>' : coinSvg)}
+                            <span>+${coins}</span>
+                        </span>
+                    </div>
+                `;
+            }).join('');
+
+            const guestNoticeHtml = isGuestUser ? `
+                <div class="activity-guest-banner">
+                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                    <span style="flex:1;">当前为游客模式，请登录云端账号或 B站授权账号后参与日常活动并领取词币！</span>
+                    <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; flex-shrink:0;">去登录</button>
+                </div>
+            ` : '';
+
+            const taskCardsHtml = summary.tasks.map(task => {
+                const isClaiming = task.isCheckin ? isCheckingIn : CoinManager._claimingTaskIds.has(task.id);
+                let statusPill = '';
+                let btnHtml = '';
+
+                if (isGuestUser) {
+                    statusPill = `<span class="activity-status-pill is-tag">需登录</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px;">
+                            <span>去登录</span>
+                        </button>
+                    `;
+                } else if (task.claimed) {
+                    statusPill = `<span class="activity-status-pill is-done">已领取</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                            <span class="material-symbols-rounded" aria-hidden="true">check</span>
+                            <span>已领取</span>
+                        </button>
+                    `;
+                } else if (isClaiming || isClaimingAll) {
+                    statusPill = `<span class="activity-status-pill is-claimable">领取中</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" disabled>
+                            <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
+                            <span>处理中...</span>
+                        </button>
+                    `;
+                } else if (task.claimable) {
+                    statusPill = `<span class="activity-status-pill is-claimable">${task.isCheckin ? '待签到' : '可领取'}</span>`;
+                    const clickHandler = task.isCheckin
+                        ? 'CoinManager.performCheckin()'
+                        : `CoinManager.claimDailyTask('${task.id}')`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" onclick="${clickHandler}">
+                            <span class="material-symbols-rounded" aria-hidden="true">${task.isCheckin ? 'event_available' : 'redeem'}</span>
+                            <span>${task.isCheckin ? `签到 +${task.displayRewardCoins}` : `领取 +${task.displayRewardCoins}`}</span>
+                        </button>
+                    `;
+                } else {
+                    statusPill = `<span class="activity-status-pill is-tag">未完成</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-outlined btn-sm activity-btn-go" onclick="CoinManager.goToDailyTaskAction('${task.id}')">
+                            <span>${safeEscapeHtml(task.actionLabel)}</span>
+                            <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+                        </button>
+                    `;
+                }
+
+                const rewardLabel = (task.isCheckin && !task.claimed && summary.cycleDay === 7)
+                    ? '+30 词币（第7天大奖）'
+                    : `+${task.displayRewardCoins} 词币`;
+
+                return `
+                    <article class="daily-task-row-card ${task.claimable ? 'is-ready' : ''} ${task.claimed ? 'is-claimed' : ''}">
+                        <div class="daily-task-icon-box ${task.claimed ? 'is-done' : ''}">
+                            <span class="material-symbols-rounded" aria-hidden="true">${task.icon}</span>
+                        </div>
+                        <div class="daily-task-info">
+                            <div class="daily-task-title-line">
+                                <h4>${safeEscapeHtml(task.title)}</h4>
+                                ${statusPill}
+                            </div>
+                            <p>${safeEscapeHtml(task.shortDesc)}</p>
+                            <div class="daily-task-reward-line">
+                                <span class="coin-reward-pill ${task.displayRewardCoins >= 30 ? 'is-gold' : ''}">
+                                    <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
+                                    <span>${rewardLabel}</span>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="daily-task-action-col">
+                            ${btnHtml}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            return `
+                <section class="daily-activity-hero">
+                    <div class="daily-activity-hero-top">
+                        <div>
+                            <div class="daily-activity-hero-kicker">
+                                <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
+                                <span>当前余额：<strong>${isGuestUser ? '--' : balance}</strong> 词币</span>
+                            </div>
+                            <h3>每日打卡做任务，轻松赚词币</h3>
+                            <p>每日 00:00（北京时间）刷新。今日已领 ${summary.claimedCount}/${summary.totalCount} 项，已获 +${summary.earnedTodayCoins} 词币。</p>
+                        </div>
+                        <div class="daily-activity-hero-actions">
+                            ${!isGuestUser && summary.claimableCount > 0 ? `
+                                <button type="button" class="activity-claim-all-btn" ${isClaimingAll ? 'disabled' : 'onclick="CoinManager.claimAllReadyDailyTasks()"'}>
+                                    <span class="material-symbols-rounded ${isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${isClaimingAll ? 'sync' : 'done_all'}</span>
+                                    <span>${isClaimingAll ? '领取中...' : `一键领取 (${summary.claimableCount})`}</span>
+                                </button>
+                            ` : ''}
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity-detail')" style="border-radius:999px;">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
+                                <span>词币商店</span>
+                            </button>
+                            <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity-detail')" style="border-radius:999px;">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
+                                <span>词币规则</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="daily-streak-panel">
+                        <div class="daily-streak-panel-head">
+                            <div class="daily-streak-title">
+                                <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#f59e0b;">bolt</span>
+                                <span>连续签到 <strong>${summary.streak}</strong> 天</span>
+                                <span class="daily-streak-sub">（每连签满 7 天获 30 词币）</span>
+                            </div>
+                            <button type="button" class="checkin-cal-link-btn" onclick="openMeSubview('detailed-stats')">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:15px;">calendar_month</span>
+                                <span>签到日历</span>
+                            </button>
+                        </div>
+                        <div class="daily-streak-grid">
+                            ${sevenDayStripHtml}
+                        </div>
+                    </div>
+                </section>
+
+                ${guestNoticeHtml}
+
+                <div class="daily-tasks-stack">
+                    ${taskCardsHtml}
+                </div>
+            `;
+        },
+
         async detectAndRefresh(activityId = null) {
             const targetId = activityId || this._activeDetailId;
             if (!targetId) return;
+
+            if (targetId === 'act_daily_tasks') {
+                if (typeof showToast === 'function') showToast('正在同步日常活动与词币状态...');
+                if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    await CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                }
+                this.renderActivityDetail(targetId);
+                this.renderActivitiesView();
+                this.updateBadge();
+                if (typeof showToast === 'function') showToast('日常活动状态已更新');
+                return;
+            }
 
             if (!this.isToyPlatform()) {
                 if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与核验');

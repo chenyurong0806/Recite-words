@@ -152,6 +152,7 @@
     <script src="./assets/js/managers/ebbinghaus.js" defer></script>
     <script src="./assets/js/managers/level-manager.js" defer></script>
     <script src="./assets/js/managers/item-manager.js" defer></script>
+    <script src="./assets/js/managers/coin-manager.js" defer></script>
     <script src="./assets/js/managers/activity-manager.js" defer></script>
     <script src="./assets/js/managers/mail-manager.js" defer></script>
 
@@ -341,8 +342,8 @@
                 <div>
                     <label style="display:block; font-size:0.85rem; font-weight:600; margin-bottom:6px; color:var(--md-sys-color-on-surface);">词性及释义展示</label>
                     <div class="chip-group" id="preset-chips-meaning-mode">
-                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectPresetMeaningMode('all')">展示所有词性及释义</div>
-                        <div class="md3-chip" data-meaning-mode="random" onclick="selectPresetMeaningMode('random')">随机抽取一个词性及释义</div>
+                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectPresetMeaningMode('all')">展示全部</div>
+                        <div class="md3-chip" data-meaning-mode="random" onclick="selectPresetMeaningMode('random')">随机一项</div>
                     </div>
                 </div>
                 <div>
@@ -475,13 +476,13 @@
                     <div>
                         <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:4px; color:var(--md-sys-color-on-surface);">词性及释义展示</label>
                         <div class="chip-group" id="invite-chips-meaning-mode">
-                            <div class="md3-chip selected" data-meaning-mode="all" onclick="selectInviteRuleMeaningMode('all')">展示所有词性及释义</div>
-                            <div class="md3-chip" data-meaning-mode="random" onclick="selectInviteRuleMeaningMode('random')">随机抽取一个词性及释义</div>
+                            <div class="md3-chip selected" data-meaning-mode="all" onclick="selectInviteRuleMeaningMode('all')">展示全部</div>
+                            <div class="md3-chip" data-meaning-mode="random" onclick="selectInviteRuleMeaningMode('random')">随机一项</div>
                         </div>
                     </div>
                     <div>
                         <label style="display:block; font-size:0.82rem; font-weight:600; margin-bottom:4px; color:var(--md-sys-color-on-surface);">对决词书</label>
-                        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--md-sys-color-surface-container); padding:8px 12px; border-radius:var(--md-shape-s); border:1px solid var(--md-sys-color-outline-variant);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--md-sys-color-surface-container); padding:10px 14px; border-radius:var(--md-shape-m); border:1px solid var(--md-sys-color-outline-variant);">
                             <div style="flex:1; min-width:0; padding-right:8px;">
                                 <div id="invite-selected-book-title" style="font-size:0.88rem; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">高中考纲</div>
                                 <div id="invite-selected-book-summary" style="font-size:0.76rem; color:var(--md-sys-color-outline);">已选 1 本词书</div>
@@ -1044,17 +1045,17 @@
             </div>
 
             <!-- 活动与排行榜入口并排区域 (离线模式下活动卡片隐藏，排行榜自适应占满整行) -->
-            <div class="hub-extra-row" id="hub-activity-leaderboard-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 0;">
+            <div class="hub-extra-row" id="hub-activity-leaderboard-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 0;">
                 <!-- 活动入口卡片 (离线模式不显示) -->
                 <div class="card hub-activity-entry-card offline-hide" id="hub-activity-entry-card" onclick="openActivityView()" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; position: relative; margin-bottom: 0;">
                     <div style="display: flex; align-items: center; gap: 14px;">
                         <div style="position: relative; width: 40px; height: 40px; border-radius: 12px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-primary); display: flex; align-items: center; justify-content: center; flex-shrink:0;">
                             <span class="material-symbols-rounded" style="font-size: 26px;">campaign</span>
-                            <span id="hub-activity-unread-badge" style="display:none; position:absolute; top:-5px; right:-5px; background:#dc2626; color:#ffffff; font-size:0.68rem; font-weight:800; min-width:18px; height:18px; padding:0 4px; border-radius:9999px; line-height:14px; text-align:center; box-shadow:0 2px 4px rgba(0,0,0,0.25); border:2px solid var(--md-sys-color-surface, #ffffff); box-sizing:border-box;">0</span>
+                            <span id="hub-activity-unread-badge" style="display:none;">0</span>
                         </div>
                         <div>
                             <h4 style="margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--md-sys-color-on-surface);">活动</h4>
-                            <div style="font-size: 0.76rem; color: var(--md-sys-color-outline); margin-top: 2px;" id="hub-activity-status-text">参与活动获得奖励</div>
+                            <div style="font-size: 0.76rem; color: var(--md-sys-color-outline); margin-top: 2px;" id="hub-activity-status-text">日常签到与活动领词币</div>
                         </div>
                     </div>
                     <div class="entry-card-action" style="display:flex; align-items:center; gap:4px; color:var(--md-sys-color-primary); font-size:0.88rem; font-weight:600; flex-shrink:0; margin-left:auto;">
@@ -1246,6 +1247,48 @@
             </div>
         </div>
 
+        <!-- VIEW: 词币商店 (Shop) -->
+        <div id="view-shop" class="view">
+            <div class="shop-view-wrapper" style="max-width: 820px; margin: 0 auto; width: 100%; padding: 12px 16px 48px;">
+                <div class="subview-header" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="nav-back-btn" onclick="exitShopView()" title="返回">
+                            <span class="material-symbols-rounded">arrow_back</span>
+                        </button>
+                        <h3>词币商店</h3>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-shop')" title="词币介绍与规则" style="border-radius:9999px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">help</span>
+                            <span class="btn-label-text">规则说明</span>
+                        </button>
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="CoinManager.syncFromCloud({ force: true })" title="刷新词币与商品" style="border-radius:9999px;">
+                            <span class="material-symbols-rounded" style="font-size:17px;">refresh</span>
+                            <span class="btn-label-text">刷新</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="shop-view-content" style="display:flex; flex-direction:column; gap:14px;"></div>
+            </div>
+        </div>
+
+        <!-- VIEW: 词币介绍与规则说明页 (Coin Rules) -->
+        <div id="view-coin-rules" class="view">
+            <div class="coin-rules-view-wrapper" style="max-width: 820px; margin: 0 auto; width: 100%; padding: 12px 16px 48px;">
+                <div class="subview-header" style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="nav-back-btn" onclick="exitCoinRulesView()" title="返回">
+                            <span class="material-symbols-rounded">arrow_back</span>
+                        </button>
+                        <h3>词币介绍与规则说明</h3>
+                    </div>
+                </div>
+
+                <div id="coin-rules-content" style="display:flex; flex-direction:column; gap:14px;"></div>
+            </div>
+        </div>
+
         <!-- VIEW: 邮箱系统 (Mailbox) -->
         <div id="view-mailbox" class="view">
             <div class="mailbox-view-wrapper" style="max-width: 820px; margin: 0 auto; width: 100%; padding: 12px 16px 40px;">
@@ -1360,8 +1403,30 @@
                             </div>
                         </div>
 
-                        <!-- 账号操作列表：仅显示“我的道具”、“管理账号”、“退出登录” -->
-                        <div id="me-account-settings-list" class="me-account-settings-list" style="margin-top: 14px; border-top: 1px solid var(--md-sys-color-outline-variant, #e2e8f0); padding-top: 6px;">
+                        <!-- 词币余额快捷条 (离线模式隐藏，无嵌套容器，与页面风格统一) -->
+                        <div id="me-coin-wallet-bar" class="me-coin-wallet-bar offline-hide" style="display:none;">
+                            <div class="me-coin-wallet-left" onclick="openShopView('view-me')" role="button" tabindex="0">
+                                <svg class="coin-svg-icon me-coin-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
+                                <span class="me-coin-label">我的词币</span>
+                                <strong id="me-coin-balance-val" class="me-coin-amount coin-num-tabular">0</strong>
+                            </div>
+                            <div class="me-coin-wallet-actions">
+                                <button type="button" class="me-coin-mini-btn" onclick="openCoinRulesView('view-me')">
+                                    <span class="material-symbols-rounded" aria-hidden="true">help</span>
+                                    <span>规则</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 账号操作列表：词币商店、我的道具、管理账号、退出登录 -->
+                        <div id="me-account-settings-list" class="me-account-settings-list" style="margin-top: 12px; border-top: 1px solid var(--md-sys-color-outline-variant, #e2e8f0); padding-top: 6px;">
+                            <div id="me-row-coin-shop" class="settings-row me-account-action-row clickable offline-hide" onclick="openShopView('view-me')" style="display: none; align-items: center; justify-content: space-between; cursor: pointer;">
+                                <div class="settings-row-left" style="display: flex; align-items: center; gap: 12px;">
+                                    <span class="material-symbols-rounded" style="color: var(--md-sys-color-primary); font-size: 20px;">storefront</span>
+                                    <span style="font-size: 0.92rem; font-weight: 500; color: var(--md-sys-color-on-surface);">词币商店</span>
+                                </div>
+                                <span class="material-symbols-rounded" style="font-size: 16px; color: var(--md-sys-color-outline);">arrow_forward_ios</span>
+                            </div>
                             <div id="me-row-my-items" class="settings-row me-account-action-row clickable offline-hide" onclick="openMyItemsPage()" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer;">
                                 <div class="settings-row-left" style="display: flex; align-items: center; gap: 12px;">
                                     <span class="material-symbols-rounded" style="color: var(--md-sys-color-primary); font-size: 20px;">backpack</span>
@@ -2201,8 +2266,8 @@
                         <div class="rule-group">
                             <span class="rule-label">词性及释义展示</span>
                             <div class="chip-group" id="chips-meaning-mode">
-                                <div class="md3-chip selected" data-meaning-mode="all" onclick="changeRuleMeaningMode('all')">展示所有词性及释义</div>
-                                <div class="md3-chip" data-meaning-mode="random" onclick="changeRuleMeaningMode('random')">随机抽取一个词性及释义</div>
+                                <div class="md3-chip selected" data-meaning-mode="all" onclick="changeRuleMeaningMode('all')">展示全部</div>
+                                <div class="md3-chip" data-meaning-mode="random" onclick="changeRuleMeaningMode('random')">随机一项</div>
                             </div>
                         </div>
 
@@ -3679,8 +3744,8 @@
                 <div class="rule-group">
                     <span class="rule-label">词性及释义展示</span>
                     <div class="chip-group" id="chips-ai-meaning-mode">
-                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectAiMeaningMode('all')">展示所有词性及释义</div>
-                        <div class="md3-chip" data-meaning-mode="random" onclick="selectAiMeaningMode('random')">随机抽取一个词性及释义</div>
+                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectAiMeaningMode('all')">展示全部</div>
+                        <div class="md3-chip" data-meaning-mode="random" onclick="selectAiMeaningMode('random')">随机一项</div>
                     </div>
                 </div>
 
@@ -3952,8 +4017,8 @@
                 <div class="rule-group">
                     <span class="rule-label">词性及释义展示</span>
                     <div class="chip-group" id="chips-single-meaning-mode">
-                        <div class="md3-chip selected" id="chip-single-meaning-all" data-meaning-mode="all" onclick="selectSingleMeaningMode('all')">展示所有词性及释义</div>
-                        <div class="md3-chip" id="chip-single-meaning-rand" data-meaning-mode="random" onclick="selectSingleMeaningMode('random')">随机抽取一个词性及释义</div>
+                        <div class="md3-chip selected" id="chip-single-meaning-all" data-meaning-mode="all" onclick="selectSingleMeaningMode('all')">展示全部</div>
+                        <div class="md3-chip" id="chip-single-meaning-rand" data-meaning-mode="random" onclick="selectSingleMeaningMode('random')">随机一项</div>
                     </div>
                 </div>
 
@@ -4424,8 +4489,8 @@
                 <div class="rule-group">
                     <span class="rule-label">词性及释义展示</span>
                     <div class="chip-group" id="chips-local-duel-meaning-mode">
-                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectLocalDuelMeaningMode('all')">展示所有词性及释义</div>
-                        <div class="md3-chip" data-meaning-mode="random" onclick="selectLocalDuelMeaningMode('random')">随机抽取一个词性及释义</div>
+                        <div class="md3-chip selected" data-meaning-mode="all" onclick="selectLocalDuelMeaningMode('all')">展示全部</div>
+                        <div class="md3-chip" data-meaning-mode="random" onclick="selectLocalDuelMeaningMode('random')">随机一项</div>
                     </div>
                 </div>
             </div>
@@ -5164,6 +5229,25 @@
             <div id="book-viewer-words-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;"></div>
         </div>
     </div>
+
+    <!-- 原生模态确认弹窗：词币商店道具兑换确认 -->
+    <dialog id="dialog-shop-purchase" class="shop-purchase-dialog" closedby="any" aria-labelledby="dialog-shop-purchase-title">
+        <div class="shop-dialog-header">
+            <h1 id="dialog-shop-purchase-title" class="shop-dialog-title">兑换道具</h1>
+            <form method="dialog">
+                <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
+                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+            </form>
+        </div>
+        <div id="dialog-shop-purchase-body" class="shop-dialog-body"></div>
+        <div class="shop-dialog-footer">
+            <form method="dialog" style="margin:0;">
+                <button type="submit" value="cancel" class="btn btn-outlined btn-sm" autofocus style="border-radius:999px; padding:0 18px;">取消</button>
+            </form>
+            <button type="button" id="dialog-shop-purchase-confirm" class="btn btn-filled btn-sm" onclick="CoinManager.confirmPendingPurchase()" style="border-radius:999px; padding:0 20px;">确认兑换</button>
+        </div>
+    </dialog>
 
 </body>
 

@@ -93,6 +93,9 @@ function openMeSubview(subviewKey, skipTransition = false) {
             if (typeof renderDetailedStatsSubview === 'function') {
                 renderDetailedStatsSubview();
             }
+            if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                CoinManager.syncFromCloud({ force: false }).catch(() => { });
+            }
         } else if (subviewKey === 'review-plan') {
             if (typeof renderReviewPlanSubview === 'function') {
                 renderReviewPlanSubview();

@@ -3682,6 +3682,7 @@ body.hide-all-icons .ranked-diff-mult-icon {
 }
 
 #hub-mailbox-unread-badge,
+#hub-activity-unread-badge,
 .hub-appbar-unread-badge {
     position: absolute;
     top: -5px;
@@ -3690,11 +3691,12 @@ body.hide-all-icons .ranked-diff-mult-icon {
     color: #ffffff;
     font-size: 0.68rem;
     font-weight: 800;
+    font-variant-numeric: tabular-nums;
     min-width: 18px;
     height: 18px;
     padding: 0 4px;
     border-radius: 9999px;
-    line-height: 14px;
+    line-height: 1;
     text-align: center;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
     border: 2px solid var(--md-sys-color-surface, #ffffff);
@@ -3703,6 +3705,10 @@ body.hide-all-icons .ranked-diff-mult-icon {
     align-items: center;
     justify-content: center;
     pointer-events: none;
+}
+
+#hub-activity-unread-badge {
+    border-color: var(--md-sys-color-surface-container-lowest, #ffffff);
 }
 
 @media (max-width: 420px) {
@@ -4040,11 +4046,13 @@ body.hide-all-icons .ranked-diff-mult-icon {
 .activity-center-banner-pill {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     padding: 7px 14px;
     border-radius: 9999px;
     font-size: 0.8rem;
     font-weight: 700;
+    line-height: 1;
     background: color-mix(in srgb, var(--md-sys-color-surface, #F8F9FF) 86%, transparent);
     color: var(--md-sys-color-primary, #0061A4);
     border: 1px solid color-mix(in srgb, var(--md-sys-color-primary, #0061A4) 18%, transparent);
@@ -4061,6 +4069,17 @@ body.hide-all-icons .ranked-diff-mult-icon {
 
 .activity-center-banner-pill .material-symbols-rounded {
     font-size: 16px;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.activity-center-banner-pill span:not(.material-symbols-rounded) {
+    line-height: 1;
 }
 
 .activity-cards-stack {
@@ -4112,7 +4131,9 @@ body.hide-all-icons .ranked-diff-mult-icon {
 }
 
 .activity-item-icon-box .material-symbols-rounded,
-.activity-detail-hero-icon .material-symbols-rounded {
+.activity-detail-hero-icon .material-symbols-rounded,
+.activity-item-icon-box .coin-svg-icon,
+.activity-detail-hero-icon .coin-svg-icon {
     font-size: 25px;
     width: 25px;
     height: 25px;
@@ -17199,4 +17220,1515 @@ body.nav-hidden .container {
 .lb-official-rank-pill.is-unranked {
     background: rgba(251, 114, 153, 0.16);
     color: #be185d;
+}
+
+
+/* ==========================================================================
+   词币虚拟货币、日常活动、商店系统、规则说明页与签到日历 (MD3 规范)
+   ========================================================================== */
+
+.coin-num-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.coin-svg-icon {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
+    vertical-align: -0.125em;
+}
+
+/* 个人中心词币余额行（无嵌套容器，与个人中心卡片风格统一） */
+.me-coin-wallet-bar {
+    margin-top: 12px;
+    padding: 2px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.me-coin-wallet-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    min-inline-size: 0;
+}
+.me-coin-icon {
+    color: #d97706;
+    width: 18px;
+    height: 18px;
+}
+.me-coin-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--md-sys-color-on-surface-variant);
+}
+.me-coin-amount {
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.me-coin-wallet-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+.me-coin-mini-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--md-sys-color-outline-variant, #cbd5e1);
+    background: var(--md-sys-color-surface-container-low, #f2f3fa);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.me-coin-mini-btn .material-symbols-rounded {
+    font-size: 14px;
+    line-height: 1;
+}
+.me-coin-mini-btn:hover {
+    background: var(--md-sys-color-surface-container, #eceef4);
+    border-color: var(--md-sys-color-outline, #74777f);
+    color: var(--md-sys-color-on-surface);
+}
+[data-theme="dark"] .me-coin-icon {
+    color: #fbbf24;
+}
+
+/* 活动中心顶部词币快捷条 */
+.activity-coin-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 18px;
+    border-radius: var(--md-shape-xl, 28px);
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.activity-coin-balance-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    color: var(--md-sys-color-on-surface);
+    cursor: pointer;
+}
+.activity-coin-balance-chip .material-symbols-rounded,
+.activity-coin-balance-chip .coin-svg-icon {
+    color: #d97706;
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+}
+.activity-coin-balance-chip strong {
+    font-size: 1.06rem;
+    font-weight: 800;
+    color: #d97706;
+}
+.activity-coin-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+[data-theme="dark"] .activity-coin-balance-chip .material-symbols-rounded,
+[data-theme="dark"] .activity-coin-balance-chip .coin-svg-icon,
+[data-theme="dark"] .activity-coin-balance-chip strong {
+    color: #fbbf24;
+}
+
+/* 词币奖励胶囊 */
+.coin-reward-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #b45309;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.coin-reward-pill.is-gold {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(217, 119, 6, 0.28);
+}
+[data-theme="dark"] .coin-reward-pill {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fcd34d;
+}
+[data-theme="dark"] .coin-reward-pill.is-gold {
+    background: linear-gradient(135deg, #f59e0b, #b45309);
+    color: #ffffff;
+}
+
+/* ==========================================================================
+   日常活动详情页 (#view-activity-detail -> act_daily_tasks)
+   ========================================================================== */
+.daily-activity-hero {
+    border-radius: var(--md-shape-xl, 28px);
+    padding: 20px 22px;
+    background: linear-gradient(135deg, rgba(254, 243, 199, 0.7), var(--md-sys-color-surface-container-lowest, #ffffff) 72%);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+[data-theme="dark"] .daily-activity-hero {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.24), var(--md-sys-color-surface-container-low, #1e293b) 75%);
+    border-color: rgba(251, 191, 36, 0.28);
+}
+.daily-activity-hero-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.daily-activity-hero-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #b45309;
+    margin-bottom: 4px;
+}
+.daily-activity-hero-kicker .material-symbols-rounded,
+.daily-activity-hero-kicker .coin-svg-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    color: #d97706;
+}
+[data-theme="dark"] .daily-activity-hero-kicker,
+[data-theme="dark"] .daily-activity-hero-kicker .material-symbols-rounded,
+[data-theme="dark"] .daily-activity-hero-kicker .coin-svg-icon {
+    color: #fbbf24;
+}
+.daily-activity-hero-top h3 {
+    margin: 0;
+    font-size: 1.16rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.daily-activity-hero-top p {
+    margin: 6px 0 0;
+    font-size: 0.84rem;
+    color: var(--md-sys-color-on-surface-variant);
+    line-height: 1.5;
+}
+.daily-activity-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* 7日连续签到条 */
+.daily-streak-panel {
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    border-radius: 16px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.daily-streak-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.daily-streak-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface);
+    flex-wrap: wrap;
+}
+.daily-streak-sub {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: var(--md-sys-color-outline);
+}
+.daily-streak-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+.daily-streak-node {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    border-radius: 12px;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1.5px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    text-align: center;
+    transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.daily-streak-day-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--md-sys-color-outline);
+}
+.daily-streak-coin-val {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: #b45309;
+    font-variant-numeric: tabular-nums;
+}
+.daily-streak-coin-val .material-symbols-rounded,
+.daily-streak-coin-val .coin-svg-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    color: #d97706;
+}
+.daily-streak-node.is-day7 {
+    background: linear-gradient(145deg, rgba(254, 243, 199, 0.9), rgba(253, 230, 138, 0.55));
+    border-color: rgba(245, 158, 11, 0.55);
+}
+.daily-streak-node.is-done {
+    background: rgba(22, 163, 74, 0.1);
+    border-color: rgba(22, 163, 74, 0.45);
+}
+.daily-streak-node.is-done .daily-streak-coin-val,
+.daily-streak-node.is-done .daily-streak-coin-val .material-symbols-rounded {
+    color: #15803d;
+}
+.daily-streak-node.is-today-target {
+    border-color: #d97706;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+[data-theme="dark"] .daily-streak-node.is-day7 {
+    background: linear-gradient(145deg, rgba(180, 83, 9, 0.35), rgba(146, 64, 14, 0.22));
+    border-color: rgba(251, 191, 36, 0.45);
+}
+[data-theme="dark"] .daily-streak-coin-val,
+[data-theme="dark"] .daily-streak-coin-val .material-symbols-rounded,
+[data-theme="dark"] .daily-streak-coin-val .coin-svg-icon {
+    color: #fbbf24;
+}
+[data-theme="dark"] .daily-streak-node.is-done {
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(74, 222, 128, 0.45);
+}
+[data-theme="dark"] .daily-streak-node.is-done .daily-streak-coin-val,
+[data-theme="dark"] .daily-streak-node.is-done .daily-streak-coin-val .material-symbols-rounded {
+    color: #4ade80;
+}
+
+/* 日常任务列表 */
+.daily-tasks-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.daily-task-row-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1.5px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.daily-task-row-card.is-ready {
+    border-color: rgba(245, 158, 11, 0.65);
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.12);
+}
+.daily-task-row-card.is-claimed {
+    opacity: 0.86;
+}
+.daily-task-icon-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--md-sys-color-primary-container, #d1e4ff);
+    color: var(--md-sys-color-primary, #0061a4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.daily-task-icon-box.is-done {
+    background: rgba(22, 163, 74, 0.14);
+    color: #16a34a;
+}
+.daily-task-icon-box .material-symbols-rounded {
+    font-size: 24px;
+}
+.daily-task-info {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.daily-task-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.daily-task-title-line h4 {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface);
+}
+.daily-task-info p {
+    margin: 0;
+    font-size: 0.81rem;
+    color: var(--md-sys-color-on-surface-variant);
+    line-height: 1.4;
+}
+.daily-task-reward-line {
+    margin-top: 2px;
+}
+.daily-task-action-col {
+    flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+    .daily-task-row-card {
+        flex-wrap: wrap;
+    }
+    .daily-task-action-col {
+        inline-size: 100%;
+        display: flex;
+        justify-content: flex-end;
+    }
+    .daily-streak-grid {
+        gap: 4px;
+    }
+    .daily-streak-node {
+        padding: 6px 2px;
+    }
+    .daily-streak-coin-val {
+        font-size: 0.68rem;
+    }
+}
+
+/* ==========================================================================
+   词币商店页面 (#view-shop)
+   ========================================================================== */
+.coin-wallet-hero {
+    border-radius: var(--md-shape-xl, 28px);
+    padding: 20px 22px;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 52%, #fde68a 100%);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+[data-theme="dark"] .coin-wallet-hero {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.34) 0%, rgba(120, 53, 15, 0.28) 100%);
+    border-color: rgba(251, 191, 36, 0.35);
+}
+.coin-wallet-hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.coin-wallet-hero-main {
+    min-inline-size: 0;
+}
+.coin-wallet-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: #92400e;
+}
+.coin-wallet-label .material-symbols-rounded,
+.coin-wallet-label .coin-svg-icon {
+    font-size: 19px;
+    width: 19px;
+    height: 19px;
+    color: #d97706;
+}
+.coin-wallet-amount {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 2.15rem;
+    font-weight: 800;
+    color: #78350f;
+    line-height: 1.1;
+}
+.coin-wallet-amount small {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: #92400e;
+}
+.coin-wallet-substats {
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 0.8rem;
+    color: #92400e;
+}
+.coin-dot-sep {
+    opacity: 0.55;
+}
+[data-theme="dark"] .coin-wallet-label,
+[data-theme="dark"] .coin-wallet-substats,
+[data-theme="dark"] .coin-wallet-amount small {
+    color: #fde68a;
+}
+[data-theme="dark"] .coin-wallet-amount,
+[data-theme="dark"] .coin-wallet-label .material-symbols-rounded,
+[data-theme="dark"] .coin-wallet-label .coin-svg-icon {
+    color: #fbbf24;
+}
+
+.coin-wallet-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.coin-hero-pill-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(180, 83, 9, 0.28);
+    background: rgba(255, 255, 255, 0.82);
+    color: #78350f;
+    font-size: 0.83rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.coin-hero-pill-btn .material-symbols-rounded {
+    font-size: 18px;
+}
+.coin-hero-pill-btn.is-primary {
+    background: #d97706;
+    border-color: #d97706;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(217, 119, 6, 0.28);
+}
+.coin-hero-pill-btn:hover {
+    transform: translateY(-1px);
+}
+[data-theme="dark"] .coin-hero-pill-btn {
+    background: rgba(15, 23, 42, 0.65);
+    border-color: rgba(251, 191, 36, 0.34);
+    color: #fde68a;
+}
+[data-theme="dark"] .coin-hero-pill-btn.is-primary {
+    background: #d97706;
+    border-color: #d97706;
+    color: #ffffff;
+}
+
+.coin-guest-inline-notice,
+.coin-checkin-quick-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: var(--md-shape-l, 16px);
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(217, 119, 6, 0.25);
+    font-size: 0.83rem;
+    color: #78350f;
+}
+.coin-checkin-quick-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-inline-size: 0;
+    flex: 1 1 200px;
+}
+.coin-checkin-quick-text .material-symbols-rounded {
+    color: #d97706;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+[data-theme="dark"] .coin-guest-inline-notice,
+[data-theme="dark"] .coin-checkin-quick-strip {
+    background: rgba(15, 23, 42, 0.55);
+    border-color: rgba(251, 191, 36, 0.26);
+    color: #fef3c7;
+}
+
+.shop-tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.shop-catalog-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+}
+
+.shop-item-card {
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    border-radius: var(--md-shape-l, 16px);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.shop-item-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+    border-color: var(--md-sys-color-primary, #0061a4);
+}
+.shop-item-card-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+.shop-item-icon-wrap {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.shop-item-icon-wrap .material-symbols-rounded {
+    font-size: 26px;
+}
+.shop-item-title-box {
+    min-inline-size: 0;
+    flex: 1;
+}
+.shop-item-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.shop-item-title-row h4 {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.shop-item-validity-tag {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--md-sys-color-surface-container-high, #e2e8f0);
+    color: var(--md-sys-color-on-surface-variant);
+}
+.shop-item-subtitle {
+    margin-top: 3px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--md-sys-color-primary);
+}
+.shop-item-desc {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--md-sys-color-on-surface-variant);
+    flex: 1;
+}
+.shop-item-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.shop-item-owned-chip,
+.shop-item-limit-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--md-sys-color-surface-container-low, #f1f5f9);
+    color: var(--md-sys-color-on-surface-variant);
+}
+.shop-item-owned-chip .material-symbols-rounded {
+    font-size: 14px;
+}
+.shop-item-card-footer {
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px dashed var(--md-sys-color-outline-variant, #e2e8f0);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.shop-item-price {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    color: #d97706;
+    font-size: 1.24rem;
+    font-weight: 800;
+}
+.shop-item-price .material-symbols-rounded,
+.shop-item-price .coin-svg-icon {
+    font-size: 19px;
+    width: 19px;
+    height: 19px;
+    align-self: center;
+}
+.shop-item-price small {
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+[data-theme="dark"] .shop-item-price {
+    color: #fbbf24;
+}
+.shop-buy-btn {
+    border-radius: 999px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    padding: 0 14px !important;
+    font-size: 0.82rem !important;
+}
+.shop-buy-btn .material-symbols-rounded {
+    font-size: 16px;
+}
+.shop-footer-tip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: var(--md-shape-l, 16px);
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    color: var(--md-sys-color-outline);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+.shop-footer-tip .material-symbols-rounded {
+    font-size: 18px;
+    color: var(--md-sys-color-primary);
+    flex-shrink: 0;
+}
+
+/* 词币流水明细列表 */
+.coin-ledger-card {
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    border-radius: var(--md-shape-l, 16px);
+    overflow: hidden;
+}
+.coin-ledger-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.coin-ledger-row:last-child {
+    border-bottom: none;
+}
+.coin-ledger-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.coin-ledger-icon.is-gain {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+}
+.coin-ledger-icon.is-spend {
+    background: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+}
+[data-theme="dark"] .coin-ledger-icon.is-gain {
+    color: #4ade80;
+}
+[data-theme="dark"] .coin-ledger-icon.is-spend {
+    color: #fbbf24;
+}
+.coin-ledger-info {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+.coin-ledger-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.coin-ledger-sub {
+    margin-top: 2px;
+    font-size: 0.76rem;
+    color: var(--md-sys-color-outline);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.coin-ledger-delta {
+    font-size: 1rem;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+.coin-ledger-delta.is-gain {
+    color: #16a34a;
+}
+.coin-ledger-delta.is-spend {
+    color: #d97706;
+}
+[data-theme="dark"] .coin-ledger-delta.is-gain {
+    color: #4ade80;
+}
+[data-theme="dark"] .coin-ledger-delta.is-spend {
+    color: #fbbf24;
+}
+
+.coin-empty-card {
+    text-align: center;
+    padding: 44px 20px;
+    border-radius: var(--md-shape-l, 16px);
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.coin-empty-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: var(--md-sys-color-surface-container-high, #e2e8f0);
+    color: var(--md-sys-color-outline);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 12px;
+}
+.coin-empty-icon .material-symbols-rounded {
+    font-size: 30px;
+}
+.coin-empty-card h4 {
+    margin: 0 0 6px;
+    font-size: 1rem;
+    font-weight: 700;
+}
+.coin-empty-card p {
+    margin: 0 auto 12px;
+    max-inline-size: 320px;
+    font-size: 0.84rem;
+    color: var(--md-sys-color-outline);
+    line-height: 1.5;
+}
+
+/* ==========================================================================
+   原生 <dialog> 商店兑换确认弹窗 (遵循 Modern Web Guidance dialog 规范)
+   ========================================================================== */
+dialog.shop-purchase-dialog {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--md-sys-color-outline-variant, #cbd5e1);
+    border-radius: 24px;
+    inline-size: min(440px, calc(100dvw - 32px));
+    max-block-size: 86dvh;
+    background: var(--md-sys-color-surface, #ffffff);
+    color: var(--md-sys-color-on-surface, #0f172a);
+    box-shadow: 0 24px 48px rgba(15, 23, 42, 0.24);
+    overflow: hidden;
+}
+dialog.shop-purchase-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+dialog.shop-purchase-dialog:modal {
+    overscroll-behavior: contain;
+}
+dialog.shop-purchase-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.shop-dialog-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px 12px;
+    border-bottom: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.shop-dialog-title {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.shop-dialog-body {
+    padding: 16px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.shop-dialog-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 12px 20px 18px;
+    border-top: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.shop-dialog-item-summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.shop-dialog-item-name {
+    font-size: 1rem;
+    font-weight: 800;
+}
+.shop-dialog-item-sub {
+    margin-top: 2px;
+    font-size: 0.78rem;
+    color: var(--md-sys-color-outline);
+}
+.shop-dialog-item-desc {
+    margin: 0;
+    font-size: 0.83rem;
+    line-height: 1.5;
+    color: var(--md-sys-color-on-surface-variant);
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    padding: 10px 12px;
+    border-radius: 12px;
+}
+.shop-dialog-qty-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.9rem;
+    font-weight: 700;
+}
+.shop-qty-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--md-sys-color-surface-container-low, #f1f5f9);
+    border: 1px solid var(--md-sys-color-outline-variant, #cbd5e1);
+    border-radius: 999px;
+    padding: 3px;
+}
+.shop-qty-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    background: var(--md-sys-color-surface, #ffffff);
+    color: var(--md-sys-color-on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.shop-qty-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.shop-qty-btn .material-symbols-rounded {
+    font-size: 18px;
+}
+.shop-qty-val {
+    min-inline-size: 28px;
+    text-align: center;
+    font-weight: 800;
+    font-size: 0.95rem;
+}
+.shop-dialog-cost-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.shop-dialog-cost-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.86rem;
+}
+.shop-dialog-insufficient-tip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: #dc2626;
+    background: rgba(220, 38, 38, 0.08);
+    padding: 8px 12px;
+    border-radius: 10px;
+}
+.shop-dialog-insufficient-tip .material-symbols-rounded {
+    font-size: 17px;
+    flex-shrink: 0;
+}
+
+/* ==========================================================================
+   词币介绍与规则说明页 (#view-coin-rules)
+   ========================================================================== */
+.coin-rules-hero {
+    border-radius: var(--md-shape-xl, 28px);
+    padding: 20px 22px;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1px solid rgba(217, 119, 6, 0.34);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+[data-theme="dark"] .coin-rules-hero {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.3), rgba(120, 53, 15, 0.22));
+    border-color: rgba(251, 191, 36, 0.3);
+}
+.coin-rules-hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(217, 119, 6, 0.14);
+    color: #b45309;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+.coin-rules-hero-badge .material-symbols-rounded,
+.coin-rules-hero-badge .coin-svg-icon {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+.coin-rules-hero h3 {
+    margin: 0;
+    font-size: 1.24rem;
+    font-weight: 800;
+    color: #78350f;
+}
+.coin-rules-hero p {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.65;
+    color: #78350f;
+}
+[data-theme="dark"] .coin-rules-hero-badge {
+    background: rgba(251, 191, 36, 0.2);
+    color: #fde68a;
+}
+[data-theme="dark"] .coin-rules-hero h3,
+[data-theme="dark"] .coin-rules-hero p {
+    color: #fef3c7;
+}
+.coin-rules-hero-footer {
+    margin-top: 6px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(180, 83, 9, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.coin-rules-balance-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.88rem;
+    color: #92400e;
+}
+.coin-rules-balance-chip .material-symbols-rounded,
+.coin-rules-balance-chip .coin-svg-icon {
+    font-size: 19px;
+    width: 19px;
+    height: 19px;
+    color: #d97706;
+}
+[data-theme="dark"] .coin-rules-balance-chip {
+    color: #fde68a;
+}
+[data-theme="dark"] .coin-rules-balance-chip .material-symbols-rounded,
+[data-theme="dark"] .coin-rules-balance-chip .coin-svg-icon {
+    color: #fbbf24;
+}
+.coin-rules-hero-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.coin-rules-card {
+    background: var(--md-sys-color-surface-container-lowest, #ffffff);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    border-radius: var(--md-shape-xl, 28px);
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.coin-rules-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.coin-rules-card-header .material-symbols-rounded {
+    color: var(--md-sys-color-primary);
+    font-size: 22px;
+}
+.coin-rules-card-header h4 {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.coin-rules-lead {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--md-sys-color-on-surface-variant);
+    line-height: 1.55;
+}
+.coin-rules-earn-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+}
+.coin-rules-earn-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--md-shape-l, 16px);
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+}
+.coin-rules-earn-item.is-highlight {
+    background: rgba(254, 243, 199, 0.55);
+    border-color: rgba(245, 158, 11, 0.45);
+}
+[data-theme="dark"] .coin-rules-earn-item.is-highlight {
+    background: rgba(180, 83, 9, 0.24);
+    border-color: rgba(251, 191, 36, 0.35);
+}
+.coin-rules-earn-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-inline-size: 0;
+}
+.coin-rules-earn-left .material-symbols-rounded {
+    font-size: 22px;
+    color: var(--md-sys-color-primary);
+    flex-shrink: 0;
+}
+.coin-rules-earn-item.is-highlight .coin-rules-earn-left .material-symbols-rounded {
+    color: #d97706;
+}
+[data-theme="dark"] .coin-rules-earn-item.is-highlight .coin-rules-earn-left .material-symbols-rounded {
+    color: #fbbf24;
+}
+.coin-rules-earn-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--md-sys-color-on-surface);
+}
+.coin-rules-earn-desc {
+    margin-top: 2px;
+    font-size: 0.76rem;
+    color: var(--md-sys-color-outline);
+    line-height: 1.4;
+}
+.coin-rules-list {
+    margin: 0;
+    padding-inline-start: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.86rem;
+    line-height: 1.6;
+    color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ==========================================================================
+   详细数据页：签到日历卡片 (.checkin-calendar-card)
+   ========================================================================== */
+.checkin-calendar-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.checkin-cal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.checkin-cal-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.checkin-cal-title-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: var(--md-sys-color-primary-container, #d1e4ff);
+    color: var(--md-sys-color-primary, #0061a4);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    flex-shrink: 0;
+}
+.checkin-cal-subtitle {
+    margin-top: 2px;
+    font-size: 0.76rem;
+    color: var(--md-sys-color-outline);
+}
+.checkin-cal-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+.checkin-cal-status-pill .material-symbols-rounded {
+    font-size: 16px;
+}
+.checkin-cal-status-pill.is-done {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+}
+.checkin-cal-status-pill.is-muted {
+    background: var(--md-sys-color-surface-container-high, #e2e8f0);
+    color: var(--md-sys-color-outline);
+}
+[data-theme="dark"] .checkin-cal-status-pill.is-done {
+    color: #4ade80;
+}
+
+.checkin-cal-summary-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.checkin-cal-stat-item {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.checkin-cal-stat-label {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--md-sys-color-outline);
+}
+.checkin-cal-stat-val {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    font-size: 1.08rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+}
+.checkin-cal-stat-val small {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--md-sys-color-outline);
+}
+
+.checkin-cal-nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.checkin-cal-nav-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid var(--md-sys-color-outline-variant, #cbd5e1);
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    color: var(--md-sys-color-on-surface);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+.checkin-cal-nav-btn:hover:not(:disabled) {
+    background: var(--md-sys-color-surface-container-high, #e2e8f0);
+}
+.checkin-cal-nav-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+}
+.checkin-cal-month-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface);
+    font-variant-numeric: tabular-nums;
+}
+.checkin-cal-back-today-btn {
+    border: none;
+    background: var(--md-sys-color-primary-container, #d1e4ff);
+    color: var(--md-sys-color-primary, #0061a4);
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.checkin-cal-weekdays-grid,
+.checkin-cal-days-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+.checkin-cal-weekday {
+    text-align: center;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--md-sys-color-outline);
+    padding-block: 4px;
+}
+.checkin-cal-cell {
+    position: relative;
+    min-block-size: 52px;
+    border-radius: 12px;
+    border: 1.5px solid transparent;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 4px 2px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.checkin-cal-cell.is-empty {
+    background: transparent;
+    border: none;
+    cursor: default;
+    min-block-size: 0;
+}
+.checkin-cal-cell:hover:not(:disabled):not(.is-empty) {
+    border-color: var(--md-sys-color-primary, #0061a4);
+    transform: translateY(-1px);
+}
+.checkin-cal-cell.is-future {
+    opacity: 0.42;
+    cursor: default;
+}
+.checkin-cal-day-num {
+    font-size: 0.84rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+}
+.checkin-cal-day-mark .material-symbols-rounded {
+    font-size: 13px;
+    display: block;
+}
+.checkin-cal-day-coins {
+    font-size: 0.64rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+.checkin-cal-today-dot {
+    font-size: 0.64rem;
+    font-weight: 800;
+    color: var(--md-sys-color-primary, #0061a4);
+    line-height: 1.1;
+}
+
+.checkin-cal-cell.is-checked {
+    background: rgba(22, 163, 74, 0.14);
+    border-color: rgba(22, 163, 74, 0.42);
+    color: #15803d;
+}
+.checkin-cal-cell.is-checked.is-bonus {
+    background: linear-gradient(145deg, rgba(254, 243, 199, 0.95), rgba(253, 230, 138, 0.7));
+    border-color: rgba(245, 158, 11, 0.72);
+    color: #b45309;
+}
+.checkin-cal-cell.is-today {
+    border-color: var(--md-sys-color-primary, #0061a4);
+    box-shadow: 0 0 0 2px rgba(0, 97, 164, 0.16);
+}
+.checkin-cal-cell.is-selected {
+    outline: 2px solid var(--md-sys-color-primary, #0061a4);
+    outline-offset: 1px;
+}
+[data-theme="dark"] .checkin-cal-cell.is-checked {
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(74, 222, 128, 0.45);
+    color: #4ade80;
+}
+[data-theme="dark"] .checkin-cal-cell.is-checked.is-bonus {
+    background: linear-gradient(145deg, rgba(217, 119, 6, 0.34), rgba(180, 83, 9, 0.24));
+    border-color: rgba(251, 191, 36, 0.65);
+    color: #fbbf24;
+}
+
+.checkin-cal-detail-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+    border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
+    font-size: 0.81rem;
+    color: var(--md-sys-color-on-surface-variant);
+}
+.checkin-cal-detail-bar.is-checked {
+    background: rgba(22, 163, 74, 0.1);
+    border-color: rgba(22, 163, 74, 0.35);
+    color: #15803d;
+}
+[data-theme="dark"] .checkin-cal-detail-bar.is-checked {
+    color: #86efac;
+}
+.checkin-cal-detail-bar .material-symbols-rounded {
+    font-size: 18px;
+    flex-shrink: 0;
+}
+
+.checkin-cal-legend-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px dashed var(--md-sys-color-outline-variant, #e2e8f0);
+    font-size: 0.76rem;
+    color: var(--md-sys-color-outline);
+}
+.checkin-cal-legend-items {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.checkin-cal-legend-items span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.legend-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+.legend-dot.is-checked {
+    background: #16a34a;
+}
+.legend-dot.is-bonus {
+    background: #f59e0b;
+}
+.legend-dot.is-today {
+    background: transparent;
+    border: 2px solid var(--md-sys-color-primary, #0061a4);
+    box-sizing: border-box;
+}
+.checkin-cal-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: none;
+    background: transparent;
+    color: var(--md-sys-color-primary, #0061a4);
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 4px 6px;
+    border-radius: 8px;
+}
+.checkin-cal-link-btn:hover {
+    background: var(--md-sys-color-primary-container, rgba(0, 97, 164, 0.1));
+}
+
+@media (max-width: 520px) {
+    .checkin-cal-days-grid,
+    .checkin-cal-weekdays-grid {
+        gap: 4px;
+    }
+    .checkin-cal-cell {
+        min-block-size: 44px;
+        border-radius: 10px;
+    }
+    .checkin-cal-day-num {
+        font-size: 0.78rem;
+    }
 }

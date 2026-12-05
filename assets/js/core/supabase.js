@@ -820,6 +820,15 @@ async function supabaseDeleteAccount(username, password = null) {
         console.warn('[Supabase] 清理 user_items 异常:', e);
     }
 
+    // 2.5 清除用户词币钱包、签到记录与商店订单
+    try {
+        if (typeof sbClient.rpc === 'function') {
+            await sbClient.rpc('delete_user_economy_data', { p_username: username });
+        }
+    } catch (e) {
+        console.warn('[Supabase] 清理词币与签到记录异常:', e);
+    }
+
     // 3. 清除对战房间 (rooms)
     try {
         await sbClient

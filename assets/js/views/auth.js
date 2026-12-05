@@ -165,6 +165,9 @@ function loginLocalAccount(acc) {
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser(acc.username);
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser(acc.username);
+    }
     const accounts = getLocalAccounts();
     acc.lastLoginTime = Date.now();
     const idx = accounts.findIndex(a => a.username === acc.username);
@@ -425,6 +428,9 @@ async function prepareUserSwitch(newUser) {
     }
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser(newUser);
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser(newUser);
     }
     const prevUser = currentUser;
     if (prevUser && prevUser !== newUser) {
@@ -763,6 +769,9 @@ function continueAsGuest() {
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser('');
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser('');
+    }
     currentUserProfile = {
         isLoggedIn: false,
         type: 'guest',
@@ -799,6 +808,9 @@ function handleAuthLogout(notify = true) {
     }
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser('');
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser('');
     }
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         const guestName = (typeof getUniqueGuestName === 'function') ? getUniqueGuestName() : '游客';

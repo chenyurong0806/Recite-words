@@ -369,6 +369,9 @@ function loadUserData(username, profile = null) {
     if (typeof ItemManager !== 'undefined' && ItemManager.isAvailable()) {
         ItemManager.fetchUserItems();
     }
+    if (typeof CoinManager !== 'undefined' && CoinManager.isAvailable()) {
+        CoinManager.init();
+    }
     if (typeof ActivityManager !== 'undefined' && ActivityManager.isAvailable()) {
         ActivityManager.init();
     }

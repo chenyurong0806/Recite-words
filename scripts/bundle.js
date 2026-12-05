@@ -27,6 +27,7 @@ const loadOrder = [
   'managers/ebbinghaus.js',
   'managers/level-manager.js',
   'managers/item-manager.js',
+  'managers/coin-manager.js',
   'managers/activity-manager.js',
   'managers/mail-manager.js',
 

@@ -185,6 +185,10 @@ async function bootstrapApp() {
         ItemManager.fetchUserItems(true).catch(e => console.warn('[ItemManager] init error:', e));
     }
 
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.init === 'function') {
+        CoinManager.init().catch(e => console.warn('[CoinManager] init error:', e));
+    }
+
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.init === 'function') {
         ActivityManager.init().catch(e => console.warn('[ActivityManager] init error:', e));
     }

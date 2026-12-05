@@ -1654,6 +1654,9 @@ function endShiCiGame() {
     if (typeof ItemManager !== 'undefined') {
         ItemManager.recordTaskProgress('task_shici', 1);
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+        CoinManager.recordDailyTaskComplete((shiciState && shiciState.isReview) ? 'daily_first_review' : 'daily_first_learn');
+    }
     renderResult();
     switchView('view-result');
 }

@@ -1696,6 +1696,15 @@ async function supabaseDeleteAccount(username, password = null) {
         console.warn('[Supabase] 清理 user_items 异常:', e);
     }
 
+    // 2.5 清除用户词币钱包、签到记录与商店订单
+    try {
+        if (typeof sbClient.rpc === 'function') {
+            await sbClient.rpc('delete_user_economy_data', { p_username: username });
+        }
+    } catch (e) {
+        console.warn('[Supabase] 清理词币与签到记录异常:', e);
+    }
+
     // 3. 清除对战房间 (rooms)
     try {
         await sbClient
@@ -4688,6 +4697,9 @@ function loadUserData(username, profile = null) {
     if (typeof ItemManager !== 'undefined' && ItemManager.isAvailable()) {
         ItemManager.fetchUserItems();
     }
+    if (typeof CoinManager !== 'undefined' && CoinManager.isAvailable()) {
+        CoinManager.init();
+    }
     if (typeof ActivityManager !== 'undefined' && ActivityManager.isAvailable()) {
         ActivityManager.init();
     }
@@ -5194,6 +5206,7 @@ const BookManager = {
         { id: 'books/初中/初中考纲词组.json', name: '初中考纲词组', category: '初中', count: 347, phraseCount: 347, phraseRatio: 1, wordDifficulty: 1.8, phraseBonus: 0.8, path: 'books/初中/初中考纲词组.json', isCloud: true, size: 37098, updatedAt: 1790865358054, stars: 2.5, difficulty: 2.6, difficultyLabel: '初中搭配' },
         { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
         { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
+        { id: 'books/大学/考研高频词组.json', name: '考研高频词组', category: '大学', count: 488, phraseCount: 484, phraseRatio: 0.9918, wordDifficulty: 3.8, phraseBonus: 0.79, path: 'books/大学/考研高频词组.json', isCloud: true, size: 45257, updatedAt: 1796392826546, stars: 4.5, difficulty: 4.6, difficultyLabel: '考研词组' },
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
@@ -5225,6 +5238,7 @@ const BookManager = {
         'books/高中/SSP翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 107, phraseRatio: 1, phraseBonus: 0.8, difficulty: 4.3, difficultyLabel: 'SSP翻译', defaultCount: 107 },
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
+        'books/大学/考研高频词组.json': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 484, phraseRatio: 0.9918, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '考研词组', defaultCount: 488 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
     },
 
@@ -9808,10 +9822,15 @@ const LevelManager = {
         }
 
         // 记录每日排位活动任务进度
-        if (matchResult && matchResult.isRanked && typeof ItemManager !== 'undefined') {
-            ItemManager.recordTaskProgress('task_daily_ranked', 1);
-            if (matchResult.playerWin) {
-                ItemManager.recordTaskProgress('task_win_ranked', 1);
+        if (matchResult && matchResult.isRanked) {
+            if (typeof ItemManager !== 'undefined') {
+                ItemManager.recordTaskProgress('task_daily_ranked', 1);
+                if (matchResult.playerWin) {
+                    ItemManager.recordTaskProgress('task_win_ranked', 1);
+                }
+            }
+            if (matchResult.playerWin && typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+                CoinManager.recordDailyTaskComplete('daily_ranked_first_win');
             }
         }
 
@@ -10510,10 +10529,16 @@ window.LevelManager = LevelManager;
                             <span>道具图鉴</span>
                         </button>
                     </div>
-                    <button type="button" class="btn btn-text btn-sm" onclick="ItemManager.fetchUserItems()" title="刷新道具" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px; border-radius:var(--md-shape-full);">
-                        <span class="material-symbols-rounded" style="font-size:17px;">refresh</span>
-                        <span>刷新</span>
-                    </button>
+                    <div style="display:inline-flex; align-items:center; gap:6px;">
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="if(typeof openShopView==='function')openShopView('view-me');" title="前往词币商店" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 12px; border-radius:var(--md-shape-full);">
+                            <span class="material-symbols-rounded" style="font-size:16px;">storefront</span>
+                            <span>词币商店</span>
+                        </button>
+                        <button type="button" class="btn btn-text btn-sm" onclick="ItemManager.fetchUserItems()" title="刷新道具" style="display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 10px; border-radius:var(--md-shape-full);">
+                            <span class="material-symbols-rounded" style="font-size:17px;">refresh</span>
+                            <span>刷新</span>
+                        </button>
+                    </div>
                 </div>
             `;
 
@@ -10545,10 +10570,14 @@ window.LevelManager = LevelManager;
                         </div>
                         <h4 style="margin:0 0 6px; font-weight:700;">背包空空如也</h4>
                         <p style="color:var(--md-sys-color-outline); font-size:0.85rem; margin:0 auto 16px; max-width:320px;">
-                            参与活动可以获取道具哟~
+                            参与日常活动赚取词币，即可在词币商店兑换道具哟~
                         </p>
-                        <div style="display:flex; justify-content:center; gap:10px;">
-                            <button type="button" class="btn btn-filled btn-sm" onclick="if(typeof openActivityView==='function')openActivityView();else if(typeof openActivityModal==='function')openActivityModal();else if(window.ActivityManager&&ActivityManager.openActivityModal)ActivityManager.openActivityModal();">
+                        <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
+                            <button type="button" class="btn btn-filled btn-sm" onclick="if(typeof openShopView==='function')openShopView('view-me');">
+                                <span class="material-symbols-rounded" style="font-size:16px;">storefront</span>
+                                <span>前往词币商店</span>
+                            </button>
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="if(typeof openActivityView==='function')openActivityView();else if(typeof openActivityModal==='function')openActivityModal();else if(window.ActivityManager&&ActivityManager.openActivityModal)ActivityManager.openActivityModal();">
                                 <span class="material-symbols-rounded" style="font-size:16px;">celebration</span>
                                 <span>前往活动中心</span>
                             </button>
@@ -10780,6 +10809,2182 @@ window.LevelManager = LevelManager;
 
 /* --- End: managers/item-manager.js --- */
 
+/* --- Begin: managers/coin-manager.js --- */
+/**
+ * 词币虚拟货币、日常活动、商店系统与签到日历管理器 (CoinManager)
+ * Module: assets/js/managers/coin-manager.js
+ *
+ * 核心功能：
+ * 1. 词币虚拟货币余额、累计收入/支出与云端流水同步 (Supabase RPC + 离线/未建表安全兜底)
+ * 2. 日常活动任务系统：
+ *    - 每日签到：+5 词币（连续签到第 7 天 +30 词币）
+ *    - 每日完成首组学习：+10 词币
+ *    - 每日完成首组复习：+10 词币
+ *    - 每日排位首胜：+10 词币
+ *    - 每日首次晒成绩：+5 词币
+ * 3. 词币商店系统 (#view-shop) 与原生 <dialog> 购买确认弹窗
+ * 4. 词币介绍与规则说明页 (#view-coin-rules)
+ * 5. 详细数据页签到日历组件 (周一开始的月历视图 + 7日连签大奖高亮 + 当日快捷签到)
+ */
+
+(function (window) {
+    'use strict';
+
+    const COIN_ICON_SVG = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+
+    const DAILY_TASK_DEFINITIONS = [
+        {
+            id: 'daily_checkin',
+            title: '每日签到',
+            shortDesc: '每日签到领 5 词币，连续第 7 天领 30 词币',
+            icon: 'event_available',
+            rewardCoins: 5,
+            seventhDayCoins: 30,
+            actionLabel: '立即签到',
+            isCheckin: true
+        },
+        {
+            id: 'daily_first_learn',
+            title: '每日首组学习',
+            shortDesc: '完成当日首组新词学习',
+            icon: 'menu_book',
+            rewardCoins: 10,
+            actionLabel: '去学习'
+        },
+        {
+            id: 'daily_first_review',
+            title: '每日首组复习',
+            shortDesc: '完成当日首组复习巩固',
+            icon: 'replay',
+            rewardCoins: 10,
+            actionLabel: '去复习'
+        },
+        {
+            id: 'daily_ranked_first_win',
+            title: '每日排位首胜',
+            shortDesc: '人机或联机排位赛取得首胜',
+            icon: 'emoji_events',
+            rewardCoins: 10,
+            actionLabel: '去排位'
+        },
+        {
+            id: 'daily_first_share',
+            title: '每日首次晒成绩',
+            shortDesc: '保存或分享今日成绩海报',
+            icon: 'share',
+            rewardCoins: 5,
+            actionLabel: '去晒成绩'
+        }
+    ];
+
+    const DEFAULT_SHOP_ITEMS = [
+        {
+            item_code: 'shop_rank_double',
+            item_type: 'rank_double',
+            name: '排位翻倍卡',
+            subtitle: '胜局积分翻倍',
+            description: '下一次排位赛获胜时等级分翻倍，胜利后消耗，战败不消耗。',
+            price_coins: 40,
+            duration_days: 30,
+            daily_limit: 0,
+            sort_order: 10
+        },
+        {
+            item_code: 'shop_rank_protect',
+            item_type: 'rank_protect',
+            name: '排位保护卡',
+            subtitle: '战败不扣分',
+            description: '下一次排位赛战败时免除扣分，触发后消耗。',
+            price_coins: 50,
+            duration_days: 30,
+            daily_limit: 0,
+            sort_order: 20
+        },
+        {
+            item_code: 'shop_tier_protect',
+            item_type: 'tier_protect',
+            name: '段位保护卡',
+            subtitle: '免受一次掉段',
+            description: '排位赛战败将导致掉段时自动触发，保留当前段位最低分。',
+            price_coins: 60,
+            duration_days: 30,
+            daily_limit: 0,
+            sort_order: 30
+        }
+    ];
+
+    function safeEscapeHtml(str) {
+        if (typeof escapeHtml === 'function') return escapeHtml(str);
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function pad2(n) {
+        return String(n).padStart(2, '0');
+    }
+
+    // 获取北京时间 (Asia/Shanghai) 今日日期 YYYY-MM-DD（优先使用 Temporal，避免本地时区偏移）
+    function getBeijingTodayKey() {
+        try {
+            if (typeof Temporal !== 'undefined' && Temporal.Now && typeof Temporal.Now.plainDateISO === 'function') {
+                return Temporal.Now.plainDateISO('Asia/Shanghai').toString();
+            }
+        } catch (e) { }
+        try {
+            const now = new Date();
+            const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
+            const bj = new Date(utcMs + 8 * 3600000);
+            return `${bj.getFullYear()}-${pad2(bj.getMonth() + 1)}-${pad2(bj.getDate())}`;
+        } catch (e) {
+            const d = new Date();
+            return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+        }
+    }
+
+    function parseYearMonthDay(dateKey) {
+        const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return null;
+        return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+    }
+
+    function addDaysToDateKey(dateKey, deltaDays) {
+        try {
+            if (typeof Temporal !== 'undefined' && Temporal.PlainDate) {
+                return Temporal.PlainDate.from(dateKey).add({ days: deltaDays }).toString();
+            }
+        } catch (e) { }
+        const p = parseYearMonthDay(dateKey);
+        if (!p) return dateKey;
+        const d = new Date(Date.UTC(p.year, p.month - 1, p.day + deltaDays, 12, 0, 0));
+        return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+    }
+
+    // 获取某年某月的总天数与 1 号的星期（1=周一 ... 7=周日）
+    function getMonthCalendarMeta(year, month) {
+        try {
+            if (typeof Temporal !== 'undefined' && Temporal.PlainYearMonth && Temporal.PlainDate) {
+                const ym = Temporal.PlainYearMonth.from({ year, month, calendar: 'iso8601' });
+                const firstDay = Temporal.PlainDate.from({ year, month, day: 1, calendar: 'iso8601' });
+                return {
+                    daysInMonth: ym.daysInMonth,
+                    firstWeekdayMon1: firstDay.dayOfWeek // ISO 1=Mon .. 7=Sun
+                };
+            }
+        } catch (e) { }
+        const daysInMonth = new Date(Date.UTC(year, month, 0, 12, 0, 0)).getUTCDate();
+        const jsDay = new Date(Date.UTC(year, month - 1, 1, 12, 0, 0)).getUTCDay(); // 0=Sun..6=Sat
+        return {
+            daysInMonth,
+            firstWeekdayMon1: jsDay === 0 ? 7 : jsDay
+        };
+    }
+
+    function shiftYearMonth(year, month, deltaMonths) {
+        try {
+            if (typeof Temporal !== 'undefined' && Temporal.PlainYearMonth) {
+                const shifted = Temporal.PlainYearMonth.from({ year, month, calendar: 'iso8601' }).add({ months: deltaMonths });
+                return { year: shifted.year, month: shifted.month };
+            }
+        } catch (e) { }
+        const total = (year * 12 + (month - 1)) + deltaMonths;
+        const nextY = Math.floor(total / 12);
+        const nextM = ((total % 12) + 12) % 12 + 1;
+        return { year: nextY, month: nextM };
+    }
+
+    function formatLedgerTime(isoStr) {
+        if (!isoStr) return '';
+        try {
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return '';
+            const now = new Date();
+            const sameYear = d.getFullYear() === now.getFullYear();
+            const datePart = sameYear
+                ? `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+                : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+            return `${datePart} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function createEmptyWalletState() {
+        return {
+            balance: 0,
+            totalEarned: 0,
+            totalSpent: 0,
+            streak: 0,
+            effectiveStreak: 0,
+            lastCheckinDate: null,
+            checkedInToday: false,
+            nextCycleDay: 1,
+            nextCheckinReward: 5,
+            serverToday: getBeijingTodayKey(),
+            todayClaimedTasks: [],
+            checkins: [], // [{ date, streak_day, cycle_day, coins }]
+            ledger: [],
+            syncedAt: 0
+        };
+    }
+
+    const CoinManager = {
+        DAILY_TASKS: DAILY_TASK_DEFINITIONS,
+        DEFAULT_SHOP_ITEMS: DEFAULT_SHOP_ITEMS,
+
+        _currentUsername: '',
+        _wallet: createEmptyWalletState(),
+        _shopItems: [...DEFAULT_SHOP_ITEMS],
+        _dailyProgress: {}, // { 'YYYY-MM-DD': { daily_first_learn: { completed: true, completedAt: ... }, ... } }
+        _syncPromise: null,
+        _syncedUser: '',
+        _isCheckingIn: false,
+        _claimingTaskIds: new Set(),
+        _isClaimingAllDaily: false,
+        _isPurchasing: false,
+        _rpcUnavailableWarned: false,
+
+        // 商店与规则页状态
+        _activeShopTab: 'catalog', // 'catalog' | 'ledger'
+        _shopReturnView: 'view-hub',
+        _rulesReturnView: 'view-shop',
+        _pendingPurchaseItem: null,
+        _pendingPurchaseQty: 1,
+        _dialogInitialized: false,
+
+        // 签到日历状态（供详细数据页使用）
+        _calYear: null,
+        _calMonth: null,
+        _calSelectedDate: null,
+
+        isAvailable() {
+            if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+            return true;
+        },
+
+        getCurrentUsername() {
+            const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+                ? currentUserProfile
+                : (window.currentUserProfile || null);
+            if (profile && profile.isLoggedIn && profile.username && !profile.username.startsWith('游客')) {
+                return profile.username;
+            }
+            if (typeof currentUser !== 'undefined' && currentUser && !currentUser.startsWith('游客')) {
+                return currentUser;
+            }
+            return '';
+        },
+
+        isLoggedInOnlineAccount() {
+            if (!this.isAvailable()) return false;
+            const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+                ? currentUserProfile
+                : (window.currentUserProfile || null);
+            if (profile && profile.isLoggedIn && (profile.type === 'cloud' || profile.type === 'bilibili')) {
+                return Boolean(this.getCurrentUsername());
+            }
+            return false;
+        },
+
+        isGuest() {
+            return !this.isLoggedInOnlineAccount();
+        },
+
+        getTodayKey() {
+            const bjNow = getBeijingTodayKey();
+            if (this._wallet && this._wallet.serverToday && this._wallet.serverToday > bjNow) {
+                return this._wallet.serverToday;
+            }
+            return bjNow;
+        },
+
+        getBalance() {
+            if (this.isGuest()) return 0;
+            return Math.max(0, Number(this._wallet && this._wallet.balance) || 0);
+        },
+
+        getWalletSnapshot() {
+            return { ...this._wallet };
+        },
+
+        _isRpcMissingError(error) {
+            if (!error) return false;
+            const code = String(error.code || '');
+            const msg = String(error.message || error.details || error.hint || '');
+            return code === 'PGRST202' ||
+                code === '42883' ||
+                code === '42P01' ||
+                msg.includes('Could not find the function') ||
+                msg.includes('does not exist');
+        },
+
+        async init() {
+            const u = this.getCurrentUsername();
+            this._currentUsername = u || '';
+            this._initCalendarToToday();
+            this._loadLocalState(u);
+            this._initPurchaseDialog();
+            this.updateAllBadges();
+
+            if (this.isAvailable()) {
+                this.syncFromCloud({ force: false }).catch(() => { });
+            }
+        },
+
+        resetForUser(username) {
+            const u = (username && !String(username).startsWith('游客')) ? String(username).trim() : '';
+            this._currentUsername = u;
+            this._syncedUser = '';
+            this._syncPromise = null;
+            this._isCheckingIn = false;
+            this._claimingTaskIds = new Set();
+            this._isClaimingAllDaily = false;
+            this._isPurchasing = false;
+            this._wallet = createEmptyWalletState();
+            this._dailyProgress = {};
+            this._calSelectedDate = null;
+            this._initCalendarToToday();
+
+            if (u) {
+                this._loadLocalState(u);
+                this.updateAllBadges();
+                if (this.isAvailable()) {
+                    this.syncFromCloud({ force: true, username: u }).catch(() => { });
+                }
+            } else {
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+            }
+        },
+
+        _initCalendarToToday() {
+            const p = parseYearMonthDay(this.getTodayKey());
+            if (p) {
+                this._calYear = p.year;
+                this._calMonth = p.month;
+            }
+        },
+
+        _storageKeyWallet(u) {
+            return `vocab_coin_wallet_${u || 'guest'}`;
+        },
+
+        _storageKeyDailyProgress(u) {
+            return `vocab_daily_tasks_progress_${u || 'guest'}`;
+        },
+
+        _loadLocalState(targetUser = null) {
+            const u = targetUser || this.getCurrentUsername() || '';
+            if (!u) {
+                this._wallet = createEmptyWalletState();
+                this._dailyProgress = {};
+                return;
+            }
+            try {
+                const rawW = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                    ? (SafeStorage.getItem(this._storageKeyWallet(u)) || localStorage.getItem(this._storageKeyWallet(u)))
+                    : localStorage.getItem(this._storageKeyWallet(u));
+                if (rawW) {
+                    const parsed = JSON.parse(rawW);
+                    if (parsed && typeof parsed === 'object') {
+                        this._wallet = { ...createEmptyWalletState(), ...parsed };
+                    }
+                }
+            } catch (e) {
+                this._wallet = createEmptyWalletState();
+            }
+
+            try {
+                const rawP = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                    ? (SafeStorage.getItem(this._storageKeyDailyProgress(u)) || localStorage.getItem(this._storageKeyDailyProgress(u)))
+                    : localStorage.getItem(this._storageKeyDailyProgress(u));
+                this._dailyProgress = rawP ? JSON.parse(rawP) : {};
+                if (!this._dailyProgress || typeof this._dailyProgress !== 'object') {
+                    this._dailyProgress = {};
+                }
+            } catch (e) {
+                this._dailyProgress = {};
+            }
+
+            this._recomputeCheckinDerivedFields();
+            this._pruneOldDailyProgress();
+        },
+
+        _saveLocalState(targetUser = null) {
+            const u = targetUser || this.getCurrentUsername() || '';
+            if (!u) return;
+            try {
+                const wStr = JSON.stringify(this._wallet);
+                const pStr = JSON.stringify(this._dailyProgress);
+                if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                    SafeStorage.setItem(this._storageKeyWallet(u), wStr);
+                    SafeStorage.setItem(this._storageKeyDailyProgress(u), pStr);
+                }
+                localStorage.setItem(this._storageKeyWallet(u), wStr);
+                localStorage.setItem(this._storageKeyDailyProgress(u), pStr);
+            } catch (e) { }
+        },
+
+        _pruneOldDailyProgress() {
+            const today = this.getTodayKey();
+            const cutoff = addDaysToDateKey(today, -14);
+            Object.keys(this._dailyProgress).forEach(k => {
+                if (k < cutoff) {
+                    delete this._dailyProgress[k];
+                }
+            });
+        },
+
+        _recomputeCheckinDerivedFields() {
+            const today = this.getTodayKey();
+            const yesterday = addDaysToDateKey(today, -1);
+            const last = this._wallet.lastCheckinDate || null;
+            const checkedInToday = Boolean(last === today);
+            let effStreak = 0;
+            if (last === today || last === yesterday) {
+                effStreak = Math.max(0, parseInt(this._wallet.streak, 10) || 0);
+            }
+            let nextCycleDay = 1;
+            let nextReward = 5;
+            if (checkedInToday) {
+                nextCycleDay = ((Math.max(1, effStreak) - 1) % 7) + 1;
+                const tomorrowCycle = (effStreak % 7) + 1;
+                nextReward = tomorrowCycle === 7 ? 30 : 5;
+            } else {
+                nextCycleDay = (effStreak % 7) + 1;
+                nextReward = nextCycleDay === 7 ? 30 : 5;
+            }
+            this._wallet.checkedInToday = checkedInToday;
+            this._wallet.effectiveStreak = effStreak;
+            this._wallet.nextCycleDay = nextCycleDay;
+            this._wallet.nextCheckinReward = nextReward;
+        },
+
+        // =========================================================================
+        // 云端同步 (Supabase RPC get_user_economy_state + 兜底方案)
+        // =========================================================================
+        async syncFromCloud({ force = false, username = null } = {}) {
+            if (!this.isAvailable()) return false;
+            if (typeof sbClient === 'undefined' || !sbClient) return false;
+
+            const u = (username && !String(username).startsWith('游客'))
+                ? String(username).trim()
+                : this.getCurrentUsername();
+            if (!force && u && this._syncedUser === u && (Date.now() - (this._wallet.syncedAt || 0)) < 15000) {
+                return true;
+            }
+            if (this._syncPromise) return this._syncPromise;
+
+            const job = (async () => {
+                try {
+                    if (typeof sbClient.rpc === 'function') {
+                        const { data, error } = await sbClient.rpc('get_user_economy_state', {
+                            p_username: u || ''
+                        });
+
+                        if (!error && data && typeof data === 'object') {
+                            if (Array.isArray(data.shop_items) && data.shop_items.length > 0) {
+                                this._shopItems = data.shop_items;
+                            }
+                            if (u && data.status === 'ok') {
+                                const todayStr = data.server_today || getBeijingTodayKey();
+                                this._wallet = {
+                                    balance: Math.max(0, Number(data.balance) || 0),
+                                    totalEarned: Math.max(0, Number(data.total_earned) || 0),
+                                    totalSpent: Math.max(0, Number(data.total_spent) || 0),
+                                    streak: Math.max(0, Number(data.checkin_streak) || 0),
+                                    effectiveStreak: Math.max(0, Number(data.effective_streak) || 0),
+                                    lastCheckinDate: data.last_checkin_date || null,
+                                    checkedInToday: Boolean(data.checked_in_today),
+                                    nextCycleDay: Math.max(1, Number(data.next_cycle_day) || 1),
+                                    nextCheckinReward: Number(data.next_checkin_reward) === 30 ? 30 : 5,
+                                    serverToday: todayStr,
+                                    todayClaimedTasks: Array.isArray(data.today_claimed_tasks) ? data.today_claimed_tasks : [],
+                                    checkins: Array.isArray(data.checkins) ? data.checkins : [],
+                                    ledger: Array.isArray(data.ledger) ? data.ledger : [],
+                                    syncedAt: Date.now()
+                                };
+                                this._syncClaimedIntoLocalDailyProgress(todayStr, this._wallet.todayClaimedTasks);
+                                this._saveLocalState(u);
+                                this._syncedUser = u;
+                            }
+                            this.updateAllBadges();
+                            this._rerenderActiveViews();
+                            return true;
+                        }
+
+                        if (error && this._isRpcMissingError(error)) {
+                            if (!this._rpcUnavailableWarned) {
+                                this._rpcUnavailableWarned = true;
+                                console.warn('[CoinManager] 未检测到 Supabase 词币/商店 RPC，已启用 user_accounts.user_data 兜底模式。请在 Supabase SQL Editor 执行 scripts/supabase_coins_shop_daily.sql。');
+                            }
+                            return await this._syncFromUserDataFallback(u);
+                        }
+                    }
+                    return false;
+                } catch (e) {
+                    console.warn('[CoinManager] syncFromCloud error:', e);
+                    return false;
+                } finally {
+                    this._syncPromise = null;
+                }
+            })();
+
+            this._syncPromise = job;
+            return job;
+        },
+
+        async _syncFromUserDataFallback(u) {
+            if (!u || typeof sbClient === 'undefined' || !sbClient || typeof sbClient.from !== 'function') return false;
+            try {
+                const { data, error } = await sbClient
+                    .from('user_accounts')
+                    .select('user_data')
+                    .eq('username', u)
+                    .maybeSingle();
+                if (!error && data && data.user_data && data.user_data.coin_economy) {
+                    const eco = data.user_data.coin_economy;
+                    const today = getBeijingTodayKey();
+                    const claimedByDate = (eco.daily_claims && eco.daily_claims[today]) ? eco.daily_claims[today] : [];
+                    this._wallet = {
+                        ...createEmptyWalletState(),
+                        balance: Math.max(0, Number(eco.balance) || 0),
+                        totalEarned: Math.max(0, Number(eco.totalEarned) || 0),
+                        totalSpent: Math.max(0, Number(eco.totalSpent) || 0),
+                        streak: Math.max(0, Number(eco.streak) || 0),
+                        lastCheckinDate: eco.lastCheckinDate || null,
+                        serverToday: today,
+                        todayClaimedTasks: Array.isArray(claimedByDate) ? claimedByDate : [],
+                        checkins: Array.isArray(eco.checkins) ? eco.checkins : [],
+                        ledger: Array.isArray(eco.ledger) ? eco.ledger.slice(0, 40) : [],
+                        syncedAt: Date.now()
+                    };
+                    this._recomputeCheckinDerivedFields();
+                    this._syncClaimedIntoLocalDailyProgress(today, this._wallet.todayClaimedTasks);
+                    this._saveLocalState(u);
+                    this._syncedUser = u;
+                    this.updateAllBadges();
+                    this._rerenderActiveViews();
+                    return true;
+                }
+            } catch (e) { }
+            return false;
+        },
+
+        async _persistUserDataFallback(u, mutatorFn) {
+            if (!u || typeof sbClient === 'undefined' || !sbClient || typeof sbClient.from !== 'function') {
+                return { status: 'error', message: '云端连接未就绪，请稍后重试' };
+            }
+            const { data: userRow, error: fetchErr } = await sbClient
+                .from('user_accounts')
+                .select('user_data')
+                .eq('username', u)
+                .maybeSingle();
+            if (fetchErr || !userRow) {
+                return { status: 'error', message: '读取云端账号信息失败，请稍后重试' };
+            }
+            const ud = (userRow.user_data && typeof userRow.user_data === 'object')
+                ? JSON.parse(JSON.stringify(userRow.user_data))
+                : {};
+            const eco = (ud.coin_economy && typeof ud.coin_economy === 'object')
+                ? ud.coin_economy
+                : { balance: 0, totalEarned: 0, totalSpent: 0, streak: 0, lastCheckinDate: null, checkins: [], daily_claims: {}, ledger: [] };
+
+            const result = mutatorFn(eco);
+            if (!result || result._abort) {
+                return result || { status: 'error', message: '操作失败' };
+            }
+            ud.coin_economy = eco;
+            const nowIso = new Date().toISOString();
+            ud.updated_at = nowIso;
+
+            const { error: updErr } = await sbClient
+                .from('user_accounts')
+                .update({ user_data: ud, updated_at: nowIso })
+                .eq('username', u);
+            if (updErr) {
+                return { status: 'error', message: '云端保存失败，请稍后重试' };
+            }
+            return result;
+        },
+
+        _syncClaimedIntoLocalDailyProgress(todayStr, claimedIds) {
+            if (!todayStr || !Array.isArray(claimedIds)) return;
+            if (!this._dailyProgress[todayStr]) this._dailyProgress[todayStr] = {};
+            claimedIds.forEach(tid => {
+                if (!tid) return;
+                const prev = this._dailyProgress[todayStr][tid] || {};
+                this._dailyProgress[todayStr][tid] = {
+                    ...prev,
+                    completed: true,
+                    claimed: true
+                };
+            });
+        },
+
+        // =========================================================================
+        // 日常活动任务进度追踪与领取
+        // =========================================================================
+        _getTodayProgressBucket() {
+            const today = this.getTodayKey();
+            if (!this._dailyProgress[today]) {
+                this._dailyProgress[today] = {};
+            }
+            return this._dailyProgress[today];
+        },
+
+        isTaskClaimedToday(taskId) {
+            if (taskId === 'daily_checkin') {
+                return Boolean(this._wallet && this._wallet.checkedInToday);
+            }
+            const today = this.getTodayKey();
+            const bucket = this._dailyProgress[today] || {};
+            if (bucket[taskId] && bucket[taskId].claimed) return true;
+            if (this._wallet && this._wallet.serverToday === today && Array.isArray(this._wallet.todayClaimedTasks)) {
+                return this._wallet.todayClaimedTasks.includes(taskId);
+            }
+            return false;
+        },
+
+        isTaskCompletedToday(taskId) {
+            if (taskId === 'daily_checkin') {
+                return Boolean(this._wallet && this._wallet.checkedInToday);
+            }
+            if (this.isTaskClaimedToday(taskId)) return true;
+            const today = this.getTodayKey();
+            const bucket = this._dailyProgress[today] || {};
+            return Boolean(bucket[taskId] && bucket[taskId].completed);
+        },
+
+        /**
+         * 业务模块完成对应操作时调用：标记今日日常任务为“已完成、待领取”
+         * taskId: 'daily_first_learn' | 'daily_first_review' | 'daily_ranked_first_win' | 'daily_first_share'
+         */
+        recordDailyTaskComplete(taskId) {
+            if (!taskId || taskId === 'daily_checkin') return false;
+            if (!this.isAvailable() || this.isGuest()) return false;
+            const def = DAILY_TASK_DEFINITIONS.find(t => t.id === taskId);
+            if (!def) return false;
+
+            const u = this.getCurrentUsername();
+            if (!u) return false;
+            if (this._currentUsername !== u) {
+                this._currentUsername = u;
+                this._loadLocalState(u);
+            }
+
+            if (this.isTaskCompletedToday(taskId)) {
+                return false;
+            }
+
+            const bucket = this._getTodayProgressBucket();
+            bucket[taskId] = {
+                completed: true,
+                claimed: false,
+                completedAt: Date.now()
+            };
+            this._saveLocalState(u);
+            this.updateAllBadges();
+            this._rerenderActiveViews();
+
+            if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.updateBadge === 'function') {
+                ActivityManager.updateBadge();
+            }
+
+            if (typeof showToast === 'function') {
+                showToast(`日常任务【${def.title}】已完成！前往活动中心可领取 +${def.rewardCoins} 词币`, 3800);
+            }
+            return true;
+        },
+
+        getDailyTasksSummary() {
+            this._recomputeCheckinDerivedFields();
+            const today = this.getTodayKey();
+            const isGuestUser = this.isGuest();
+            const checkedInToday = !isGuestUser && Boolean(this._wallet.checkedInToday);
+            const effectiveStreak = !isGuestUser ? (this._wallet.effectiveStreak || 0) : 0;
+            const cycleDay = !isGuestUser ? (this._wallet.nextCycleDay || 1) : 1;
+            const todayCheckinCoins = checkedInToday
+                ? (this._getCheckinRecord(today)?.coins || 5)
+                : (cycleDay === 7 ? 30 : 5);
+
+            const tasks = DAILY_TASK_DEFINITIONS.map(def => {
+                if (def.isCheckin) {
+                    return {
+                        ...def,
+                        displayRewardCoins: todayCheckinCoins,
+                        completed: checkedInToday,
+                        claimed: checkedInToday,
+                        claimable: !isGuestUser && !checkedInToday
+                    };
+                }
+                const claimed = !isGuestUser && this.isTaskClaimedToday(def.id);
+                const completed = !isGuestUser && this.isTaskCompletedToday(def.id);
+                return {
+                    ...def,
+                    displayRewardCoins: def.rewardCoins,
+                    completed,
+                    claimed,
+                    claimable: !isGuestUser && completed && !claimed
+                };
+            });
+
+            const claimedCount = tasks.filter(t => t.claimed).length;
+            const completedCount = tasks.filter(t => t.completed).length;
+            const claimableCount = tasks.filter(t => t.claimable).length;
+            const claimableTaskOnlyCount = tasks.filter(t => !t.isCheckin && t.claimable).length;
+            const earnedTodayCoins = tasks.reduce((sum, t) => sum + (t.claimed ? t.displayRewardCoins : 0), 0);
+            const totalTodayCoins = tasks.reduce((sum, t) => sum + t.displayRewardCoins, 0);
+
+            return {
+                today,
+                isGuest: isGuestUser,
+                checkedInToday,
+                streak: effectiveStreak,
+                cycleDay,
+                todayCheckinCoins,
+                tasks,
+                claimedCount,
+                completedCount,
+                claimableCount,
+                claimableTaskOnlyCount,
+                totalCount: tasks.length,
+                earnedTodayCoins,
+                totalTodayCoins
+            };
+        },
+
+        _getCheckinRecord(dateKey) {
+            if (!dateKey || !Array.isArray(this._wallet.checkins)) return null;
+            return this._wallet.checkins.find(c => c && c.date === dateKey) || null;
+        },
+
+        /**
+         * 执行每日签到（+5 词币；连续第 7 天 +30 词币）
+         */
+        async performCheckin() {
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法签到领词币');
+                return { status: 'offline' };
+            }
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再签到！');
+                return { status: 'guest' };
+            }
+            const u = this.getCurrentUsername();
+            if (!u) return { status: 'invalid_user' };
+
+            if (this._isCheckingIn) return { status: 'busy' };
+            this._isCheckingIn = true;
+            this._rerenderActiveViews();
+
+            try {
+                let res = null;
+                let useFallback = false;
+
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('perform_daily_checkin', { p_username: u });
+                    if (!error && data && typeof data === 'object') {
+                        res = data;
+                    } else if (error && this._isRpcMissingError(error)) {
+                        useFallback = true;
+                    } else if (error) {
+                        console.warn('[CoinManager] perform_daily_checkin rpc error:', error);
+                        if (typeof showToast === 'function') showToast('签到失败，请检查网络后重试');
+                        return { status: 'error' };
+                    }
+                } else {
+                    useFallback = true;
+                }
+
+                if (useFallback) {
+                    const today = getBeijingTodayKey();
+                    const yesterday = addDaysToDateKey(today, -1);
+                    res = await this._persistUserDataFallback(u, (eco) => {
+                        if (eco.lastCheckinDate === today) {
+                            return { _abort: true, status: 'already_checked_in', message: '今日已完成签到，明天再来吧！' };
+                        }
+                        const newStreak = (eco.lastCheckinDate === yesterday) ? (Math.max(1, Number(eco.streak) || 0) + 1) : 1;
+                        const cycleDay = ((newStreak - 1) % 7) + 1;
+                        const reward = cycleDay === 7 ? 30 : 5;
+                        eco.balance = (Number(eco.balance) || 0) + reward;
+                        eco.totalEarned = (Number(eco.totalEarned) || 0) + reward;
+                        eco.streak = newStreak;
+                        eco.lastCheckinDate = today;
+                        if (!Array.isArray(eco.checkins)) eco.checkins = [];
+                        eco.checkins = eco.checkins.filter(c => c && c.date !== today);
+                        eco.checkins.unshift({ date: today, streak_day: newStreak, cycle_day: cycleDay, coins: reward });
+                        eco.checkins = eco.checkins.slice(0, 400);
+                        if (!eco.daily_claims || typeof eco.daily_claims !== 'object') eco.daily_claims = {};
+                        if (!Array.isArray(eco.daily_claims[today])) eco.daily_claims[today] = [];
+                        if (!eco.daily_claims[today].includes('daily_checkin')) eco.daily_claims[today].push('daily_checkin');
+                        if (!Array.isArray(eco.ledger)) eco.ledger = [];
+                        eco.ledger.unshift({
+                            id: Date.now(),
+                            delta: reward,
+                            balance_after: eco.balance,
+                            source_type: 'daily_checkin',
+                            title: cycleDay === 7 ? `连续签到第 ${newStreak} 天（7日连签超级奖励）` : `每日签到（连续第 ${newStreak} 天）`,
+                            created_at: new Date().toISOString()
+                        });
+                        eco.ledger = eco.ledger.slice(0, 40);
+                        return {
+                            status: 'checked_in',
+                            checkin_date: today,
+                            streak: newStreak,
+                            cycle_day: cycleDay,
+                            coins_rewarded: reward,
+                            balance: eco.balance,
+                            message: cycleDay === 7
+                                ? '连续签到满 7 天！恭喜获得 30 枚词币超级奖励！'
+                                : `签到成功！获得 5 枚词币（已连续签到 ${newStreak} 天）`
+                        };
+                    });
+                }
+
+                if (!res) {
+                    if (typeof showToast === 'function') showToast('签到失败，请稍后重试');
+                    return { status: 'error' };
+                }
+
+                if (res.status === 'checked_in') {
+                    const today = res.checkin_date || getBeijingTodayKey();
+                    const reward = Number(res.coins_rewarded) || 5;
+                    const streak = Number(res.streak) || 1;
+                    const cycleDay = Number(res.cycle_day) || (((streak - 1) % 7) + 1);
+                    this._wallet.balance = Number(res.balance) ?? (this._wallet.balance + reward);
+                    this._wallet.totalEarned = (this._wallet.totalEarned || 0) + reward;
+                    this._wallet.streak = streak;
+                    this._wallet.lastCheckinDate = today;
+                    this._wallet.serverToday = today;
+                    if (!Array.isArray(this._wallet.todayClaimedTasks)) this._wallet.todayClaimedTasks = [];
+                    if (!this._wallet.todayClaimedTasks.includes('daily_checkin')) {
+                        this._wallet.todayClaimedTasks.push('daily_checkin');
+                    }
+                    if (!Array.isArray(this._wallet.checkins)) this._wallet.checkins = [];
+                    this._wallet.checkins = this._wallet.checkins.filter(c => c && c.date !== today);
+                    this._wallet.checkins.unshift({ date: today, streak_day: streak, cycle_day: cycleDay, coins: reward });
+                    this._wallet.ledger = [
+                        {
+                            id: Date.now(),
+                            delta: reward,
+                            balance_after: this._wallet.balance,
+                            source_type: 'daily_checkin',
+                            title: cycleDay === 7 ? `连续签到第 ${streak} 天（7日连签超级奖励）` : `每日签到（连续第 ${streak} 天）`,
+                            created_at: new Date().toISOString()
+                        },
+                        ...(this._wallet.ledger || [])
+                    ].slice(0, 40);
+                    this._recomputeCheckinDerivedFields();
+                    this._calSelectedDate = today;
+                    this._saveLocalState(u);
+
+                    if (typeof showToast === 'function') {
+                        showToast(res.message || `签到成功！获得 ${reward} 枚词币`, 3800);
+                    }
+                    // 后台再静默校准一次完整云端状态
+                    this.syncFromCloud({ force: true }).catch(() => { });
+                    return res;
+                }
+
+                if (res.status === 'already_checked_in') {
+                    this._wallet.lastCheckinDate = res.checkin_date || getBeijingTodayKey();
+                    this._recomputeCheckinDerivedFields();
+                    this._saveLocalState(u);
+                    if (typeof showToast === 'function') showToast(res.message || '今日已完成签到');
+                    return res;
+                }
+
+                if (typeof showToast === 'function') showToast(res.message || '签到失败，请稍后重试');
+                return res;
+            } catch (e) {
+                console.warn('[CoinManager] performCheckin error:', e);
+                if (typeof showToast === 'function') showToast('网络异常，签到失败');
+                return { status: 'error' };
+            } finally {
+                this._isCheckingIn = false;
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+            }
+        },
+
+        /**
+         * 领取单个日常活动奖励
+         */
+        async claimDailyTask(taskId) {
+            if (taskId === 'daily_checkin') {
+                return this.performCheckin();
+            }
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法领取词币');
+                return { status: 'offline' };
+            }
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再领取词币！');
+                return { status: 'guest' };
+            }
+            const u = this.getCurrentUsername();
+            if (!u) return { status: 'invalid_user' };
+
+            const def = DAILY_TASK_DEFINITIONS.find(t => t.id === taskId);
+            if (!def) return { status: 'invalid_task' };
+
+            if (this._claimingTaskIds.has(taskId)) return { status: 'busy' };
+            if (this.isTaskClaimedToday(taskId)) {
+                if (typeof showToast === 'function') showToast('今日该奖励已经领取过了');
+                return { status: 'already_claimed' };
+            }
+            if (!this.isTaskCompletedToday(taskId)) {
+                if (typeof showToast === 'function') showToast(`请先完成【${def.title}】再来领取`);
+                return { status: 'not_completed' };
+            }
+
+            this._claimingTaskIds.add(taskId);
+            this._rerenderActiveViews();
+
+            try {
+                let res = null;
+                let useFallback = false;
+
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('claim_daily_task_reward', {
+                        p_username: u,
+                        p_task_id: taskId
+                    });
+                    if (!error && data && typeof data === 'object') {
+                        res = data;
+                    } else if (error && this._isRpcMissingError(error)) {
+                        useFallback = true;
+                    } else if (error) {
+                        console.warn('[CoinManager] claim_daily_task_reward rpc error:', error);
+                        if (typeof showToast === 'function') showToast('领取失败，请检查网络后重试');
+                        return { status: 'error' };
+                    }
+                } else {
+                    useFallback = true;
+                }
+
+                if (useFallback) {
+                    const today = getBeijingTodayKey();
+                    res = await this._persistUserDataFallback(u, (eco) => {
+                        if (!eco.daily_claims || typeof eco.daily_claims !== 'object') eco.daily_claims = {};
+                        if (!Array.isArray(eco.daily_claims[today])) eco.daily_claims[today] = [];
+                        if (eco.daily_claims[today].includes(taskId)) {
+                            return { _abort: true, status: 'already_claimed', message: '今日该任务奖励已经领取过了' };
+                        }
+                        eco.daily_claims[today].push(taskId);
+                        eco.balance = (Number(eco.balance) || 0) + def.rewardCoins;
+                        eco.totalEarned = (Number(eco.totalEarned) || 0) + def.rewardCoins;
+                        if (!Array.isArray(eco.ledger)) eco.ledger = [];
+                        eco.ledger.unshift({
+                            id: Date.now(),
+                            delta: def.rewardCoins,
+                            balance_after: eco.balance,
+                            source_type: 'daily_task',
+                            title: `日常活动：${def.title}`,
+                            created_at: new Date().toISOString()
+                        });
+                        eco.ledger = eco.ledger.slice(0, 40);
+                        return {
+                            status: 'claimed',
+                            task_id: taskId,
+                            task_date: today,
+                            coins_rewarded: def.rewardCoins,
+                            balance: eco.balance,
+                            message: `领取成功！获得 ${def.rewardCoins} 枚词币`
+                        };
+                    });
+                }
+
+                if (!res) {
+                    if (typeof showToast === 'function') showToast('领取失败，请稍后重试');
+                    return { status: 'error' };
+                }
+
+                const today = res.task_date || this.getTodayKey();
+                if (res.status === 'claimed') {
+                    const reward = Number(res.coins_rewarded) || def.rewardCoins;
+                    this._wallet.balance = Number(res.balance) ?? (this._wallet.balance + reward);
+                    this._wallet.totalEarned = (this._wallet.totalEarned || 0) + reward;
+                    this._wallet.serverToday = today;
+                    if (!Array.isArray(this._wallet.todayClaimedTasks)) this._wallet.todayClaimedTasks = [];
+                    if (!this._wallet.todayClaimedTasks.includes(taskId)) {
+                        this._wallet.todayClaimedTasks.push(taskId);
+                    }
+                    this._syncClaimedIntoLocalDailyProgress(today, [taskId]);
+                    this._wallet.ledger = [
+                        {
+                            id: Date.now(),
+                            delta: reward,
+                            balance_after: this._wallet.balance,
+                            source_type: 'daily_task',
+                            title: `日常活动：${def.title}`,
+                            created_at: new Date().toISOString()
+                        },
+                        ...(this._wallet.ledger || [])
+                    ].slice(0, 40);
+                    this._saveLocalState(u);
+                    if (typeof showToast === 'function') {
+                        showToast(`领取成功！获得 +${reward} 枚词币`, 3400);
+                    }
+                    return res;
+                }
+
+                if (res.status === 'already_claimed') {
+                    this._syncClaimedIntoLocalDailyProgress(today, [taskId]);
+                    if (!Array.isArray(this._wallet.todayClaimedTasks)) this._wallet.todayClaimedTasks = [];
+                    if (!this._wallet.todayClaimedTasks.includes(taskId)) {
+                        this._wallet.todayClaimedTasks.push(taskId);
+                    }
+                    this._saveLocalState(u);
+                    if (typeof showToast === 'function') showToast(res.message || '今日该奖励已经领取过了');
+                    return res;
+                }
+
+                if (typeof showToast === 'function') showToast(res.message || '领取失败，请稍后重试');
+                return res;
+            } catch (e) {
+                console.warn('[CoinManager] claimDailyTask error:', e);
+                if (typeof showToast === 'function') showToast('网络异常，领取失败');
+                return { status: 'error' };
+            } finally {
+                this._claimingTaskIds.delete(taskId);
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+            }
+        },
+
+        async claimAllReadyDailyTasks() {
+            if (!this.isAvailable() || this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再领取！');
+                return;
+            }
+            if (this._isClaimingAllDaily) return;
+            this._isClaimingAllDaily = true;
+            this._rerenderActiveViews();
+
+            let totalCoins = 0;
+            let count = 0;
+            try {
+                const summary = this.getDailyTasksSummary();
+                for (const t of summary.tasks) {
+                    if (!t.claimable) continue;
+                    const r = t.isCheckin ? await this.performCheckin() : await this.claimDailyTask(t.id);
+                    if (r && (r.status === 'claimed' || r.status === 'checked_in')) {
+                        totalCoins += Number(r.coins_rewarded) || t.displayRewardCoins;
+                        count++;
+                    }
+                }
+                if (count > 0 && typeof showToast === 'function') {
+                    showToast(`一键领取成功！共获得 +${totalCoins} 枚词币`, 3800);
+                } else if (typeof showToast === 'function') {
+                    showToast('当前暂无可领取的日常奖励');
+                }
+            } finally {
+                this._isClaimingAllDaily = false;
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+            }
+        },
+
+        goToDailyTaskAction(taskId) {
+            if (taskId === 'daily_checkin') {
+                this.performCheckin();
+                return;
+            }
+            if (taskId === 'daily_first_learn') {
+                if (typeof startSingleLearning === 'function') {
+                    startSingleLearning();
+                } else if (typeof switchView === 'function') {
+                    switchView('view-hub', { direction: 'back' });
+                }
+                return;
+            }
+            if (taskId === 'daily_first_review') {
+                if (typeof handleReviewMainClick === 'function') {
+                    handleReviewMainClick();
+                } else if (typeof switchView === 'function') {
+                    switchView('view-hub', { direction: 'back' });
+                }
+                return;
+            }
+            if (taskId === 'daily_ranked_first_win') {
+                if (typeof switchView === 'function') {
+                    switchView('view-hub', { direction: 'back' });
+                }
+                setTimeout(() => {
+                    if (typeof openAiDuelSettings === 'function') {
+                        openAiDuelSettings();
+                    }
+                }, 180);
+                return;
+            }
+            if (taskId === 'daily_first_share') {
+                if (typeof handleShareMeStudyPoster === 'function') {
+                    handleShareMeStudyPoster();
+                } else if (typeof switchView === 'function') {
+                    switchView('view-me');
+                }
+            }
+        },
+
+        // =========================================================================
+        // 词币商店页面 (#view-shop) 与原生 <dialog> 购买确认
+        // =========================================================================
+        openShopView(fromView = null) {
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法访问词币商店');
+                return;
+            }
+            const cur = fromView || (typeof window.currentView === 'string' ? window.currentView : 'view-hub');
+            if (cur && cur !== 'view-shop' && cur !== 'view-coin-rules') {
+                this._shopReturnView = cur;
+            }
+            this.renderShopView();
+            if (typeof switchView === 'function') {
+                switchView('view-shop', { direction: 'forward' });
+            }
+            this.syncFromCloud({ force: true }).catch(() => { });
+            if (typeof ItemManager !== 'undefined' && typeof ItemManager.fetchUserItems === 'function') {
+                ItemManager.fetchUserItems(true).then(() => {
+                    this._rerenderIfShopActive();
+                }).catch(() => { });
+            }
+        },
+
+        exitShopView() {
+            const target = (this._shopReturnView && this._shopReturnView !== 'view-shop')
+                ? this._shopReturnView
+                : 'view-hub';
+            if (typeof switchView === 'function') {
+                switchView(target, { direction: 'back' });
+            }
+            this.updateAllBadges();
+        },
+
+        switchShopTab(tab) {
+            this._activeShopTab = tab === 'ledger' ? 'ledger' : 'catalog';
+            this.renderShopView();
+        },
+
+        _getOwnedUnusedOrActiveCount(itemType) {
+            if (typeof ItemManager === 'undefined' || typeof ItemManager.getUserItems !== 'function') return 0;
+            const items = ItemManager.getUserItems();
+            const now = Date.now();
+            return items.filter(it => {
+                if (!it || it.item_type !== itemType) return false;
+                if (it.status === 'used' || it.status === 'expired') return false;
+                if (it.expire_at && new Date(it.expire_at).getTime() <= now) return false;
+                return true;
+            }).length;
+        },
+
+        renderShopView() {
+            const container = document.getElementById('shop-view-content');
+            if (!container) return;
+
+            if (!this.isAvailable()) {
+                container.innerHTML = `
+                    <div class="coin-empty-card">
+                        <div class="coin-empty-icon"><span class="material-symbols-rounded" aria-hidden="true">cloud_off</span></div>
+                        <h4>离线模式已禁用词币商店</h4>
+                        <p>请在设置中退出离线模式并登录云端账号后访问词币商店。</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const isGuestUser = this.isGuest();
+            const balance = this.getBalance();
+            const totalEarned = isGuestUser ? 0 : (Number(this._wallet.totalEarned) || 0);
+            const totalSpent = isGuestUser ? 0 : (Number(this._wallet.totalSpent) || 0);
+            const summary = this.getDailyTasksSummary();
+
+            const heroHtml = `
+                <section class="coin-wallet-hero">
+                    <div class="coin-wallet-hero-top">
+                        <div class="coin-wallet-hero-main">
+                            <div class="coin-wallet-label">
+                                ${COIN_ICON_SVG}
+                                <span>我的词币余额</span>
+                            </div>
+                            <div class="coin-wallet-amount">
+                                <span class="coin-num-tabular">${isGuestUser ? '--' : balance}</span>
+                                <small>枚词币</small>
+                            </div>
+                            <div class="coin-wallet-substats">
+                                <span>累计获得 <strong>${totalEarned}</strong></span>
+                                <span class="coin-dot-sep" aria-hidden="true">·</span>
+                                <span>累计消耗 <strong>${totalSpent}</strong></span>
+                                ${!isGuestUser ? `<span class="coin-dot-sep" aria-hidden="true">·</span><span>连续签到 <strong>${summary.streak}</strong> 天</span>` : ''}
+                            </div>
+                        </div>
+                        <div class="coin-wallet-hero-actions">
+                            <button type="button" class="coin-hero-pill-btn is-primary" onclick="CoinManager.openDailyActivitiesFromAnywhere()">
+                                <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
+                                <span>${summary.claimableCount > 0 ? `赚词币 (${summary.claimableCount}可领)` : '去赚词币'}</span>
+                            </button>
+                            <button type="button" class="coin-hero-pill-btn" onclick="openCoinRulesView('view-shop')">
+                                <span class="material-symbols-rounded" aria-hidden="true">help</span>
+                                <span>词币规则</span>
+                            </button>
+                            ${!isGuestUser ? `
+                                <button type="button" class="coin-hero-pill-btn" onclick="openMyItemsPage()">
+                                    <span class="material-symbols-rounded" aria-hidden="true">backpack</span>
+                                    <span>我的道具</span>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                    ${isGuestUser ? `
+                        <div class="coin-guest-inline-notice">
+                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                            <span>登录云端账号或 B站授权账号即可通过活动赚取词币并兑换道具。</span>
+                            <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; margin-inline-start:auto;">去登录</button>
+                        </div>
+                    ` : (!summary.checkedInToday ? `
+                        <div class="coin-checkin-quick-strip">
+                            <div class="coin-checkin-quick-text">
+                                <span class="material-symbols-rounded filled" aria-hidden="true">event_available</span>
+                                <span>今日未签到，签到可领 <strong>+${summary.todayCheckinCoins} 词币</strong>${summary.cycleDay === 7 ? '（7天连签大奖）' : ''}</span>
+                            </div>
+                            <button type="button" class="btn btn-filled btn-sm" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'} style="border-radius:999px; flex-shrink:0;">
+                                <span>${this._isCheckingIn ? '签到中...' : '立即签到'}</span>
+                            </button>
+                        </div>
+                    ` : '')}
+                </section>
+            `;
+
+            const tabsHtml = `
+                <div class="shop-tabs-bar">
+                    <div class="settings-category-tabs" role="tablist" aria-label="词币商店选项卡" style="margin:0;">
+                        <button type="button" role="tab" aria-selected="${this._activeShopTab === 'catalog' ? 'true' : 'false'}" class="settings-cat-tab ${this._activeShopTab === 'catalog' ? 'active' : ''}" onclick="CoinManager.switchShopTab('catalog')">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:18px;">storefront</span>
+                            <span>道具商城</span>
+                        </button>
+                        <button type="button" role="tab" aria-selected="${this._activeShopTab === 'ledger' ? 'true' : 'false'}" class="settings-cat-tab ${this._activeShopTab === 'ledger' ? 'active' : ''}" onclick="CoinManager.switchShopTab('ledger')">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:18px;">list_alt</span>
+                            <span>词币明细</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            const bodyHtml = this._activeShopTab === 'ledger'
+                ? this._renderLedgerHtml(isGuestUser)
+                : this._renderShopCatalogHtml(isGuestUser, balance);
+
+            container.innerHTML = heroHtml + tabsHtml + bodyHtml;
+        },
+
+        _renderShopCatalogHtml(isGuestUser, balance) {
+            const items = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
+                ? this._shopItems
+                : DEFAULT_SHOP_ITEMS;
+
+            const itemDefs = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS : {};
+
+            const cardsHtml = items.map(item => {
+                const def = itemDefs[item.item_type] || {};
+                const icon = def.icon || 'redeem';
+                const color = def.color || '#0061a4';
+                const bgColor = def.bgColor || '#e0f2fe';
+                const price = Number(item.price_coins) || 0;
+                const durationDays = Number(item.duration_days) || 30;
+                const owned = isGuestUser ? 0 : this._getOwnedUnusedOrActiveCount(item.item_type);
+                const canAfford = !isGuestUser && balance >= price;
+                const deficit = Math.max(0, price - balance);
+
+                let btnHtml = '';
+                if (isGuestUser) {
+                    btnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm shop-buy-btn" onclick="switchView('view-auth')">
+                            <span class="material-symbols-rounded" aria-hidden="true">login</span>
+                            <span>登录后兑换</span>
+                        </button>
+                    `;
+                } else if (canAfford) {
+                    btnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm shop-buy-btn" onclick="CoinManager.openPurchaseDialog('${safeEscapeHtml(item.item_code)}')">
+                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
+                            <span>立即兑换</span>
+                        </button>
+                    `;
+                } else {
+                    btnHtml = `
+                        <button type="button" class="btn btn-outlined btn-sm shop-buy-btn is-insufficient" onclick="CoinManager.openPurchaseDialog('${safeEscapeHtml(item.item_code)}')">
+                            <span>差 ${deficit} 词币</span>
+                        </button>
+                    `;
+                }
+
+                return `
+                    <article class="shop-item-card">
+                        <div class="shop-item-card-top">
+                            <div class="shop-item-icon-wrap" style="background:${bgColor}; color:${color};">
+                                <span class="material-symbols-rounded" aria-hidden="true">${icon}</span>
+                            </div>
+                            <div class="shop-item-title-box">
+                                <div class="shop-item-title-row">
+                                    <h4>${safeEscapeHtml(item.name || def.name || '道具')}</h4>
+                                    <span class="shop-item-validity-tag">${durationDays}天有效</span>
+                                </div>
+                                ${item.subtitle ? `<div class="shop-item-subtitle">${safeEscapeHtml(item.subtitle)}</div>` : ''}
+                            </div>
+                        </div>
+                        <p class="shop-item-desc">${safeEscapeHtml(item.description || def.detailDesc || def.shortDesc || '')}</p>
+                        <div class="shop-item-meta-row">
+                            <span class="shop-item-owned-chip">
+                                <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
+                                <span>背包已有 ${owned} 个</span>
+                            </span>
+                            ${item.daily_limit > 0 ? `<span class="shop-item-limit-chip">每日限购 ${item.daily_limit} 件</span>` : ''}
+                        </div>
+                        <div class="shop-item-card-footer">
+                            <div class="shop-item-price">
+                                ${COIN_ICON_SVG}
+                                <span class="coin-num-tabular">${price}</span>
+                                <small>词币</small>
+                            </div>
+                            ${btnHtml}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            return `
+                <div class="shop-catalog-grid">
+                    ${cardsHtml}
+                </div>
+                <div class="shop-footer-tip">
+                    <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                    <span>兑换后自动发放至「我的道具」，同类道具不可叠加生效。</span>
+                </div>
+            `;
+        },
+
+        _renderLedgerHtml(isGuestUser) {
+            if (isGuestUser) {
+                return `
+                    <div class="coin-empty-card">
+                        <div class="coin-empty-icon"><span class="material-symbols-rounded" aria-hidden="true">list_alt</span></div>
+                        <h4>登录后查看词币明细</h4>
+                        <p>词币获取与消费记录将保存在云端。</p>
+                    </div>
+                `;
+            }
+
+            const ledger = Array.isArray(this._wallet.ledger) ? this._wallet.ledger : [];
+            if (ledger.length === 0) {
+                return `
+                    <div class="coin-empty-card">
+                        <div class="coin-empty-icon"><span class="material-symbols-rounded" aria-hidden="true">history</span></div>
+                        <h4>暂无词币收支记录</h4>
+                        <p>完成每日签到或日常活动即可获得词币。</p>
+                        <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.openDailyActivitiesFromAnywhere()" style="border-radius:999px; margin-top:8px;">
+                            <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
+                            <span>前往日常活动</span>
+                        </button>
+                    </div>
+                `;
+            }
+
+            const rows = ledger.map(entry => {
+                const delta = Number(entry.delta) || 0;
+                const isGain = delta >= 0;
+                const icon = entry.source_type === 'daily_checkin'
+                    ? 'event_available'
+                    : (entry.source_type === 'shop_purchase' ? 'storefront' : 'celebration');
+                return `
+                    <div class="coin-ledger-row">
+                        <div class="coin-ledger-icon ${isGain ? 'is-gain' : 'is-spend'}">
+                            <span class="material-symbols-rounded" aria-hidden="true">${icon}</span>
+                        </div>
+                        <div class="coin-ledger-info">
+                            <div class="coin-ledger-title">${safeEscapeHtml(entry.title || (isGain ? '获得词币' : '消费词币'))}</div>
+                            <div class="coin-ledger-sub">
+                                <span>${safeEscapeHtml(formatLedgerTime(entry.created_at))}</span>
+                                <span>· 余额 ${Number(entry.balance_after) || 0}</span>
+                            </div>
+                        </div>
+                        <div class="coin-ledger-delta ${isGain ? 'is-gain' : 'is-spend'} coin-num-tabular">
+                            ${isGain ? `+${delta}` : `${delta}`}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            return `
+                <div class="coin-ledger-card">
+                    ${rows}
+                </div>
+            `;
+        },
+
+        // 初始化原生 <dialog id="dialog-shop-purchase"> 事件与轻触关闭回退
+        _initPurchaseDialog() {
+            if (this._dialogInitialized || typeof document === 'undefined') return;
+            const dlg = document.getElementById('dialog-shop-purchase');
+            if (!dlg) return;
+            this._dialogInitialized = true;
+
+            dlg.addEventListener('close', () => {
+                dlg.returnValue = '';
+            });
+
+            // 针对尚未原生支持 closedby="any" 的浏览器提供指针坐标检测回退
+            if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+                const isOutside = (e, el) => {
+                    const r = el.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                dlg.addEventListener('pointerdown', (e) => {
+                    pressedOutside = isOutside(e, dlg);
+                });
+                dlg.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && isOutside(e, dlg)) {
+                        dlg.close();
+                    }
+                    pressedOutside = false;
+                });
+            }
+        },
+
+        openPurchaseDialog(itemCode) {
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再兑换道具');
+                return;
+            }
+            const items = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
+                ? this._shopItems
+                : DEFAULT_SHOP_ITEMS;
+            const item = items.find(it => it.item_code === itemCode);
+            if (!item) return;
+
+            this._initPurchaseDialog();
+            this._pendingPurchaseItem = item;
+            this._pendingPurchaseQty = 1;
+            this._renderPurchaseDialogBody();
+
+            const dlg = document.getElementById('dialog-shop-purchase');
+            if (dlg && typeof dlg.showModal === 'function') {
+                if (!dlg.open) dlg.showModal();
+            }
+        },
+
+        closePurchaseDialog() {
+            const dlg = document.getElementById('dialog-shop-purchase');
+            if (dlg && dlg.open) {
+                dlg.close();
+            }
+        },
+
+        adjustPurchaseQty(delta) {
+            const next = Math.max(1, Math.min(20, (this._pendingPurchaseQty || 1) + delta));
+            this._pendingPurchaseQty = next;
+            this._renderPurchaseDialogBody();
+        },
+
+        _renderPurchaseDialogBody() {
+            const body = document.getElementById('dialog-shop-purchase-body');
+            const confirmBtn = document.getElementById('dialog-shop-purchase-confirm');
+            const titleEl = document.getElementById('dialog-shop-purchase-title');
+            const item = this._pendingPurchaseItem;
+            if (!body || !item) return;
+
+            const itemDefs = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS : {};
+            const def = itemDefs[item.item_type] || {};
+            const unitPrice = Number(item.price_coins) || 0;
+            const qty = this._pendingPurchaseQty || 1;
+            const totalCost = unitPrice * qty;
+            const balance = this.getBalance();
+            const enough = balance >= totalCost;
+            const afterBalance = balance - totalCost;
+
+            if (titleEl) titleEl.textContent = `兑换 ${item.name || '道具'}`;
+
+            body.innerHTML = `
+                <div class="shop-dialog-item-summary">
+                    <div class="shop-item-icon-wrap" style="background:${def.bgColor || '#e0f2fe'}; color:${def.color || '#0061a4'};">
+                        <span class="material-symbols-rounded" aria-hidden="true">${def.icon || 'redeem'}</span>
+                    </div>
+                    <div class="shop-dialog-item-meta">
+                        <div class="shop-dialog-item-name">${safeEscapeHtml(item.name || '')}</div>
+                        <div class="shop-dialog-item-sub">单价 ${unitPrice} 词币 · 领取后 ${Number(item.duration_days) || 30} 天内有效</div>
+                    </div>
+                </div>
+                <p class="shop-dialog-item-desc">${safeEscapeHtml(item.description || def.shortDesc || '')}</p>
+                <div class="shop-dialog-qty-row">
+                    <span>兑换数量</span>
+                    <div class="shop-qty-stepper">
+                        <button type="button" class="shop-qty-btn" onclick="CoinManager.adjustPurchaseQty(-1)" ${qty <= 1 ? 'disabled' : ''} aria-label="减少数量">
+                            <span class="material-symbols-rounded" aria-hidden="true">remove</span>
+                        </button>
+                        <span class="shop-qty-val coin-num-tabular">${qty}</span>
+                        <button type="button" class="shop-qty-btn" onclick="CoinManager.adjustPurchaseQty(1)" ${qty >= 20 ? 'disabled' : ''} aria-label="增加数量">
+                            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="shop-dialog-cost-box">
+                    <div class="shop-dialog-cost-line">
+                        <span>需消耗词币</span>
+                        <strong class="coin-num-tabular" style="color:#d97706;">${totalCost} 枚</strong>
+                    </div>
+                    <div class="shop-dialog-cost-line">
+                        <span>当前余额</span>
+                        <span class="coin-num-tabular">${balance} 枚</span>
+                    </div>
+                    <div class="shop-dialog-cost-line">
+                        <span>${enough ? '兑换后余额' : '还差词币'}</span>
+                        <span class="coin-num-tabular" style="font-weight:700; color:${enough ? '#15803d' : '#dc2626'};">
+                            ${enough ? `${afterBalance} 枚` : `${totalCost - balance} 枚`}
+                        </span>
+                    </div>
+                </div>
+                ${!enough ? `
+                    <div class="shop-dialog-insufficient-tip">
+                        <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                        <span>词币不足，完成每日签到与日常活动即可免费赚取更多词币。</span>
+                    </div>
+                ` : ''}
+            `;
+
+            if (confirmBtn) {
+                confirmBtn.disabled = !enough || this._isPurchasing;
+                confirmBtn.textContent = this._isPurchasing
+                    ? '兑换中...'
+                    : (enough ? `确认兑换 (${totalCost} 词币)` : '词币余额不足');
+            }
+        },
+
+        async confirmPendingPurchase() {
+            const item = this._pendingPurchaseItem;
+            const qty = this._pendingPurchaseQty || 1;
+            if (!item || this._isPurchasing) return;
+            await this.purchaseShopItem(item.item_code, qty);
+        },
+
+        async purchaseShopItem(itemCode, quantity = 1) {
+            if (!this.isAvailable() || this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再兑换道具');
+                return { status: 'guest' };
+            }
+            const u = this.getCurrentUsername();
+            if (!u || this._isPurchasing) return { status: 'busy' };
+
+            const itemsCatalog = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
+                ? this._shopItems
+                : DEFAULT_SHOP_ITEMS;
+            const targetItem = itemsCatalog.find(it => it.item_code === itemCode);
+            if (!targetItem) {
+                if (typeof showToast === 'function') showToast('商品不存在或已下架');
+                return { status: 'item_not_found' };
+            }
+
+            const qty = Math.max(1, Math.min(20, parseInt(quantity, 10) || 1));
+            this._isPurchasing = true;
+            this._renderPurchaseDialogBody();
+
+            try {
+                let res = null;
+                let useFallback = false;
+
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('purchase_shop_item', {
+                        p_username: u,
+                        p_item_code: itemCode,
+                        p_quantity: qty
+                    });
+                    if (!error && data && typeof data === 'object') {
+                        res = data;
+                    } else if (error && this._isRpcMissingError(error)) {
+                        useFallback = true;
+                    } else if (error) {
+                        console.warn('[CoinManager] purchase_shop_item rpc error:', error);
+                        if (typeof showToast === 'function') showToast('兑换失败，请检查网络后重试');
+                        return { status: 'error' };
+                    }
+                } else {
+                    useFallback = true;
+                }
+
+                if (useFallback) {
+                    const totalCost = (Number(targetItem.price_coins) || 0) * qty;
+                    res = await this._persistUserDataFallback(u, (eco) => {
+                        const bal = Number(eco.balance) || 0;
+                        if (bal < totalCost) {
+                            return { _abort: true, status: 'insufficient_coins', balance: bal, required: totalCost, message: '词币余额不足' };
+                        }
+                        eco.balance = bal - totalCost;
+                        eco.totalSpent = (Number(eco.totalSpent) || 0) + totalCost;
+                        if (!Array.isArray(eco.ledger)) eco.ledger = [];
+                        eco.ledger.unshift({
+                            id: Date.now(),
+                            delta: -totalCost,
+                            balance_after: eco.balance,
+                            source_type: 'shop_purchase',
+                            title: `商店兑换：${targetItem.name} ×${qty}`,
+                            created_at: new Date().toISOString()
+                        });
+                        eco.ledger = eco.ledger.slice(0, 40);
+                        return {
+                            status: 'purchased',
+                            item_code: targetItem.item_code,
+                            item_type: targetItem.item_type,
+                            item_name: targetItem.name,
+                            quantity: qty,
+                            total_cost: totalCost,
+                            balance: eco.balance,
+                            items: [],
+                            _fallbackGrantNeeded: true,
+                            message: `兑换成功！已发放【${targetItem.name} ×${qty}】至我的道具`
+                        };
+                    });
+
+                    if (res && res.status === 'purchased' && res._fallbackGrantNeeded && typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                        const granted = [];
+                        for (let i = 0; i < qty; i++) {
+                            const one = await ItemManager.grantItem(u, targetItem.item_type, Number(targetItem.duration_days) || 30);
+                            if (one) granted.push(one);
+                        }
+                        res.items = granted;
+                    }
+                }
+
+                if (!res) {
+                    if (typeof showToast === 'function') showToast('兑换失败，请稍后重试');
+                    return { status: 'error' };
+                }
+
+                if (res.status === 'purchased') {
+                    const cost = Number(res.total_cost) || ((Number(targetItem.price_coins) || 0) * qty);
+                    this._wallet.balance = Math.max(0, Number(res.balance) ?? (this._wallet.balance - cost));
+                    this._wallet.totalSpent = (this._wallet.totalSpent || 0) + cost;
+                    this._wallet.ledger = [
+                        {
+                            id: Date.now(),
+                            delta: -cost,
+                            balance_after: this._wallet.balance,
+                            source_type: 'shop_purchase',
+                            title: `商店兑换：${res.item_name || targetItem.name} ×${qty}`,
+                            created_at: new Date().toISOString()
+                        },
+                        ...(this._wallet.ledger || [])
+                    ].slice(0, 40);
+                    this._saveLocalState(u);
+
+                    if (typeof ItemManager !== 'undefined') {
+                        if (Array.isArray(res.items) && res.items.length > 0 && typeof ItemManager.addClaimedItemToCache === 'function') {
+                            res.items.forEach(it => ItemManager.addClaimedItemToCache(u, it));
+                        } else if (typeof ItemManager.fetchUserItems === 'function') {
+                            ItemManager.fetchUserItems(true).catch(() => { });
+                        }
+                    }
+
+                    this.closePurchaseDialog();
+                    if (typeof showToast === 'function') {
+                        showToast(res.message || `兑换成功！获得【${targetItem.name} ×${qty}】`, 3800);
+                    }
+                    this.syncFromCloud({ force: true }).catch(() => { });
+                    return res;
+                }
+
+                if (typeof showToast === 'function') {
+                    showToast(res.message || '兑换失败，请稍后重试');
+                }
+                return res;
+            } catch (e) {
+                console.warn('[CoinManager] purchaseShopItem error:', e);
+                if (typeof showToast === 'function') showToast('网络异常，兑换失败');
+                return { status: 'error' };
+            } finally {
+                this._isPurchasing = false;
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+            }
+        },
+
+        // =========================================================================
+        // 词币介绍与规则说明页 (#view-coin-rules)
+        // =========================================================================
+        openCoinRulesView(fromView = null) {
+            const cur = fromView || (typeof window.currentView === 'string' ? window.currentView : 'view-shop');
+            if (cur && cur !== 'view-coin-rules') {
+                this._rulesReturnView = cur;
+            }
+            this.renderCoinRulesView();
+            if (typeof switchView === 'function') {
+                switchView('view-coin-rules', { direction: 'forward' });
+            }
+        },
+
+        exitCoinRulesView() {
+            const target = (this._rulesReturnView && this._rulesReturnView !== 'view-coin-rules')
+                ? this._rulesReturnView
+                : 'view-shop';
+            if (typeof switchView === 'function') {
+                switchView(target, { direction: 'back' });
+            }
+        },
+
+        renderCoinRulesView() {
+            const container = document.getElementById('coin-rules-content');
+            if (!container) return;
+
+            const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+            const balance = this.getBalance();
+            const isGuestUser = this.isGuest();
+
+            container.innerHTML = `
+                <section class="coin-rules-hero">
+                    <div class="coin-rules-hero-badge">
+                        ${COIN_ICON_SVG}
+                        <span>词迹虚拟货币体系</span>
+                    </div>
+                    <h3>什么是「词币」？</h3>
+                    <p>
+                        <strong>词币</strong>是词迹专属虚拟积分，仅可通过参与日常活动<strong>免费获取</strong>（不可充值），用于在「词币商店」兑换排位道具。
+                    </p>
+                    ${!isOffline ? `
+                        <div class="coin-rules-hero-footer">
+                            <div class="coin-rules-balance-chip">
+                                ${COIN_ICON_SVG}
+                                <span>当前余额：<strong>${isGuestUser ? '未登录' : `${balance} 词币`}</strong></span>
+                            </div>
+                            <div class="coin-rules-hero-btns">
+                                <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.openDailyActivitiesFromAnywhere()" style="border-radius:999px;">
+                                    <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
+                                    <span>日常活动</span>
+                                </button>
+                                <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-coin-rules')" style="border-radius:999px;">
+                                    <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
+                                    <span>词币商店</span>
+                                </button>
+                            </div>
+                        </div>
+                    ` : ''}
+                </section>
+
+                <section class="coin-rules-card">
+                    <div class="coin-rules-card-header">
+                        <span class="material-symbols-rounded" aria-hidden="true">trending_up</span>
+                        <h4>一、词币获取途径</h4>
+                    </div>
+                    <p class="coin-rules-lead">在「活动中心 → 日常活动」完成任务即可领取，每日最高 <strong>40 枚</strong>（连签第 7 天最高 <strong>65 枚</strong>）：</p>
+                    <div class="coin-rules-earn-grid">
+                        <div class="coin-rules-earn-item">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded" aria-hidden="true">event_available</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">每日签到</div>
+                                    <div class="coin-rules-earn-desc">每日打卡签到领取</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill">+5 词币</span>
+                        </div>
+                        <div class="coin-rules-earn-item is-highlight">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">连续签到第 7 天</div>
+                                    <div class="coin-rules-earn-desc">每连签满 7 天触发超级奖励</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill is-gold">+30 词币</span>
+                        </div>
+                        <div class="coin-rules-earn-item">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">每日首组学习</div>
+                                    <div class="coin-rules-earn-desc">完成当日首组新词学习</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill">+10 词币</span>
+                        </div>
+                        <div class="coin-rules-earn-item">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded" aria-hidden="true">replay</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">每日首组复习</div>
+                                    <div class="coin-rules-earn-desc">完成当日首组复习任务</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill">+10 词币</span>
+                        </div>
+                        <div class="coin-rules-earn-item">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded" aria-hidden="true">emoji_events</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">每日排位首胜</div>
+                                    <div class="coin-rules-earn-desc">人机或联机排位赛赢得首胜</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill">+10 词币</span>
+                        </div>
+                        <div class="coin-rules-earn-item">
+                            <div class="coin-rules-earn-left">
+                                <span class="material-symbols-rounded" aria-hidden="true">share</span>
+                                <div>
+                                    <div class="coin-rules-earn-title">每日首次晒成绩</div>
+                                    <div class="coin-rules-earn-desc">保存或分享学习 / 对战海报</div>
+                                </div>
+                            </div>
+                            <span class="coin-reward-pill">+5 词币</span>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="coin-rules-card">
+                    <div class="coin-rules-card-header">
+                        <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
+                        <h4>二、词币使用与商店兑换</h4>
+                    </div>
+                    <ul class="coin-rules-list">
+                        <li><strong>兑换道具</strong>：在「词币商店」兑换排位翻倍卡（40）、排位保护卡（50）、段位保护卡（60）等道具。</li>
+                        <li><strong>自动发放</strong>：兑换后即时发放至「我 → 我的道具」，<strong>30 天内有效</strong>。</li>
+                        <li><strong>明细查询</strong>：收支记录可在「词币商店 → 词币明细」查看。</li>
+                    </ul>
+                </section>
+
+                <section class="coin-rules-card">
+                    <div class="coin-rules-card-header">
+                        <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                        <h4>三、详细规则与注意事项</h4>
+                    </div>
+                    <ul class="coin-rules-list">
+                        <li><strong>账号要求</strong>：需登录云端账号或 B站账号并保持联网；游客与离线模式暂不支持。</li>
+                        <li><strong>每日重置</strong>：按<strong>北京时间（UTC+8）00:00</strong> 重置，已完成任务请当日 23:59 前领取。</li>
+                        <li><strong>连签规则</strong>：每连签满 7 天当日领 30 词币（替代基础 5 词币），漏签则重新累计。</li>
+                        <li><strong>有效期</strong>：词币<strong>长期有效</strong>；已兑换道具不支持退还。</li>
+                        <li><strong>公平使用</strong>：仅限本账号使用，不可充值、提现或转移，异常刷取将被回收。</li>
+                    </ul>
+                </section>
+            `;
+        },
+
+        openDailyActivitiesFromAnywhere() {
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法查看活动');
+                return;
+            }
+            if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.openDetailView === 'function') {
+                ActivityManager.openDetailView('act_daily_tasks');
+            } else if (typeof openActivityView === 'function') {
+                openActivityView();
+            }
+        },
+
+        // =========================================================================
+        // 详细数据页：签到日历渲染与交互
+        // =========================================================================
+        prevCheckinCalendarMonth() {
+            if (!this._calYear || !this._calMonth) this._initCalendarToToday();
+            const shifted = shiftYearMonth(this._calYear, this._calMonth, -1);
+            this._calYear = shifted.year;
+            this._calMonth = shifted.month;
+            this._calSelectedDate = null;
+            this._rerenderDetailedStatsIfActive();
+        },
+
+        nextCheckinCalendarMonth() {
+            if (!this._calYear || !this._calMonth) this._initCalendarToToday();
+            const todayP = parseYearMonthDay(this.getTodayKey());
+            if (todayP && (this._calYear > todayP.year || (this._calYear === todayP.year && this._calMonth >= todayP.month))) {
+                return;
+            }
+            const shifted = shiftYearMonth(this._calYear, this._calMonth, 1);
+            this._calYear = shifted.year;
+            this._calMonth = shifted.month;
+            this._calSelectedDate = null;
+            this._rerenderDetailedStatsIfActive();
+        },
+
+        resetCheckinCalendarToCurrentMonth() {
+            this._initCalendarToToday();
+            this._calSelectedDate = null;
+            this._rerenderDetailedStatsIfActive();
+        },
+
+        selectCheckinCalendarDate(dateKey) {
+            if (!dateKey) return;
+            this._calSelectedDate = (this._calSelectedDate === dateKey) ? null : dateKey;
+            this._rerenderDetailedStatsIfActive();
+        },
+
+        renderCheckinCalendarHtml() {
+            const todayStr = this.getTodayKey();
+            const todayP = parseYearMonthDay(todayStr) || { year: new Date().getFullYear(), month: new Date().getMonth() + 1, day: new Date().getDate() };
+            if (!this._calYear || !this._calMonth) {
+                this._calYear = todayP.year;
+                this._calMonth = todayP.month;
+            }
+
+            const year = this._calYear;
+            const month = this._calMonth;
+            const isCurrentMonth = (year === todayP.year && month === todayP.month);
+            const isOffline = !this.isAvailable();
+            const isGuestUser = this.isGuest();
+            const summary = this.getDailyTasksSummary();
+
+            const checkinsList = (!isGuestUser && Array.isArray(this._wallet.checkins)) ? this._wallet.checkins : [];
+            const checkinMap = new Map();
+            checkinsList.forEach(c => {
+                if (c && c.date) checkinMap.set(c.date, c);
+            });
+
+            const monthPrefix = `${year}-${pad2(month)}-`;
+            const monthCheckinCount = checkinsList.filter(c => c && c.date && c.date.startsWith(monthPrefix)).length;
+            const totalCheckinCount = checkinsList.length;
+
+            const { daysInMonth, firstWeekdayMon1 } = getMonthCalendarMeta(year, month);
+            const leadingEmpty = firstWeekdayMon1 - 1; // 周一为第 1 列
+
+            const weekdayHeaders = ['一', '二', '三', '四', '五', '六', '日']
+                .map(w => `<div class="checkin-cal-weekday" aria-hidden="true">${w}</div>`)
+                .join('');
+
+            const cells = [];
+            for (let i = 0; i < leadingEmpty; i++) {
+                cells.push(`<div class="checkin-cal-cell is-empty" aria-hidden="true"></div>`);
+            }
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateKey = `${year}-${pad2(month)}-${pad2(day)}`;
+                const rec = checkinMap.get(dateKey) || null;
+                const isToday = dateKey === todayStr;
+                const isFuture = dateKey > todayStr;
+                const isBonusDay = Boolean(rec && (Number(rec.coins) >= 30 || Number(rec.cycle_day) === 7));
+                const isSelected = this._calSelectedDate === dateKey;
+
+                const classes = [
+                    'checkin-cal-cell',
+                    rec ? 'is-checked' : '',
+                    isBonusDay ? 'is-bonus' : '',
+                    isToday ? 'is-today' : '',
+                    isFuture ? 'is-future' : '',
+                    isSelected ? 'is-selected' : ''
+                ].filter(Boolean).join(' ');
+
+                const ariaLabel = `${dateKey}${isToday ? ' 今天' : ''}${rec ? ` 已签到 获得${rec.coins}词币` : (isFuture ? ' 未来日期' : ' 未签到')}`;
+
+                cells.push(`
+                    <button type="button" class="${classes}" onclick="CoinManager.selectCheckinCalendarDate('${dateKey}')" aria-label="${safeEscapeHtml(ariaLabel)}" ${isFuture ? 'disabled' : ''}>
+                        <span class="checkin-cal-day-num">${day}</span>
+                        ${rec ? `
+                            <span class="checkin-cal-day-mark">
+                                <span class="material-symbols-rounded filled" aria-hidden="true">${isBonusDay ? 'workspace_premium' : 'check'}</span>
+                            </span>
+                            <span class="checkin-cal-day-coins">+${Number(rec.coins) || 5}</span>
+                        ` : (isToday ? `<span class="checkin-cal-today-dot">今</span>` : '')}
+                    </button>
+                `);
+            }
+
+            let selectedDetailHtml = '';
+            if (this._calSelectedDate) {
+                const selRec = checkinMap.get(this._calSelectedDate);
+                const isSelToday = this._calSelectedDate === todayStr;
+                if (selRec) {
+                    const isBonus = Number(selRec.coins) >= 30 || Number(selRec.cycle_day) === 7;
+                    selectedDetailHtml = `
+                        <div class="checkin-cal-detail-bar is-checked">
+                            <span class="material-symbols-rounded filled" aria-hidden="true">${isBonus ? 'workspace_premium' : 'check_circle'}</span>
+                            <span><strong>${this._calSelectedDate}</strong> · 已签到（连续第 ${selRec.streak_day || 1} 天）· 获得 <strong>+${selRec.coins || 5} 枚词币</strong>${isBonus ? '（7日连签大奖）' : ''}</span>
+                        </div>
+                    `;
+                } else {
+                    selectedDetailHtml = `
+                        <div class="checkin-cal-detail-bar">
+                            <span class="material-symbols-rounded" aria-hidden="true">calendar_today</span>
+                            <span><strong>${this._calSelectedDate}</strong> · ${isSelToday ? '今日尚未签到' : '当日未签到'}</span>
+                            ${isSelToday && !isGuestUser && !isOffline ? `
+                                <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.performCheckin()" style="border-radius:999px; margin-inline-start:auto; height:28px; min-height:28px; padding:0 12px; font-size:0.78rem;">立即签到</button>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+            }
+
+            let actionBtnHtml = '';
+            if (isOffline) {
+                actionBtnHtml = `<span class="checkin-cal-status-pill is-muted">离线模式</span>`;
+            } else if (isGuestUser) {
+                actionBtnHtml = `
+                    <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; height:32px; min-height:32px; padding:0 14px; font-size:0.8rem;">
+                        <span>登录后签到</span>
+                    </button>
+                `;
+            } else if (summary.checkedInToday) {
+                actionBtnHtml = `
+                    <span class="checkin-cal-status-pill is-done">
+                        <span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>
+                        <span>今日已签到</span>
+                    </span>
+                `;
+            } else {
+                actionBtnHtml = `
+                    <button type="button" class="btn btn-filled btn-sm" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'} style="border-radius:999px; height:32px; min-height:32px; padding:0 14px; font-size:0.8rem;">
+                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">event_available</span>
+                        <span>${this._isCheckingIn ? '签到中...' : `今日签到 +${summary.todayCheckinCoins}`}</span>
+                    </button>
+                `;
+            }
+
+            return `
+                <section class="detailed-chart-card checkin-calendar-card" aria-label="签到日历">
+                    <div class="checkin-cal-header">
+                        <div class="checkin-cal-title-group">
+                            <span class="material-symbols-rounded filled checkin-cal-title-icon" aria-hidden="true">calendar_month</span>
+                            <div>
+                                <div class="detailed-chart-title">签到日历</div>
+                                <div class="checkin-cal-subtitle">每日签到 +5 词币，连续第 7 天 +30 词币</div>
+                            </div>
+                        </div>
+                        <div class="checkin-cal-header-right">
+                            ${actionBtnHtml}
+                        </div>
+                    </div>
+
+                    <div class="checkin-cal-summary-strip">
+                        <div class="checkin-cal-stat-item">
+                            <span class="checkin-cal-stat-label">当前连签</span>
+                            <span class="checkin-cal-stat-val">
+                                <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#f59e0b; font-size:18px;">bolt</span>
+                                <span class="stat-num">${summary.streak}</span><small>天</small>
+                            </span>
+                        </div>
+                        <div class="checkin-cal-stat-item">
+                            <span class="checkin-cal-stat-label">本月签到</span>
+                            <span class="checkin-cal-stat-val"><span class="stat-num">${monthCheckinCount}</span><small>天</small></span>
+                        </div>
+                        <div class="checkin-cal-stat-item">
+                            <span class="checkin-cal-stat-label">累计签到</span>
+                            <span class="checkin-cal-stat-val"><span class="stat-num">${totalCheckinCount}</span><small>天</small></span>
+                        </div>
+                    </div>
+
+                    <div class="checkin-cal-nav-bar">
+                        <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.prevCheckinCalendarMonth()" title="上个月" aria-label="上个月">
+                            <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                        </button>
+                        <div class="checkin-cal-month-label">
+                            <span>${year} 年 ${month} 月</span>
+                            ${!isCurrentMonth ? `<button type="button" class="checkin-cal-back-today-btn" onclick="CoinManager.resetCheckinCalendarToCurrentMonth()">本月</button>` : ''}
+                        </div>
+                        <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.nextCheckinCalendarMonth()" ${isCurrentMonth ? 'disabled' : ''} title="下个月" aria-label="下个月">
+                            <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                        </button>
+                    </div>
+
+                    <div class="checkin-cal-weekdays-grid">${weekdayHeaders}</div>
+                    <div class="checkin-cal-days-grid">${cells.join('')}</div>
+
+                    ${selectedDetailHtml}
+
+                    <div class="checkin-cal-legend-row">
+                        <div class="checkin-cal-legend-items">
+                            <span><i class="legend-dot is-checked"></i>已签到 (+5)</span>
+                            <span><i class="legend-dot is-bonus"></i>连签第7天 (+30)</span>
+                            <span><i class="legend-dot is-today"></i>今日</span>
+                        </div>
+                        ${!isOffline ? `
+                            <button type="button" class="checkin-cal-link-btn" onclick="CoinManager.openDailyActivitiesFromAnywhere()">
+                                <span>去日常活动</span>
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:15px;">arrow_forward</span>
+                            </button>
+                        ` : ''}
+                    </div>
+                </section>
+            `;
+        },
+
+        // =========================================================================
+        // 统一更新全站词币显示与关联视图
+        // =========================================================================
+        updateAllBadges() {
+            const isOffline = !this.isAvailable();
+            const isGuestUser = this.isGuest();
+            const balance = this.getBalance();
+
+            // 1. 个人中心词币钱包条 & 商店入口
+            const meCoinWalletBar = document.getElementById('me-coin-wallet-bar');
+            const meCoinBalanceVal = document.getElementById('me-coin-balance-val');
+            const meShopRow = document.getElementById('me-row-coin-shop');
+
+            if (meCoinWalletBar) {
+                meCoinWalletBar.style.display = (!isOffline && !isGuestUser) ? 'flex' : 'none';
+            }
+            if (meCoinBalanceVal) {
+                meCoinBalanceVal.textContent = String(balance);
+            }
+            if (meShopRow) {
+                meShopRow.style.display = (!isOffline && !isGuestUser) ? 'flex' : 'none';
+            }
+
+            // 2. 活动中心刷新红点
+            if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.updateBadge === 'function') {
+                ActivityManager.updateBadge();
+            }
+        },
+
+        _rerenderIfShopActive() {
+            const viewEl = document.getElementById('view-shop');
+            if (viewEl && viewEl.classList.contains('active')) {
+                this.renderShopView();
+            }
+        },
+
+        _rerenderDetailedStatsIfActive() {
+            const sub = document.getElementById('settings-subview-detailed-stats');
+            if (sub && sub.classList.contains('active') && typeof renderDetailedStatsSubview === 'function') {
+                renderDetailedStatsSubview();
+            }
+        },
+
+        _rerenderActiveViews() {
+            this._rerenderIfShopActive();
+            const rulesEl = document.getElementById('view-coin-rules');
+            if (rulesEl && rulesEl.classList.contains('active')) {
+                this.renderCoinRulesView();
+            }
+            if (typeof ActivityManager !== 'undefined') {
+                if (typeof ActivityManager._rerenderIfListActive === 'function') {
+                    ActivityManager._rerenderIfListActive();
+                }
+                if (typeof ActivityManager._rerenderIfDetailActive === 'function') {
+                    ActivityManager._rerenderIfDetailActive('act_daily_tasks');
+                }
+            }
+            this._rerenderDetailedStatsIfActive();
+        }
+    };
+
+    // 暴露全局入口函数，供 HTML 内联事件调用
+    window.CoinManager = CoinManager;
+    window.openShopView = function (fromView) {
+        return CoinManager.openShopView(fromView);
+    };
+    window.exitShopView = function () {
+        return CoinManager.exitShopView();
+    };
+    window.openCoinRulesView = function (fromView) {
+        return CoinManager.openCoinRulesView(fromView);
+    };
+    window.exitCoinRulesView = function () {
+        return CoinManager.exitCoinRulesView();
+    };
+})(window);
+
+/* --- End: managers/coin-manager.js --- */
+
 /* --- Begin: managers/activity-manager.js --- */
 /**
  * 活动系统管理器 (ActivityManager)
@@ -10814,6 +13019,9 @@ function openActivityView() {
         window.ActivityManager.refreshAllActivityStates({ silent: true }).catch(() => { });
     } else {
         window.ActivityManager.syncClaimsFromCloud({ force: true }).catch(() => { });
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+        CoinManager.syncFromCloud({ force: false }).catch(() => { });
     }
 }
 
@@ -11450,6 +13658,24 @@ function openActivityModal() {
 
         initActivitiesList() {
             this._activities = [
+                {
+                    id: 'act_daily_tasks',
+                    title: '日常活动 · 赚词币',
+                    type: 'daily',
+                    typeLabel: '每日重置',
+                    icon: 'coin',
+                    theme: 'gold',
+                    platform: 'all',
+                    rewardPreview: '每日最高 40~65 词币',
+                    summary: '每日签到、学习、复习、排位首胜与晒成绩均可领词币。',
+                    tasks: [
+                        { taskId: 'daily_checkin', title: '每日签到', rewardDesc: '+5 词币（第7天 +30）' },
+                        { taskId: 'daily_first_learn', title: '每日首组学习', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_first_review', title: '每日首组复习', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_ranked_first_win', title: '每日排位首胜', rewardDesc: '+10 词币' },
+                        { taskId: 'daily_first_share', title: '每日首次晒成绩', rewardDesc: '+5 词币' }
+                    ]
+                },
                 {
                     id: 'act_bili_follow',
                     title: '关注作者 B 站账号',
@@ -12200,7 +14426,14 @@ function openActivityModal() {
                     count++;
                 }
 
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                        const dSum = CoinManager.getDailyTasksSummary();
+                        if (!dSum.isGuest) {
+                            count += dSum.claimableCount;
+                        }
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow;
                     if (r && r.completed && !r.claimed) {
                         count++;
@@ -12311,7 +14544,12 @@ function openActivityModal() {
             // 计算总待领取奖励数量用于顶部横幅提示
             let totalClaimable = 0;
             availActivities.forEach(act => {
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                        const dSum = CoinManager.getDailyTasksSummary();
+                        if (!dSum.isGuest) totalClaimable += dSum.claimableCount;
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow || {};
                     if (r.completed && !r.claimed) totalClaimable++;
                 } else if (act.id === 'act_bili_video_interaction') {
@@ -12319,19 +14557,35 @@ function openActivityModal() {
                 }
             });
 
-            const isToy = this.isToyPlatform();
+            const coinIconSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+            const coinBal = (typeof CoinManager !== 'undefined' && !CoinManager.isGuest()) ? CoinManager.getBalance() : null;
+            const coinBarHtml = `
+                <div class="activity-coin-toolbar">
+                    <div class="activity-coin-balance-chip" onclick="openShopView('view-activity')" role="button" tabindex="0" title="前往词币商店">
+                        ${coinIconSvg}
+                        <span>我的词币：</span>
+                        <strong class="coin-num-tabular" id="activity-coin-balance-val">${coinBal === null ? '未登录' : coinBal}</strong>
+                    </div>
+                    <div class="activity-coin-toolbar-actions">
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
+                            <span>词币商店</span>
+                        </button>
+                        <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
+                            <span>词币说明</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
             const bannerHtml = `
                 <section class="activity-center-banner">
                     <div class="activity-center-banner-content">
-                        <h4>完成任务，赢取排位道具</h4>
-                        <p>${isToy ? '奖励领取后将自动存放到「我 → 我的道具」中。' : '当前为非 Toy 环境，仅支持查看活动内容，请前往 B站 Toy 内参与任务并领取奖励。'}</p>
+                        <h4>参与活动，赢取词币与排位道具</h4>
+                        <p>词币可兑换排位道具，自动发放至「我的道具」。</p>
                     </div>
-                    ${!isToy ? `
-                        <div class="activity-center-banner-pill">
-                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
-                            <span>仅限 Toy 参与</span>
-                        </div>
-                    ` : (totalClaimable > 0 ? `
+                    ${totalClaimable > 0 ? `
                         <div class="activity-center-banner-pill is-ready">
                             <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
                             <span>${totalClaimable} 项奖励可领</span>
@@ -12341,8 +14595,9 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
                             <span>${availActivities.length} 个活动进行中</span>
                         </div>
-                    `)}
+                    `}
                 </section>
+                ${coinBarHtml}
             `;
 
             const cardsHtml = availActivities.map(act => {
@@ -12351,7 +14606,34 @@ function openActivityModal() {
                 let metaHint = '';
                 let progressBarHtml = '';
 
-                if (act.id === 'act_bili_follow') {
+                if (act.id === 'act_daily_tasks') {
+                    const dSum = (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function')
+                        ? CoinManager.getDailyTasksSummary()
+                        : null;
+                    if (dSum && !dSum.isGuest) {
+                        const pct = Math.round((dSum.claimedCount / dSum.totalCount) * 100);
+                        metaHint = `今日 ${dSum.claimedCount}/${dSum.totalCount}（+${dSum.earnedTodayCoins} 词币）· 连签 ${dSum.streak} 天`;
+                        progressBarHtml = `
+                            <div class="activity-card-progress">
+                                <div class="activity-card-progress-track">
+                                    <div class="activity-card-progress-fill" style="width:${pct}%;"></div>
+                                </div>
+                                <span class="activity-card-progress-pct">${pct}%</span>
+                            </div>
+                        `;
+                        if (dSum.claimedCount >= dSum.totalCount) {
+                            statusBadge = `<span class="activity-status-pill is-done">今日全达成</span>`;
+                        } else if (dSum.claimableCount > 0) {
+                            statusBadge = `<span class="activity-status-pill is-claimable">${dSum.claimableCount} 项可领</span>`;
+                            claimableNotice = true;
+                        } else {
+                            statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        }
+                    } else {
+                        statusBadge = `<span class="activity-status-pill is-tag">${safeEscapeHtml(act.typeLabel)}</span>`;
+                        metaHint = '登录云端账号即可每日领词币';
+                    }
+                } else if (act.id === 'act_bili_follow') {
                     const r = this._records.act_bili_follow || {};
                     if (r.claimed) {
                         statusBadge = `<span class="activity-status-pill is-done">已完成</span>`;
@@ -12391,10 +14673,14 @@ function openActivityModal() {
                     }
                 }
 
+                const iconInnerHtml = act.icon === 'coin'
+                    ? coinIconSvg
+                    : `<span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>`;
+
                 return `
                     <article class="activity-item-card ${claimableNotice ? 'has-claimable' : ''}">
                         <div class="activity-item-icon-box">
-                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
+                            ${iconInnerHtml}
                         </div>
                         <div class="activity-item-body">
                             <div class="activity-item-title-row">
@@ -12442,7 +14728,13 @@ function openActivityModal() {
                 switchView('view-activity-detail', { direction: 'forward' });
             }
 
-            if (activityId === 'act_bili_follow') {
+            if (activityId === 'act_daily_tasks') {
+                if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    CoinManager.syncFromCloud({ force: true }).then(() => {
+                        this._rerenderIfDetailActive(activityId);
+                    }).catch(() => { });
+                }
+            } else if (activityId === 'act_bili_follow') {
                 this.syncClaimsFromCloud({ force: true }).then(() => {
                     if (this.canDetectTasks()) {
                         return this.detectFollowTask();
@@ -12486,6 +14778,11 @@ function openActivityModal() {
 
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
+
+            if (act.id === 'act_daily_tasks') {
+                container.innerHTML = this._renderDailyTasksDetail();
+                return;
+            }
 
             const isToyEnv = this.isToyPlatform();
             const isGuestUser = this.isGuest();
@@ -12567,7 +14864,9 @@ function openActivityModal() {
                 <section class="activity-detail-hero">
                     <div class="activity-detail-hero-top">
                         <div class="activity-detail-hero-icon">
-                            <span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>
+                            ${act.icon === 'coin'
+                                ? '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>'
+                                : `<span class="material-symbols-rounded" aria-hidden="true">${act.icon}</span>`}
                         </div>
                         <div class="activity-detail-hero-info">
                             <div class="activity-detail-hero-title-row">
@@ -12907,9 +15206,202 @@ function openActivityModal() {
             `;
         },
 
+        _renderDailyTasksDetail() {
+            if (typeof CoinManager === 'undefined') {
+                return `<div class="activity-empty-state"><h4>日常活动加载中...</h4></div>`;
+            }
+
+            const summary = CoinManager.getDailyTasksSummary();
+            const isGuestUser = summary.isGuest;
+            const balance = CoinManager.getBalance();
+            const isCheckingIn = Boolean(CoinManager._isCheckingIn);
+            const isClaimingAll = Boolean(CoinManager._isClaimingAllDaily);
+
+            // 7日连续签到进度条
+            const completedCycleDays = summary.checkedInToday
+                ? summary.cycleDay
+                : Math.max(0, summary.cycleDay - 1);
+
+            const sevenDayStripHtml = [1, 2, 3, 4, 5, 6, 7].map(dayNum => {
+                const coins = dayNum === 7 ? 30 : 5;
+                const isDone = !isGuestUser && (dayNum <= completedCycleDays);
+                const isCurrentTarget = !isGuestUser && !summary.checkedInToday && (dayNum === summary.cycleDay);
+                const isTodayDone = !isGuestUser && summary.checkedInToday && (dayNum === summary.cycleDay);
+                const cls = [
+                    'daily-streak-node',
+                    dayNum === 7 ? 'is-day7' : '',
+                    isDone ? 'is-done' : '',
+                    isCurrentTarget ? 'is-today-target' : '',
+                    isTodayDone ? 'is-today-done' : ''
+                ].filter(Boolean).join(' ');
+                const coinSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+                return `
+                    <div class="${cls}">
+                        <span class="daily-streak-day-label">第${dayNum}天</span>
+                        <span class="daily-streak-coin-val">
+                            ${isDone ? '<span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>' : (dayNum === 7 ? '<span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>' : coinSvg)}
+                            <span>+${coins}</span>
+                        </span>
+                    </div>
+                `;
+            }).join('');
+
+            const guestNoticeHtml = isGuestUser ? `
+                <div class="activity-guest-banner">
+                    <span class="material-symbols-rounded" aria-hidden="true">lock</span>
+                    <span style="flex:1;">当前为游客模式，请登录云端账号或 B站授权账号后参与日常活动并领取词币！</span>
+                    <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; flex-shrink:0;">去登录</button>
+                </div>
+            ` : '';
+
+            const taskCardsHtml = summary.tasks.map(task => {
+                const isClaiming = task.isCheckin ? isCheckingIn : CoinManager._claimingTaskIds.has(task.id);
+                let statusPill = '';
+                let btnHtml = '';
+
+                if (isGuestUser) {
+                    statusPill = `<span class="activity-status-pill is-tag">需登录</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px;">
+                            <span>去登录</span>
+                        </button>
+                    `;
+                } else if (task.claimed) {
+                    statusPill = `<span class="activity-status-pill is-done">已领取</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                            <span class="material-symbols-rounded" aria-hidden="true">check</span>
+                            <span>已领取</span>
+                        </button>
+                    `;
+                } else if (isClaiming || isClaimingAll) {
+                    statusPill = `<span class="activity-status-pill is-claimable">领取中</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" disabled>
+                            <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
+                            <span>处理中...</span>
+                        </button>
+                    `;
+                } else if (task.claimable) {
+                    statusPill = `<span class="activity-status-pill is-claimable">${task.isCheckin ? '待签到' : '可领取'}</span>`;
+                    const clickHandler = task.isCheckin
+                        ? 'CoinManager.performCheckin()'
+                        : `CoinManager.claimDailyTask('${task.id}')`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" onclick="${clickHandler}">
+                            <span class="material-symbols-rounded" aria-hidden="true">${task.isCheckin ? 'event_available' : 'redeem'}</span>
+                            <span>${task.isCheckin ? `签到 +${task.displayRewardCoins}` : `领取 +${task.displayRewardCoins}`}</span>
+                        </button>
+                    `;
+                } else {
+                    statusPill = `<span class="activity-status-pill is-tag">未完成</span>`;
+                    btnHtml = `
+                        <button type="button" class="btn btn-outlined btn-sm activity-btn-go" onclick="CoinManager.goToDailyTaskAction('${task.id}')">
+                            <span>${safeEscapeHtml(task.actionLabel)}</span>
+                            <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+                        </button>
+                    `;
+                }
+
+                const rewardLabel = (task.isCheckin && !task.claimed && summary.cycleDay === 7)
+                    ? '+30 词币（第7天大奖）'
+                    : `+${task.displayRewardCoins} 词币`;
+
+                return `
+                    <article class="daily-task-row-card ${task.claimable ? 'is-ready' : ''} ${task.claimed ? 'is-claimed' : ''}">
+                        <div class="daily-task-icon-box ${task.claimed ? 'is-done' : ''}">
+                            <span class="material-symbols-rounded" aria-hidden="true">${task.icon}</span>
+                        </div>
+                        <div class="daily-task-info">
+                            <div class="daily-task-title-line">
+                                <h4>${safeEscapeHtml(task.title)}</h4>
+                                ${statusPill}
+                            </div>
+                            <p>${safeEscapeHtml(task.shortDesc)}</p>
+                            <div class="daily-task-reward-line">
+                                <span class="coin-reward-pill ${task.displayRewardCoins >= 30 ? 'is-gold' : ''}">
+                                    <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
+                                    <span>${rewardLabel}</span>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="daily-task-action-col">
+                            ${btnHtml}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            return `
+                <section class="daily-activity-hero">
+                    <div class="daily-activity-hero-top">
+                        <div>
+                            <div class="daily-activity-hero-kicker">
+                                <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
+                                <span>当前余额：<strong>${isGuestUser ? '--' : balance}</strong> 词币</span>
+                            </div>
+                            <h3>每日打卡做任务，轻松赚词币</h3>
+                            <p>每日 00:00（北京时间）刷新。今日已领 ${summary.claimedCount}/${summary.totalCount} 项，已获 +${summary.earnedTodayCoins} 词币。</p>
+                        </div>
+                        <div class="daily-activity-hero-actions">
+                            ${!isGuestUser && summary.claimableCount > 0 ? `
+                                <button type="button" class="activity-claim-all-btn" ${isClaimingAll ? 'disabled' : 'onclick="CoinManager.claimAllReadyDailyTasks()"'}>
+                                    <span class="material-symbols-rounded ${isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${isClaimingAll ? 'sync' : 'done_all'}</span>
+                                    <span>${isClaimingAll ? '领取中...' : `一键领取 (${summary.claimableCount})`}</span>
+                                </button>
+                            ` : ''}
+                            <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity-detail')" style="border-radius:999px;">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
+                                <span>词币商店</span>
+                            </button>
+                            <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity-detail')" style="border-radius:999px;">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
+                                <span>词币规则</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="daily-streak-panel">
+                        <div class="daily-streak-panel-head">
+                            <div class="daily-streak-title">
+                                <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#f59e0b;">bolt</span>
+                                <span>连续签到 <strong>${summary.streak}</strong> 天</span>
+                                <span class="daily-streak-sub">（每连签满 7 天获 30 词币）</span>
+                            </div>
+                            <button type="button" class="checkin-cal-link-btn" onclick="openMeSubview('detailed-stats')">
+                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:15px;">calendar_month</span>
+                                <span>签到日历</span>
+                            </button>
+                        </div>
+                        <div class="daily-streak-grid">
+                            ${sevenDayStripHtml}
+                        </div>
+                    </div>
+                </section>
+
+                ${guestNoticeHtml}
+
+                <div class="daily-tasks-stack">
+                    ${taskCardsHtml}
+                </div>
+            `;
+        },
+
         async detectAndRefresh(activityId = null) {
             const targetId = activityId || this._activeDetailId;
             if (!targetId) return;
+
+            if (targetId === 'act_daily_tasks') {
+                if (typeof showToast === 'function') showToast('正在同步日常活动与词币状态...');
+                if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    await CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                }
+                this.renderActivityDetail(targetId);
+                this.renderActivitiesView();
+                this.updateBadge();
+                if (typeof showToast === 'function') showToast('日常活动状态已更新');
+                return;
+            }
 
             if (!this.isToyPlatform()) {
                 if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与核验');
@@ -15315,6 +17807,12 @@ function closeAvatarCropperModal() {
        ========================================================================== */
     let _isDownloadingPoster = false;
 
+    function notifyDailyFirstShareCompleted() {
+        if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+            CoinManager.recordDailyTaskComplete('daily_first_share');
+        }
+    }
+
     async function downloadPosterImage(base64Data, filename) {
         if (!base64Data) {
             if (typeof showToast === 'function') showToast('海报数据无效');
@@ -15333,6 +17831,7 @@ function closeAvatarCropperModal() {
                 const res = await window.electronAPI.savePosterImage(base64Data, fname);
                 if (res && res.success) {
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地！');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 } else if (res && res.canceled) {
                     return false;
@@ -15365,6 +17864,7 @@ function closeAvatarCropperModal() {
                 } catch (e) { }
             }, 1500);
             if (typeof showToast === 'function') showToast('海报已开始下载');
+            notifyDailyFirstShareCompleted();
             return true;
         } catch (e) {
             try {
@@ -15378,6 +17878,7 @@ function closeAvatarCropperModal() {
                     try { document.body.removeChild(a); } catch (e) { }
                 }, 1000);
                 if (typeof showToast === 'function') showToast('海报已开始下载');
+                notifyDailyFirstShareCompleted();
                 return true;
             } catch (err) {
                 console.error('[Download poster error]', err);
@@ -15422,6 +17923,7 @@ function closeAvatarCropperModal() {
                         hintMsg: '保存海报需要相册访问权限'
                     });
                     if (typeof showToast === 'function') showToast('海报已成功保存至本地相册！');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 }
             } catch (e) {
@@ -15476,6 +17978,7 @@ function closeAvatarCropperModal() {
                     }
                     await window.toy.sharePicture({ base64Data: safeBase64 });
                     if (typeof showToast === 'function') showToast('已拉起原生原图分享面板');
+                    notifyDailyFirstShareCompleted();
                     return true;
                 }
             }
@@ -15489,6 +17992,7 @@ function closeAvatarCropperModal() {
                             title: _currentPosterTitle || '词迹海报',
                             files: [posterFile]
                         });
+                        notifyDailyFirstShareCompleted();
                         return true;
                     }
                 } catch (webFileErr) {
@@ -15503,10 +18007,12 @@ function closeAvatarCropperModal() {
                     try {
                         await window.toy.share({ path: 'index.html' });
                         if (typeof showToast === 'function') showToast('当前客户端暂不支持直接分享原图，已切换为链接分享');
+                        notifyDailyFirstShareCompleted();
                         return true;
                     } catch (err1) {
                         await window.toy.share({ path: '' });
                         if (typeof showToast === 'function') showToast('已拉起分享面板');
+                        notifyDailyFirstShareCompleted();
                         return true;
                     }
                 }
@@ -17144,7 +19650,7 @@ function closeAvatarCropperModal() {
         }
     }
 
-    // 绑定弹窗背景点击关闭
+    // 绑定弹窗背景点击关闭 + 手机长按海报保存触发晒成绩任务完成
     function bindPosterModalEvents() {
         const modal = document.getElementById('modal-poster-preview');
         if (modal && !modal._boundClose) {
@@ -17153,6 +19659,13 @@ function closeAvatarCropperModal() {
                 if (e.target === modal) {
                     closePosterPreviewModal();
                 }
+            });
+        }
+        const img = document.getElementById('poster-preview-img');
+        if (img && !img._boundShareTrack) {
+            img._boundShareTrack = true;
+            img.addEventListener('contextmenu', () => {
+                notifyDailyFirstShareCompleted();
             });
         }
     }
@@ -17360,6 +19873,9 @@ function loginLocalAccount(acc) {
     }
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser(acc.username);
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser(acc.username);
     }
     const accounts = getLocalAccounts();
     acc.lastLoginTime = Date.now();
@@ -17621,6 +20137,9 @@ async function prepareUserSwitch(newUser) {
     }
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser(newUser);
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser(newUser);
     }
     const prevUser = currentUser;
     if (prevUser && prevUser !== newUser) {
@@ -17959,6 +20478,9 @@ function continueAsGuest() {
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser('');
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser('');
+    }
     currentUserProfile = {
         isLoggedIn: false,
         type: 'guest',
@@ -17995,6 +20517,9 @@ function handleAuthLogout(notify = true) {
     }
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.resetForUser === 'function') {
         ActivityManager.resetForUser('');
+    }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.resetForUser === 'function') {
+        CoinManager.resetForUser('');
     }
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         const guestName = (typeof getUniqueGuestName === 'function') ? getUniqueGuestName() : '游客';
@@ -18243,7 +20768,7 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
         // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
         shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
     } else {
-        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-mailbox'];
+        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-shop', 'view-coin-rules', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;
     }
 
@@ -19576,6 +22101,10 @@ function isEnglishBook(b) {
             targetViewId = 'view-activity';
         } else if (currViewId === 'view-activity') {
             targetViewId = 'view-hub';
+        } else if (currViewId === 'view-shop') {
+            targetViewId = (typeof CoinManager !== 'undefined' && CoinManager._shopReturnView && CoinManager._shopReturnView !== 'view-shop') ? CoinManager._shopReturnView : 'view-hub';
+        } else if (currViewId === 'view-coin-rules') {
+            targetViewId = (typeof CoinManager !== 'undefined' && CoinManager._rulesReturnView && CoinManager._rulesReturnView !== 'view-coin-rules') ? CoinManager._rulesReturnView : 'view-shop';
         } else if (currViewId === 'view-auth') {
             targetViewId = window.__authReturnMeSubview ? 'view-me' : ((window.previousView && window.previousView !== 'view-auth') ? window.previousView : 'view-hub');
         } else if (window.previousView && window.previousView !== currViewId) {
@@ -32915,6 +35444,9 @@ function endSingleGame() {
     if (typeof syncAllUserDataToCloud === 'function') {
         syncAllUserDataToCloud();
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+        CoinManager.recordDailyTaskComplete(isReviewMode ? 'daily_first_review' : 'daily_first_learn');
+    }
     renderResult();
     switchView('view-result');
 }
@@ -33442,6 +35974,10 @@ function renderMeView() {
                 } else {
                     myItemsRow.style.display = 'none';
                 }
+            }
+
+            if (typeof CoinManager !== 'undefined' && typeof CoinManager.updateAllBadges === 'function') {
+                CoinManager.updateAllBadges();
             }
         }
     }
@@ -34323,7 +36859,14 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
     const wordsRevLabelHtml = selectedDay ? '复习' : `${escapeHtml(rangeLabel)}复习`;
     const durLabelHtml = selectedDay ? `${dateBadgeHtml}学习时长` : `${escapeHtml(rangeLabel)}总时长`;
 
+    const checkinCalendarHtml = (typeof CoinManager !== 'undefined' && typeof CoinManager.renderCheckinCalendarHtml === 'function')
+        ? CoinManager.renderCheckinCalendarHtml()
+        : '';
+
     container.innerHTML = `
+        <!-- 签到日历 -->
+        ${checkinCalendarHtml}
+
         <!-- 图表1：每日新学与复习词数 -->
         <div class="detailed-chart-card">
             <div class="detailed-chart-header">
@@ -45432,6 +47975,9 @@ function endShiCiGame() {
     if (typeof ItemManager !== 'undefined') {
         ItemManager.recordTaskProgress('task_shici', 1);
     }
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+        CoinManager.recordDailyTaskComplete((shiciState && shiciState.isReview) ? 'daily_first_review' : 'daily_first_learn');
+    }
     renderResult();
     switchView('view-result');
 }
@@ -45982,6 +48528,9 @@ function openMeSubview(subviewKey, skipTransition = false) {
         } else if (subviewKey === 'detailed-stats') {
             if (typeof renderDetailedStatsSubview === 'function') {
                 renderDetailedStatsSubview();
+            }
+            if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                CoinManager.syncFromCloud({ force: false }).catch(() => { });
             }
         } else if (subviewKey === 'review-plan') {
             if (typeof renderReviewPlanSubview === 'function') {
@@ -55323,6 +57872,10 @@ async function bootstrapApp() {
 
     if (typeof ItemManager !== 'undefined' && typeof ItemManager.fetchUserItems === 'function') {
         ItemManager.fetchUserItems(true).catch(e => console.warn('[ItemManager] init error:', e));
+    }
+
+    if (typeof CoinManager !== 'undefined' && typeof CoinManager.init === 'function') {
+        CoinManager.init().catch(e => console.warn('[CoinManager] init error:', e));
     }
 
     if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.init === 'function') {

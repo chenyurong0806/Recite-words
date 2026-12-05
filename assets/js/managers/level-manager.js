@@ -516,10 +516,15 @@ const LevelManager = {
         }
 
         // 记录每日排位活动任务进度
-        if (matchResult && matchResult.isRanked && typeof ItemManager !== 'undefined') {
-            ItemManager.recordTaskProgress('task_daily_ranked', 1);
-            if (matchResult.playerWin) {
-                ItemManager.recordTaskProgress('task_win_ranked', 1);
+        if (matchResult && matchResult.isRanked) {
+            if (typeof ItemManager !== 'undefined') {
+                ItemManager.recordTaskProgress('task_daily_ranked', 1);
+                if (matchResult.playerWin) {
+                    ItemManager.recordTaskProgress('task_win_ranked', 1);
+                }
+            }
+            if (matchResult.playerWin && typeof CoinManager !== 'undefined' && typeof CoinManager.recordDailyTaskComplete === 'function') {
+                CoinManager.recordDailyTaskComplete('daily_ranked_first_win');
             }
         }
 

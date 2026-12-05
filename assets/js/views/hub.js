@@ -172,7 +172,7 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
         // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
         shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
     } else {
-        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-mailbox'];
+        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-shop', 'view-coin-rules', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;
     }
 
@@ -1505,6 +1505,10 @@ function isEnglishBook(b) {
             targetViewId = 'view-activity';
         } else if (currViewId === 'view-activity') {
             targetViewId = 'view-hub';
+        } else if (currViewId === 'view-shop') {
+            targetViewId = (typeof CoinManager !== 'undefined' && CoinManager._shopReturnView && CoinManager._shopReturnView !== 'view-shop') ? CoinManager._shopReturnView : 'view-hub';
+        } else if (currViewId === 'view-coin-rules') {
+            targetViewId = (typeof CoinManager !== 'undefined' && CoinManager._rulesReturnView && CoinManager._rulesReturnView !== 'view-coin-rules') ? CoinManager._rulesReturnView : 'view-shop';
         } else if (currViewId === 'view-auth') {
             targetViewId = window.__authReturnMeSubview ? 'view-me' : ((window.previousView && window.previousView !== 'view-auth') ? window.previousView : 'view-hub');
         } else if (window.previousView && window.previousView !== currViewId) {
