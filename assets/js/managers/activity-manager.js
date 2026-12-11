@@ -35,6 +35,9 @@ function openActivityView() {
     if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
         CoinManager.syncFromCloud({ force: false }).catch(() => { });
     }
+    if (typeof window.ActivityManager.syncCrisisContractFromCloud === 'function') {
+        window.ActivityManager.syncCrisisContractFromCloud({ force: false }).catch(() => { });
+    }
 }
 
 function exitActivityView() {
@@ -68,6 +71,19 @@ function openActivityModal() {
     'use strict';
 
     const AUTHOR_MID = '1569750390';
+    // 词迹主站与危机合约独立 Toy 的 slug 配置（危机合约发布为独立 Toy 后填入 CRISIS_CONTRACT_TOY_SLUG）
+    const RECITE_WORDS_TOY_SLUG = 'cyr';
+    const CRISIS_CONTRACT_TOY_SLUG = 'crisis-contract';
+    const CRISIS_MAX_SCORE = 940;
+    const CRISIS_BOARD_ID = 2;
+    const CRISIS_CONTRACT_TASKS = [
+        { taskId: 'cc_first_clear', title: '首次突破行动', desc: '在危机合约中成功通关任意 1 次', reqClear: 1, reqScore: 0, coins: 30, itemLabel: '' },
+        { taskId: 'cc_score_100', title: '协议初探 · 100 分', desc: '危机合约通关评分达到 100 分', reqClear: 1, reqScore: 100, coins: 40, itemLabel: '' },
+        { taskId: 'cc_score_340', title: '高危评定 · S 级', desc: '危机合约通关评分达到 340 分', reqClear: 1, reqScore: 340, coins: 60, itemLabel: '' },
+        { taskId: 'cc_score_520', title: '极危封锁 · SS 级', desc: '危机合约通关评分达到 520 分', reqClear: 1, reqScore: 520, coins: 80, itemLabel: '' },
+        { taskId: 'cc_score_700', title: '绝境突破 · SSS 级', desc: '危机合约通关评分达到 700 分', reqClear: 1, reqScore: 700, coins: 120, itemLabel: '' },
+        { taskId: 'cc_score_940', title: '终末满配 · MAX', desc: '危机合约通关评分达到满配 940 分', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
+    ];
     const RELATED_VIDEO_KEYWORD = '词迹';
     const VIDEO_CACHE_TTL_MS = 3 * 60 * 1000; // 3 分钟内复用已拉取视频列表，手动刷新可强制更新
     const VIDEO_RANGE_WINDOW_SEC = 365 * 86400;
@@ -124,6 +140,7 @@ function openActivityModal() {
         _activities: [],
         _records: {},
         _readActivityIds: new Set(),
+        _seenBadgeSignatures: {},
         _hasNotifiedCompleted: {},
         _activeDetailId: null,
         _relatedVideos: [],
@@ -137,6 +154,16 @@ function openActivityModal() {
         _cloudClaimsSyncedForUser: '',
         _cloudClaimsSyncPromise: null,
         _legacySyncedUsers: new Set(),
+        _crisisCloudProfile: null,
+        _crisisCloudUser: '',
+        _crisisCloudSyncedAt: 0,
+        _crisisCloudSyncPromise: null,
+        _crisisHandoffToken: '',
+        _crisisHandoffTokenAt: 0,
+        _crisisHandoffTokenUser: '',
+        _crisisLeaderboardTab: 'third_party',
+        _crisisDialogsBound: false,
+        _crisisPortraitDismissed: false,
 
         isAvailable() {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
@@ -243,15 +270,24 @@ function openActivityModal() {
             this._currentUsername = u;
             this._records = {};
             this._readActivityIds = new Set();
+            this._seenBadgeSignatures = {};
             this._claimingKeys = new Set();
             this._isClaimingAll = false;
             this._cloudClaimsSyncedForUser = '';
             this._cloudClaimsSyncPromise = null;
+            this._crisisCloudProfile = null;
+            this._crisisCloudUser = '';
+            this._crisisCloudSyncedAt = 0;
+            this._crisisCloudSyncPromise = null;
+            this._crisisHandoffToken = '';
+            this._crisisHandoffTokenAt = 0;
+            this._crisisHandoffTokenUser = '';
             if (u) {
                 this.loadState(u);
                 this.updateBadge();
                 if (this.isAvailable()) {
                     this.syncClaimsFromCloud({ force: true }).catch(() => { });
+                    this.syncCrisisContractFromCloud({ force: true }).catch(() => { });
                 }
             } else {
                 this.updateBadge();
@@ -279,6 +315,16 @@ function openActivityModal() {
             }
 
             try {
+                const rawSeen = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                    ? (SafeStorage.getItem(`vocab_activity_seen_badges_${u}`) || localStorage.getItem(`vocab_activity_seen_badges_${u}`))
+                    : localStorage.getItem(`vocab_activity_seen_badges_${u}`);
+                const parsedSeen = rawSeen ? JSON.parse(rawSeen) : {};
+                this._seenBadgeSignatures = (parsedSeen && typeof parsedSeen === 'object') ? parsedSeen : {};
+            } catch (e) {
+                this._seenBadgeSignatures = {};
+            }
+
+            try {
                 const rawVideos = localStorage.getItem('vocab_activity_related_videos_v2');
                 if (rawVideos) {
                     const parsed = JSON.parse(rawVideos);
@@ -296,12 +342,15 @@ function openActivityModal() {
             try {
                 const recStr = JSON.stringify(this._records);
                 const readStr = JSON.stringify(Array.from(this._readActivityIds));
+                const seenStr = JSON.stringify(this._seenBadgeSignatures || {});
                 if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
                     SafeStorage.setItem(`vocab_activity_records_${u}`, recStr);
                     SafeStorage.setItem(`vocab_read_activities_${u}`, readStr);
+                    SafeStorage.setItem(`vocab_activity_seen_badges_${u}`, seenStr);
                 }
                 localStorage.setItem(`vocab_activity_records_${u}`, recStr);
                 localStorage.setItem(`vocab_read_activities_${u}`, readStr);
+                localStorage.setItem(`vocab_activity_seen_badges_${u}`, seenStr);
             } catch (e) { }
         },
 
@@ -678,21 +727,21 @@ function openActivityModal() {
                     icon: 'crisis',
                     theme: 'crisis',
                     platform: 'all',
-                    toySlug: '',
+                    toySlug: CRISIS_CONTRACT_TOY_SLUG,
                     entryUrl: './crisis-contract/index.html?from=recite',
-                    rewardPreview: '满配 1000',
+                    rewardPreview: '满配 940',
                     summary: '高难词汇协议挑战',
                     tasks: []
                 },
                 {
                     id: 'act_daily_tasks',
-                    title: '日常活动 · 赚词币',
+                    title: '每日任务',
                     type: 'daily',
                     typeLabel: '每日重置',
                     icon: 'coin',
                     theme: 'gold',
                     platform: 'all',
-                    rewardPreview: '每日最高 40~65 词币',
+                    rewardPreview: '每日领词币',
                     summary: '每日签到、学习、复习、排位首胜与晒成绩均可领词币。',
                     tasks: [
                         { taskId: 'daily_checkin', title: '每日签到', rewardDesc: '+5 词币（第7天 +30）' },
@@ -1442,6 +1491,41 @@ function openActivityModal() {
             }
         },
 
+        _getActivityClaimableSignature(activityId) {
+            if (activityId === 'act_daily_tasks') {
+                if (typeof CoinManager === 'undefined' || typeof CoinManager.getDailyTasksSummary !== 'function') return '';
+                const dSum = CoinManager.getDailyTasksSummary();
+                if (!dSum || dSum.isGuest || !dSum.claimableCount) return '';
+                const ids = (dSum.tasks || []).filter(t => t && t.claimable).map(t => t.id).sort();
+                return ids.length > 0 ? `${dSum.today}:${ids.join(',')}` : '';
+            }
+            if (activityId === 'act_crisis_contract') {
+                const cSum = this._getCrisisTasksSummary();
+                if (!cSum || cSum.isGuest || !cSum.claimableCount) return '';
+                const ids = Array.isArray(cSum.claimableIds) ? cSum.claimableIds.slice().sort() : [];
+                return ids.length > 0 ? ids.join(',') : '';
+            }
+            return '';
+        },
+
+        _isActivityBadgeSeen(activityId, currentSig) {
+            if (!currentSig) return true;
+            return Boolean(this._seenBadgeSignatures && this._seenBadgeSignatures[activityId] === currentSig);
+        },
+
+        markActivityBadgeSeen(activityId) {
+            if (!activityId) return;
+            this._readActivityIds.add(activityId);
+            if (activityId === 'act_daily_tasks' || activityId === 'act_crisis_contract') {
+                if (!this._seenBadgeSignatures || typeof this._seenBadgeSignatures !== 'object') {
+                    this._seenBadgeSignatures = {};
+                }
+                this._seenBadgeSignatures[activityId] = this._getActivityClaimableSignature(activityId);
+            }
+            this.saveState();
+            this.updateBadge();
+        },
+
         getUnreadAndPendingCount() {
             if (!this.isAvailable()) return 0;
             let count = 0;
@@ -1452,10 +1536,17 @@ function openActivityModal() {
                     count++;
                 }
 
-                if (act.id === 'act_daily_tasks') {
+                if (act.id === 'act_crisis_contract') {
+                    const cSummary = this._getCrisisTasksSummary();
+                    const cSig = this._getActivityClaimableSignature('act_crisis_contract');
+                    if (cSummary && cSummary.claimableCount > 0 && !this._isActivityBadgeSeen('act_crisis_contract', cSig)) {
+                        count += cSummary.claimableCount;
+                    }
+                } else if (act.id === 'act_daily_tasks') {
                     if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
                         const dSum = CoinManager.getDailyTasksSummary();
-                        if (!dSum.isGuest) {
+                        const dSig = this._getActivityClaimableSignature('act_daily_tasks');
+                        if (!dSum.isGuest && dSum.claimableCount > 0 && !this._isActivityBadgeSeen('act_daily_tasks', dSig)) {
                             count += dSum.claimableCount;
                         }
                     }
@@ -1543,6 +1634,9 @@ function openActivityModal() {
             const detailView = document.getElementById('view-activity-detail');
             if (detailView && detailView.classList.contains('active') && this._activeDetailId) {
                 if (!activityId || this._activeDetailId === activityId) {
+                    if (this._activeDetailId === 'act_daily_tasks' || this._activeDetailId === 'act_crisis_contract') {
+                        this.markActivityBadgeSeen(this._activeDetailId);
+                    }
                     this.renderActivityDetail(this._activeDetailId);
                 }
             }
@@ -1570,7 +1664,12 @@ function openActivityModal() {
             // 计算总待领取奖励数量用于顶部横幅提示
             let totalClaimable = 0;
             availActivities.forEach(act => {
-                if (act.id === 'act_daily_tasks') {
+                if (act.id === 'act_crisis_contract') {
+                    const cSummary = this._getCrisisTasksSummary();
+                    if (cSummary && cSummary.claimableCount > 0) {
+                        totalClaimable += cSummary.claimableCount;
+                    }
+                } else if (act.id === 'act_daily_tasks') {
                     if (typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
                         const dSum = CoinManager.getDailyTasksSummary();
                         if (!dSum.isGuest) totalClaimable += dSum.claimableCount;
@@ -1589,9 +1688,8 @@ function openActivityModal() {
                 <div class="activity-coin-toolbar">
                     <div class="activity-coin-balance-chip" onclick="openShopView('view-activity')" role="button" tabindex="0" title="前往词币商店">
                         ${coinIconSvg}
-                        <span>我的词币：</span>
                         <strong class="coin-num-tabular" id="activity-coin-balance-val">${coinBal === null ? '未登录' : coinBal}</strong>
-                    </div>
+                        </div>
                     <div class="activity-coin-toolbar-actions">
                         <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
                             <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
@@ -1633,13 +1731,12 @@ function openActivityModal() {
                 let progressBarHtml = '';
 
                 if (act.id === 'act_crisis_contract') {
-                    const cRec = this._getCrisisContractRecord() || { bestScore: 0, bestRank: 'STD', clearedCount: 0 };
+                    const cRec = this._getCrisisContractRecord() || { bestScore: 0, bestRank: 'STD', clearedCount: 0, maxScoreCap: CRISIS_MAX_SCORE };
                     const bestScore = Number(cRec.bestScore) || 0;
-                    const pct = Math.min(100, Math.round((bestScore / 1000) * 100));
-                    const rankCode = safeEscapeHtml(cRec.bestRank || 'STD');
-                    const tagText = bestScore >= 780 ? 'MAX 780' : (bestScore > 0 ? `最高 ${bestScore}` : '高难挑战');
+                    const maxCap = Number(cRec.maxScoreCap) || CRISIS_MAX_SCORE;
+                    const taskSummary = this._getCrisisTasksSummary();
                     return `
-                        <article class="activity-item-card is-crisis-card is-crisis-featured">
+                        <article class="activity-item-card is-crisis-card is-crisis-featured ${taskSummary.claimableCount > 0 ? 'has-claimable' : ''}">
                             <div class="crisis-card-wedge" aria-hidden="true"></div>
                             <svg class="crisis-card-art" viewBox="0 0 360 120" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
                                 <defs>
@@ -1662,23 +1759,19 @@ function openActivityModal() {
                             <div class="crisis-card-main">
                                 <div class="crisis-card-top">
                                     <span class="crisis-card-kicker">// CC-01</span>
-                                    <span class="activity-status-pill ${bestScore >= 780 ? 'is-crisis-max' : 'is-crisis-live'}">${tagText}</span>
+                                    <span class="crisis-card-difficulty-text">${taskSummary.claimableCount > 0 ? `高难挑战活动 · ${taskSummary.claimableCount} 项可领` : '高难挑战活动'}</span>
                                 </div>
                                 <h3 class="activity-item-title crisis-card-title">
                                     <button type="button" class="activity-card-stretched-btn" onclick="ActivityManager.openDetailView('${act.id}')">
-                                        危机合约 · 溯迹行动
+                                        危机合约 · <span class="crisis-card-title-accent">溯迹行动</span>
                                     </button>
                                 </h3>
                                 <div class="crisis-card-foot">
-                                    <span class="crisis-card-score-pill"><strong>${bestScore}</strong> / 780</span>
-                                    <span class="crisis-card-rank-tag">${rankCode}</span>
+                                    <span class="crisis-card-score-pill"><strong>${bestScore}</strong> / ${maxCap}</span>
                                     <span class="crisis-card-arrow" aria-hidden="true">
                                         <span class="material-symbols-rounded">arrow_forward</span>
                                     </span>
                                 </div>
-                            </div>
-                            <div class="crisis-card-bottom-track" aria-hidden="true">
-                                <div class="crisis-card-bottom-fill" style="width:${pct}%;"></div>
                             </div>
                         </article>
                     `;
@@ -1688,7 +1781,7 @@ function openActivityModal() {
                         : null;
                     if (dSum && !dSum.isGuest) {
                         const pct = Math.round((dSum.claimedCount / dSum.totalCount) * 100);
-                        metaHint = `今日 ${dSum.claimedCount}/${dSum.totalCount}（+${dSum.earnedTodayCoins} 词币）· 连签 ${dSum.streak} 天`;
+                        metaHint = `已完成 ${dSum.claimedCount}/${dSum.totalCount} 项`;
                         progressBarHtml = `
                             <div class="activity-card-progress">
                                 <div class="activity-card-progress-track">
@@ -1793,32 +1886,78 @@ function openActivityModal() {
         },
 
         // 在新页面中打开活动详情 (#view-activity-detail)
-        openDetailView(activityId) {
+        openDetailView(activityId, options = {}) {
+            if (!Array.isArray(this._activities) || this._activities.length === 0) {
+                this.initActivitiesList();
+            }
             const act = this._activities.find(a => a.id === activityId);
             if (!act || !this.isActivitySupported(act)) return;
 
             this._activeDetailId = activityId;
-            this.markActivityAsRead(activityId);
+            this.markActivityBadgeSeen(activityId);
 
             const titleEl = document.getElementById('activity-detail-page-title');
             if (titleEl) titleEl.textContent = act.title || '活动详情';
 
-            // 危机合约详情页不显示「刷新状态」按钮，并自动进入横屏体验
+            // 危机合约详情页铺满整屏、移除外层顶栏与刷新按钮，并执行横屏适配与入场动效
+            const isCrisisDetail = (activityId === 'act_crisis_contract');
+            const detailViewEl = document.getElementById('view-activity-detail');
+            if (detailViewEl) {
+                detailViewEl.classList.toggle('is-crisis-fullscreen', isCrisisDetail);
+            }
             const refreshBtn = document.getElementById('btn-activity-detail-refresh');
             if (refreshBtn) {
-                refreshBtn.hidden = (activityId === 'act_crisis_contract');
+                refreshBtn.hidden = isCrisisDetail;
             }
-            this._setCrisisDetailLandscape(activityId === 'act_crisis_contract');
+            if (isCrisisDetail) {
+                this._crisisPortraitDismissed = false;
+                const openSeq = ++this._crisisDetailOpenSeq;
+                const landscapeReady = this._setCrisisDetailLandscape(true);
+
+                this.renderActivityDetail(activityId);
+
+                if (typeof switchView === 'function') {
+                    switchView('view-activity-detail', {
+                        direction: 'forward',
+                        skipTransition: true
+                    });
+                }
+
+                this.syncCrisisContractFromCloud({ force: true }).catch(() => { });
+                this.prepareCrisisHandoffToken().catch(() => { });
+
+                Promise.resolve(landscapeReady)
+                    .then(() => this._waitForLandscapeLayoutSettle())
+                    .then(() => {
+                        if (this._crisisDetailOpenSeq !== openSeq || this._activeDetailId !== 'act_crisis_contract') return;
+                        this._syncCrisisDetailForceLandscape();
+                        this._playCrisisStageEntrance();
+                    })
+                    .catch(() => {
+                        if (this._crisisDetailOpenSeq !== openSeq || this._activeDetailId !== 'act_crisis_contract') return;
+                        this._syncCrisisDetailForceLandscape();
+                        this._playCrisisStageEntrance();
+                    });
+                return;
+            }
+
+            this._setCrisisDetailLandscape(false);
 
             this.renderActivityDetail(activityId);
 
             if (typeof switchView === 'function') {
-                switchView('view-activity-detail', { direction: 'forward' });
+                switchView('view-activity-detail', {
+                    direction: 'forward',
+                    skipTransition: Boolean(options && options.skipTransition)
+                });
             }
 
             if (activityId === 'act_daily_tasks') {
                 if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
                     CoinManager.syncFromCloud({ force: true }).then(() => {
+                        if (this._activeDetailId === 'act_daily_tasks') {
+                            this.markActivityBadgeSeen('act_daily_tasks');
+                        }
                         this._rerenderIfDetailActive(activityId);
                     }).catch(() => { });
                 }
@@ -1843,8 +1982,12 @@ function openActivityModal() {
         },
 
         closeDetailView() {
+            this._crisisDetailOpenSeq = (this._crisisDetailOpenSeq || 0) + 1;
             this._activeDetailId = null;
+            this._crisisPortraitDismissed = false;
             this._setCrisisDetailLandscape(false);
+            const detailViewEl = document.getElementById('view-activity-detail');
+            if (detailViewEl) detailViewEl.classList.remove('is-crisis-fullscreen');
             const refreshBtn = document.getElementById('btn-activity-detail-refresh');
             if (refreshBtn) refreshBtn.hidden = false;
             this.renderActivitiesView();
@@ -2312,6 +2455,7 @@ function openActivityModal() {
             const balance = CoinManager.getBalance();
             const isCheckingIn = Boolean(CoinManager._isCheckingIn);
             const isClaimingAll = Boolean(CoinManager._isClaimingAllDaily);
+            const coinSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
 
             // 7日连续签到进度条
             const completedCycleDays = summary.checkedInToday
@@ -2330,12 +2474,11 @@ function openActivityModal() {
                     isCurrentTarget ? 'is-today-target' : '',
                     isTodayDone ? 'is-today-done' : ''
                 ].filter(Boolean).join(' ');
-                const coinSvg = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
                 return `
                     <div class="${cls}">
                         <span class="daily-streak-day-label">第${dayNum}天</span>
                         <span class="daily-streak-coin-val">
-                            ${isDone ? '<span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>' : (dayNum === 7 ? '<span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>' : coinSvg)}
+                            ${isDone ? '<span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>' : (dayNum === 7 ? '<span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>' : '')}
                             <span>+${coins}</span>
                         </span>
                     </div>
@@ -2345,81 +2488,67 @@ function openActivityModal() {
             const guestNoticeHtml = isGuestUser ? `
                 <div class="activity-guest-banner">
                     <span class="material-symbols-rounded" aria-hidden="true">lock</span>
-                    <span style="flex:1;">当前为游客模式，请登录云端账号或 B站授权账号后参与日常活动并领取词币！</span>
+                    <span style="flex:1;">登录后即可参与每日任务并领取词币。</span>
                     <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; flex-shrink:0;">去登录</button>
                 </div>
             ` : '';
 
-            const taskCardsHtml = summary.tasks.map(task => {
+            const taskRowsHtml = summary.tasks.map(task => {
                 const isClaiming = task.isCheckin ? isCheckingIn : CoinManager._claimingTaskIds.has(task.id);
-                let statusPill = '';
                 let btnHtml = '';
 
                 if (isGuestUser) {
-                    statusPill = `<span class="activity-status-pill is-tag">需登录</span>`;
                     btnHtml = `
-                        <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px;">
+                        <button type="button" class="btn btn-tonal btn-sm daily-task-btn" onclick="switchView('view-auth')">
                             <span>去登录</span>
                         </button>
                     `;
                 } else if (task.claimed) {
-                    statusPill = `<span class="activity-status-pill is-done">已领取</span>`;
                     btnHtml = `
-                        <button type="button" class="btn btn-tonal btn-sm activity-btn-claimed" disabled>
+                        <button type="button" class="btn btn-tonal btn-sm daily-task-btn activity-btn-claimed" disabled>
                             <span class="material-symbols-rounded" aria-hidden="true">check</span>
                             <span>已领取</span>
                         </button>
                     `;
                 } else if (isClaiming || isClaimingAll) {
-                    statusPill = `<span class="activity-status-pill is-claimable">领取中</span>`;
                     btnHtml = `
-                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" disabled>
+                        <button type="button" class="btn btn-filled btn-sm daily-task-btn activity-btn-claim" disabled>
                             <span class="material-symbols-rounded activity-spin" aria-hidden="true">sync</span>
-                            <span>处理中...</span>
+                            <span>处理中</span>
                         </button>
                     `;
                 } else if (task.claimable) {
-                    statusPill = `<span class="activity-status-pill is-claimable">${task.isCheckin ? '待签到' : '可领取'}</span>`;
                     const clickHandler = task.isCheckin
                         ? 'CoinManager.performCheckin()'
                         : `CoinManager.claimDailyTask('${task.id}')`;
                     btnHtml = `
-                        <button type="button" class="btn btn-filled btn-sm activity-btn-claim" onclick="${clickHandler}">
-                            <span class="material-symbols-rounded" aria-hidden="true">${task.isCheckin ? 'event_available' : 'redeem'}</span>
-                            <span>${task.isCheckin ? `签到 +${task.displayRewardCoins}` : `领取 +${task.displayRewardCoins}`}</span>
+                        <button type="button" class="btn btn-filled btn-sm daily-task-btn activity-btn-claim" onclick="${clickHandler}">
+                            <span>${task.isCheckin ? '立即签到' : '领取'}</span>
                         </button>
                     `;
                 } else {
-                    statusPill = `<span class="activity-status-pill is-tag">未完成</span>`;
                     btnHtml = `
-                        <button type="button" class="btn btn-outlined btn-sm activity-btn-go" onclick="CoinManager.goToDailyTaskAction('${task.id}')">
+                        <button type="button" class="btn btn-outlined btn-sm daily-task-btn activity-btn-go" onclick="CoinManager.goToDailyTaskAction('${task.id}')">
                             <span>${safeEscapeHtml(task.actionLabel)}</span>
-                            <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
                         </button>
                     `;
                 }
 
                 const rewardLabel = (task.isCheckin && !task.claimed && summary.cycleDay === 7)
-                    ? '+30 词币（第7天大奖）'
+                    ? '+30 词币'
                     : `+${task.displayRewardCoins} 词币`;
 
                 return `
-                    <article class="daily-task-row-card ${task.claimable ? 'is-ready' : ''} ${task.claimed ? 'is-claimed' : ''}">
+                    <article class="daily-task-row ${task.claimable ? 'is-ready' : ''} ${task.claimed ? 'is-claimed' : ''}">
                         <div class="daily-task-icon-box ${task.claimed ? 'is-done' : ''}">
                             <span class="material-symbols-rounded" aria-hidden="true">${task.icon}</span>
                         </div>
                         <div class="daily-task-info">
                             <div class="daily-task-title-line">
                                 <h4>${safeEscapeHtml(task.title)}</h4>
-                                ${statusPill}
+                                <span class="daily-task-reward-tag ${task.displayRewardCoins >= 30 ? 'is-gold' : ''} coin-num-tabular">${rewardLabel}</span>
                             </div>
                             <p>${safeEscapeHtml(task.shortDesc)}</p>
-                            <div class="daily-task-reward-line">
-                                <span class="coin-reward-pill ${task.displayRewardCoins >= 30 ? 'is-gold' : ''}">
-                                    <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px;"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
-                                    <span>${rewardLabel}</span>
-                                </span>
-                            </div>
                         </div>
                         <div class="daily-task-action-col">
                             ${btnHtml}
@@ -2429,80 +2558,172 @@ function openActivityModal() {
             }).join('');
 
             return `
-                <section class="daily-activity-hero">
-                    <div class="daily-activity-hero-top">
-                        <div>
-                            <div class="daily-activity-hero-kicker">
-                                <svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
-                                <span>当前余额：<strong>${isGuestUser ? '--' : balance}</strong> 词币</span>
-                            </div>
-                            <h3>每日打卡做任务，轻松赚词币</h3>
-                            <p>每日 00:00（北京时间）刷新。今日已领 ${summary.claimedCount}/${summary.totalCount} 项，已获 +${summary.earnedTodayCoins} 词币。</p>
-                        </div>
-                        <div class="daily-activity-hero-actions">
-                            ${!isGuestUser && summary.claimableCount > 0 ? `
-                                <button type="button" class="activity-claim-all-btn" ${isClaimingAll ? 'disabled' : 'onclick="CoinManager.claimAllReadyDailyTasks()"'}>
-                                    <span class="material-symbols-rounded ${isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${isClaimingAll ? 'sync' : 'done_all'}</span>
-                                    <span>${isClaimingAll ? '领取中...' : `一键领取 (${summary.claimableCount})`}</span>
-                                </button>
-                            ` : ''}
-                            <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-activity-detail')" style="border-radius:999px;">
-                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
-                                <span>词币商店</span>
-                            </button>
-                            <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity-detail')" style="border-radius:999px;">
-                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
-                                <span>词币规则</span>
-                            </button>
+                <section class="daily-summary-bar" aria-label="每日任务概览">
+                    <div class="daily-summary-main">
+                        <div class="daily-summary-balance">
+                            ${coinSvg}
+                            <strong class="coin-num-tabular">${isGuestUser ? '--' : balance}</strong>
+                            <span>词币</span>
                         </div>
                     </div>
-
-                    <div class="daily-streak-panel">
-                        <div class="daily-streak-panel-head">
-                            <div class="daily-streak-title">
-                                <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#f59e0b;">bolt</span>
-                                <span>连续签到 <strong>${summary.streak}</strong> 天</span>
-                                <span class="daily-streak-sub">（每连签满 7 天获 30 词币）</span>
-                            </div>
-                            <button type="button" class="checkin-cal-link-btn" onclick="openMeSubview('detailed-stats')">
-                                <span class="material-symbols-rounded" aria-hidden="true" style="font-size:15px;">calendar_month</span>
-                                <span>签到日历</span>
+                    <div class="daily-summary-actions">
+                        ${!isGuestUser && summary.claimableCount > 0 ? `
+                            <button type="button" class="activity-claim-all-btn" ${isClaimingAll ? 'disabled' : 'onclick="CoinManager.claimAllReadyDailyTasks()"'}>
+                                <span class="material-symbols-rounded ${isClaimingAll ? 'activity-spin' : ''}" aria-hidden="true">${isClaimingAll ? 'sync' : 'done_all'}</span>
+                                <span>${isClaimingAll ? '领取中...' : `一键领取 (${summary.claimableCount})`}</span>
                             </button>
+                        ` : ''}
+                        <button type="button" class="btn btn-tonal btn-sm shop-action-pill" onclick="openShopView('view-activity-detail')">
+                            <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
+                            <span>词币商店</span>
+                        </button>
+                        <button type="button" class="btn btn-outlined btn-sm shop-action-pill" onclick="openCoinRulesView('view-activity-detail')">
+                            <span>规则</span>
+                        </button>
+                    </div>
+                </section>
+
+                <section class="daily-streak-section" aria-label="连续签到进度">
+                    <div class="daily-streak-panel-head">
+                        <div class="daily-streak-title">
+                            <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#d97706;">bolt</span>
+                            <span>连续签到 <strong>${summary.streak}</strong> 天</span>
+                            <span class="daily-streak-sub">第 7 天 +30</span>
                         </div>
-                        <div class="daily-streak-grid">
-                            ${sevenDayStripHtml}
-                        </div>
+                        <button type="button" class="checkin-cal-link-btn" onclick="openMeSubview('detailed-stats')">
+                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:15px;">calendar_month</span>
+                            <span>签到日历</span>
+                        </button>
+                    </div>
+                    <div class="daily-streak-grid">
+                        ${sevenDayStripHtml}
                     </div>
                 </section>
 
                 ${guestNoticeHtml}
 
-                <div class="daily-tasks-stack">
-                    ${taskCardsHtml}
-                </div>
+                <section class="daily-tasks-list" aria-label="今日任务列表">
+                    ${taskRowsHtml}
+                </section>
+
+                <p class="shop-footnote">每日 00:00（北京时间）重置任务进度。</p>
             `;
         },
 
         _crisisDetailLandscapeActive: false,
         _crisisDetailResizeBound: false,
+        _crisisDetailOpenSeq: 0,
+        _crisisLandscapeTransitioning: false,
 
-        _syncCrisisDetailForceLandscape() {
-            const root = document.documentElement;
-            if (!this._crisisDetailLandscapeActive) {
-                root.removeAttribute('data-crisis-detail-force-landscape');
-                return;
-            }
+        _isMobilePortraitViewport() {
             const ua = navigator.userAgent || '';
             const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
             const isMobUa = /Android|iPhone|iPod|Mobile|HarmonyOS|MicroMessenger|BiliApp/i.test(ua);
             const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-            const isMob = (isCoarse || isMobUa) && minSide > 0 && minSide <= 600;
+            const isMob = (isCoarse || isMobUa) && minSide > 0 && minSide <= 640;
             const isPortrait = (window.innerWidth || 0) < (window.innerHeight || 0);
-            if (isMob && isPortrait) {
-                root.setAttribute('data-crisis-detail-force-landscape', 'true');
-            } else {
+            return Boolean(isMob && isPortrait);
+        },
+
+        _syncCrisisDetailForceLandscape() {
+            const root = document.documentElement;
+            const tipEl = document.getElementById('crisis-portrait-tip');
+            if (!this._crisisDetailLandscapeActive) {
                 root.removeAttribute('data-crisis-detail-force-landscape');
+                if (tipEl) tipEl.hidden = true;
+                return;
             }
+            const isMobPortrait = this._isMobilePortraitViewport();
+            const isToy = this.isToyPlatform();
+
+            if (isToy) {
+                // 等待原生容器横屏切换期间暂不叠加 CSS 90° 旋转，防止双重旋转闪动
+                if (this._crisisLandscapeTransitioning) {
+                    if (tipEl) tipEl.hidden = true;
+                    return;
+                }
+                // Toy 环境下直接强制横屏（优先原生容器横屏，未横屏时使用 CSS 90° 横屏兜底）
+                if (isMobPortrait) {
+                    root.setAttribute('data-crisis-detail-force-landscape', 'true');
+                } else {
+                    root.removeAttribute('data-crisis-detail-force-landscape');
+                }
+                if (tipEl) tipEl.hidden = true;
+            } else {
+                // 非 Toy 环境下不强制 CSS 旋转，移动竖屏时提醒用户横屏查看
+                root.removeAttribute('data-crisis-detail-force-landscape');
+                if (tipEl) {
+                    tipEl.hidden = !(isMobPortrait && !this._crisisPortraitDismissed);
+                }
+            }
+        },
+
+        _waitForLandscapeLayoutSettle() {
+            return new Promise((resolve) => {
+                const finish = () => {
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(resolve);
+                    });
+                };
+                // 若容器刚切完原生横屏但 window.innerWidth 尚未同步更新，短暂等待一次 resize 后再播动效
+                const expectNativeLandscape = Boolean(
+                    this.isToyPlatform() &&
+                    this._isBiliAppHost() &&
+                    (!window.__toyContainerState || window.__toyContainerState.deviceType !== 'desktop') &&
+                    this._isMobilePortraitViewport()
+                );
+                if (!expectNativeLandscape) {
+                    finish();
+                    return;
+                }
+                let done = false;
+                const onSettle = () => {
+                    if (done) return;
+                    if (window.innerWidth >= window.innerHeight) {
+                        done = true;
+                        window.removeEventListener('resize', onSettle);
+                        finish();
+                    }
+                };
+                window.addEventListener('resize', onSettle, { passive: true });
+                setTimeout(() => {
+                    if (done) return;
+                    done = true;
+                    window.removeEventListener('resize', onSettle);
+                    finish();
+                }, 260);
+            });
+        },
+
+        dismissCrisisPortraitTip() {
+            this._crisisPortraitDismissed = true;
+            const tipEl = document.getElementById('crisis-portrait-tip');
+            if (tipEl) tipEl.hidden = true;
+        },
+
+        async tryCrisisNativeLandscape() {
+            try {
+                if (document.documentElement && typeof document.documentElement.requestFullscreen === 'function' && !document.fullscreenElement) {
+                    await document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => { });
+                }
+                if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function') {
+                    await screen.orientation.lock('landscape');
+                    this._syncCrisisDetailForceLandscape();
+                    return;
+                }
+            } catch (e) { }
+            if (typeof showToast === 'function') {
+                showToast('请旋转手机至横屏以获得最佳体验');
+            }
+        },
+
+        _playCrisisStageEntrance() {
+            const stage = document.querySelector('#activity-detail-content .crisis-ef-stage');
+            if (!stage) return;
+            stage.classList.remove('is-stage-awaiting-landscape');
+            stage.classList.remove('is-stage-entering');
+            void stage.offsetWidth;
+            stage.classList.add('is-stage-entering');
         },
 
         async _setCrisisDetailLandscape(enable) {
@@ -2519,47 +2740,61 @@ function openActivityModal() {
             }
 
             if (shouldEnable) {
-                this._syncCrisisDetailForceLandscape();
-                try {
+                if (this.isToyPlatform()) {
                     const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
-                    if (devType !== 'desktop' && typeof window.requestToyContainerMode === 'function') {
-                        await window.requestToyContainerMode({ orientation: 'landscape', immersive: true });
-                    } else if (devType !== 'desktop' && typeof window.toy !== 'undefined' && typeof window.toy.setContainerMode === 'function') {
-                        const sup = typeof window.toy.isSupport === 'function'
-                            ? await window.toy.isSupport('setContainerMode').catch(() => false)
-                            : true;
-                        if (sup) {
-                            await window.toy.setContainerMode({ orientation: 'landscape', immersive: true }).catch(() => { });
-                        }
-                    } else if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function') {
-                        const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-                        if (minSide > 0 && minSide <= 600) {
-                            await screen.orientation.lock('landscape').catch(() => { });
+                    const canTryNative = devType !== 'desktop' && (
+                        typeof window.requestToyContainerMode === 'function' ||
+                        (typeof window.toy !== 'undefined' && typeof window.toy.setContainerMode === 'function')
+                    );
+                    if (canTryNative) {
+                        this._crisisLandscapeTransitioning = true;
+                        try {
+                            if (typeof window.requestToyContainerMode === 'function') {
+                                await window.requestToyContainerMode({ orientation: 'landscape', immersive: true });
+                            } else if (typeof window.toy !== 'undefined' && typeof window.toy.setContainerMode === 'function') {
+                                const sup = typeof window.toy.isSupport === 'function'
+                                    ? await window.toy.isSupport('setContainerMode').catch(() => false)
+                                    : true;
+                                if (sup) {
+                                    await window.toy.setContainerMode({ orientation: 'landscape', immersive: true }).catch(() => { });
+                                }
+                            }
+                        } catch (e) { } finally {
+                            this._crisisLandscapeTransitioning = false;
                         }
                     }
-                } catch (e) { }
+                }
                 this._syncCrisisDetailForceLandscape();
             } else {
+                this._crisisLandscapeTransitioning = false;
                 root.removeAttribute('data-crisis-detail-force-landscape');
-                try {
-                    const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
-                    if (devType !== 'desktop' && typeof window.requestToyContainerMode === 'function') {
-                        await window.requestToyContainerMode({ orientation: 'portrait', immersive: false });
-                    } else if (devType !== 'desktop' && typeof window.toy !== 'undefined' && typeof window.toy.setContainerMode === 'function') {
-                        const sup = typeof window.toy.isSupport === 'function'
-                            ? await window.toy.isSupport('setContainerMode').catch(() => false)
-                            : true;
-                        if (sup) {
-                            await window.toy.setContainerMode({ orientation: 'portrait', immersive: false }).catch(() => { });
+                if (this.isToyPlatform()) {
+                    try {
+                        const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
+                        if (devType !== 'desktop' && typeof window.requestToyContainerMode === 'function') {
+                            await window.requestToyContainerMode({ orientation: 'portrait', immersive: false });
+                        } else if (devType !== 'desktop' && typeof window.toy !== 'undefined' && typeof window.toy.setContainerMode === 'function') {
+                            const sup = typeof window.toy.isSupport === 'function'
+                                ? await window.toy.isSupport('setContainerMode').catch(() => false)
+                                : true;
+                            if (sup) {
+                                await window.toy.setContainerMode({ orientation: 'portrait', immersive: false }).catch(() => { });
+                            }
                         }
-                    } else if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.unlock === 'function') {
+                    } catch (e) { }
+                }
+                try {
+                    if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.unlock === 'function') {
                         screen.orientation.unlock();
+                    }
+                    if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+                        await document.exitFullscreen().catch(() => { });
                     }
                 } catch (e) { }
             }
         },
 
-        _getCrisisContractRecord() {
+        _getLocalCrisisContractRecord() {
             try {
                 const raw = localStorage.getItem('crisis_trace_records_v1');
                 if (!raw) return null;
@@ -2570,77 +2805,585 @@ function openActivityModal() {
             }
         },
 
-        launchCrisisContract() {
-            const act = (this._activities || []).find(a => a.id === 'act_crisis_contract');
-            const targetUrl = (act && act.entryUrl) || './crisis-contract/index.html?from=recite';
-            const toySlug = (act && act.toySlug) ? String(act.toySlug).trim() : '';
+        _getCrisisContractRecord() {
+            const username = this.getCurrentUsername();
+            const isCloudUser = Boolean(username && !this.isGuest());
+            const localRec = this._getLocalCrisisContractRecord();
+            const cloudRec = (isCloudUser && this._crisisCloudProfile && this._crisisCloudUser === username && this._crisisCloudProfile.record)
+                ? this._crisisCloudProfile.record
+                : null;
 
-            if (toySlug && this.isToyPlatform() && typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
-                try {
-                    window.toy.navigate({
-                        type: 'toy',
-                        id: toySlug,
-                        extra: { from: 'recite' }
-                    });
-                    return;
-                } catch (e) {
-                    console.warn('[ActivityManager] Toy navigate to crisis-contract failed, falling back to relative URL:', e);
+            if (cloudRec && localRec) {
+                const useCloud = (Number(cloudRec.bestScore) || 0) >= (Number(localRec.bestScore) || 0);
+                return {
+                    bestScore: Math.max(Number(cloudRec.bestScore) || 0, Number(localRec.bestScore) || 0),
+                    bestRank: useCloud ? (cloudRec.bestRank || 'STD') : (localRec.bestRank || 'STD'),
+                    maxScoreCap: Number(cloudRec.maxScoreCap) || CRISIS_MAX_SCORE,
+                    clearedCount: Math.max(Number(cloudRec.clearedCount) || 0, Number(localRec.clearedCount) || 0),
+                    totalRuns: Math.max(Number(cloudRec.totalRuns) || 0, Number(localRec.totalRuns) || 0),
+                    myRank: Number(this._crisisCloudProfile.myRank) || 0,
+                    source: 'cloud'
+                };
+            }
+            if (cloudRec) {
+                return {
+                    bestScore: Number(cloudRec.bestScore) || 0,
+                    bestRank: cloudRec.bestRank || 'STD',
+                    maxScoreCap: Number(cloudRec.maxScoreCap) || CRISIS_MAX_SCORE,
+                    clearedCount: Number(cloudRec.clearedCount) || 0,
+                    totalRuns: Number(cloudRec.totalRuns) || 0,
+                    myRank: Number(this._crisisCloudProfile.myRank) || 0,
+                    source: 'cloud'
+                };
+            }
+            if (localRec) {
+                return {
+                    bestScore: Number(localRec.bestScore) || 0,
+                    bestRank: localRec.bestRank || 'STD',
+                    maxScoreCap: CRISIS_MAX_SCORE,
+                    clearedCount: Number(localRec.clearedCount) || 0,
+                    totalRuns: Number(localRec.totalRuns) || 0,
+                    myRank: 0,
+                    source: 'local'
+                };
+            }
+            return {
+                bestScore: 0,
+                bestRank: 'STD',
+                maxScoreCap: CRISIS_MAX_SCORE,
+                clearedCount: 0,
+                totalRuns: 0,
+                myRank: 0,
+                source: 'empty'
+            };
+        },
+
+        _getCrisisClaimedTaskSet() {
+            const username = this.getCurrentUsername();
+            if (!username || this.isGuest()) return new Set();
+            if (this._crisisCloudProfile && this._crisisCloudUser === username && Array.isArray(this._crisisCloudProfile.claimedTasks)) {
+                return new Set(this._crisisCloudProfile.claimedTasks);
+            }
+            return new Set();
+        },
+
+        _getCrisisTasksSummary() {
+            const rec = this._getCrisisContractRecord();
+            const claimedSet = this._getCrisisClaimedTaskSet();
+            const isGuestUser = this.isGuest();
+            let completedCount = 0;
+            let claimedCount = 0;
+            let claimableCount = 0;
+            const claimableIds = [];
+            CRISIS_CONTRACT_TASKS.forEach(t => {
+                const done = (rec.clearedCount >= t.reqClear) && (rec.bestScore >= t.reqScore);
+                const claimed = claimedSet.has(t.taskId);
+                if (done) completedCount++;
+                if (claimed) claimedCount++;
+                if (!isGuestUser && done && !claimed && rec.source === 'cloud') {
+                    claimableCount++;
+                    claimableIds.push(t.taskId);
                 }
+            });
+            return {
+                totalCount: CRISIS_CONTRACT_TASKS.length,
+                completedCount,
+                claimedCount,
+                claimableCount,
+                claimableIds,
+                isGuest: isGuestUser
+            };
+        },
+
+        async syncCrisisContractFromCloud({ force = false } = {}) {
+            const username = this.getCurrentUsername();
+            if (!username || this.isGuest()) return null;
+            if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') return null;
+            const now = Date.now();
+            if (!force && this._crisisCloudUser === username && this._crisisCloudProfile && (now - this._crisisCloudSyncedAt) < 15000) {
+                return this._crisisCloudProfile;
+            }
+            if (this._crisisCloudSyncPromise) return this._crisisCloudSyncPromise;
+
+            this._crisisCloudSyncPromise = (async () => {
+                try {
+                    const { data, error } = await sbClient.rpc('get_crisis_contract_profile', { p_username: username });
+                    if (!error && data && data.status === 'ok') {
+                        this._crisisCloudProfile = data;
+                        this._crisisCloudUser = username;
+                        this._crisisCloudSyncedAt = Date.now();
+
+                        // 同步更新当前可见的活动中心卡片与危机合约详情页
+                        const actView = document.getElementById('view-activity');
+                        if (actView && actView.classList.contains('active')) {
+                            this.renderActivitiesView();
+                        }
+                        if (this._activeDetailId === 'act_crisis_contract') {
+                            this.markActivityBadgeSeen('act_crisis_contract');
+                            this._patchCrisisDetailLiveNumbers();
+                        }
+                        this.updateBadge();
+                        return data;
+                    }
+                } catch (e) {
+                    console.warn('[ActivityManager] syncCrisisContractFromCloud error:', e);
+                } finally {
+                    this._crisisCloudSyncPromise = null;
+                }
+                return this._crisisCloudProfile;
+            })();
+            return this._crisisCloudSyncPromise;
+        },
+
+        _patchCrisisDetailLiveNumbers() {
+            const rec = this._getCrisisContractRecord();
+            const taskSum = this._getCrisisTasksSummary();
+            const scoreEl = document.getElementById('crisis-ef-live-score');
+            const maxEl = document.getElementById('crisis-ef-live-max');
+            const fillEl = document.getElementById('crisis-ef-live-fill');
+            const taskValEl = document.getElementById('crisis-ef-tasks-val');
+            const taskDotEl = document.getElementById('crisis-ef-tasks-dot');
+            const lbValEl = document.getElementById('crisis-ef-lb-val');
+            const maxCap = Number(rec.maxScoreCap) || CRISIS_MAX_SCORE;
+            const pct = Math.min(100, Math.round(((Number(rec.bestScore) || 0) / maxCap) * 100));
+
+            if (scoreEl) scoreEl.textContent = String(rec.bestScore || 0);
+            if (maxEl) maxEl.textContent = `/${maxCap}`;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (taskValEl) {
+                taskValEl.innerHTML = taskSum.claimableCount > 0
+                    ? `${taskSum.claimableCount} 项可领 <small>${taskSum.claimedCount}/${taskSum.totalCount}</small>`
+                    : `${taskSum.claimedCount} / ${taskSum.totalCount}`;
+            }
+            const cSig = this._getActivityClaimableSignature('act_crisis_contract');
+            const showTaskDot = taskSum.claimableCount > 0 && !this._isActivityBadgeSeen('act_crisis_contract', cSig);
+            if (taskDotEl) taskDotEl.hidden = !showTaskDot;
+            if (lbValEl) {
+                lbValEl.textContent = rec.myRank > 0 ? `第 ${rec.myRank} 名` : '查看全端榜';
+            }
+        },
+
+        async prepareCrisisHandoffToken() {
+            const username = this.getCurrentUsername();
+            if (!username || this.isGuest()) {
+                this._crisisHandoffToken = '';
+                this._crisisHandoffTokenUser = '';
+                return '';
+            }
+            const now = Date.now();
+            if (this._crisisHandoffToken && this._crisisHandoffTokenUser === username && (now - this._crisisHandoffTokenAt) < 5 * 60 * 1000) {
+                return this._crisisHandoffToken;
+            }
+            if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') return '';
+            try {
+                const { data, error } = await sbClient.rpc('create_crisis_handoff_token', { p_username: username });
+                if (!error && data && data.status === 'ok' && data.token) {
+                    this._crisisHandoffToken = String(data.token);
+                    this._crisisHandoffTokenUser = username;
+                    this._crisisHandoffTokenAt = Date.now();
+                    return this._crisisHandoffToken;
+                }
+            } catch (e) {
+                console.warn('[ActivityManager] prepareCrisisHandoffToken error:', e);
+            }
+            return '';
+        },
+
+        _consumeCachedCrisisHandoffToken() {
+            const username = this.getCurrentUsername();
+            if (!username || this.isGuest()) return '';
+            if (this._crisisHandoffToken && this._crisisHandoffTokenUser === username && (Date.now() - this._crisisHandoffTokenAt) < 8 * 60 * 1000) {
+                const tok = this._crisisHandoffToken;
+                this._crisisHandoffToken = '';
+                return tok;
+            }
+            return '';
+        },
+
+        _ensureCrisisDialogsSetup() {
+            if (this._crisisDialogsBound) return;
+            this._crisisDialogsBound = true;
+            const supportsClosedBy = typeof HTMLDialogElement !== 'undefined' && ('closedBy' in HTMLDialogElement.prototype);
+            ['dialog-crisis-leaderboard', 'dialog-crisis-tasks'].forEach(id => {
+                const dlg = document.getElementById(id);
+                if (!dlg) return;
+                if (!supportsClosedBy && dlg.getAttribute('closedby') === 'any') {
+                    let pressedOutside = false;
+                    const isOutside = (e) => {
+                        const r = dlg.getBoundingClientRect();
+                        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                    };
+                    dlg.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e); });
+                    dlg.addEventListener('pointerup', (e) => {
+                        if (pressedOutside && isOutside(e)) dlg.close('backdrop');
+                        pressedOutside = false;
+                    });
+                }
+                dlg.addEventListener('close', () => { dlg.returnValue = ''; });
+            });
+        },
+
+        openCrisisLeaderboardModal() {
+            this._ensureCrisisDialogsSetup();
+            const dlg = document.getElementById('dialog-crisis-leaderboard');
+            if (!dlg) return;
+            this._crisisLeaderboardTab = 'third_party';
+            this._syncCrisisMainLbTabs();
+            if (!dlg.open) dlg.showModal();
+            const focusTarget = dlg.querySelector('[data-dialog-focus]');
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+                try { focusTarget.focus({ preventScroll: true }); } catch (e) { }
+            }
+            this.refreshCrisisLeaderboard(false);
+        },
+
+        _syncCrisisMainLbTabs() {
+            document.querySelectorAll('[data-main-cc-lb-tab]').forEach(btn => {
+                const active = btn.getAttribute('data-main-cc-lb-tab') === this._crisisLeaderboardTab;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+        },
+
+        switchCrisisLeaderboardTab(tab) {
+            if (tab !== 'official' && tab !== 'third_party') return;
+            this._crisisLeaderboardTab = tab;
+            this._syncCrisisMainLbTabs();
+            this.refreshCrisisLeaderboard(false);
+        },
+
+        async refreshCrisisLeaderboard(force = false) {
+            const listEl = document.getElementById('main-cc-lb-list');
+            const myRankEl = document.getElementById('main-cc-lb-my-rank');
+            if (!listEl) return;
+            const tab = this._crisisLeaderboardTab;
+            listEl.innerHTML = `<div class="crisis-dlg-empty">正在加载${tab === 'official' ? '官方榜（B站）' : '第三方榜单'}...</div>`;
+            if (myRankEl) myRankEl.hidden = true;
+
+            const username = (!this.isGuest() && this.getCurrentUsername()) ? this.getCurrentUsername() : null;
+
+            if (tab === 'official') {
+                listEl.innerHTML = `
+                    <div class="crisis-dlg-empty crisis-dlg-official-notice">
+                        <p>官方榜单无法跨 Toy 查看，请先前往游戏页。</p>
+                        <button type="button" class="crisis-dlg-btn is-primary" onclick="const d = document.getElementById('dialog-crisis-leaderboard'); if (d && d.open) d.close(); ActivityManager.launchCrisisContract();">前往游戏页</button>
+                    </div>
+                `;
+                return;
             }
 
-            const navigateNow = () => {
+            // 第三方全端榜（Supabase）
+            if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
+                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式下无法获取实时排行榜。</div>';
+                return;
+            }
+            try {
+                const { data, error } = await sbClient.rpc('get_crisis_contract_leaderboard', {
+                    p_limit: 50,
+                    p_username: username
+                });
+                if (error || !data || data.status !== 'ok') {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜暂不可用，请确认已部署危机合约数据库脚本或检查网络。</div>';
+                    return;
+                }
+                if (myRankEl) {
+                    if (data.myRank && data.myRank.ranked) {
+                        myRankEl.hidden = false;
+                        myRankEl.innerHTML = `<span>我的排名：<strong>#${data.myRank.rank}</strong></span><strong class="tabular">${data.myRank.score} / ${CRISIS_MAX_SCORE}</strong>`;
+                    } else if (!username) {
+                        myRankEl.hidden = false;
+                        myRankEl.innerHTML = '<span>登录词迹云端账号并在危机合约关联即可同步上榜</span>';
+                    } else {
+                        myRankEl.hidden = false;
+                        myRankEl.innerHTML = '<span>暂未上榜，快去参与活动吧</span>';
+                    }
+                }
+                const list = Array.isArray(data.list) ? data.list : [];
+                if (list.length === 0) {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">暂无记录</div>';
+                    return;
+                }
+                listEl.innerHTML = list.map((row, idx) => {
+                    const r = Number(row.rank) || (idx + 1);
+                    const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
+                    const isSelf = Boolean(username && row.username === username);
+                    const grade = row.rankCode ? `<span class="crisis-dlg-grade">${safeEscapeHtml(row.rankCode)}</span>` : '';
+                    return `
+                        <div class="crisis-dlg-lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
+                            <div class="crisis-dlg-lb-left">
+                                <span class="crisis-dlg-rank">${r}</span>
+                                <span class="crisis-dlg-name">${safeEscapeHtml(row.nickname || row.username || '匿名指挥官')}</span>
+                                ${grade}
+                            </div>
+                            <span class="crisis-dlg-score">${Number(row.score) || 0}</span>
+                        </div>
+                    `;
+                }).join('');
+            } catch (e) {
+                listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜加载失败，请稍后重试。</div>';
+            }
+        },
+
+        openCrisisTasksModal() {
+            this._ensureCrisisDialogsSetup();
+            this.markActivityBadgeSeen('act_crisis_contract');
+            const taskDotEl = document.getElementById('crisis-ef-tasks-dot');
+            if (taskDotEl) taskDotEl.hidden = true;
+            const dlg = document.getElementById('dialog-crisis-tasks');
+            if (!dlg) return;
+            this._renderCrisisTasksModalContent();
+            if (!dlg.open) dlg.showModal();
+            const focusTarget = dlg.querySelector('[data-dialog-focus]');
+            if (focusTarget && typeof focusTarget.focus === 'function') {
+                try { focusTarget.focus({ preventScroll: true }); } catch (e) { }
+            }
+            this.syncCrisisContractFromCloud({ force: true }).then(() => {
+                if (dlg.open) this._renderCrisisTasksModalContent();
+            }).catch(() => { });
+        },
+
+        async refreshCrisisContractModalData() {
+            await this.syncCrisisContractFromCloud({ force: true });
+            this._renderCrisisTasksModalContent();
+            if (typeof showToast === 'function') showToast('已刷新危机合约云端战绩与任务进度');
+        },
+
+        _renderCrisisTasksModalContent() {
+            const sumEl = document.getElementById('main-cc-tasks-summary');
+            const listEl = document.getElementById('main-cc-tasks-list');
+            if (!listEl) return;
+            const rec = this._getCrisisContractRecord();
+            const claimedSet = this._getCrisisClaimedTaskSet();
+            const isGuestUser = this.isGuest();
+
+            if (sumEl) {
+                sumEl.innerHTML = isGuestUser
+                    ? '<span>当前为游客模式：请先登录账号并在危机合约中关联该账号。</span>'
+                    : `<span>最高记录：<strong>${rec.bestScore}</strong> / ${rec.maxScoreCap || CRISIS_MAX_SCORE}</span><span>已领 ${claimedSet.size} / ${CRISIS_CONTRACT_TASKS.length}</span>`;
+            }
+
+            listEl.innerHTML = CRISIS_CONTRACT_TASKS.map(task => {
+                const isCloudVerified = !isGuestUser && rec.source === 'cloud';
+                const reached = (rec.clearedCount >= task.reqClear) && (rec.bestScore >= task.reqScore);
+                const claimed = claimedSet.has(task.taskId);
+                const rewardText = task.itemLabel ? `+${task.coins} 词币 · ${task.itemLabel}` : `+${task.coins} 词币`;
+
+                let actionHtml = '';
+                if (claimed) {
+                    actionHtml = '<span class="crisis-task-status is-claimed">已领取</span>';
+                } else if (isGuestUser) {
+                    actionHtml = '<span class="crisis-task-status is-locked">需登录</span>';
+                } else if (reached && isCloudVerified) {
+                    actionHtml = `<button type="button" class="crisis-task-claim-btn" onclick="ActivityManager.claimCrisisContractTask('${task.taskId}', this)">领取奖励</button>`;
+                } else if (reached && !isCloudVerified) {
+                    actionHtml = '<span class="crisis-task-status is-locked">待云端同步</span>';
+                } else {
+                    const progressText = task.reqScore > 0
+                        ? `${Math.min(rec.bestScore, task.reqScore)}/${task.reqScore}`
+                        : `${Math.min(rec.clearedCount, task.reqClear)}/${task.reqClear}`;
+                    actionHtml = `<span class="crisis-task-status is-pending">${progressText}</span>`;
+                }
+
+                return `
+                    <div class="crisis-dlg-task-row ${claimed ? 'is-claimed' : (reached && isCloudVerified ? 'is-ready' : '')}">
+                        <div class="crisis-dlg-task-info">
+                            <div class="crisis-dlg-task-title">${safeEscapeHtml(task.title)}</div>
+                            <div class="crisis-dlg-task-desc">${safeEscapeHtml(task.desc)}</div>
+                            <div class="crisis-dlg-task-reward">${safeEscapeHtml(rewardText)}</div>
+                        </div>
+                        <div class="crisis-dlg-task-action">${actionHtml}</div>
+                    </div>
+                `;
+            }).join('');
+        },
+
+        async claimCrisisContractTask(taskId, btnEl = null) {
+            const username = this.getCurrentUsername();
+            if (!username || this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录词迹云端账号');
+                return;
+            }
+            if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
+                if (typeof showToast === 'function') showToast('离线模式下无法领取奖励');
+                return;
+            }
+            const lockKey = `crisis:${taskId}`;
+            if (this._claimingKeys.has(lockKey)) return;
+            this._claimingKeys.add(lockKey);
+            if (btnEl) {
+                btnEl.disabled = true;
+                btnEl.textContent = '领取中...';
+            }
+            try {
+                const { data, error } = await sbClient.rpc('claim_crisis_contract_task', {
+                    p_username: username,
+                    p_task_id: taskId
+                });
+                if (error || !data) {
+                    if (typeof showToast === 'function') showToast((error && error.message) || '领取失败，请稍后重试');
+                    return;
+                }
+                if (data.status === 'claimed') {
+                    const msg = data.item
+                        ? `领取成功！获得 +${data.coins_rewarded} 词币 与 ${data.item.item_name || '道具'}`
+                        : `领取成功！获得 +${data.coins_rewarded} 词币`;
+                    if (typeof showToast === 'function') showToast(msg);
+                    if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                        CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                    }
+                    if (data.item && typeof ItemManager !== 'undefined' && typeof ItemManager.syncItemsFromCloud === 'function') {
+                        ItemManager.syncItemsFromCloud().catch(() => { });
+                    }
+                    await this.syncCrisisContractFromCloud({ force: true });
+                    this._renderCrisisTasksModalContent();
+                } else {
+                    if (typeof showToast === 'function') showToast(data.message || '暂不满足领取条件');
+                    await this.syncCrisisContractFromCloud({ force: true });
+                    this._renderCrisisTasksModalContent();
+                }
+            } catch (e) {
+                if (typeof showToast === 'function') showToast('网络异常，领取失败');
+            } finally {
+                this._claimingKeys.delete(lockKey);
+                if (btnEl && btnEl.isConnected) {
+                    btnEl.disabled = false;
+                }
+            }
+        },
+
+        _getCrisisContractToySlug(act = null) {
+            try {
+                const params = new URLSearchParams(window.location.search || '');
+                const qSlug = String(params.get('crisisToy') || '').trim();
+                if (qSlug && /^[A-Za-z0-9_-]{1,64}$/.test(qSlug)) return qSlug;
+            } catch (e) { }
+            if (typeof window !== 'undefined' && window.CRISIS_CONTRACT_TOY_SLUG) {
+                const wSlug = String(window.CRISIS_CONTRACT_TOY_SLUG).trim();
+                if (wSlug && /^[A-Za-z0-9_-]{1,64}$/.test(wSlug)) return wSlug;
+            }
+            const aSlug = (act && act.toySlug) ? String(act.toySlug).trim() : String(CRISIS_CONTRACT_TOY_SLUG || '').trim();
+            return (aSlug && /^[A-Za-z0-9_-]{1,64}$/.test(aSlug)) ? aSlug : '';
+        },
+
+        _isBiliAppHost() {
+            try {
+                if (window.__toyContainerState) return true;
+                const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+                if (/BiliApp/i.test(ua)) return true;
+            } catch (e) { }
+            return false;
+        },
+
+        _isBilibiliToyHostUrl() {
+            try {
+                const host = (window.location && window.location.hostname) ? window.location.hostname.toLowerCase() : '';
+                const pathname = (window.location && window.location.pathname) ? window.location.pathname.toLowerCase() : '';
+                return host.includes('bilibili.com') || host.includes('bilibilitoy.com') || host.includes('hdslb.com') || /\/toy\/[^/]+/i.test(pathname);
+            } catch (e) {
+                return false;
+            }
+        },
+
+        launchCrisisContract() {
+            const act = (this._activities || []).find(a => a.id === 'act_crisis_contract');
+            const baseEntryUrl = (act && act.entryUrl) || './crisis-contract/index.html?from=recite';
+            const syncToken = this._consumeCachedCrisisHandoffToken();
+            const targetUrl = syncToken
+                ? `${baseEntryUrl}${baseEntryUrl.includes('?') ? '&' : '?'}syncToken=${encodeURIComponent(syncToken)}`
+                : baseEntryUrl;
+            const toySlug = this._getCrisisContractToySlug(act);
+            const inToyPlatform = this.isToyPlatform();
+            const isBiliToyUrl = this._isBilibiliToyHostUrl();
+            const isBiliApp = this._isBiliAppHost();
+
+            const navigateSameTab = (destUrl) => {
                 try {
-                    window.location.href = targetUrl;
+                    sessionStorage.setItem('recite_crisis_transition', JSON.stringify({
+                        dir: 'enter',
+                        mode: 'deploy-loader',
+                        ts: Date.now()
+                    }));
+                } catch (e) { }
+
+                try {
+                    if (window.top && window.top !== window) {
+                        try {
+                            window.top.location.href = destUrl;
+                            return;
+                        } catch (_) { }
+                    }
+                } catch (_) { }
+
+                try {
+                    window.location.href = destUrl;
                 } catch (e) {
-                    window.open(targetUrl, '_self');
+                    window.open(destUrl, '_self');
                 }
             };
 
-            const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-            const supportsMpaVt = window.location.protocol !== 'file:' && ('onpagereveal' in window) && !reduced;
+            const navigateToyFallback = () => {
+                if (toySlug && (isBiliToyUrl || inToyPlatform)) {
+                    const tokenPart = syncToken ? `&syncToken=${encodeURIComponent(syncToken)}` : '';
+                    const toyUrl = `https://www.bilibili.com/toy/${encodeURIComponent(toySlug)}/index.html?from=recite&returnToy=${encodeURIComponent(RECITE_WORDS_TOY_SLUG)}${tokenPart}`;
+                    navigateSameTab(toyUrl);
+                    return;
+                }
+                navigateSameTab(targetUrl);
+            };
 
-            try {
-                sessionStorage.setItem('recite_crisis_transition', JSON.stringify({
-                    dir: 'enter',
-                    mode: supportsMpaVt ? 'vt' : 'curtain',
-                    ts: Date.now()
-                }));
-            } catch (e) { }
+            // 仅在 B 站原生 App 内调用 toy.navigate（Web 端 toy.navigate 会弹出新标签页，改用当前标签页直接跳转）
+            if (toySlug && inToyPlatform && isBiliApp) {
+                if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
+                    try {
+                        const navExtra = {
+                            from: 'recite',
+                            returnToy: RECITE_WORDS_TOY_SLUG
+                        };
+                        if (syncToken) navExtra.syncToken = syncToken;
+                        const navPromise = window.toy.navigate({
+                            type: 'toy',
+                            id: toySlug,
+                            extra: navExtra
+                        });
+                        if (navPromise && typeof navPromise.then === 'function') {
+                            navPromise.catch((err) => {
+                                console.warn('[ActivityManager] Toy navigate to crisis-contract rejected, falling back:', err);
+                                navigateToyFallback();
+                            });
+                        }
+                        return;
+                    } catch (e) {
+                        console.warn('[ActivityManager] Toy navigate to crisis-contract threw, falling back:', e);
+                        navigateToyFallback();
+                        return;
+                    }
+                }
+            }
 
-            if (supportsMpaVt) {
-                navigateNow();
+            if (toySlug && (inToyPlatform || isBiliToyUrl)) {
+                navigateToyFallback();
                 return;
             }
 
-            const curtain = document.getElementById('crisis-page-transition');
-            if (!curtain || reduced) {
-                navigateNow();
-                return;
-            }
-
-            const kicker = document.getElementById('cpt-kicker');
-            const title = document.getElementById('cpt-title');
-            if (kicker) kicker.textContent = 'PROTOCOL LINK // CC-01';
-            if (title) title.textContent = '危机合约：溯迹行动';
-
-            curtain.classList.remove('is-returning');
-            curtain.hidden = false;
-            void curtain.offsetWidth;
-            curtain.classList.add('is-covered');
-
-            setTimeout(navigateNow, 270);
+            navigateSameTab(targetUrl);
         },
 
         _renderCrisisContractDetail(act) {
-            const rec = this._getCrisisContractRecord() || { bestScore: 0, bestRank: 'STD', clearedCount: 0, totalRuns: 0 };
+            const rec = this._getCrisisContractRecord() || { bestScore: 0, bestRank: 'STD', maxScoreCap: CRISIS_MAX_SCORE, clearedCount: 0, totalRuns: 0, myRank: 0 };
             const bestScore = Number(rec.bestScore) || 0;
-            const rankCode = safeEscapeHtml(rec.bestRank || 'STD');
-            const cleared = Number(rec.clearedCount) || 0;
-            const totalRuns = Number(rec.totalRuns) || 0;
-            const pct = Math.min(100, Math.round((bestScore / 1000) * 100));
+            const maxCap = Number(rec.maxScoreCap) || CRISIS_MAX_SCORE;
+            const pct = Math.min(100, Math.round((bestScore / maxCap) * 100));
+            const taskSum = this._getCrisisTasksSummary();
+            const showPortraitTip = !this.isToyPlatform() && this._isMobilePortraitViewport() && !this._crisisPortraitDismissed;
+            const tasksValHtml = taskSum.claimableCount > 0
+                ? `${taskSum.claimableCount} 项可领 <small>${taskSum.claimedCount}/${taskSum.totalCount}</small>`
+                : `${taskSum.claimedCount} / ${taskSum.totalCount}`;
+            const lbValText = rec.myRank > 0 ? `第 ${rec.myRank} 名` : '查看全端榜';
+            const cSig = this._getActivityClaimableSignature('act_crisis_contract');
+            const showTaskDot = taskSum.claimableCount > 0 && !this._isActivityBadgeSeen('act_crisis_contract', cSig);
 
             return `
-                <section class="crisis-ef-stage" aria-label="危机合约：溯迹行动">
+                <section class="crisis-ef-stage is-stage-awaiting-landscape" aria-label="危机合约：溯迹行动">
                     <!-- 终末地风格等轴测战术平台与体积光柱艺术背景 -->
                     <div class="crisis-ef-backdrop" aria-hidden="true">
                         <svg class="crisis-ef-art" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice">
@@ -2691,9 +3434,7 @@ function openActivityModal() {
 
                             <!-- 核心等轴测悬浮矩阵平台 -->
                             <g transform="translate(24, 18)">
-                                <!-- 外围底座切面 -->
                                 <polygon points="440,224 720,342 440,468 160,342" fill="#0B1018" fill-opacity="0.76" stroke="#F5E027" stroke-opacity="0.32" stroke-width="1.4"/>
-                                <!-- 矩阵格子阵列 -->
                                 <g stroke="#E2E8F0" stroke-opacity="0.28" stroke-width="1.2" fill="url(#efTileGlass)">
                                     <polygon points="440,242 528,280 440,318 352,280"/>
                                     <polygon points="344,284 432,322 344,360 256,322"/>
@@ -2703,11 +3444,9 @@ function openActivityModal() {
                                     <polygon points="248,326 336,364 248,402 170,364"/>
                                     <polygon points="536,368 624,406 536,444 448,406"/>
                                 </g>
-                                <!-- 中央核心高亮能量台 -->
                                 <polygon points="440,278 504,306 440,334 376,306" fill="#F5E027" fill-opacity="0.34" stroke="#FEF08A" stroke-width="2"/>
                                 <polygon points="440,290 478,306 440,322 402,306" fill="#FEF9C3" fill-opacity="0.88"/>
 
-                                <!-- 全息星环与连接轨道 -->
                                 <ellipse cx="440" cy="306" rx="146" ry="56" fill="none" stroke="#FEF9C3" stroke-opacity="0.82" stroke-width="2.2" stroke-dasharray="160 24 46 20"/>
                                 <ellipse cx="440" cy="306" rx="196" ry="76" fill="none" stroke="#F5E027" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="6 10"/>
                                 <circle cx="585" cy="306" r="4" fill="#FFFFFF"/>
@@ -2715,12 +3454,14 @@ function openActivityModal() {
                             </g>
 
                             <!-- 垂直通天光柱与悬浮几何徽章 -->
-                            <line x1="464" y1="0" x2="464" y2="324" stroke="url(#efBeamCore)" stroke-width="3"/>
-                            <line x1="464" y1="0" x2="464" y2="324" stroke="#F5E027" stroke-opacity="0.24" stroke-width="14"/>
-                            <g transform="translate(464, 198)" stroke="#FFFFFF" stroke-width="2.4" fill="rgba(255,255,255,0.14)">
-                                <polygon points="0,-40 34,0 0,40 -34,0"/>
-                                <polygon points="0,-24 22,0 0,24 -22,0" fill="#0B0F17" stroke="#FFE11A" stroke-width="2"/>
-                                <polygon points="0,-9 9,0 0,9 -9,0" fill="#FFE11A" stroke="none"/>
+                            <g class="crisis-ef-beam-group">
+                                <line x1="464" y1="0" x2="464" y2="324" stroke="url(#efBeamCore)" stroke-width="3"/>
+                                <line x1="464" y1="0" x2="464" y2="324" stroke="#F5E027" stroke-opacity="0.24" stroke-width="14"/>
+                                <g transform="translate(464, 198)" stroke="#FFFFFF" stroke-width="2.4" fill="rgba(255,255,255,0.14)">
+                                    <polygon points="0,-40 34,0 0,40 -34,0"/>
+                                    <polygon points="0,-24 22,0 0,24 -22,0" fill="#0B0F17" stroke="#FFE11A" stroke-width="2"/>
+                                    <polygon points="0,-9 9,0 0,9 -9,0" fill="#FFE11A" stroke="none"/>
+                                </g>
                             </g>
 
                             <!-- 右上工业测绘微纹理 -->
@@ -2734,40 +3475,66 @@ function openActivityModal() {
                         <div class="crisis-ef-vignette"></div>
                     </div>
 
-                    <!-- 左上角极简协议坐标印记 -->
+                    <!-- 左上角：卡片内嵌返回按钮 -->
                     <div class="crisis-ef-top-left">
-                        <span class="crisis-ef-kicker-bar"></span>
-                        <div class="crisis-ef-kicker-text">
-                            <span>// OPERATION TRACEBACK</span>
-                            <small>CC-01 · PROTOCOL MATRIX</small>
-                        </div>
+                        <button type="button" class="crisis-ef-back-btn" onclick="exitActivityDetailView()" aria-label="返回活动中心" title="返回活动中心">
+                            <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                            <span>返回</span>
+                        </button>
                     </div>
 
-                    <!-- 右上角大胆非对称标题簇（极简文案） -->
+                    <!-- 右上角大胆非对称标题簇 -->
                     <div class="crisis-ef-title-cluster">
                         <div class="crisis-ef-title-row">
                             <h3 class="crisis-ef-main-title">危机合约 <span>溯迹行动</span></h3>
                             <span class="crisis-ef-title-rule" aria-hidden="true"></span>
                         </div>
-                        <div class="crisis-ef-badge-row">
-                            <span class="crisis-ef-pill-volt">高难挑战</span>
-                            <span class="crisis-ef-pill-ghost">MAX 1000</span>
-                        </div>
                         <div class="crisis-ef-warning-line">此活动为高难挑战活动</div>
-                        <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破词迹边界。</p>
+                        <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破边界</p>
                     </div>
 
-                    <!-- 底部非对称自由构图：右下巨幅最高纪录与「前往」胶囊按钮 -->
+                    <!-- 底部非对称自由构图：左下「合约任务 / 排行榜」双入口 + 右下真实最高纪录与「前往」按钮 -->
                     <div class="crisis-ef-bottom-stage">
+                        <div class="crisis-ef-left-cluster">
+                            <button type="button" class="crisis-ef-float-tile is-volt is-clickable" onclick="ActivityManager.openCrisisTasksModal()">
+                                <span class="crisis-ef-tile-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M9 11l3 3L22 4"/>
+                                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                                    </svg>
+                                </span>
+                                <span class="crisis-ef-tile-body">
+                                    <span class="crisis-ef-tile-label">合约任务</span>
+                                    <span class="crisis-ef-tile-val" id="crisis-ef-tasks-val">${tasksValHtml}</span>
+                                </span>
+                                <span id="crisis-ef-tasks-dot" class="crisis-ef-tile-dot" ${showTaskDot ? '' : 'hidden'} aria-hidden="true"></span>
+                            </button>
+
+                            <button type="button" class="crisis-ef-float-tile is-light is-clickable" onclick="ActivityManager.openCrisisLeaderboardModal()">
+                                <span class="crisis-ef-tile-icon" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M8 21h8M12 17v4"/>
+                                        <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
+                                        <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
+                                        <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
+                                    </svg>
+                                </span>
+                                <span class="crisis-ef-tile-body">
+                                    <span class="crisis-ef-tile-label">排行榜</span>
+                                    <span class="crisis-ef-tile-val" id="crisis-ef-lb-val">${safeEscapeHtml(lbValText)}</span>
+                                </span>
+                            </button>
+                        </div>
+
                         <div class="crisis-ef-right-cluster">
                             <div class="crisis-ef-record-block">
                                 <span class="crisis-ef-record-tag">最高纪录</span>
-                                <span class="crisis-ef-record-score">${bestScore}</span>
-                                <span class="crisis-ef-record-max">/1000</span>
+                                <span class="crisis-ef-record-score" id="crisis-ef-live-score">${bestScore}</span>
+                                <span class="crisis-ef-record-max" id="crisis-ef-live-max">/${maxCap}</span>
                             </div>
 
                             <div class="crisis-ef-progress-rail" aria-hidden="true">
-                                <div class="crisis-ef-progress-fill" style="width:${pct}%;"></div>
+                                <div class="crisis-ef-progress-fill" id="crisis-ef-live-fill" style="width:${pct}%;"></div>
                             </div>
 
                             <div class="crisis-ef-emblems-row" aria-label="核心挑战维度">
@@ -2800,6 +3567,19 @@ function openActivityModal() {
                             </button>
                         </div>
                     </div>
+
+                    <!-- 非 Toy 环境移动端竖屏提醒浮层 -->
+                    <div id="crisis-portrait-tip" class="crisis-portrait-tip" ${showPortraitTip ? '' : 'hidden'} role="status">
+                        <div class="crisis-portrait-tip-card">
+                            <span class="material-symbols-rounded crisis-portrait-tip-icon" aria-hidden="true">screen_rotation</span>
+                            <div class="crisis-portrait-tip-title">建议横屏查看</div>
+                            <p class="crisis-portrait-tip-desc">「危机合约：溯迹行动」为横屏战术视觉舞台，请将设备旋转至横屏获得完整体验。</p>
+                            <div class="crisis-portrait-tip-actions">
+                                <button type="button" class="crisis-dlg-btn is-primary" onclick="ActivityManager.tryCrisisNativeLandscape()">尝试横屏</button>
+                                <button type="button" class="crisis-dlg-btn is-outline" onclick="ActivityManager.dismissCrisisPortraitTip()">继续竖屏查看</button>
+                            </div>
+                        </div>
+                    </div>
                 </section>
             `;
         },
@@ -2809,9 +3589,9 @@ function openActivityModal() {
             if (!targetId) return;
 
             if (targetId === 'act_crisis_contract') {
-                this.renderActivityDetail(targetId);
+                await this.syncCrisisContractFromCloud({ force: true });
                 this.renderActivitiesView();
-                if (typeof showToast === 'function') showToast('已刷新「危机合约：溯迹行动」本地战绩');
+                if (typeof showToast === 'function') showToast('已刷新「危机合约：溯迹行动」云端战绩');
                 return;
             }
 
@@ -2877,9 +3657,18 @@ function openActivityModal() {
 
     try {
         const handleAutoDetect = () => {
+            const actView = document.getElementById('view-activity');
+            if (actView && actView.classList.contains('active')) {
+                ActivityManager.syncCrisisContractFromCloud({ force: true }).catch(() => { });
+            }
             const detailView = document.getElementById('view-activity-detail');
             if (detailView && detailView.classList.contains('active') && ActivityManager._activeDetailId) {
                 const actId = ActivityManager._activeDetailId;
+                if (actId === 'act_crisis_contract') {
+                    ActivityManager.syncCrisisContractFromCloud({ force: true }).catch(() => { });
+                    ActivityManager.prepareCrisisHandoffToken().catch(() => { });
+                    return;
+                }
                 if (ActivityManager.canDetectTasks()) {
                     if (actId === 'act_bili_follow') {
                         ActivityManager.detectFollowTask().then(() => ActivityManager._rerenderIfDetailActive(actId));

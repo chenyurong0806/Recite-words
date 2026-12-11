@@ -22,12 +22,11 @@
     zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
     target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
 
-    /* ---- 1. 词典地层 (6) ---- */
+    /* ---- 1. 词典地层 (5) ---- */
     dom_1: '<path d="M3 6.5L11 4.5v13l-8 2z" fill="currentColor" fill-opacity="0.16"/><path d="M11 4.5L19 6.5v6.5"/><line x1="6" y1="10" x2="8.8" y2="9.3"/><line x1="6" y1="13.5" x2="8.8" y2="12.8"/><path d="M18.5 15v5.5M17 15h3M17 20.5h3" stroke-width="1.8"/>',
     dom_2: '<polygon points="11,2.5 19.5,7 2.5,7" fill="currentColor" stroke="none"/><path d="M5 8.5v9M11 8.5v9M17 8.5v4.5M3 18.5h11"/><path d="M16.5 15v5.5M19.5 15v5.5M15.3 15h5.4M15.3 20.5h5.4" stroke-width="1.7"/>',
     dom_3: '<polygon points="12,2.5 19,6.5 12,11 5,6.5" fill="currentColor" stroke="none"/><path d="M3.5 10.5l8.5 4.8 8.5-4.8"/><path d="M4.5 14.5l7.5 4.2 2.2-1.2"/><path d="M15.2 15.6v5.2M17.8 15.6v5.2M20.4 15.6v5.2M14.3 15.6h7M14.3 20.8h7" stroke-width="1.5"/>',
-    dom_short1: '<polygon points="3,4 20,4 13.5,11.5 13.5,18.5 9.5,16.5 9.5,11.5" fill="currentColor" fill-opacity="0.18"/><circle cx="11.5" cy="20.6" r="1.4" fill="currentColor" stroke="none"/><path d="M19.5 14.5v5.5M18 14.5h3M18 20h3" stroke-width="1.7"/>',
-    dom_short2: '<polygon points="2.5,3.5 19.5,3.5 14,10.5 8,10.5" fill="currentColor" stroke="none"/><path d="M6.5 12.5h9M8 15.5h6"/><circle cx="7" cy="19.2" r="1.2" fill="currentColor" stroke="none"/><circle cx="11.5" cy="20.2" r="1.2" fill="currentColor" stroke="none"/><path d="M16.5 14.5v5.5M19.5 14.5v5.5M15.5 14.5h5M15.5 20h5" stroke-width="1.6"/>',
+    dom_long: '<polygon points="2.5,4 20.5,4 14.5,11 8.5,11" fill="currentColor" fill-opacity="0.2"/><path d="M3 15h18M3 19h13" stroke-width="2.1"/><path d="M18 17.5l3 1.5-3 1.5" fill="currentColor" stroke="none"/>',
     dom_rare: '<path d="M2.5 8.5c2.2-1.6 4.4-1.6 6.6 0s4.4 1.6 6.6 0 3.6-1.4 5.8 0"/><polygon points="12,11 16,15.5 12,21.5 8,15.5" fill="currentColor" stroke="none"/><path d="M12 2.5v6M9.5 6.2L12 8.7l2.5-2.5"/>',
 
     /* ---- 2. 题型改写 (7) ---- */
@@ -37,31 +36,32 @@
     mode_spell1: '<polygon points="16.5,3 20.5,7 9.5,18 4.5,19 5.5,14" fill="currentColor" fill-opacity="0.18"/><line x1="14" y1="5.5" x2="18" y2="9.5"/><line x1="4" y1="21" x2="13.5" y2="21"/><path d="M19.5 14.8v5.5M18 14.8h3M18 20.3h3" stroke-width="1.7"/>',
     mode_spell2: '<path d="M3.5 5h10v13h-10z" fill="currentColor" fill-opacity="0.14"/><line x1="6" y1="9" x2="11" y2="9"/><line x1="6" y1="13" x2="10" y2="13"/><path d="M11.5 14.5L20 6l-2-2-8.5 8.5" fill="currentColor" stroke="none"/><path d="M16.5 15v5.4M19.5 15v5.4M15.5 15h5M15.5 20.4h5" stroke-width="1.6"/>',
     mode_spell_add: '<rect x="3" y="4.5" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="10" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="15.5" width="12.5" height="3.2" fill="currentColor" stroke="none"/><path d="M18 4v8M14 8h8" stroke-width="2.3"/><polygon points="18,14 21,18.5 15,18.5" fill="currentColor" stroke="none"/>',
+    mode_phr_spell: '<rect x="2.5" y="5" width="7.5" height="5" rx="1.2" fill="currentColor" fill-opacity="0.18"/><rect x="12" y="5" width="9.5" height="5" rx="1.2" fill="currentColor" fill-opacity="0.18"/><path d="M10 7.5h2"/><polygon points="17,12 21,16 11,21 6.5,21 7.5,16.5" fill="currentColor" fill-opacity="0.22"/><line x1="14.5" y1="14.5" x2="18.5" y2="18.5"/>',
     mode_rev: '<polygon points="15.5,3.5 21,8 15.5,12.5 15.5,9.5 4,9.5 4,6.5 15.5,6.5" fill="currentColor" stroke="none"/><polygon points="8.5,11.5 3,16 8.5,20.5 8.5,17.5 20,17.5 20,14.5 8.5,14.5" fill="currentColor" stroke="none"/>',
 
     /* ---- 3. 信号干扰 (5) ---- */
     sig_opt6: '<polygon points="12,2.5 20,7.2 20,16.8 12,21.5 4,16.8 4,7.2" fill="currentColor" fill-opacity="0.12"/><circle cx="12" cy="5.8" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="18.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><polygon points="12,9.5 14.5,12 12,14.5 9.5,12" fill="currentColor" stroke="none"/>',
     sig_confuse: '<line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2.4 2.2"/><polygon points="9.5,5.5 3.5,12 9.5,18.5" fill="currentColor" stroke="none"/><polygon points="14.5,5.5 20.5,12 14.5,18.5" fill="none" stroke-width="2"/>',
-    sig_nopos: '<path d="M4 7.5L9.5 4H20v9.5L14.5 17"/><circle cx="16.2" cy="7.8" r="1.3" fill="currentColor" stroke="none"/><path d="M3 20.5L21 2.5" stroke-width="2.2"/><path d="M4 12.5l6.5 6.5"/>',
-    sig_single: '<polygon points="12,3.5 16.2,14.5 7.8,14.5" fill="currentColor" stroke="none"/><path d="M4 17.5c2.2 1.8 5 2.8 8 2.8s5.8-1 8-2.8"/><path d="M3 13.5h3M18 13.5h3"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor" stroke="none"/>',
+    sig_trim1: '<path d="M4 7.5L9.5 4H20v9.5L14.5 17"/><circle cx="16.2" cy="7.8" r="1.3" fill="currentColor" stroke="none"/><path d="M3 20.5L21 2.5" stroke-width="2.2"/><path d="M4 12.5l6.5 6.5"/>',
+    sig_trim2: '<polygon points="12,3.5 16.2,14.5 7.8,14.5" fill="currentColor" stroke="none"/><path d="M4 17.5c2.2 1.8 5 2.8 8 2.8s5.8-1 8-2.8"/><path d="M3 13.5h3M18 13.5h3"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor" stroke="none"/>',
     sig_fog: '<path d="M2.5 11.5C5 7.5 8.4 5.8 12 5.8s7 1.7 9.5 5.7"/><circle cx="12" cy="11.5" r="2.6" fill="currentColor" stroke="none"/><path d="M3 15.8h12M7.5 19.2h13.5" stroke-width="2.1"/>',
 
     /* ---- 4. 神经封锁 (4) ---- */
-    sen_noanchor: '<path d="M3 8h6M15 8h6M3 8v4M6 8v2.5M18 8v2.5M21 8v4"/><path d="M10.5 14.2a2.2 2.2 0 1 1 3 2c-.9.5-1.5 1-1.5 2"/><circle cx="12" cy="20.6" r="1.2" fill="currentColor" stroke="none"/>',
     sen_noback: '<polygon points="13.5,4 21,10.5 13.5,17 13.5,13 4,13 4,8 13.5,8" fill="currentColor" stroke="none"/><path d="M10.5 19.5H5.5L8 17"/><line x1="4" y1="21" x2="11.5" y2="15.5" stroke-width="2"/>',
     sen_blind: '<rect x="2.5" y="5" width="19" height="14" rx="2" fill="currentColor" fill-opacity="0.14" stroke-width="2.1"/><circle cx="7.5" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="16.5" cy="12" r="2" fill="currentColor" stroke="none"/>',
+    sen_flash: '<polygon points="13.5,2.5 5.5,12.5 11.5,12.5 10,21.5 18.5,11 12.5,11" fill="currentColor" stroke="none"/><path d="M3 5l3 3M21 19l-3-3" stroke-width="2"/>',
     sen_phr_reset: '<path d="M4.5 11.5A7.5 7.5 0 1 1 8.5 18.5"/><polyline points="2.5 8 4.5 12 8.5 10"/><rect x="10" y="9" width="3.6" height="3.6" fill="currentColor" stroke="none"/><rect x="14.8" y="13.5" width="3.6" height="3.6" fill="currentColor" stroke="none"/><rect x="8.8" y="14.5" width="3.2" height="3.2" fill="none" stroke-width="1.6"/>',
 
     /* ---- 5. 危机升级 (10) ---- */
     haz_time1: '<path d="M5.5 3.5h11M5.5 20.5h11"/><path d="M7 3.5v3.5l4 4.5-4 4.5v4.5M15 3.5v3.5l-4 4.5 4 4.5v4.5"/><polygon points="8.5,19 13.5,19 11,15" fill="currentColor" stroke="none"/><path d="M19.8 14.5v5.5M18.4 14.5h2.8M18.4 20h2.8" stroke-width="1.7"/>',
     haz_time2: '<path d="M4.5 3.5h11M4.5 20.5h9.5"/><path d="M6 3.5l4 6.5-4 6.5M14 3.5l-4 6.5 2.5 4"/><polyline points="16.5 5 19.5 8 16.5 11"/><path d="M16.5 14.8v5.5M19.5 14.8v5.5M15.5 14.8h5M15.5 20.3h5" stroke-width="1.6"/>',
+    haz_time3: '<path d="M3.5 3.5h10M3.5 20.5h8.5"/><path d="M5 3.5l3.5 6.5L5 16.5M12 3.5L8.5 10l2.2 3.8"/><polygon points="6.2,18.8 10.8,18.8 8.5,14.8" fill="currentColor" stroke="none"/><path d="M14.5 15.2v5.2M17.2 15.2v5.2M19.9 15.2v5.2M13.6 15.2h7.2M13.6 20.4h7.2" stroke-width="1.5"/>',
     haz_hp1: '<path d="M11 3L4 6v5.8c0 4.6 3 7.8 7 9.2 1.8-.6 3.4-1.7 4.6-3.1"/><path d="M11 3l7 3v5.5"/><path d="M11.5 7.5l-2 4 3 1.2-1.8 3.8" stroke-width="2"/><path d="M19.6 14.8v5.5M18.2 14.8h2.8M18.2 20.3h2.8" stroke-width="1.7"/>',
     haz_hp2: '<path d="M10.5 3L3.5 6v5.5c0 4.5 3 7.7 7 9.2V3z" fill="currentColor" fill-opacity="0.18"/><path d="M13 3.5L19 6v5.5c0 1.4-.3 2.7-.9 3.9"/><path d="M10.5 3L3.5 6v5.5c0 4.5 3 7.7 7 9.2"/><path d="M16.5 15v5.5M19.5 15v5.5M15.5 15h5M15.5 20.5h5" stroke-width="1.6"/>',
     haz_hp3: '<polygon points="11,2.5 4,5.5 6,12 10.5,10" fill="currentColor" stroke="none"/><polygon points="13,3 19.5,6 17.5,12 13,10.5" fill="currentColor" stroke="none"/><polygon points="6.5,14.5 11.5,21 13.5,14" fill="currentColor" stroke="none"/><path d="M15.2 15.5v5.2M17.8 15.5v5.2M20.4 15.5v5.2M14.3 15.5h7M14.3 20.7h7" stroke-width="1.5"/>',
     haz_mud: '<polygon points="12,13.5 16.5,7.5 13.8,7.5 13.8,3 10.2,3 10.2,7.5 7.5,7.5" fill="currentColor" stroke="none"/><path d="M2.5 16c2.4-1.8 4.8-1.8 7.2 0s4.8 1.8 7.2 0 2.6-1.4 4.6 0" stroke-width="2"/><path d="M4 20c2.2-1.5 4.4-1.5 6.6 0s4.4 1.5 6.6 0 2-1 2.8 0" stroke-width="2"/>',
     haz_chase2: '<path d="M4 6.5L10.5 12 4 17.5" stroke-width="2.2"/><path d="M20 6.5L13.5 12 20 17.5" stroke-width="2.2"/><polygon points="12,3.5 14.5,7.5 9.5,7.5" fill="currentColor" stroke="none"/><polygon points="12,20.5 14.5,16.5 9.5,16.5" fill="currentColor" stroke="none"/>',
     haz_chase3: '<circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><polygon points="12,6.5 14.8,13.5 12,17.5 9.2,13.5" fill="currentColor" stroke="none"/>',
-    haz_chase1: '<circle cx="12" cy="13" r="7.5"/><path d="M9.5 2.5h5M12 2.5v3"/><path d="M12 13l3-2.5"/><line x1="4" y1="20.5" x2="20" y2="5.5" stroke-width="2.2"/>',
     haz_zero_s: '<polygon points="12,2.5 21.5,12 12,21.5 2.5,12" fill="currentColor" fill-opacity="0.16" stroke-width="2"/><path d="M10.2 9.2L12 7.5v9M9.8 16.5h4.4" stroke-width="2.2"/>',
 
     /* ---- 6. 双刃协议 (2) ---- */
@@ -92,11 +92,10 @@
 
   /* 节点紧凑显示名 */
   const SHORT_LABELS = {
-    dom_1: '浅层识读 I',
-    dom_2: '高阶殿堂 II',
-    dom_3: '深渊典籍 III',
-    dom_short1: '微尘 I',
-    dom_short2: '微尘 II',
+    dom_1: '初中考纲 I',
+    dom_2: '高中考纲 II',
+    dom_3: '考研深渊 III',
+    dom_long: '长词纵深',
     dom_rare: '僻义沉降',
     mode_phr1: '纠缠 I',
     mode_phr2: '纠缠 II',
@@ -104,60 +103,63 @@
     mode_spell1: '铭刻 I',
     mode_spell2: '铭刻 II',
     mode_spell_add: '铭刻潮汐',
+    mode_phr_spell: '词组铭刻',
     mode_rev: '双极映射',
     sig_opt6: '六重回响',
     sig_confuse: '同源镜像',
-    sig_nopos: '词性失真',
-    sig_single: '孤义孤岛',
-    sig_fog: '环境弥漫',
-    sen_noanchor: '屏蔽迷失',
+    sig_trim1: '词性失真 I',
+    sig_trim2: '孤义孤岛 II',
+    sig_fog: '弥漫',
     sen_noback: '落子无悔',
     sen_blind: '黑箱键入',
+    sen_flash: '闪瞬',
     sen_phr_reset: '全盘退回',
     haz_time1: '沙漏 I',
     haz_time2: '沙漏 II',
+    haz_time3: '沙漏 III',
     haz_hp1: '脆弱 I',
     haz_hp2: '脆弱 II',
     haz_hp3: '脆弱 III',
-    copy_1796397196129: '环境泥沼',
+    haz_mud: '冻结',
     haz_chase2: '错义反噬',
-    haz_chase3: '追击铭刻',
-    haz_chase1: '迟滞罚时',
+    haz_chase3: '铭刻',
     haz_zero_s: '零容错',
     pro_siphon: '时间虹吸',
     pro_allin: '孤注一掷'
   };
 
   const DIFFICULTY_HINTS = {
-    std: '标准演练',
-    b: '常规试炼',
-    a: '警戒协议',
-    s: '高危合约',
-    ss: '极危封锁',
-    sss: '绝境危机',
-    max: '终末满配'
+    f: '',
+    c: '',
+    b: '',
+    a: '',
+    s: '当前指标难度较大，请谨慎行动。',
+    v: '当前指标难度极大，请谨慎行动。',
+    phi: '当前指标难度极大，请谨慎行动。'
   };
 
   const LOADING_TIPS_BY_CONTRACT = {
+    dom_long: '“筛滤：长词纵深”指标：单词选择与默写仅抽取 6 字母及以上长词，与神经封锁联动威力倍增。',
     sig_fog: '“环境：弥漫”指标：选择题题干仅显示 2 秒，建议第一时间锁定核心词形与词义。',
-    pro_siphon: '“协议：时间虹吸”指标：开局基础时间 -60 秒，但每题在 5 秒内答对将立即回充 +3 秒。',
-    pro_allin: '“协议：孤注一掷”指标：进度条将在最后 3 题前保持遮蔽，扣血后连续 5 题首答正确可恢复 1 HP。',
+    sen_flash: '“环境：闪瞬”指标：词组与默写一旦开始作答将立即隐藏题干，请先看清中文释义再动手。',
+    pro_siphon: '“协议：时间虹吸”指标：开局 -45 秒，5 秒内答对回充 +3 秒，答错将额外扣除 5 秒。',
+    pro_allin: '“协议：孤注一掷”指标：开局扣除 1 点生命并遮蔽进度至最后 3 题，每连对 5 题回复 1 HP。',
     sen_blind: '“屏蔽：黑箱键入”指标：默写框将隐藏已输入字母并显示为圆点，请默念拼写节奏。',
-    sen_noback: '“队列：落子无悔”指标：默写题无法逐字退格，按下退格键将直接清空重打。',
-    sen_phr_reset: '“队列：全盘退回”指标：词组搭配题答错后不再标出正确词块，而是直接放回所有词块。',
-    haz_zero_s: '“队列：零容错”指标：词组搭配与单词默写不再享有试错缓冲，首错将直接扣除 1 点血量。',
-    haz_chase3: '“追击：铭刻”指标：选择题答错后，系统会立即在题列末尾追加 1 道对应错误释义的默写追击题。',
-    haz_chase2: '“追击：错义反噬”指标：选择题答错后，队列末尾将追加 1 道错误释义对应的选择题。',
-    copy_1796397196129: '“环境：泥沼”指标：选择题答错将锁定操作 3 秒，期间全局倒计时仍会持续流逝。',
+    sen_noback: '“队列：落子无悔”指标：单词默写按下退格将直接清空重打，词组默写一次清空一个词块。',
+    sen_phr_reset: '“队列：全盘退回”指标：词组搭配题答错后直接放回全部词块（与「零容错」互斥）。',
+    haz_zero_s: '“队列：零容错”指标：词组搭配与默写取消试错缓冲，首错将直接扣除 1 点血量。',
+    haz_chase3: '“追击：铭刻”指标：选择题答错后，末尾将追加 1 道错误释义的默写追击题，且继承神经封锁。',
+    haz_chase2: '“追击：错义反噬”指标：选择题答错后，队列末尾将追加 1 道错误释义对应的逆向选择题。',
+    haz_mud: '“环境：冻结”指标：任意题型答错冻结操作 3 秒，期间不遮挡题目与答案，可趁机复盘。',
     sig_confuse: '“畸变：同源镜像”指标：干扰选项将优先混入形近词与同词根词，请仔细辨析词缀差异。',
-    haz_hp1: '“衰退：脆弱 I”指标：开局基础生命值减少 1 点（5 HP），请注意控制失误率。',
-    haz_hp2: '“衰退：脆弱 II”指标：开局基础生命值减少 2 点（4 HP），容错空间显著收紧。',
-    haz_hp3: '“衰退：脆弱 III”指标：开局基础生命值减少 3 点（3 HP），请谨慎作答每一道题目。'
+    sig_trim2: '“截断：孤义孤岛 II”指标：选择题每词最多保留 2 条释义，可与「词性失真 I」叠加生效。',
+    mode_phr_spell: '“改写：词组铭刻”指标：将 2 道单词默写题替换为词组默写题，自动跨词块推进输入。',
+    haz_hp3: '“衰退：脆弱 III”指标：生命上限降至 2 HP，叠加「孤注一掷」将 1 HP 濒死起手。'
   };
 
   const DEFAULT_LOADING_TIPS = [
-    '自由组合 OR 互斥组与前置链路指标，可定制从标准演练到 940 分终末满配的专属词汇行动。',
-    '词组搭配与单词默写默认拥有 1 次试错缓冲，启用「零容错」后将取消缓冲。',
+    '先选定「考纲域」词库作为起点，再自由叠加互斥组与联动指标，冲击 940 分终末满配。',
+    '基础配置为 20 题 · 180s · 5 HP；词组与默写默认含 1 次试错缓冲，开启「零容错」取消缓冲。',
     '电脑端选择题支持数字键 1–6 或字母键 A–F 极速选答，Enter 提交、Esc 清空。'
   ];
 
@@ -190,9 +192,10 @@
     spellValue: '',
     lastSummary: null,
     lastIsNewBest: false,
-    logFilter: 'all',
+    lastSaveResult: null,
+    leaderboardTab: (Bridge && typeof Bridge.isToy === 'function' && Bridge.isToy()) ? 'official' : 'third_party',
+    logFilter: 'mistakes',
     pendingImportIds: null,
-    shareIdsOverride: null,
     toastTimer: null,
     settings: {
       pageScale: null, // null 表示使用设备智能推荐
@@ -202,7 +205,8 @@
     canvasZoom: 1,
     mobilePanX: 0,
     mobilePanY: 0,
-    mobileScale: 1
+    mobileScale: 1,
+    sidebarCollapsed: false
   };
 
   const $ = (id) => document.getElementById(id);
@@ -258,6 +262,19 @@
     return min > 0 ? `${min}分${String(sec).padStart(2, '0')}秒` : `${sec}秒`;
   }
 
+  function formatPrimeDuration(totalSeconds) {
+    const totalSec = Math.max(0, Math.round(totalSeconds || 0));
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${min}'${String(sec).padStart(2, '0')}"`;
+  }
+
+  function getDepStatusInfo(unlockedCount, totalCount = 1) {
+    if (unlockedCount <= 0) return { text: '需前置条件', isUnlocked: false };
+    if (unlockedCount >= totalCount) return { text: '已解锁', isUnlocked: true };
+    return { text: '部分解锁', isUnlocked: true };
+  }
+
   function getCategoryMaxScore(catId) {
     const items = state.manager.contracts.filter(c => c.category === catId);
     const mutexBest = Object.create(null);
@@ -288,15 +305,8 @@
   }
 
   function hasMutexConflict(contract) {
-    if (!contract || !contract.mutexGroup) return false;
-    if (state.manager.activeIds.has(contract.id)) return false;
-    for (const activeId of state.manager.activeIds) {
-      const other = state.manager.byId[activeId];
-      if (other && other.mutexGroup === contract.mutexGroup && other.id !== contract.id) {
-        return true;
-      }
-    }
-    return false;
+    if (!contract) return false;
+    return state.manager.getActiveConflictIds(contract.id).length > 0;
   }
 
   function getDeltaBadgeText(c) {
@@ -304,6 +314,49 @@
     if (c.hpDelta) return `${c.hpDelta}HP`;
     if (c.countDelta) return `+${c.countDelta}题`;
     return '';
+  }
+
+  function openNativeDialog(dlg) {
+    if (!dlg || typeof dlg.showModal !== 'function') return;
+    if (!dlg.open) dlg.showModal();
+    const target = dlg.querySelector('[data-dialog-focus]');
+    if (target && typeof target.focus === 'function') {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (_) {
+        try { target.focus(); } catch (__) {}
+      }
+    }
+  }
+
+  function waitTwoFrames() {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+  }
+
+  function waitForFadeOut(el, fallbackMs = 280) {
+    return new Promise((resolve) => {
+      if (!el) { resolve(); return; }
+      const anims = typeof el.getAnimations === 'function' ? el.getAnimations() : [];
+      if (anims.length === 0 && fallbackMs <= 60) {
+        setTimeout(resolve, fallbackMs);
+        return;
+      }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        el.removeEventListener('transitionend', onEnd);
+        clearTimeout(timer);
+        resolve();
+      };
+      const onEnd = (e) => {
+        if (e.target === el && e.propertyName === 'opacity') finish();
+      };
+      el.addEventListener('transitionend', onEnd);
+      const timer = setTimeout(finish, fallbackMs + 40);
+    });
   }
 
   /* ==========================================================================
@@ -341,6 +394,21 @@
     });
   }
 
+  function syncBackButtonForScreen() {
+    const btn = $('btn-back-recite');
+    if (!btn) return;
+    const labelEl = btn.querySelector('.btn-label');
+    if (state.screen === 'result') {
+      btn.hidden = false;
+      btn.setAttribute('aria-label', '返回调整指标');
+      if (labelEl) labelEl.textContent = '调整指标';
+    } else {
+      btn.hidden = !Bridge.canReturnToReciteWords();
+      btn.setAttribute('aria-label', '返回词迹主站');
+      if (labelEl) labelEl.textContent = '词迹';
+    }
+  }
+
   /* ==========================================================================
      屏幕切换（同步隐藏大厅专属顶栏按钮）
      ========================================================================== */
@@ -352,6 +420,8 @@
     const titleMap = { lobby: '选择指标', battle: '作战终端', result: '行动结算' };
     const titleEl = $('header-screen-title');
     if (titleEl) titleEl.textContent = titleMap[next] || '选择指标';
+
+    syncBackButtonForScreen();
 
     ['lobby', 'battle', 'result'].forEach(name => {
       const el = $(`screen-${name}`);
@@ -415,16 +485,18 @@
     `;
   }
 
-  function renderMutexOrBox({ orId, groupName, contractIds, locked = false }) {
+  function renderMutexOrBox({ orId, groupName, contractIds, locked = false, requiredRoot = false }) {
     const hasSel = contractIds.some(id => state.manager.activeIds.has(id));
     const cls = ['mutex-or-box'];
     if (hasSel) cls.push('has-selection');
     if (locked) cls.push('is-locked');
+    if (requiredRoot && !hasSel) cls.push('is-required-root');
+    const badgeText = requiredRoot ? (hasSel ? 'OR · 必选' : '必选 · OR') : (locked ? 'LOCK · OR' : 'OR');
 
     return `
       <div class="${cls.join(' ')}" data-or-box="${escapeHtml(orId)}" data-branch-node="${escapeHtml(orId)}" data-active="${hasSel ? 'true' : 'false'}">
         <div class="mutex-or-head">
-          <span class="mutex-or-badge">${locked ? 'LOCK · OR' : 'OR'}</span>
+          <span class="mutex-or-badge">${badgeText}</span>
           <span class="mutex-or-name">${escapeHtml(groupName)}</span>
         </div>
         <div class="mutex-or-nodes">
@@ -494,7 +566,7 @@
             <span class="overview-bar-track">
               <span class="overview-bar-fill" style="inline-size:${pct}%;"></span>
               <span class="overview-bar-title">${escapeHtml(catName)}</span>
-              <span class="overview-bar-count tabular">${isLocked ? '未解锁' : `${counts.active}/${counts.total}`}</span>
+              <span class="overview-bar-count tabular">${isLocked ? '需前置条件' : `${counts.active}/${counts.total}`}</span>
             </span>
             <span class="overview-expand-tab" aria-hidden="true">
               ${UI_ICONS.expandDown}
@@ -569,18 +641,22 @@
     const mount = $('contract-graph-mount');
     if (!mount) return;
 
-    const sensorySpellUnlocked = state.manager.isUnlocked('sen_noanchor');
+    const domainSelected = state.manager.hasRequiredDomain();
+    const sensorySpellUnlocked = state.manager.isUnlocked('sen_noback');
     const sensoryPhrUnlocked = state.manager.isUnlocked('sen_phr_reset');
     const sensoryAnyUnlocked = sensorySpellUnlocked || sensoryPhrUnlocked;
-    const toleranceUnlocked = state.manager.isUnlocked('haz_chase1');
+    const zeroUnlocked = state.manager.isUnlocked('haz_zero_s');
 
     const domainCard = renderCategoryCard('domain', {
+      depBadgeHtml: `<span class="set-dep-badge ${domainSelected ? 'is-unlocked' : ''}">${domainSelected ? '已选' : '必选'}</span>`,
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="domain" aria-hidden="true"></span>
           <div class="set-branches">
-            ${renderMutexOrBox({ orId: 'or-exam', groupName: '考纲域', contractIds: ['dom_1', 'dom_2', 'dom_3'] })}
-            ${renderMutexOrBox({ orId: 'or-short', groupName: '短词过滤', contractIds: ['dom_short1', 'dom_short2'] })}
+            ${renderMutexOrBox({ orId: 'or-exam', groupName: '考纲域', contractIds: ['dom_1', 'dom_2', 'dom_3'], requiredRoot: true })}
+            <div class="solo-branch-wrap" data-branch-node="solo-long" data-active="${state.manager.activeIds.has('dom_long') ? 'true' : 'false'}">
+              ${renderNodeTile('dom_long')}
+            </div>
             <div class="solo-branch-wrap" data-branch-node="solo-rare" data-active="${state.manager.activeIds.has('dom_rare') ? 'true' : 'false'}">
               ${renderNodeTile('dom_rare')}
             </div>
@@ -589,7 +665,11 @@
       `
     });
 
+    const domainDep = getDepStatusInfo(domainSelected ? 1 : 0, 1);
+
     const protocolCard = renderCategoryCard('protocol', {
+      isLocked: !domainSelected,
+      depBadgeHtml: `<span class="set-dep-badge ${domainDep.isUnlocked ? 'is-unlocked' : ''}">${domainDep.text}</span>`,
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="protocol" aria-hidden="true"></span>
@@ -602,7 +682,26 @@
       `
     });
 
+    const signalCard = renderCategoryCard('signal', {
+      isLocked: !domainSelected,
+      depBadgeHtml: `<span class="set-dep-badge ${domainDep.isUnlocked ? 'is-unlocked' : ''}">${domainDep.text}</span>`,
+      expandedBodyHtml: `
+        <div class="set-flow-row">
+          <span class="set-trunk-anchor" data-trunk="signal" aria-hidden="true"></span>
+          <div class="set-branches">
+            <div class="solo-branch-wrap" data-branch-node="sig-opt6" data-active="${state.manager.activeIds.has('sig_opt6') ? 'true' : 'false'}">${renderNodeTile('sig_opt6')}</div>
+            <div class="solo-branch-wrap" data-branch-node="sig-confuse" data-active="${state.manager.activeIds.has('sig_confuse') ? 'true' : 'false'}">${renderNodeTile('sig_confuse')}</div>
+            <div class="solo-branch-wrap" data-branch-node="sig-trim1" data-active="${state.manager.activeIds.has('sig_trim1') ? 'true' : 'false'}">${renderNodeTile('sig_trim1')}</div>
+            <div class="solo-branch-wrap" data-branch-node="sig-trim2" data-active="${state.manager.activeIds.has('sig_trim2') ? 'true' : 'false'}">${renderNodeTile('sig_trim2')}</div>
+            <div class="solo-branch-wrap" data-branch-node="sig-fog" data-active="${state.manager.activeIds.has('sig_fog') ? 'true' : 'false'}">${renderNodeTile('sig_fog')}</div>
+          </div>
+        </div>
+      `
+    });
+
     const modeCard = renderCategoryCard('mode', {
+      isLocked: !domainSelected,
+      depBadgeHtml: `<span class="set-dep-badge ${domainDep.isUnlocked ? 'is-unlocked' : ''}">${domainDep.text}</span>`,
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="mode" aria-hidden="true"></span>
@@ -611,26 +710,29 @@
               ${renderNodeTile('mode_rev')}
             </div>
             <div class="mode-or-stack" data-mode-stack="true">
-              ${renderMutexOrBox({ orId: 'or-phrase', groupName: '词组变动', contractIds: ['mode_phr1', 'mode_phr2', 'mode_phr_add'] })}
-              ${renderMutexOrBox({ orId: 'or-spell', groupName: '默写变动', contractIds: ['mode_spell1', 'mode_spell2', 'mode_spell_add'] })}
+              ${renderMutexOrBox({ orId: 'or-phrase', groupName: '词组变动', contractIds: ['mode_phr1', 'mode_phr2', 'mode_phr_add'], locked: !domainSelected })}
+              <div class="mode-spell-row">
+                ${renderMutexOrBox({ orId: 'or-spell', groupName: '默写变动', contractIds: ['mode_spell1', 'mode_spell2', 'mode_spell_add'], locked: !domainSelected })}
+                <div class="solo-branch-wrap" data-branch-node="solo-phr-spell" data-phr-spell-target="true" data-active="${state.manager.activeIds.has('mode_phr_spell') ? 'true' : 'false'}">
+                  ${renderNodeTile('mode_phr_spell')}
+                </div>
+              </div>
             </div>
           </div>
         </div>
       `
     });
 
-    const sensoryDepText = (sensorySpellUnlocked && sensoryPhrUnlocked)
-      ? '全部已解锁'
-      : (sensorySpellUnlocked ? '默写已通 · 缺词组' : (sensoryPhrUnlocked ? '词组已通 · 缺默写' : '需默写/词组'));
+    const sensoryDep = getDepStatusInfo((sensorySpellUnlocked ? 1 : 0) + (sensoryPhrUnlocked ? 1 : 0), 2);
 
     const sensoryCard = renderCategoryCard('sensory', {
       isLocked: !sensoryAnyUnlocked,
-      depBadgeHtml: `<span class="set-dep-badge ${sensoryAnyUnlocked ? 'is-unlocked' : ''}">${sensoryDepText}</span>`,
+      depBadgeHtml: `<span class="set-dep-badge ${sensoryDep.isUnlocked ? 'is-unlocked' : ''}">${sensoryDep.text}</span>`,
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="sensory" aria-hidden="true"></span>
           <div class="set-branches is-row-grid">
-            ${['sen_noanchor', 'sen_noback', 'sen_blind', 'sen_phr_reset'].map(id => `
+            ${['sen_noback', 'sen_blind', 'sen_flash', 'sen_phr_reset'].map(id => `
               <div data-branch-node="sen-${id}" data-active="${state.manager.activeIds.has(id) ? 'true' : 'false'}">${renderNodeTile(id)}</div>
             `).join('')}
           </div>
@@ -638,49 +740,42 @@
       `
     });
 
-    const signalCard = renderCategoryCard('signal', {
-      expandedBodyHtml: `
-        <div class="set-flow-row">
-          <span class="set-trunk-anchor" data-trunk="signal" aria-hidden="true"></span>
-          <div class="set-branches is-row-grid">
-            ${['sig_opt6', 'sig_confuse', 'sig_nopos', 'sig_single', 'sig_fog'].map(id => `
-              <div data-branch-node="sig-${id}" data-active="${state.manager.activeIds.has(id) ? 'true' : 'false'}">${renderNodeTile(id)}</div>
-            `).join('')}
-          </div>
-        </div>
-      `
-    });
+    const hazardDep = getDepStatusInfo((domainSelected ? 1 : 0) + (zeroUnlocked ? 1 : 0), 2);
 
     const hazardCard = renderCategoryCard('hazard', {
-      depBadgeHtml: `<span class="set-dep-badge ${toleranceUnlocked ? 'is-unlocked' : ''}">${toleranceUnlocked ? '容错已解锁' : '容错需词组/默写'}</span>`,
+      isLocked: !domainSelected,
+      depBadgeHtml: `<span class="set-dep-badge ${hazardDep.isUnlocked ? 'is-unlocked' : ''}">${hazardDep.text}</span>`,
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="hazard" aria-hidden="true"></span>
           <div class="set-branches">
-            ${renderMutexOrBox({ orId: 'or-tolerance', groupName: '容错限制', contractIds: ['haz_chase1', 'haz_zero_s'], locked: !toleranceUnlocked })}
-            ${renderMutexOrBox({ orId: 'or-time', groupName: '时限压缩', contractIds: ['haz_time1', 'haz_time2'] })}
-            ${renderMutexOrBox({ orId: 'or-chase', groupName: '追击惩罚', contractIds: ['copy_1796397196129', 'haz_chase2', 'haz_chase3'] })}
-            ${renderMutexOrBox({ orId: 'or-hp', groupName: '生命脆弱', contractIds: ['haz_hp1', 'haz_hp2', 'haz_hp3'] })}
+            ${renderMutexOrBox({ orId: 'or-time', groupName: '时限压缩', contractIds: ['haz_time1', 'haz_time2', 'haz_time3'], locked: !domainSelected })}
+            ${renderMutexOrBox({ orId: 'or-hp', groupName: '生命脆弱', contractIds: ['haz_hp1', 'haz_hp2', 'haz_hp3'], locked: !domainSelected })}
+            ${renderMutexOrBox({ orId: 'or-chase', groupName: '失误追击', contractIds: ['haz_mud', 'haz_chase2', 'haz_chase3'], locked: !domainSelected })}
+            <div class="solo-branch-wrap" data-branch-node="solo-zero" data-zero-target="true" data-active="${state.manager.activeIds.has('haz_zero_s') ? 'true' : 'false'}">
+              ${renderNodeTile('haz_zero_s')}
+            </div>
           </div>
         </div>
       `
     });
 
     mount.innerHTML = `
-      <div class="graph-row-top">
+      <div class="graph-row-origin">
         ${domainCard}
         ${protocolCard}
       </div>
 
-      <div class="graph-row-mid">
-        ${modeCard}
-        <div class="graph-mid-right-col">
-          ${sensoryCard}
-          ${signalCard}
-        </div>
+      <div class="graph-row-signal">
+        ${signalCard}
       </div>
 
-      <div class="graph-row-bot">
+      <div class="graph-row-link">
+        ${modeCard}
+        ${sensoryCard}
+      </div>
+
+      <div class="graph-row-hazard">
         ${hazardCard}
       </div>
     `;
@@ -730,8 +825,8 @@
     const stage = $('graph-stage-inner');
     if (!svg || !stage || state.screen !== 'lobby') return;
 
-    const w = stage.scrollWidth;
-    const h = stage.scrollHeight;
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
     if (!w || !h) return;
 
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
@@ -755,6 +850,21 @@
       </defs>
     `;
 
+    const domainSelected = state.manager.hasRequiredDomain();
+    const pulsedDomain = state.pulsedDepKey === 'domain';
+
+    const getCardLeftAnchor = (catId) => {
+      const card = stage.querySelector(`[data-set-card="${catId}"]`);
+      if (!card) return null;
+      const collapsed = card.classList.contains('is-collapsed');
+      const target = collapsed
+        ? card.querySelector('.overview-expand-card')
+        : card.querySelector(`[data-trunk="${catId}"]`);
+      const box = getLocalRect(target, stage);
+      const cardBox = getLocalRect(card, stage);
+      return box && cardBox ? { card, collapsed, box, cardBox } : null;
+    };
+
     // 1. 每个「展开中」指标集的内部干线连线
     stage.querySelectorAll('.contract-set-card:not(.is-collapsed)').forEach(card => {
       const cat = card.getAttribute('data-cat');
@@ -765,11 +875,12 @@
       if (!tBox) return;
       const isProto = cat === 'protocol';
 
-      // 题型改写：干线 → 双极映射 → 上下分叉进入 OR词组变动 & OR默写变动
+      // 题型改写：干线 → 双极映射 → 上下分叉进入 OR词组变动 & OR默写变动（→ 词组铭刻）
       if (cat === 'mode') {
         const revEl = card.querySelector('[data-branch-node="solo-rev"]');
         const phrEl = card.querySelector('[data-or-box="or-phrase"]');
         const splEl = card.querySelector('[data-or-box="or-spell"]');
+        const phrSplEl = card.querySelector('[data-phr-spell-target="true"]');
         if (revEl && phrEl && splEl) {
           const rBox = getLocalRect(revEl, stage);
           const pBox = getLocalRect(phrEl, stage);
@@ -783,11 +894,22 @@
           const splitX = (rBox.right + Math.min(pBox.x, sBox.x)) / 2;
           paths.push(`<path class="svg-wire ${phrOn ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${pBox.cy} L ${pBox.x} ${pBox.cy}"/>`);
           paths.push(`<path class="svg-wire ${splOn ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${sBox.cy} L ${sBox.x} ${sBox.cy}"/>`);
+
+          if (phrSplEl) {
+            const psBox = getLocalRect(phrSplEl, stage);
+            if (psBox) {
+              const phrSplUnlocked = state.manager.isUnlocked('mode_phr_spell');
+              const pulsedPhrSpl = state.pulsedDepKey === 'phr_spell';
+              const psCls = `svg-wire is-dep ${phrSplUnlocked ? 'is-unlocked' : ''} ${pulsedPhrSpl ? 'is-pulse' : ''}`;
+              const psMarker = pulsedPhrSpl ? 'url(#arrow-blue)' : (phrSplUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
+              paths.push(`<path class="${psCls}" d="M ${sBox.right} ${sBox.cy} L ${psBox.x - 4} ${psBox.cy}" marker-end="${psMarker}"/>`);
+            }
+          }
         }
         return;
       }
 
-      // 其余水平链式流
+      // 其余水平链式流（词典地层中「考纲域 → 词长/僻义」采用前置引导线样式）
       const branchEls = Array.from(card.querySelectorAll('[data-branch-node]'));
       if (branchEls.length === 0) return;
 
@@ -798,19 +920,80 @@
         if (!bBox) return;
         const active = bEl.getAttribute('data-active') === 'true';
         const prevActive = idx > 0 && branchEls[idx - 1].getAttribute('data-active') === 'true';
-        const lit = active || prevActive;
-        const cls = lit ? (isProto ? 'is-protocol-active' : 'is-active') : '';
         const targetY = idx === 0 ? tBox.cy : prevY;
-        paths.push(`<path class="svg-wire ${cls}" d="M ${prevX} ${prevY} L ${bBox.x} ${targetY}"/>`);
+
+        if (cat === 'domain' && idx === 1) {
+          const domWireCls = `svg-wire is-dep ${domainSelected ? 'is-unlocked' : ''} ${pulsedDomain ? 'is-pulse' : ''}`;
+          const domMarker = pulsedDomain ? 'url(#arrow-blue)' : (domainSelected ? 'url(#arrow-red)' : 'url(#arrow-grey)');
+          paths.push(`<path class="${domWireCls}" d="M ${prevX} ${prevY} L ${bBox.x - 4} ${targetY}" marker-end="${domMarker}"/>`);
+        } else {
+          const lit = active || prevActive;
+          const cls = lit ? (isProto ? 'is-protocol-active' : 'is-active') : '';
+          paths.push(`<path class="svg-wire ${cls}" d="M ${prevX} ${prevY} L ${bBox.x} ${targetY}"/>`);
+        }
         prevX = bBox.right;
         prevY = targetY;
       });
     });
 
-    // 2. 跨模块前置依赖连线 #1：[题型改写 / OR词组&OR默写] ══▶ [神经封锁]（展开与收起态均自动连通！）
+    // 2. 全局一级前置总干线：[考纲域（必选）] ══▶ 左侧专属走廊（信号干扰 / 题型改写 / 危机升级）+ 顶部专属走廊（双刃协议）
+    const domAnchor = getCardLeftAnchor('domain');
+    const proAnchor = getCardLeftAnchor('protocol');
+    const sigAnchor = getCardLeftAnchor('signal');
+    const modeAnchor = getCardLeftAnchor('mode');
+    const hazAnchor = getCardLeftAnchor('hazard');
+
+    if (domAnchor) {
+      const domCls = `svg-wire is-dep ${domainSelected ? 'is-unlocked' : ''} ${pulsedDomain ? 'is-pulse' : ''}`;
+      const domMarker = pulsedDomain ? 'url(#arrow-blue)' : (domainSelected ? 'url(#arrow-red)' : 'url(#arrow-grey)');
+      const railX = Math.max(18, Math.min(26, Math.round(domAnchor.box.x / 2) - 8));
+      const startX = domAnchor.box.x;
+      const startY = domAnchor.box.cy;
+
+      // 左侧总干线主脊（严守左侧专属空白走廊，绝不触碰任何卡片或标题）
+      const spineTargets = [sigAnchor, modeAnchor, hazAnchor].filter(Boolean);
+      if (spineTargets.length > 0) {
+        const minY = Math.min(startY, ...spineTargets.map(t => t.box.cy));
+        const maxY = Math.max(startY, ...spineTargets.map(t => t.box.cy));
+        paths.push(`<path class="${domCls}" d="M ${startX} ${startY} L ${railX} ${startY}"/>`);
+        paths.push(`<path class="${domCls}" d="M ${railX} ${minY} L ${railX} ${maxY}"/>`);
+
+        for (const t of spineTargets) {
+          paths.push(`<path class="${domCls}" d="M ${railX} ${t.box.cy} L ${t.box.x - 4} ${t.box.cy}" marker-end="${domMarker}"/>`);
+        }
+
+        // 在 Row 1 与 Row 2 之间的左侧空白区放置紧凑状态胶囊，绝不遮挡节点
+        if (sigAnchor) {
+          const pillY = Math.round((domAnchor.cardBox.bottom + sigAnchor.cardBox.y) / 2);
+          const dep = getDepStatusInfo(domainSelected ? 1 : 0, 1);
+          const pillW = dep.text.length * 11 + 14;
+          const pillH = 16;
+          const pillX = Math.max(pillW / 2 + 4, railX + 8);
+          badges.push(`
+            <g>
+              <rect class="svg-dep-pill-bg ${dep.isUnlocked ? 'is-unlocked' : ''}" x="${pillX - pillW / 2}" y="${pillY - pillH / 2}" width="${pillW}" height="${pillH}" rx="3"/>
+              <text class="svg-dep-pill-text ${dep.isUnlocked ? 'is-unlocked' : ''}" x="${pillX}" y="${pillY}">${dep.text}</text>
+            </g>
+          `);
+        }
+      }
+
+      // 顶部专属走廊支线：从左侧总干线折向顶部空白走廊，绕过「词典地层」标题栏后从空白纵走廊接入「双刃协议」
+      if (proAnchor) {
+        const topBusY = Math.max(12, Math.min(domAnchor.cardBox.y, proAnchor.cardBox.y) - 18);
+        const gutterX = Math.round((domAnchor.cardBox.right + proAnchor.box.x) / 2);
+        const dTop = `M ${railX} ${startY} L ${railX} ${topBusY} L ${gutterX} ${topBusY} L ${gutterX} ${proAnchor.box.cy} L ${proAnchor.box.x - 4} ${proAnchor.box.cy}`;
+        paths.push(`<path class="${domCls}" d="${dTop}" marker-end="${domMarker}"/>`);
+      }
+    }
+
+    // 3. 二级前置依赖连线 #1：[OR 词组变动 & OR 默写变动 (≥5题)] ══▶ [神经封锁]（走中间 92px 空白走廊）
     const modeCard = stage.querySelector('[data-set-card="mode"]');
-    const sensoryTrunkEl = stage.querySelector('[data-trunk="sensory"]');
-    if (modeCard && sensoryTrunkEl) {
+    const senAnchor = getCardLeftAnchor('sensory');
+    let linkJoinX = null;
+    let linkDropStartY = null;
+
+    if (modeCard && senAnchor) {
       const isModeCollapsed = modeCard.classList.contains('is-collapsed');
       const srcSpellEl = isModeCollapsed
         ? modeCard.querySelector('.overview-expand-card')
@@ -820,90 +1003,94 @@
         : stage.querySelector('[data-or-box="or-phrase"]');
       const sBox = getLocalRect(srcSpellEl, stage);
       const pBox = srcPhrEl ? getLocalRect(srcPhrEl, stage) : null;
-      const tBox = getLocalRect(sensoryTrunkEl, stage);
+      const tBox = senAnchor.box;
 
       if (sBox && tBox) {
-        const spellUnlocked = state.manager.isUnlocked('sen_noanchor');
+        const spellUnlocked = state.manager.isUnlocked('sen_noback');
         const phrUnlocked = state.manager.isUnlocked('sen_phr_reset');
         const anyUnlocked = spellUnlocked || phrUnlocked;
-        const pulsedSpell = state.pulsedDepKey === 'sensory';
-        const pulsedPhr = state.pulsedDepKey === 'sensory_phr';
+        const pulsedSpell = state.pulsedDepKey === 'sensory' || state.pulsedDepKey === 'sensory_both';
+        const pulsedPhr = state.pulsedDepKey === 'sensory_phr' || state.pulsedDepKey === 'sensory_both';
         const mBox = getLocalRect(modeCard, stage);
         const startX = isModeCollapsed ? sBox.right : mBox.right;
-        const midX = (startX + tBox.x) / 2;
+        const joinX = Math.round((startX + tBox.x) / 2);
+        linkJoinX = joinX;
 
         if (!isModeCollapsed && pBox) {
-          // 双分支汇入神经封锁干线：上方词组变动 + 下方默写变动
           const phrCls = `svg-wire is-dep ${phrUnlocked ? 'is-unlocked' : ''} ${pulsedPhr ? 'is-pulse' : ''}`;
           const spellCls = `svg-wire is-dep ${spellUnlocked ? 'is-unlocked' : ''} ${pulsedSpell ? 'is-pulse' : ''}`;
-          const joinX = midX - 8;
+          const phrSplEl = stage.querySelector('[data-phr-spell-target="true"]');
+          const psBox = phrSplEl ? getLocalRect(phrSplEl, stage) : null;
           paths.push(`<path class="${phrCls}" d="M ${pBox.right} ${pBox.cy} L ${joinX} ${pBox.cy} L ${joinX} ${tBox.cy}"/>`);
-          paths.push(`<path class="${spellCls}" d="M ${sBox.right} ${sBox.cy} L ${joinX} ${sBox.cy} L ${joinX} ${tBox.cy}"/>`);
+          if (psBox) {
+            const spellBusY = Math.round(Math.max(sBox.bottom, psBox.bottom) + 9);
+            paths.push(`<path class="${spellCls}" d="M ${sBox.cx} ${sBox.bottom} L ${sBox.cx} ${spellBusY} L ${joinX} ${spellBusY} L ${joinX} ${tBox.cy}"/>`);
+            linkDropStartY = Math.max(spellBusY, tBox.cy);
+          } else {
+            paths.push(`<path class="${spellCls}" d="M ${sBox.right} ${sBox.cy} L ${joinX} ${sBox.cy} L ${joinX} ${tBox.cy}"/>`);
+            linkDropStartY = Math.max(sBox.cy, tBox.cy);
+          }
           const mainMarker = (pulsedSpell || pulsedPhr) ? 'url(#arrow-blue)' : (anyUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
           const mainCls = `svg-wire is-dep ${anyUnlocked ? 'is-unlocked' : ''} ${(pulsedSpell || pulsedPhr) ? 'is-pulse' : ''}`;
           paths.push(`<path class="${mainCls}" d="M ${joinX} ${tBox.cy} L ${tBox.x - 4} ${tBox.cy}" marker-end="${mainMarker}"/>`);
         } else {
           const marker = (pulsedSpell || pulsedPhr) ? 'url(#arrow-blue)' : (anyUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
           const cls = `svg-wire is-dep ${anyUnlocked ? 'is-unlocked' : ''} ${(pulsedSpell || pulsedPhr) ? 'is-pulse' : ''}`;
-          const d = `M ${sBox.right} ${sBox.cy} L ${midX} ${sBox.cy} L ${midX} ${tBox.cy} L ${tBox.x - 4} ${tBox.cy}`;
+          const d = `M ${sBox.right} ${sBox.cy} L ${joinX} ${sBox.cy} L ${joinX} ${tBox.cy} L ${tBox.x - 4} ${tBox.cy}`;
           paths.push(`<path class="${cls}" d="${d}" marker-end="${marker}"/>`);
+          linkDropStartY = Math.max(sBox.cy, tBox.cy);
         }
 
-        const label = (spellUnlocked && phrUnlocked) ? '全通' : (anyUnlocked ? '已解锁' : '默写/词组');
-        const pillW = (spellUnlocked && phrUnlocked) ? 36 : (anyUnlocked ? 42 : 56);
+        const sensoryDep = getDepStatusInfo((spellUnlocked ? 1 : 0) + (phrUnlocked ? 1 : 0), 2);
+        const pillW = sensoryDep.text.length * 11 + 14;
         const pillH = 16;
-        const pillY = tBox.cy - pillH / 2 - 14;
+        const pillY = Math.min(tBox.cy, pBox ? pBox.cy : tBox.cy) - 18;
         badges.push(`
           <g>
-            <rect class="svg-dep-pill-bg ${anyUnlocked ? 'is-unlocked' : ''}" x="${midX - pillW / 2}" y="${pillY}" width="${pillW}" height="${pillH}" rx="3"/>
-            <text class="svg-dep-pill-text ${anyUnlocked ? 'is-unlocked' : ''}" x="${midX}" y="${pillY + pillH / 2}">${label}</text>
+            <rect class="svg-dep-pill-bg ${sensoryDep.isUnlocked ? 'is-unlocked' : ''}" x="${joinX - pillW / 2}" y="${pillY - pillH / 2}" width="${pillW}" height="${pillH}" rx="3"/>
+            <text class="svg-dep-pill-text ${sensoryDep.isUnlocked ? 'is-unlocked' : ''}" x="${joinX}" y="${pillY}">${sensoryDep.text}</text>
           </g>
         `);
       }
     }
 
-    // 3. 跨模块前置依赖连线 #2：[题型改写] ══▶ [危机升级 / OR容错限制]（展开与收起态均自动连通！）
+    // 4. 二级前置依赖连线 #2：[题型改写 ≥5题] ══▶ [危机升级 · 队列：零容错]（从纵走廊下入行间 50px 空白走廊，绝不压过「危机升级」标题栏）
     const hazardCard = stage.querySelector('[data-set-card="hazard"]');
     if (modeCard && hazardCard) {
-      const isModeCollapsed = modeCard.classList.contains('is-collapsed');
       const isHazardCollapsed = hazardCard.classList.contains('is-collapsed');
-      const phraseOn = ['mode_phr1', 'mode_phr2', 'mode_phr_add'].some(id => state.manager.activeIds.has(id));
-      const spellOn = ['mode_spell1', 'mode_spell2', 'mode_spell_add'].some(id => state.manager.activeIds.has(id));
-      const unlocked = phraseOn || spellOn;
+      const unlocked = state.manager.isUnlocked('haz_zero_s');
       const pulsed = state.pulsedDepKey === 'tolerance';
       const marker = pulsed ? 'url(#arrow-blue)' : (unlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
       const cls = `svg-wire is-dep ${unlocked ? 'is-unlocked' : ''} ${pulsed ? 'is-pulse' : ''}`;
 
-      const srcEl = isModeCollapsed
-        ? modeCard.querySelector('.overview-expand-card')
-        : stage.querySelector('[data-or-box="or-spell"]');
       const dstEl = isHazardCollapsed
         ? hazardCard.querySelector('.overview-expand-card')
-        : stage.querySelector('[data-or-box="or-tolerance"]');
+        : stage.querySelector('[data-zero-target="true"]');
 
       const mCardBox = getLocalRect(modeCard, stage);
+      const sCardBox = senAnchor ? senAnchor.cardBox : null;
       const hCardBox = getLocalRect(hazardCard, stage);
-      const sBox = getLocalRect(srcEl, stage);
       const dBox = getLocalRect(dstEl, stage);
 
-      if (mCardBox && hCardBox && sBox && dBox) {
-        const startX = sBox.cx;
-        const startY = sBox.bottom;
-        const endX = isHazardCollapsed ? (dBox.x + 84) : dBox.cx;
+      if (mCardBox && hCardBox && dBox) {
+        const dropX = linkJoinX !== null ? linkJoinX : (mCardBox.right + 28);
+        const startY = linkDropStartY !== null ? linkDropStartY : mCardBox.cy;
+        const linkBottom = Math.max(mCardBox.bottom, sCardBox ? sCardBox.bottom : mCardBox.bottom);
+        const busY = Math.round((linkBottom + hCardBox.y) / 2);
+        const endX = isHazardCollapsed ? Math.round(dBox.right - 36) : dBox.cx;
         const endY = dBox.y - 4;
-        const busY = (mCardBox.bottom + hCardBox.y) / 2;
 
-        const d = `M ${startX} ${startY} L ${startX} ${busY} L ${endX} ${busY} L ${endX} ${endY}`;
+        const d = `M ${dropX} ${startY} L ${dropX} ${busY} L ${endX} ${busY} L ${endX} ${endY}`;
         paths.push(`<path class="${cls}" d="${d}" marker-end="${marker}"/>`);
 
-        const pillX = (startX + endX) / 2;
-        const label = unlocked ? '容错已通' : '词组/默写前置';
-        const pillW = unlocked ? 54 : 78;
+        const pillX = Math.round((dropX + endX) / 2);
+        const zeroDep = getDepStatusInfo(unlocked ? 1 : 0, 1);
+        const pillW = zeroDep.text.length * 11 + 14;
         const pillH = 16;
         badges.push(`
           <g>
-            <rect class="svg-dep-pill-bg ${unlocked ? 'is-unlocked' : ''}" x="${pillX - pillW / 2}" y="${busY - pillH / 2}" width="${pillW}" height="${pillH}" rx="3"/>
-            <text class="svg-dep-pill-text ${unlocked ? 'is-unlocked' : ''}" x="${pillX}" y="${busY}">${label}</text>
+            <rect class="svg-dep-pill-bg ${zeroDep.isUnlocked ? 'is-unlocked' : ''}" x="${pillX - pillW / 2}" y="${busY - pillH / 2}" width="${pillW}" height="${pillH}" rx="3"/>
+            <text class="svg-dep-pill-text ${zeroDep.isUnlocked ? 'is-unlocked' : ''}" x="${pillX}" y="${busY}">${zeroDep.text}</text>
           </g>
         `);
       }
@@ -933,18 +1120,24 @@
     const isActive = state.manager.activeIds.has(c.id);
     const isUnlocked = state.manager.isUnlocked(c.id);
     const isConflict = isUnlocked && hasMutexConflict(c);
+    const isExplicitConflict = isUnlocked && state.manager.hasExplicitConflict(c.id);
 
     card.className = `inspector-card ${isActive ? 'is-active' : (!isUnlocked ? 'is-locked' : '')}`;
-    $('inspector-badge').textContent = isActive ? '已启用' : (!isUnlocked ? '未解锁' : (isConflict ? '互斥切换' : '可选'));
+    $('inspector-badge').textContent = isActive ? '已启用' : (!isUnlocked ? '需前置条件' : (isExplicitConflict ? '冲突切换' : (isConflict ? '互斥切换' : '可选')));
     $('inspector-title').textContent = c.name;
     $('inspector-score').textContent = `▲ +${c.scoreValue}`;
     $('inspector-desc').textContent = c.desc;
 
     const tags = [];
-    if (c.mutexGroup) tags.push(`<span class="insp-tag">OR · ${escapeHtml(c.mutexGroup)}</span>`);
-    if (Array.isArray(c.requires) && c.requires.length > 0) {
+    if (Array.isArray(c.conflicts) && c.conflicts.length > 0) {
+      const cNames = c.conflicts.map(cid => SHORT_LABELS[cid] || state.manager.byId[cid]?.name || cid).join(' / ');
+      tags.push(`<span class="insp-tag is-conflict">⊘ 与 ${escapeHtml(cNames)} 冲突</span>`);
+    }
+    if (!isUnlocked && Array.isArray(c.requires) && c.requires.length > 0) {
       const reqLabel = state.manager.getMissingRequirementLabel(c.id);
-      tags.push(`<span class="insp-tag is-req">${isUnlocked ? '✓ 前置已通' : '需：' + escapeHtml(reqLabel)}</span>`);
+      if (reqLabel) {
+        tags.push(`<span class="insp-tag is-req">需：${escapeHtml(reqLabel)}</span>`);
+      }
     }
     if (c.timeDelta) tags.push(`<span class="insp-tag">${c.timeDelta > 0 ? '+' : ''}${c.timeDelta}s</span>`);
     if (c.hpDelta) tags.push(`<span class="insp-tag">${c.hpDelta} HP</span>`);
@@ -960,7 +1153,7 @@
 
     // 顶栏最高纪录
     $('header-best-score').textContent = String(rec.bestScore || 0);
-    $('header-best-rank').textContent = rec.bestRank || 'STD';
+    $('header-best-rank').textContent = rec.bestRank || 'F';
     const clearedEl = $('header-cleared-count');
     if (clearedEl) clearedEl.textContent = `${rec.clearedCount || 0}次`;
 
@@ -981,10 +1174,13 @@
     timeDeltaEl.textContent = p.timeDelta !== 0 ? `${p.timeDelta > 0 ? '+' : ''}${p.timeDelta}s` : '';
     timeDeltaEl.className = `tele-d tabular ${p.timeDelta < 0 ? 'is-neg' : ''}`;
 
-    $('panel-hp').textContent = `${p.maxHp} HP`;
+    $('panel-hp').textContent = p.startHp < p.maxHp ? `${p.startHp}/${p.maxHp} HP` : `${p.maxHp} HP`;
     const hpDeltaEl = $('panel-hp-delta');
-    hpDeltaEl.textContent = p.hpDelta !== 0 ? `${p.hpDelta}` : '';
-    hpDeltaEl.className = `tele-d tabular ${p.hpDelta < 0 ? 'is-neg' : ''}`;
+    const hpParts = [];
+    if (p.hpDelta !== 0) hpParts.push(`${p.hpDelta}`);
+    if (p.startHp < p.maxHp) hpParts.push('开局-1');
+    hpDeltaEl.textContent = hpParts.join(' · ');
+    hpDeltaEl.className = `tele-d tabular ${(p.hpDelta < 0 || p.startHp < p.maxHp) ? 'is-neg' : ''}`;
 
     // 题型配比条（选义与逆转合并为「选择」，标注直接显示在对应段上方）
     const mixConfigs = [
@@ -1008,7 +1204,7 @@
     $('panel-active-count').textContent = `${p.activeCount}`;
     const listEl = $('active-manifest-list');
     if (p.activeContracts.length === 0) {
-      listEl.innerHTML = `<div class="manifest-empty">尚未勾选危机指标<br>标准演练 · ${Engine.BASE_COUNT} 题 / ${Engine.BASE_TIME}s / ${Engine.BASE_HP} HP</div>`;
+      listEl.innerHTML = `<div class="manifest-empty">请选择指标</div>`;
     } else {
       listEl.innerHTML = p.activeContracts.map(c => `
         <div class="manifest-item" data-tier="${escapeHtml(String(c.tier))}">
@@ -1029,16 +1225,37 @@
     // 底部终末地难度横幅
     const banner = $('difficulty-banner');
     banner.setAttribute('data-rank', p.rank.tier);
-    $('panel-rank-label').textContent = DIFFICULTY_HINTS[p.rank.tier] || p.rank.label;
-    $('panel-rank-code').textContent = p.rank.code;
-    const panelMaxScoreEl = $('panel-max-score');
-    if (panelMaxScoreEl) panelMaxScoreEl.textContent = String(p.maxPossibleScore);
+    const toggleScoreEl = $('sidebar-toggle-score');
+    if (toggleScoreEl) toggleScoreEl.textContent = String(p.totalScore);
+    const rankCodeEl = $('panel-rank-code');
+    if (rankCodeEl) {
+      rankCodeEl.textContent = p.rank.code;
+    } else if ($('panel-rank-label')) {
+      $('panel-rank-label').textContent = `评级 ${p.rank.code}`;
+    }
+    const hintText = DIFFICULTY_HINTS[p.rank.tier] || '';
+    const isHighRisk = p.rank.tier === 's' || p.rank.tier === 'v' || p.rank.tier === 'phi';
+    const rankSubEl = $('panel-rank-sub');
+    if (rankSubEl) {
+      rankSubEl.textContent = hintText;
+      rankSubEl.hidden = !hintText;
+      rankSubEl.classList.toggle('is-danger-hint', isHighRisk);
+    }
     $('panel-score').textContent = String(p.totalScore);
     const pct = Math.min(100, Math.round((p.totalScore / p.maxPossibleScore) * 100));
     $('panel-threat-bar').style.inlineSize = `${pct}%`;
 
-    // 静默预加载词典地层
-    Lexicon.loadDomainLexicon(p.domainId).catch(() => {});
+    const btnDeploy = $('btn-deploy-main');
+    if (btnDeploy) {
+      btnDeploy.classList.toggle('is-needs-domain', !p.canDeploy);
+      const labelEl = btnDeploy.querySelector('.tac-deploy-main');
+      if (labelEl) labelEl.textContent = p.canDeploy ? '开始行动' : '请选择指标';
+    }
+
+    // 静默预加载已选考纲词库
+    if (p.domainId) {
+      Lexicon.loadDomainLexicon(p.domainId).catch(() => {});
+    }
   }
 
   function renderLobby() {
@@ -1062,9 +1279,39 @@
 
   function pulseDependencyHint(contract) {
     const reqs = (contract && contract.requires) || [];
+    const domainIds = Engine.DOMAIN_IDS || ['dom_1', 'dom_2', 'dom_3'];
+    const needsDomain = !state.manager.hasRequiredDomain() || reqs.every(id => domainIds.includes(id));
+
+    if (needsDomain) {
+      if (state.collapsedCats.has('domain')) {
+        state.collapsedCats.delete('domain');
+        renderContractGraph();
+      }
+      state.pulsedDepKey = 'domain';
+      drawGraphConnectors();
+      const box = document.querySelector('[data-or-box="or-exam"]');
+      if (box) {
+        box.classList.remove('is-pulse-hint');
+        void box.offsetWidth;
+        box.classList.add('is-pulse-hint');
+      }
+      if (state.pulseTimer) clearTimeout(state.pulseTimer);
+      state.pulseTimer = setTimeout(() => {
+        state.pulsedDepKey = null;
+        drawGraphConnectors();
+      }, 1800);
+      return;
+    }
+
     const hasPhr = reqs.some(id => id.startsWith('mode_phr'));
     const hasSpell = reqs.some(id => id.startsWith('mode_spell'));
-    const depKey = (hasPhr && hasSpell) ? 'tolerance' : (hasPhr ? 'sensory_phr' : 'sensory');
+    const isZero = contract && contract.id === 'haz_zero_s';
+    const isPhrSpell = contract && contract.id === 'mode_phr_spell';
+    const depKey = isPhrSpell
+      ? 'phr_spell'
+      : (isZero
+        ? 'tolerance'
+        : ((hasPhr && hasSpell) ? 'sensory_both' : (hasPhr ? 'sensory_phr' : 'sensory')));
 
     // 如果题型改写正处于收起状态，自动展开以高亮前置 OR 组
     if (state.collapsedCats.has('mode')) {
@@ -1075,9 +1322,9 @@
     state.pulsedDepKey = depKey;
     drawGraphConnectors();
 
-    const targetBoxes = depKey === 'tolerance'
+    const targetBoxes = (hasPhr && hasSpell)
       ? ['or-phrase', 'or-spell']
-      : (depKey === 'sensory_phr' ? ['or-phrase'] : ['or-spell']);
+      : (hasPhr ? ['or-phrase'] : ['or-spell']);
 
     targetBoxes.forEach(boxId => {
       const box = document.querySelector(`[data-or-box="${boxId}"]`);
@@ -1115,7 +1362,7 @@
 
       if (res.replacedIds.length > 0) {
         const names = res.replacedIds.map(id => SHORT_LABELS[id] || state.manager.byId[id]?.name || id).join('、');
-        showToast(`已替换同组指标：${names}`, 1600);
+        showToast(`已替换互斥/冲突指标：${names}`, 1600);
       } else if (res.cascadedOffIds.length > 0) {
         const names = res.cascadedOffIds.map(id => SHORT_LABELS[id] || state.manager.byId[id]?.name || id).join('、');
         showToast(`前置取消，关联失效：${names}`, 2200);
@@ -1155,18 +1402,25 @@
     };
   }
 
-  async function runEndfieldDeployLoader(panel, loadPromise) {
+  async function runEndfieldDeployLoader(panel, loadPromise, onBeforeReveal = null) {
     const loader = $('deploy-loader');
     const barEl = $('loader-progressbar');
     const fillEl = $('loader-fill');
     if (!loader || !barEl || !fillEl) {
-      return await loadPromise;
+      const res = await loadPromise;
+      if (typeof onBeforeReveal === 'function') await onBeforeReveal(res);
+      return res;
     }
 
     const tip = pickLoadingTip();
+    const readout = $('loader-mission-readout');
+    if (readout) readout.hidden = false;
+    const tagEl = loader.querySelector('.loader-mission-tag');
+    if (tagEl) tagEl.textContent = '目标评分';
     $('loader-score-val').textContent = String(panel.totalScore);
     $('loader-rank-val').textContent = panel.rank.code;
-    $('loader-params-val').textContent = `${panel.domainLabel} · ${panel.initialCount} 题 · ${panel.totalTime}s · ${panel.maxHp} HP`;
+    const hpText = panel.startHp < panel.maxHp ? `${panel.startHp}/${panel.maxHp} HP` : `${panel.maxHp} HP`;
+    $('loader-params-val').textContent = `${panel.domainLabel} · ${panel.initialCount} 题 · ${panel.totalTime}s · ${hpText}`;
     $('loader-tip-title').textContent = tip.title;
     $('loader-tip-body').textContent = tip.body;
     $('loader-foot-status').textContent = `SYNCING ${panel.domainId.toUpperCase()}`;
@@ -1201,7 +1455,6 @@
         if (taskDone && elapsed >= minDurationMs) {
           fillEl.style.inlineSize = '100%';
           barEl.setAttribute('aria-valuenow', '100');
-          $('loader-foot-status').textContent = 'DEPLOYMENT READY';
           setTimeout(resolve, reducedMotion ? 60 : 160);
           return;
         }
@@ -1210,11 +1463,23 @@
       requestAnimationFrame(tick);
     });
 
+    // 在 deploy-loader 仍完全不透明时先完成目标页面切换与渲染，彻底杜绝退场后闪一下旧页面
+    let revealError = null;
+    if (!taskError && typeof onBeforeReveal === 'function') {
+      try {
+        await onBeforeReveal(taskResult);
+        await waitTwoFrames();
+      } catch (err) {
+        revealError = err;
+      }
+    }
+
     loader.classList.remove('is-visible');
-    await new Promise((r) => setTimeout(r, reducedMotion ? 40 : 220));
+    await waitForFadeOut(loader, reducedMotion ? 40 : 260);
     loader.hidden = true;
 
     if (taskError) throw taskError;
+    if (revealError) throw revealError;
     return taskResult;
   }
 
@@ -1223,13 +1488,22 @@
      ========================================================================== */
   async function deployOperation() {
     if (state.isDeploying) return;
+    const prePanel = state.manager.computePanel();
+    if (!prePanel.canDeploy) {
+      Audio.playLocked();
+      pulseDependencyHint({ requires: Engine.DOMAIN_IDS });
+      showToast('请先选择任意「考纲域」词库作为起点');
+      announce('请先选择考纲域词库后再开始行动');
+      return;
+    }
+
     state.isDeploying = true;
     const btnMain = $('btn-deploy-main');
     if (btnMain) btnMain.disabled = true;
 
     try {
       Audio.playDeploy();
-      const panel = state.manager.computePanel();
+      const panel = prePanel;
       const activeIds = Array.from(state.manager.activeIds);
 
       const loadTask = (async () => {
@@ -1238,26 +1512,30 @@
         return { domainData, queue };
       })();
 
-      const { domainData, queue } = await runEndfieldDeployLoader(panel, loadTask);
+      let battlePrepared = false;
+      await runEndfieldDeployLoader(panel, loadTask, ({ domainData, queue }) => {
+        if (!queue || queue.length === 0) {
+          showToast('词库加载异常，请重试');
+          return;
+        }
+        stopBattleLoop();
+        state.session = new Engine.BattleSession({
+          panel,
+          activeIds,
+          queue,
+          domainData,
+          lexicon: Lexicon
+        });
+        state.lastWarnSecond = -1;
 
-      if (!queue || queue.length === 0) {
-        showToast('词库加载异常，请重试');
-        return;
-      }
-
-      stopBattleLoop();
-      state.session = new Engine.BattleSession({
-        panel,
-        activeIds,
-        queue,
-        domainData,
-        lexicon: Lexicon
+        setScreen('battle');
+        renderCurrentQuestion();
+        updateBattleHud();
+        battlePrepared = true;
       });
-      state.lastWarnSecond = -1;
 
-      setScreen('battle');
-      renderCurrentQuestion();
-      updateBattleHud();
+      if (!battlePrepared) return;
+
       startBattleLoop();
       announce(`溯迹行动已启动，当前危机总分 ${panel.totalScore} 分`);
     } catch (err) {
@@ -1280,7 +1558,7 @@
       const ev = state.session.tick(dt);
       updateTimerAndDynamicBars();
 
-      if (ev.fogTriggered) applyFogObscuration();
+      if (ev.fogTriggered) applyFogObscuration('fog');
       if (ev.freezeEnded) updateFreezeOverlay();
 
       if (ev.advanceReady) {
@@ -1356,16 +1634,9 @@
       progText.className = 'hud-progress-text is-classified';
       progTrack.classList.add('is-classified');
       progTrack.removeAttribute('aria-valuenow');
-    } else if (s.has('pro_allin')) {
-      progText.textContent = `终盘 · 剩余 ${remaining} (${curNum}/${total})`;
-      progText.className = 'hud-progress-text is-final tabular';
-      progTrack.classList.remove('is-classified');
-      const pct = Math.round((s.currentIndex / Math.max(1, total)) * 100);
-      progFill.style.inlineSize = `${pct}%`;
-      progTrack.setAttribute('aria-valuenow', String(pct));
     } else {
-      progText.textContent = `Q ${String(curNum).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
-      progText.className = 'hud-progress-text tabular';
+      progText.textContent = `${curNum} / ${total}`;
+      progText.className = s.has('pro_allin') ? 'hud-progress-text is-final tabular' : 'hud-progress-text tabular';
       progTrack.classList.remove('is-classified');
       const pct = Math.round((s.currentIndex / Math.max(1, total)) * 100);
       progFill.style.inlineSize = `${pct}%`;
@@ -1409,6 +1680,7 @@
     const hasFog = isMcq && s.has('sig_fog');
     const hasSiphon = s.has('pro_siphon');
 
+    // 环境：弥漫前 2 秒保持完全清晰，满 2 秒后再由 ev.fogTriggered 触发模糊
     if (hasFog || hasSiphon) {
       const fogSeg = $('effect-seg-fog');
       const fogFill = $('effect-fill-fog');
@@ -1416,7 +1688,7 @@
       const sipFill = $('effect-fill-siphon');
 
       if (hasFog && hasSiphon) {
-        // 分段进度条：第 1 段 0~2s（环境：弥漫），第 2 段 2~5s（协议：时间虹吸）
+        // 分段进度条：第 1 段 0~2s（环境：弥漫），第 2 段 2~4s（协议：时间虹吸）
         const fogPct = Math.min(100, Math.max(0, (elapsed / Engine.FOG_DURATION_MS) * 100));
         const siphonTailMs = Math.max(1, Engine.SIPHON_WINDOW_MS - Engine.FOG_DURATION_MS);
         const sipPct = elapsed <= Engine.FOG_DURATION_MS
@@ -1455,7 +1727,7 @@
       const rem = Engine.SIPHON_WINDOW_MS - elapsed;
       if (rem > 0) {
         chip.classList.remove('is-expired');
-        chip.textContent = `虹吸 +3s · ${(rem / 1000).toFixed(1)}s`;
+        chip.textContent = `虹吸 +${Engine.SIPHON_BONUS_SEC}s · ${(rem / 1000).toFixed(1)}s`;
       } else {
         chip.classList.add('is-expired');
         chip.textContent = '虹吸已过';
@@ -1470,25 +1742,49 @@
   function updateFreezeOverlay() {
     const s = state.session;
     const ov = $('freeze-overlay');
+    const stage = $('question-stage');
     if (!s || !ov) return;
     if (s.freezeRemainingMs <= 0) {
       ov.classList.remove('is-active');
+      if (stage) stage.classList.remove('is-frozen');
       return;
     }
     ov.classList.add('is-active');
-    const isMud = s.freezeKind === 'mud';
-    $('freeze-title').textContent = isMud ? '环境：泥沼冻结' : '追击：迟滞冷却';
-    $('freeze-sub').textContent = isMud
-      ? '操作锁定 · 倒计时持续流逝'
-      : '冷却后可修正提交（剩余 1 次机会）';
+    if (stage) stage.classList.add('is-frozen');
+    $('freeze-title').textContent = '环境：冻结冻结';
     $('freeze-countdown').textContent = `${(s.freezeRemainingMs / 1000).toFixed(1)}s`;
     const pct = Math.max(0, Math.min(100, (s.freezeRemainingMs / Engine.FREEZE_DURATION_MS) * 100));
     $('freeze-bar-fill').style.inlineSize = `${pct.toFixed(1)}%`;
   }
 
-  function applyFogObscuration() {
+  function resetPromptFog() {
     const panel = $('prompt-panel');
-    if (panel) panel.classList.add('is-fogged');
+    if (!panel) return;
+    panel.classList.remove('is-fogged', 'is-fog-progressive');
+    panel.style.removeProperty('--fog-blur');
+    panel.style.removeProperty('--fog-opacity');
+  }
+
+  function updatePromptFogProgress(progress) {
+    const panel = $('prompt-panel');
+    if (!panel) return;
+    const clamped = Math.min(1, Math.max(0, progress));
+    const eased = clamped * clamped * (0.35 + 0.65 * clamped);
+    const blurPx = (eased * 20).toFixed(2);
+    const opacity = (1 - eased * 0.86).toFixed(3);
+    panel.classList.add('is-fog-progressive');
+    panel.style.setProperty('--fog-blur', `${blurPx}px`);
+    panel.style.setProperty('--fog-opacity', opacity);
+  }
+
+  function applyFogObscuration(mode = 'fog') {
+    const panel = $('prompt-panel');
+    if (panel) {
+      panel.classList.remove('is-fog-progressive');
+      panel.style.removeProperty('--fog-blur');
+      panel.style.removeProperty('--fog-opacity');
+      panel.classList.add('is-fogged');
+    }
   }
 
   function showBattleFeedback(kind, text, sub = '') {
@@ -1512,14 +1808,19 @@
     shell.classList.add(cls);
   }
 
-  function triggerSiphonPop() {
+  function triggerSiphonPop(deltaSec = Engine.SIPHON_BONUS_SEC) {
     const box = $('hud-timer-box');
     const pop = $('hud-siphon-float');
+    const isPenalty = deltaSec < 0;
     if (box) {
-      box.classList.add('is-siphon');
-      setTimeout(() => box.classList.remove('is-siphon'), 500);
+      box.classList.remove('is-siphon', 'is-siphon-penalty');
+      void box.offsetWidth;
+      box.classList.add(isPenalty ? 'is-siphon-penalty' : 'is-siphon');
+      setTimeout(() => box.classList.remove('is-siphon', 'is-siphon-penalty'), 520);
     }
     if (pop) {
+      pop.textContent = isPenalty ? `${deltaSec}.0s` : `+${deltaSec}.0s`;
+      pop.classList.toggle('is-penalty', isPenalty);
       pop.classList.remove('is-pop');
       void pop.offsetWidth;
       pop.classList.add('is-pop');
@@ -1551,6 +1852,9 @@
     } else if (q.type === 'phrase') {
       tag.textContent = '词组拼装';
       tag.className = 'q-type-tag is-phrase';
+    } else if (q.type === 'phrase_spell') {
+      tag.textContent = '词组默写';
+      tag.className = 'q-type-tag is-phrase-spell';
     } else {
       tag.textContent = '单词默写';
       tag.className = 'q-type-tag is-spell';
@@ -1572,20 +1876,59 @@
     siphonChip.hidden = !s.has('pro_siphon');
     if (s.has('pro_siphon')) {
       siphonChip.classList.remove('is-expired');
-      siphonChip.textContent = '虹吸 +3s · 5.0s';
+      siphonChip.textContent = `虹吸 +${Engine.SIPHON_BONUS_SEC}s · ${(Engine.SIPHON_WINDOW_MS / 1000).toFixed(1)}s`;
     }
 
     const attemptChip = $('q-attempt-chip');
-    if (q.type === 'phrase' || q.type === 'spell') {
+    if (q.type === 'phrase' || q.type === 'spell' || q.type === 'phrase_spell') {
       updateAttemptChip();
     } else if (attemptChip) {
       attemptChip.hidden = true;
     }
 
+    resetPromptFog();
     const promptPanel = $('prompt-panel');
-    promptPanel.classList.remove('is-fogged');
-    $('prompt-main').textContent = q.prompt;
-    $('prompt-sub').textContent = (q.type === 'word_mcq' && q.promptSub) ? q.promptSub : '';
+    const promptMainEl = $('prompt-main');
+    const promptSubEl = $('prompt-sub');
+    const isSpellLike = q.type === 'spell' || q.type === 'phrase_spell';
+    if (promptPanel) {
+      promptPanel.classList.toggle('is-spell-prompt', isSpellLike);
+      promptPanel.classList.toggle('is-long-prompt', isSpellLike && String(q.prompt || '').length > 26);
+    }
+
+    if (q.type === 'spell') {
+      const senseSegments = String(q.prompt || '')
+        .split('；')
+        .map(seg => seg.trim())
+        .filter(Boolean);
+      if (senseSegments.length > 1) {
+        promptMainEl.innerHTML = `<div class="spell-sense-list">${senseSegments.map(seg => {
+          const m = seg.match(/^([a-zA-Z&./]+)\s+(.+)$/);
+          if (m) {
+            return `<span class="spell-sense-item"><span class="spell-pos-tag">${escapeHtml(m[1])}</span><span class="spell-sense-text">${escapeHtml(m[2])}</span></span>`;
+          }
+          return `<span class="spell-sense-item"><span class="spell-sense-text">${escapeHtml(seg)}</span></span>`;
+        }).join('')}</div>`;
+      } else {
+        const singleSeg = senseSegments[0] || String(q.prompt || '---');
+        const m = singleSeg.match(/^([a-zA-Z&./]+)\s+(.+)$/);
+        if (m) {
+          promptMainEl.innerHTML = `<div class="spell-sense-list is-single"><span class="spell-sense-item"><span class="spell-pos-tag">${escapeHtml(m[1])}</span><span class="spell-sense-text">${escapeHtml(m[2])}</span></span></div>`;
+        } else {
+          promptMainEl.textContent = singleSeg;
+        }
+      }
+      promptSubEl.innerHTML = '';
+    } else {
+      promptMainEl.textContent = q.prompt;
+      if (q.type === 'word_mcq' && q.promptSub) {
+        promptSubEl.textContent = q.promptSub;
+      } else if (q.type === 'word_mcq_rev' && q.isPromptNonPrimary) {
+        promptSubEl.innerHTML = '<span class="prompt-nonprimary-badge">僻义</span>';
+      } else {
+        promptSubEl.textContent = '';
+      }
+    }
 
     const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
     const hasFog = isMcq && s.has('sig_fog');
@@ -1656,15 +1999,23 @@
     const isFullKbd = Boolean(state.settings.fullKeyboardMode);
     container.innerHTML = `
       <div class="mcq-grid ${isSix ? 'is-six' : ''}" role="group" aria-label="选择题选项">
-        ${q.options.map((opt, idx) => `
-          <button type="button" class="mcq-option ${state.mcqCursorIdx === idx ? 'is-kbd-focus' : ''}" data-opt-idx="${idx}">
-            <span class="mcq-key">${keyLabels[idx] || (idx + 1)}${isFullKbd ? `<small class="mcq-num-hint">${idx + 1}</small>` : ''}</span>
-            <span class="mcq-text-col">
-              <div class="mcq-text">${escapeHtml(isRev ? opt.word : opt.meaning)}</div>
-              <div class="mcq-reveal-sub" hidden></div>
+        ${q.options.map((opt, idx) => {
+          const showNonPrimary = !isRev && Boolean(opt.isNonPrimary);
+          return `
+          <button type="button" class="mcq-option ${state.mcqCursorIdx === idx ? 'is-kbd-focus' : ''} ${showNonPrimary ? 'is-nonprimary' : ''}" data-opt-idx="${idx}">
+            <span class="mcq-option-face">
+              <span class="mcq-key">${keyLabels[idx] || (idx + 1)}${isFullKbd ? `<small class="mcq-num-hint">${idx + 1}</small>` : ''}</span>
+              <span class="mcq-text-col">
+                <div class="mcq-text-row">
+                  <span class="mcq-text">${escapeHtml(isRev ? opt.word : opt.meaning)}</span>
+                  ${showNonPrimary ? '<span class="mcq-nonprimary-badge">僻义</span>' : ''}
+                </div>
+                <div class="mcq-reveal-sub" hidden></div>
+              </span>
             </span>
           </button>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
     `;
   }
@@ -1686,7 +2037,7 @@
     const res = s.submitMcq(idx);
     if (res.ignored) return;
 
-    $('prompt-panel').classList.remove('is-fogged');
+    resetPromptFog();
 
     const btns = document.querySelectorAll('#question-body .mcq-option');
     const isRev = q.type === 'word_mcq_rev';
@@ -1723,16 +2074,22 @@
 
     Audio.playWrong();
     triggerShellFlash('is-damage-flash');
+    if (res.siphonPenaltySec > 0) {
+      triggerSiphonPop(-res.siphonPenaltySec);
+    }
     updateBattleHud();
 
+    const penaltySuffix = res.siphonPenaltySec > 0 ? ` · -${res.siphonPenaltySec}s` : '';
+
     if (res.defeated) {
-      showBattleFeedback('err', `✗ 血量归零 · ${q.word}（${q.fullMeaning}）`, '-1 HP');
+      const defeatTag = res.endReason === 'timeout' ? '时间耗尽' : '你死了';
+      showBattleFeedback('err', `✗ ${defeatTag} · ${q.word}（${q.fullMeaning}）`, `-1 HP${penaltySuffix}`);
       setTimeout(() => finishBattle(), 750);
       return;
     }
 
     if (res.freezeMs > 0) {
-      showBattleFeedback('err', `✗ 泥沼冻结 3s · 正确：${q.word}`, '-1 HP');
+      showBattleFeedback('err', `正确：${q.word} ${q.fullMeaning}`, `-1 HP${penaltySuffix}`);
       updateFreezeOverlay();
       return;
     }
@@ -1740,15 +2097,15 @@
     if (res.chaseAdded) {
       Audio.playChaseAlert();
       const chaseMsg = res.chaseAdded.type === 'spell'
-        ? `⚠ 追击铭刻 (+1 默写) · 正确：${q.word}`
-        : `⚠ 错义反噬 (+1 选择) · 正确：${q.word}`;
-      showBattleFeedback('err', chaseMsg, '-1 HP');
+        ? `⚠ 触发追击铭刻 (+1 默写) · 正确：${q.word}`
+        : `⚠ 触发错义反噬 (+1 选择) · 正确：${q.word}`;
+      showBattleFeedback('err', chaseMsg, `-1 HP${penaltySuffix}`);
       updateBattleHud();
       scheduleNextQuestion(1100);
       return;
     }
 
-    showBattleFeedback('err', `✗ 正确：${q.word}（${q.fullMeaning}）`, '-1 HP');
+    showBattleFeedback('err', `✗ 正确：${q.word}（${q.fullMeaning}）`, `-1 HP${penaltySuffix}`);
     scheduleNextQuestion(900);
   }
 
@@ -1766,8 +2123,19 @@
         <div id="phrase-slots-tray" class="phrase-slots-tray" aria-label="词组拼装槽位"></div>
         <div id="phrase-chips-grid" class="phrase-chips-grid" aria-label="备选词块"></div>
         <div class="phrase-actions-bar">
-          <button type="button" id="btn-phrase-clear" class="md3-outline-btn">清空</button>
-          <button type="button" id="btn-phrase-submit" class="endfield-deploy-btn is-compact" style="max-inline-size:200px;">提交</button>
+          <button type="button" id="btn-phrase-clear" class="clear-circle-btn phrase-clear-btn">
+            <svg class="ui-icon clear-btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+            </svg>
+            <span class="clear-btn-label">清空</span>
+          </button>
+          <button type="button" id="btn-phrase-submit" class="tac-deploy-btn phrase-submit-btn" ${state.settings.phraseAutoSubmit ? 'hidden' : ''}>
+            <span class="tac-deploy-main">提交</span>
+            <svg class="tac-submit-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 10h11M11 5l5 5-5 5"/>
+            </svg>
+          </button>
         </div>
       </div>
     `;
@@ -1807,8 +2175,10 @@
         const isKbdFocus = isFullKbd && !isUsed && state.phraseChipCursorIdx === idx;
         return `
           <button type="button" class="phrase-chip ${isUsed ? 'is-used' : ''} ${isKbdFocus ? 'is-kbd-focus' : ''}" data-chip-id="${escapeHtml(c.id)}" data-chip-idx="${idx}" ${isUsed ? 'disabled' : ''}>
-            ${isFullKbd ? `<span class="chip-kbd-key tabular" aria-hidden="true">${idx + 1}</span>` : ''}
-            <span class="chip-word-text">${escapeHtml(c.text)}</span>
+            <span class="phrase-chip-face">
+              ${isFullKbd ? `<span class="chip-kbd-key tabular" aria-hidden="true">${idx + 1}</span>` : ''}
+              <span class="chip-word-text">${escapeHtml(c.text)}</span>
+            </span>
           </button>
         `;
       }).join('');
@@ -1816,6 +2186,8 @@
 
     const submitBtn = $('btn-phrase-submit');
     if (submitBtn) {
+      const autoSubmit = Boolean(state.settings.phraseAutoSubmit);
+      submitBtn.hidden = autoSubmit;
       const ready = state.phrasePlaced.every(x => x !== null);
       submitBtn.disabled = !ready || s.awaitingAdvance;
     }
@@ -1828,6 +2200,9 @@
     const emptyIdx = state.phrasePlaced.findIndex(x => x === null);
     if (emptyIdx < 0) return;
     Audio.playKeyTap();
+    if (s.triggerFlashObscuration()) {
+      applyFogObscuration('flash');
+    }
     state.phrasePlaced[emptyIdx] = chipId;
     paintPhraseUI();
 
@@ -1922,11 +2297,15 @@
     handleConstructedResult(res, q, true);
   }
 
-  /* ---- 3. 单词默写题（优化输入栏与提交按钮排版，与下方软键盘居中对齐） ---- */
+  /* ---- 3. 单词默写 & 词组默写（优化输入栏与提交按钮排版，与下方软键盘居中对齐） ---- */
   function renderSpellBody(container, q) {
     const s = state.session;
     state.spellValue = '';
     const noBack = s.has('sen_noback');
+    const isPhraseSpell = q.type === 'phrase_spell';
+    const backTitle = noBack
+      ? (isPhraseSpell ? '落子无悔：按下退格将清空当前词块' : '落子无悔：按下退格将直接清空')
+      : '退格';
 
     const kbHtml = QWERTY_ROWS.map(row => `
       <div class="kb-row">
@@ -1935,7 +2314,7 @@
             return `<button type="button" class="kb-key is-wide is-clear" data-kb-key="CLEAR">清空</button>`;
           }
           if (key === 'BACK') {
-            return `<button type="button" class="kb-key is-wide ${noBack ? 'is-noback-clear' : ''}" data-kb-key="BACK" aria-label="${noBack ? '退格（落子无悔：直接清空）' : '退格'}" title="${noBack ? '落子无悔：按下退格将直接清空' : '退格'}">⌫</button>`;
+            return `<button type="button" class="kb-key is-wide ${noBack ? 'is-noback-clear' : ''}" data-kb-key="BACK" aria-label="${backTitle}" title="${backTitle}">⌫</button>`;
           }
           return `<button type="button" class="kb-key" data-kb-key="${key}">${key.toUpperCase()}</button>`;
         }).join('')}
@@ -1943,8 +2322,8 @@
     `).join('');
 
     container.innerHTML = `
-      <form id="spell-form" class="spell-arena" novalidate>
-        <label for="spell-hidden-input" class="visually-hidden">输入英文单词拼写</label>
+      <form id="spell-form" class="spell-arena ${isPhraseSpell ? 'is-phrase-spell' : ''}" novalidate>
+        <label for="spell-hidden-input" class="visually-hidden">${isPhraseSpell ? '输入英文词组拼写' : '输入英文单词拼写'}</label>
         <input
           id="spell-hidden-input"
           class="spell-hidden-input"
@@ -1982,6 +2361,13 @@
 
     const hiddenInput = $('spell-hidden-input');
     const form = $('spell-form');
+    const isMob = Bridge.isMobileDevice();
+
+    if (isMob) {
+      // 手机端完全交给内置战术软键盘，避免唤起系统竖屏输入法导致强制横屏视口错位
+      hiddenInput.readOnly = true;
+      hiddenInput.tabIndex = -1;
+    }
 
     hiddenInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
@@ -1998,6 +2384,10 @@
       if (event.key === 'Escape') {
         event.preventDefault();
         clearSpellInput();
+        return;
+      }
+      if (isPhraseSpell && event.key === ' ') {
+        event.preventDefault();
       }
     });
 
@@ -2020,26 +2410,33 @@
     });
 
     $('spell-visual-box').addEventListener('click', () => {
-      hiddenInput.focus({ preventScroll: true });
+      if (!Bridge.isMobileDevice()) {
+        hiddenInput.focus({ preventScroll: true });
+      }
     });
 
     paintSpellDisplay();
-    setTimeout(() => {
-      if ($('spell-hidden-input')) $('spell-hidden-input').focus({ preventScroll: true });
-    }, 30);
+    if (!isMob) {
+      setTimeout(() => {
+        if ($('spell-hidden-input')) $('spell-hidden-input').focus({ preventScroll: true });
+      }, 30);
+    }
   }
 
   function appendSpellChar(ch) {
     const s = state.session;
     if (!s || s.isInputFrozen() || s.awaitingAdvance) return;
     const q = s.getCurrentQuestion();
-    if (!q || q.type !== 'spell') return;
+    if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
+    if (!ch || ch === ' ') return;
 
-    const maxLen = s.has('sen_noanchor') ? 26 : Math.max(q.word.length, 20);
-    if (state.spellValue.length >= maxLen) return;
-    if (!s.has('sen_noanchor') && state.spellValue.length >= q.word.length) return;
+    const targetLen = q.type === 'phrase_spell' ? q.totalLetters : q.word.length;
+    if (state.spellValue.length >= targetLen) return;
 
     Audio.playKeyTap();
+    if (s.triggerFlashObscuration()) {
+      applyFogObscuration('flash');
+    }
     state.spellValue += ch.toLowerCase();
     paintSpellDisplay();
   }
@@ -2047,16 +2444,40 @@
   function handleSpellBackspace() {
     const s = state.session;
     if (!s || s.isInputFrozen() || s.awaitingAdvance) return;
+    const q = s.getCurrentQuestion();
+    if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
+
     if (s.has('sen_noback')) {
       if (state.spellValue.length > 0) {
-        clearSpellInput();
-        const box = $('spell-visual-box');
-        if (box) {
-          box.classList.remove('is-error');
-          void box.offsetWidth;
-          box.classList.add('is-error');
+        if (q.type === 'phrase_spell' && Array.isArray(q.chunkStarts) && q.chunkStarts.length > 0) {
+          // 词组默写：落子无悔一次仅清空当前/最后一个已输入的词块
+          let cutPos = 0;
+          for (let i = q.chunkStarts.length - 1; i >= 0; i--) {
+            if (q.chunkStarts[i] < state.spellValue.length) {
+              cutPos = q.chunkStarts[i];
+              break;
+            }
+          }
+          Audio.playKeyTap();
+          state.spellValue = state.spellValue.slice(0, cutPos);
+          paintSpellDisplay();
+          const box = $('spell-visual-box');
+          if (box) {
+            box.classList.remove('is-error');
+            void box.offsetWidth;
+            box.classList.add('is-error');
+          }
+          showToast('【落子无悔】已清空当前词块', 1300);
+        } else {
+          clearSpellInput();
+          const box = $('spell-visual-box');
+          if (box) {
+            box.classList.remove('is-error');
+            void box.offsetWidth;
+            box.classList.add('is-error');
+          }
+          showToast('【落子无悔】退格已直接清空', 1300);
         }
-        showToast('【落子无悔】退格已直接清空', 1300);
       }
       return;
     }
@@ -2074,7 +2495,7 @@
     state.spellValue = '';
     paintSpellDisplay();
     const inp = $('spell-hidden-input');
-    if (inp) inp.focus({ preventScroll: true });
+    if (inp && !Bridge.isMobileDevice()) inp.focus({ preventScroll: true });
   }
 
   function paintSpellDisplay() {
@@ -2082,23 +2503,49 @@
     const q = s && s.getCurrentQuestion();
     const mount = $('spell-display-mount');
     const hint = $('spell-meta-hint');
-    if (!q || q.type !== 'spell' || !mount || !hint) return;
+    if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell') || !mount || !hint) return;
 
-    const noAnchor = s.has('sen_noanchor');
     const blind = s.has('sen_blind');
     const val = state.spellValue;
 
-    if (noAnchor) {
-      const rendered = blind ? '●'.repeat(val.length) : val;
-      mount.innerHTML = `
-        <div class="spell-unanchored-line">
-          <span>${escapeHtml(rendered)}</span>
-          <span class="spell-caret-bar" aria-hidden="true"></span>
-        </div>
-      `;
-      hint.textContent = blind ? `已键入 ${val.length} 字符` : `长度隐蔽`;
+    if (q.type === 'phrase_spell') {
+      const totalLen = q.totalLetters || 0;
+      const lenTier = totalLen >= 16 ? 'xlong' : (totalLen >= 11 ? 'long' : 'normal');
+      const totalChunks = (q.fillableWords || []).length;
+      let activeChunkIdx = Math.max(0, totalChunks - 1);
+      if (Array.isArray(q.chunkStarts)) {
+        for (let i = 0; i < q.chunkStarts.length; i++) {
+          const nextStart = i + 1 < q.chunkStarts.length ? q.chunkStarts[i + 1] : totalLen;
+          if (val.length < nextStart) {
+            activeChunkIdx = i;
+            break;
+          }
+        }
+      }
+
+      const groupsHtml = (q.tokens || []).map(tok => {
+        if (tok.fixed) {
+          return `<span class="spell-fixed-token">${escapeHtml(tok.text)}</span>`;
+        }
+        const slots = [];
+        for (let k = 0; k < tok.length; k++) {
+          const globalIdx = tok.start + k;
+          const ch = val[globalIdx] || '';
+          const displayCh = ch ? (blind ? '●' : ch) : '';
+          const isCaret = globalIdx === val.length;
+          slots.push(`<span class="spell-char-slot ${ch ? 'is-filled' : ''} ${isCaret ? 'is-caret' : ''}">${escapeHtml(displayCh)}</span>`);
+        }
+        const isCurrentChunk = val.length < totalLen && tok.chunkIdx === activeChunkIdx;
+        const isDoneChunk = val.length >= tok.start + tok.length;
+        return `<span class="spell-word-group ${isCurrentChunk ? 'is-active-chunk' : ''} ${isDoneChunk ? 'is-done-chunk' : ''}">${slots.join('')}</span>`;
+      }).join('');
+
+      mount.innerHTML = `<div class="spell-slots-row is-phrase-groups" data-len-tier="${lenTier}">${groupsHtml}</div>`;
+      const shownChunk = Math.min(totalChunks, activeChunkIdx + 1);
+      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${val.length}/${totalLen}`;
     } else {
       const len = q.word.length;
+      const lenTier = len >= 13 ? 'xlong' : (len >= 10 ? 'long' : 'normal');
       const slots = [];
       for (let i = 0; i < len; i++) {
         const ch = val[i] || '';
@@ -2106,7 +2553,7 @@
         const isCaret = i === val.length;
         slots.push(`<span class="spell-char-slot ${ch ? 'is-filled' : ''} ${isCaret ? 'is-caret' : ''}">${escapeHtml(displayCh)}</span>`);
       }
-      mount.innerHTML = `<div class="spell-slots-row">${slots.join('')}</div>`;
+      mount.innerHTML = `<div class="spell-slots-row" data-len-tier="${lenTier}">${slots.join('')}</div>`;
       hint.textContent = `${val.length} / ${len}`;
     }
 
@@ -2132,7 +2579,7 @@
     const s = state.session;
     if (!s || s.status !== 'running') return;
     const q = s.getCurrentQuestion();
-    if (!q || q.type !== 'spell') return;
+    if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
 
     const res = s.submitSpell(state.spellValue);
     if (res.ignored) {
@@ -2146,6 +2593,7 @@
   function handleConstructedResult(res, q, isPhrase) {
     const s = state.session;
     if (res.correct) {
+      $('prompt-panel').classList.remove('is-fogged');
       Audio.playCorrect(s.combo);
       if (res.siphonTriggered) {
         Audio.playSiphon();
@@ -2166,6 +2614,11 @@
       return;
     }
 
+    if (res.siphonPenaltySec > 0) {
+      triggerSiphonPop(-res.siphonPenaltySec);
+    }
+    const penaltySuffix = res.siphonPenaltySec > 0 ? ` · 倒计时 -${res.siphonPenaltySec}s` : '';
+
     if (res.retryAvailable) {
       Audio.playRetryWarn();
       updateBattleHud();
@@ -2184,10 +2637,10 @@
             tray.classList.add('is-reset-flash');
           }
           if (res.freezeMs > 0) {
-            showBattleFeedback('warn', '⚠ 全盘退回 · 迟滞冷却 3s', '所有词块已放回');
+            showBattleFeedback('warn', '⚠ 冻结 3s', `已放回所有词块${penaltySuffix}`);
             updateFreezeOverlay();
           } else {
-            showBattleFeedback('warn', '⚠ 全盘退回 · 所有词块已放回', '剩余 1 次机会');
+            showBattleFeedback('warn', '⚠ 已放回所有词块', `剩余 1 次机会${penaltySuffix}`);
           }
           return;
         }
@@ -2208,10 +2661,10 @@
         paintPhraseUI(false, false);
 
         if (res.freezeMs > 0) {
-          showBattleFeedback('warn', '⚠ 迟滞罚时 · 冷却 3s', keptCorrectCount > 0 ? `已标出 ${keptCorrectCount} 处正确词块` : '错误词块已放回');
+          showBattleFeedback('warn', '⚠ 冻结 3s', `${keptCorrectCount > 0 ? `已标出正确词块` : '已放回错误词块'}${penaltySuffix}`);
           updateFreezeOverlay();
         } else {
-          showBattleFeedback('warn', keptCorrectCount > 0 ? `⚠ 已标出 ${keptCorrectCount} 处正确词块，错误词块已放回` : '⚠ 词块位置有误，已全部放回', '剩余 1 次机会');
+          showBattleFeedback('warn', keptCorrectCount > 0 ? `⚠ 已标出正确词块，放回错误词块` : '⚠ 已放回错误词块', `剩余 1 次机会${penaltySuffix}`);
         }
         return;
       } else {
@@ -2221,34 +2674,43 @@
           void box.offsetWidth;
           box.classList.add('is-error');
         }
-        if (s.has('sen_noback')) {
+        if (s.has('sen_noback') && q.type === 'spell') {
           state.spellValue = '';
           paintSpellDisplay();
         }
       }
 
       if (res.freezeMs > 0) {
-        showBattleFeedback('warn', '⚠ 迟滞罚时 · 冷却 3s', '不扣 HP');
+        showBattleFeedback('warn', '⚠ 冻结 3s', `请重新修正${penaltySuffix}`);
         updateFreezeOverlay();
       } else {
-        showBattleFeedback('warn', '⚠ 未命中 · 请修正重试', '剩余 1 次机会');
+        showBattleFeedback('warn', '⚠ 回答错误', `剩余 1 次机会${penaltySuffix}`);
       }
       return;
     }
 
+    // 最终答错：立即解除闪瞬题干遮蔽，确保题目与正确答案完整可见（特别是泥沼冻结 3 秒复盘期间）
+    resetPromptFog();
     Audio.playWrong();
     triggerShellFlash('is-damage-flash');
     updateBattleHud();
     if (isPhrase) paintPhraseUI(true, false);
 
-    const reasonPrefix = s.has('haz_zero_s') ? '零容错' : '校验失误';
+    const reasonPrefix = s.has('haz_zero_s') ? '零容错' : '回答错误';
+    const hpSub = res.hpDelta < 0 ? `-1 HP${penaltySuffix}` : (penaltySuffix ? penaltySuffix.replace(/^ · /, '') : '时间耗尽');
     if (res.defeated) {
-      showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, '-1 HP');
+      showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, hpSub);
       setTimeout(() => finishBattle(), 780);
       return;
     }
 
-    showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, '-1 HP');
+    if (res.freezeMs > 0) {
+      showBattleFeedback('err', `✗ 冻结 3s · 正确：${q.word}（${q.fullMeaning}）`, hpSub);
+      updateFreezeOverlay();
+      return;
+    }
+
+    showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, hpSub);
     scheduleNextQuestion(1100);
   }
 
@@ -2311,7 +2773,7 @@
     const rank = $('rtc-rank');
     if (kicker) kicker.textContent = victory ? 'OPERATION COMPLETE' : 'SIGNAL LOST';
     if (title) title.textContent = victory ? '行动突破' : '行动失败';
-    if (rank) rank.textContent = summary && summary.rank ? summary.rank.code : 'STD';
+    if (rank) rank.textContent = summary && summary.rank ? summary.rank.code : 'F';
 
     curtain.hidden = false;
     void curtain.offsetWidth;
@@ -2336,7 +2798,7 @@
 
     const summary = s.getSummary();
     state.lastSummary = summary;
-    state.logFilter = 'all';
+    state.logFilter = 'mistakes';
 
     if (summary.victory) Audio.playVictory();
     else Audio.playDefeat();
@@ -2349,8 +2811,9 @@
 
     await playResultTransition(summary, async () => {
       const saved = await fastSave;
-      state.lastIsNewBest = saved.isNewBest;
-      renderResultScreen(summary, saved.isNewBest);
+      state.lastIsNewBest = Boolean(saved && saved.isNewBest);
+      state.lastSaveResult = saved || null;
+      renderResultScreen(summary, state.lastIsNewBest);
       renderTelemetryConsole();
       setScreen('result');
 
@@ -2362,6 +2825,17 @@
       }
       animateScoreCounter($('result-big-score'), summary.victory ? summary.crisisScore : summary.attemptedScore);
     });
+
+    // 等待完整云端提交返回后刷新排行榜
+    savePromise.then((fullSaved) => {
+      state.lastSaveResult = fullSaved || state.lastSaveResult;
+      if (state.screen === 'result') {
+        renderTelemetryConsole();
+        if (fullSaved && fullSaved.rankSubmitted) {
+          renderResultLeaderboard(true);
+        }
+      }
+    }).catch(() => {});
 
     announce(summary.victory
       ? `溯迹行动胜利，达成危机评分 ${summary.crisisScore} 分`
@@ -2378,17 +2852,17 @@
     hero.classList.toggle('is-defeat', !summary.victory);
 
     const endReasonMap = {
-      cleared: '危机协议突破成功',
+      cleared: '行动目标达成',
       hp_zero: '血量归零',
-      timeout: '全局倒计时耗尽',
-      aborted: '已中止行动'
+      timeout: '行动超时',
+      aborted: '中途退出'
     };
 
     $('result-kicker').textContent = summary.victory ? 'OPERATION COMPLETE' : 'OPERATION FAILED';
     $('result-headline').textContent = summary.victory
       ? `突破成功 · ${summary.crisisScore}`
       : '行动失败';
-    $('result-subline').textContent = `${endReasonMap[summary.endReason] || ''} · ${summary.domainLabel}`;
+    $('result-subline').textContent = endReasonMap[summary.endReason] || '';
 
     const maxScore = state.manager.maxPossibleScore;
     $('result-big-score').textContent = String(summary.victory ? summary.crisisScore : summary.attemptedScore);
@@ -2402,12 +2876,9 @@
     const statCards = [
       { label: '完成题数', val: `${summary.completedQuestions} / ${summary.totalQuestions}` },
       { label: '剩余血量', val: `${summary.hp} / ${summary.maxHp} HP` },
-      { label: '耗时 / 剩余', val: `${formatDurationShort(summary.elapsedMs)} / ${Math.ceil(summary.remainingMs / 1000)}s` },
-      { label: '连击 / 首答率', val: `${summary.maxCombo}× · ${summary.accuracy}%` }
+      { label: '耗时 / 总时长', val: `${formatPrimeDuration((summary.elapsedMs || 0) / 1000)} / ${formatPrimeDuration(summary.initialTimeSec || 0)}` },
+      { label: '最高连击', val: `${summary.maxCombo}` }
     ];
-    if (summary.chaseAddedCount > 0) statCards.push({ label: '追击题', val: `+${summary.chaseAddedCount}` });
-    if (summary.siphonCount > 0) statCards.push({ label: '虹吸回充', val: `+${summary.siphonTotalSec}s` });
-    if (summary.allInHealCount > 0) statCards.push({ label: '孤注一掷回血', val: `+${summary.allInHealCount} HP` });
 
     $('result-stats-grid').innerHTML = statCards.map((st, idx) => `
       <div class="result-stat-card" style="--stagger-i:${idx};">
@@ -2444,17 +2915,32 @@
 
     const logMeta = $('result-log-meta');
     if (logMeta) {
-      const mistakes = summary.log.filter(item => !item.firstTryCorrect || item.isChase).length;
-      logMeta.textContent = `${summary.log.length} 题 · ${mistakes} 处错题/追击`;
+      logMeta.textContent = `${summary.log.length} 题`;
+    }
+
+    const logDetails = $('result-log-details');
+    if (logDetails) {
+      logDetails.open = !Bridge.isMobileDevice();
     }
 
     renderResultLog();
+    syncLeaderboardTabButtons();
     renderResultLeaderboard(false);
   }
 
   /* ==========================================================================
-     指标分享码编解码器（CC2 任意位宽 BigInt 位图 Base36 + 2 位校验；向后兼容旧版 CC1 32 位码）
+     指标分享码编解码器（CC3 新版 34 项规则 BigInt 位图 Base36 + 2 位校验；兼容迁移旧版 CC2 / CC1 码）
      ========================================================================== */
+  const LEGACY_CC2_CONTRACT_IDS = [
+    'dom_1', 'dom_2', 'dom_3', 'dom_short1', 'dom_short2', 'dom_rare',
+    'mode_phr1', 'mode_phr2', 'mode_phr_add', 'mode_spell1', 'mode_spell2', 'mode_spell_add', 'mode_rev',
+    'sig_opt6', 'sig_confuse', 'sig_nopos', 'sig_single', 'sig_fog',
+    'sen_noanchor', 'sen_noback', 'sen_blind',
+    'haz_time1', 'haz_time2', 'haz_hp1', 'haz_hp2', 'haz_hp3',
+    'copy_1796397196129', 'haz_chase2', 'haz_chase3', 'haz_chase1', 'haz_zero_s',
+    'pro_siphon', 'pro_allin', 'sen_phr_reset'
+  ];
+
   const LEGACY_CC1_CONTRACT_IDS = [
     'dom_1', 'dom_2', 'dom_3', 'dom_short1', 'dom_short2', 'dom_rare',
     'mode_phr1', 'mode_phr2', 'mode_phr_add', 'mode_spell1', 'mode_spell2', 'mode_spell_add', 'mode_rev',
@@ -2463,6 +2949,25 @@
     'haz_time1', 'haz_time2', 'haz_hp1', 'copy_1796397196129', 'haz_chase2', 'haz_chase3', 'haz_chase1', 'haz_zero_s',
     'pro_siphon', 'pro_allin', 'sen_phr_reset'
   ];
+
+  const LEGACY_ID_MIGRATION = {
+    dom_short1: 'dom_long',
+    dom_short2: 'dom_long',
+    sig_nopos: 'sig_trim1',
+    sig_single: 'sig_trim2',
+    copy_1796397196129: 'haz_mud'
+  };
+
+  function migrateLegacyContractIds(rawIds) {
+    const out = [];
+    for (const id of (Array.isArray(rawIds) ? rawIds : [])) {
+      const mapped = LEGACY_ID_MIGRATION[id] || id;
+      if (state.manager.byId[mapped] && !out.includes(mapped)) {
+        out.push(mapped);
+      }
+    }
+    return out;
+  }
 
   function computeShareChecksumStr(str) {
     let h = 2166136261 >>> 0;
@@ -2499,17 +3004,17 @@
     }
     const body = mask.toString(36).toUpperCase().padStart(7, '0');
     const chk = computeShareChecksumStr(body);
-    return `CC2-${body}-${chk}`;
+    return `CC3-${body}-${chk}`;
   }
 
   function decodeLoadoutCode(rawInput) {
     const text = String(rawInput || '').trim();
     if (!text) return { ok: false, error: '请输入分享码' };
 
-    const m2 = text.toUpperCase().match(/CC2-([0-9A-Z]{1,14})-([0-9A-Z]{2})/);
-    if (m2) {
-      const body = m2[1];
-      const chk = m2[2];
+    const m3 = text.toUpperCase().match(/CC3-([0-9A-Z]{1,14})-([0-9A-Z]{2})/);
+    if (m3) {
+      const body = m3[1];
+      const chk = m3[2];
       const expected = computeShareChecksumStr(body);
       if (chk !== expected) {
         return { ok: false, error: '分享码校验失败，请检查是否复制完整' };
@@ -2527,6 +3032,33 @@
       }
       const tmp = new Engine.ContractManager(RULES);
       tmp.applyIds(ids);
+      return {
+        ok: true,
+        ids: Array.from(tmp.activeIds),
+        panel: tmp.computePanel()
+      };
+    }
+
+    const m2 = text.toUpperCase().match(/CC2-([0-9A-Z]{1,14})-([0-9A-Z]{2})/);
+    if (m2) {
+      const body = m2[1];
+      const chk = m2[2];
+      const expected = computeShareChecksumStr(body);
+      if (chk !== expected) {
+        return { ok: false, error: '分享码校验失败，请检查是否复制完整' };
+      }
+      const mask = parseBase36BigInt(body);
+      if (mask === null || mask < 0n) {
+        return { ok: false, error: '分享码格式无效' };
+      }
+      const legacyIds = [];
+      for (let i = 0; i < LEGACY_CC2_CONTRACT_IDS.length; i++) {
+        if (((mask >> BigInt(i)) & 1n) === 1n) {
+          legacyIds.push(LEGACY_CC2_CONTRACT_IDS[i]);
+        }
+      }
+      const tmp = new Engine.ContractManager(RULES);
+      tmp.applyIds(migrateLegacyContractIds(legacyIds));
       return {
         ok: true,
         ids: Array.from(tmp.activeIds),
@@ -2554,7 +3086,7 @@
         }
       }
       const tmp = new Engine.ContractManager(RULES);
-      tmp.applyIds(ids);
+      tmp.applyIds(migrateLegacyContractIds(ids));
       return {
         ok: true,
         ids: Array.from(tmp.activeIds),
@@ -2564,7 +3096,7 @@
 
     // 兼容逗号分隔的合约 ID 列表
     const tokens = text.split(/[\s,，;；]+/).filter(Boolean);
-    const validIds = tokens.filter(t => Boolean(state.manager.byId[t]));
+    const validIds = migrateLegacyContractIds(tokens);
     if (validIds.length > 0) {
       const tmp = new Engine.ContractManager(RULES);
       tmp.applyIds(validIds);
@@ -2575,7 +3107,7 @@
       };
     }
 
-    return { ok: false, error: '未识别到有效分享码（示例：CC2-0000000-XX）' };
+    return { ok: false, error: '未识别到有效分享码（示例：CC3-0000000-XX）' };
   }
 
   async function copyTextToClipboard(text) {
@@ -2585,55 +3117,23 @@
         return true;
       }
     } catch (_) {}
+    const previousFocus = document.activeElement;
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+    document.body.append(ta);
+    ta.select();
     try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return Boolean(ok);
+      return Boolean(document.execCommand('copy'));
     } catch (_) {
       return false;
-    }
-  }
-
-  function openShareLoadoutDialog(customIds = null) {
-    const tmp = new Engine.ContractManager(RULES);
-    const targetIds = Array.isArray(customIds) ? customIds : Array.from(state.manager.activeIds);
-    tmp.applyIds(targetIds);
-    const p = tmp.computePanel();
-    const code = encodeLoadoutCode(Array.from(tmp.activeIds));
-    state.shareIdsOverride = Array.from(tmp.activeIds);
-
-    const summaryEl = $('share-loadout-summary');
-    if (summaryEl) {
-      summaryEl.innerHTML = `
-        <span>${escapeHtml(p.domainLabel)} · ${p.activeCount} 项指标 [${escapeHtml(p.rank.code)}]</span>
-        <strong class="tabular">${p.totalScore} / ${p.maxPossibleScore}</strong>
-      `;
-    }
-    const codeInput = $('share-code-output');
-    if (codeInput) codeInput.value = code;
-
-    const chipsEl = $('share-contracts-preview');
-    if (chipsEl) {
-      if (p.activeContracts.length === 0) {
-        chipsEl.innerHTML = '<span class="active-mini-chip">标准演练（无附加指标）</span>';
-      } else {
-        chipsEl.innerHTML = p.activeContracts.map(c => `
-          <span class="active-mini-chip" data-tier="${escapeHtml(String(c.tier))}">
-            <span>${escapeHtml(SHORT_LABELS[c.id] || c.name)}</span>
-            <strong class="tabular">+${c.scoreValue}</strong>
-          </span>
-        `).join('');
+    } finally {
+      ta.remove();
+      if (previousFocus && typeof previousFocus.focus === 'function') {
+        previousFocus.focus({ preventScroll: true });
       }
     }
-
-    $('dialog-share-loadout').showModal();
   }
 
   function updateImportPreview() {
@@ -2680,7 +3180,7 @@
     const input = $('import-code-input');
     if (input) input.value = '';
     updateImportPreview();
-    $('dialog-import-loadout').showModal();
+    openNativeDialog($('dialog-import-loadout'));
   }
 
   function renderResultLog() {
@@ -2696,7 +3196,10 @@
       : summary.log;
 
     if (rows.length === 0) {
-      listEl.innerHTML = '<div class="manifest-empty">零失误完美通关！</div>';
+      const emptyMsg = state.logFilter === 'mistakes'
+        ? (summary.victory ? '零失误完美通关！' : '暂无错题记录')
+        : '暂无答题记录';
+      listEl.innerHTML = `<div class="manifest-empty">${emptyMsg}</div>`;
       return;
     }
 
@@ -2704,7 +3207,8 @@
       word_mcq: '选义',
       word_mcq_rev: '逆转',
       phrase: '词组',
-      spell: '默写'
+      spell: '默写',
+      phrase_spell: '词组默写'
     };
 
     listEl.innerHTML = rows.map(item => {
@@ -2774,61 +3278,248 @@
     mount.innerHTML = head + rows;
   }
 
-  async function renderLeaderboardInto({ listEl, myRankEl, sourceEl, force = false }) {
-    if (!listEl) return;
-    listEl.innerHTML = '<div class="manifest-empty">正在读取 Toy 云端排行榜...</div>';
+  /* ==========================================================================
+     账号登录与跨端关联控制器（游客提示 · B站账号 · 词迹账号）
+     ========================================================================== */
+  function syncAccountHeaderUI() {
+    const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true, displayName: '游客' };
+    const dot = $('header-account-dot');
+    const label = $('header-account-label');
+    const btn = $('btn-open-account');
+    if (dot) {
+      dot.className = 'account-status-dot ' + (auth.isGuest ? 'is-guest' : (auth.hasRecite && auth.hasBili ? 'is-dual' : 'is-linked'));
+    }
+    if (label) {
+      if (auth.isGuest) {
+        label.textContent = auth.pendingSync ? '待同步' : '登录';
+      } else if (auth.hasRecite && auth.hasBili) {
+        label.textContent = `${auth.recite.username} · 双端`;
+      } else if (auth.hasRecite) {
+        label.textContent = auth.recite.username;
+      } else {
+        label.textContent = auth.bili.nickname;
+      }
+    }
+    if (btn) {
+      btn.classList.toggle('is-guest-pending', Boolean(auth.isGuest && auth.pendingSync));
+      btn.title = auth.isGuest
+        ? '当前为游客状态，点击关联 B站账号或词迹账号以同步成绩与上榜'
+        : `已关联账号：${auth.displayName}（点击管理关联与同步）`;
+    }
+  }
 
-    const lb = await Bridge.fetchLeaderboard(force);
-    const sourceLabels = {
-      toy_cloud: 'Toy 云端同步',
-      toy_cloud_cache: 'Toy 云端缓存',
-      cached_snapshot: '云端快照',
-      local_only: '本地档案'
-    };
-    if (sourceEl) {
-      sourceEl.textContent = sourceLabels[lb.source] || 'Toy 云端';
+  function renderAccountDialog() {
+    const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true };
+    const hint = $('account-guest-hint');
+    if (hint) {
+      if (auth.isGuest) {
+        hint.classList.remove('is-synced');
+        hint.textContent = auth.pendingSync
+          ? '检测到本地未上传的成绩，请关联B站账号或词迹账号，关联后将自动上传。'
+          : '当前为游客状态，关联B站账号或词迹账号后将自动上传成绩。';
+      } else {
+        hint.classList.add('is-synced');
+        const channels = [];
+        if (auth.hasBili) channels.push('B站官方榜');
+        if (auth.hasRecite) channels.push('词迹第三方榜与活动中心');
+        hint.textContent = `已开启自动同步通道：${channels.join(' + ')}。`;
+      }
     }
 
+    // 通道 A：B站账号
+    const biliStatus = $('account-bili-status');
+    const biliDesc = $('account-bili-desc');
+    const biliIdentity = $('account-bili-identity');
+    const btnLinkBili = $('btn-account-link-bili');
+    const btnUnlinkBili = $('btn-account-unlink-bili');
+    if (biliStatus) {
+      biliStatus.textContent = auth.hasBili ? '已关联' : (auth.isToyEnv ? '未关联' : '仅 B站 Toy 可用');
+      biliStatus.className = 'account-status-pill ' + (auth.hasBili ? 'is-linked' : 'is-unlinked');
+    }
+    if (biliDesc) {
+      biliDesc.textContent = auth.isToyEnv
+        ? '授权读取 B站 Toy 昵称与云存档，通关成绩将自动提交至「官方榜」。'
+        : '当前处于非 B站 Toy 环境，无法授权 B站账号。';
+    }
+    if (biliIdentity) {
+      if (auth.hasBili && auth.bili) {
+        biliIdentity.hidden = false;
+        biliIdentity.innerHTML = `
+          ${auth.bili.avatar ? `<img class="account-avatar" src="${escapeHtml(auth.bili.avatar)}" alt="" referrerpolicy="no-referrer">` : '<span class="account-avatar-fallback">B</span>'}
+          <div class="account-id-text">
+            <strong>${escapeHtml(auth.bili.nickname)}</strong>
+          </div>
+        `;
+      } else {
+        biliIdentity.hidden = true;
+        biliIdentity.innerHTML = '';
+      }
+    }
+    if (btnLinkBili) {
+      btnLinkBili.hidden = auth.hasBili;
+      btnLinkBili.disabled = !auth.isToyEnv;
+    }
+    if (btnUnlinkBili) {
+      btnUnlinkBili.hidden = !auth.hasBili;
+    }
+
+    // 通道 B：词迹账号
+    const reciteStatus = $('account-recite-status');
+    const reciteLinkedBox = $('account-recite-linked-box');
+    const reciteIdentity = $('account-recite-identity');
+    const reciteForm = $('form-recite-login');
+    const reciteErr = $('recite-login-error');
+    if (reciteErr) {
+      reciteErr.hidden = true;
+      reciteErr.textContent = '';
+    }
+    if (reciteStatus) {
+      reciteStatus.textContent = auth.hasRecite ? '已关联' : '未关联';
+      reciteStatus.className = 'account-status-pill ' + (auth.hasRecite ? 'is-linked' : 'is-unlinked');
+    }
+    if (reciteLinkedBox) reciteLinkedBox.hidden = !auth.hasRecite;
+    if (reciteForm) reciteForm.hidden = auth.hasRecite;
+    if (reciteIdentity && auth.hasRecite && auth.recite) {
+      reciteIdentity.innerHTML = `
+        ${auth.recite.avatarUrl ? `<img class="account-avatar" src="${escapeHtml(auth.recite.avatarUrl)}" alt="">` : '<span class="account-avatar-fallback is-recite">词</span>'}
+        <div class="account-id-text">
+          <strong>${escapeHtml(auth.recite.username)}</strong>
+        </div>
+      `;
+    }
+  }
+
+  function openAccountDialog(focusRecite = false) {
+    renderAccountDialog();
+    const dlg = $('dialog-account');
+    if (!dlg) return;
+    if (!dlg.open) dlg.showModal();
+    if (focusRecite && !Bridge.hasReciteAccount()) {
+      const inp = $('recite-login-username');
+      if (inp) setTimeout(() => inp.focus(), 50);
+    }
+  }
+
+  async function handleLinkBiliAction(triggerBtn = null) {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const res = await Bridge.linkBiliAccount();
+      if (!res.ok) {
+        showToast(res.message || '关联 B站账号失败', 2400);
+        return false;
+      }
+      const syncedScore = res.syncRes && res.syncRes.official && res.syncRes.official.rankSubmitted;
+      showToast(syncedScore ? `已关联 B站账号「${res.profile.nickname}」，成绩已提交官方榜` : `已关联 B站账号「${res.profile.nickname}」`, 2400);
+      renderAccountDialog();
+      syncAccountHeaderUI();
+      renderTelemetryConsole();
+      if (state.screen === 'result') renderResultLeaderboard(true);
+      const lbDlg = $('dialog-leaderboard');
+      if (lbDlg && lbDlg.open) renderLeaderboardDialog(true);
+      return true;
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  function syncLeaderboardTabButtons() {
+    document.querySelectorAll('.lb-board-tab').forEach(btn => {
+      const tab = btn.getAttribute('data-lb-tab');
+      const active = tab === state.leaderboardTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+
+  function switchLeaderboardTab(nextTab) {
+    if (nextTab !== 'official' && nextTab !== 'third_party') return;
+    if (state.leaderboardTab === nextTab) return;
+    state.leaderboardTab = nextTab;
+    syncLeaderboardTabButtons();
+    const lbDlg = $('dialog-leaderboard');
+    if (lbDlg && lbDlg.open) renderLeaderboardDialog(false);
+    if (state.screen === 'result') renderResultLeaderboard(false);
+  }
+
+  async function renderLeaderboardInto({ listEl, myRankEl, sourceEl, force = false }) {
+    if (!listEl) return;
+    const boardType = state.leaderboardTab === 'third_party' ? 'third_party' : 'official';
+    syncLeaderboardTabButtons();
+
+    listEl.innerHTML = `<div class="manifest-empty">正在读取${boardType === 'official' ? '官方榜单' : '第三方榜单'}...</div>`;
+
+    const lb = await Bridge.fetchLeaderboard(boardType, force);
+    const sourceLabels = {
+      toy_cloud: '官方',
+      toy_cloud_cache: '官方·缓存',
+      supabase: '第三方',
+      cached_snapshot: boardType === 'official' ? '官方·快照' : '第三方·快照',
+      unavailable: '未连接',
+      offline: '离线'
+    };
+    if (sourceEl) {
+      sourceEl.textContent = sourceLabels[lb.source] || (boardType === 'official' ? '官方榜' : '第三方榜');
+    }
+
+    const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true };
     if (myRankEl) {
       const maxScore = state.manager.maxPossibleScore;
+      const rec = Bridge.getRecord();
       if (lb.myRank && lb.myRank.ranked && lb.myRank.score > 0) {
         myRankEl.hidden = false;
         myRankEl.innerHTML = `
-          <span>我的排位：<strong>#${lb.myRank.rank}</strong>${lb.myRank.isLocal ? '（本地最高）' : ''}</span>
+          <span>${boardType === 'official' ? '官方' : '第三方'}排位：<strong>#${lb.myRank.rank}</strong></span>
           <strong class="tabular">${lb.myRank.score} / ${maxScore}</strong>
         `;
+      } else if (!lb.linked) {
+        myRankEl.hidden = false;
+        const needText = boardType === 'official'
+          ? '未关联B站账号'
+          : '未关联词迹账号';
+        myRankEl.innerHTML = `
+          <span>${needText}</span>
+          <button type="button" class="lb-inline-link-btn" data-lb-open-auth="${boardType}">去关联</button>
+        `;
+      } else if (rec.bestScore > 0) {
+        myRankEl.hidden = false;
+        myRankEl.innerHTML = `
+          <span>个人最佳纪录 [${escapeHtml(rec.bestRank || 'F')}]</span>
+          <strong class="tabular">${rec.bestScore} / ${maxScore}</strong>
+        `;
       } else {
-        const rec = Bridge.getRecord();
-        if (rec.bestScore > 0) {
-          myRankEl.hidden = false;
-          myRankEl.innerHTML = `
-            <span>个人最佳纪录 [${escapeHtml(rec.bestRank || 'STD')}]</span>
-            <strong class="tabular">${rec.bestScore} / ${maxScore}</strong>
-          `;
-        } else {
-          myRankEl.hidden = true;
-        }
+        myRankEl.hidden = true;
       }
     }
 
     if (!lb.list || lb.list.length === 0) {
-      listEl.innerHTML = lb.supported
-        ? '<div class="manifest-empty">暂无上榜记录，完成一次危机行动即可登榜！</div>'
-        : '<div class="manifest-empty">暂无通关纪录；在 B站 Toy 容器中运行将自动同步全服云端排行榜。</div>';
+      if (boardType === 'official' && !lb.supported) {
+        listEl.innerHTML = '<div class="manifest-empty">官方榜需在 B站 Toy 中内查看；可切换查看「第三方榜」。</div>';
+      } else if (boardType === 'third_party' && !lb.supported) {
+        listEl.innerHTML = '<div class="manifest-empty">第三方榜暂不可用</div>';
+      } else {
+        listEl.innerHTML = '<div class="manifest-empty">暂无记录</div>';
+      }
       return;
     }
 
-    const myUser = Bridge.getUser();
-    const myName = myUser && (myUser.nickname || myUser.uname);
+    const myBiliName = auth.hasBili && auth.bili ? auth.bili.nickname : '';
+    const myReciteName = auth.hasRecite && auth.recite ? auth.recite.username : '';
     listEl.innerHTML = lb.list.map((row, idx) => {
       const r = Number(row.rank) || (idx + 1);
       const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
-      const isSelf = Boolean(row.isLocalSelf || (myName && row.nickname === myName));
+      const displayName = row.nickname || row.username || '匿名指挥官';
+      const isSelf = Boolean(
+        row.isLocalSelf ||
+        (boardType === 'official' && myBiliName && displayName === myBiliName) ||
+        (boardType === 'third_party' && myReciteName && (row.username === myReciteName || displayName === myReciteName))
+      );
+      const rankChip = row.rankCode ? `<span class="lb-grade-chip">${escapeHtml(row.rankCode)}</span>` : '';
       return `
         <div class="lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
           <div class="lb-row-left">
             <span class="lb-rank-badge tabular">${r}</span>
-            <span class="lb-name">${escapeHtml(row.nickname || '匿名指挥官')}</span>
+            <span class="lb-name">${escapeHtml(displayName)}</span>
+            ${rankChip}
           </div>
           <span class="lb-score tabular">${row.score}</span>
         </div>
@@ -2883,7 +3574,7 @@
 
     $('btn-open-presets').addEventListener('click', () => {
       Audio.playKeyTap();
-      $('dialog-presets').showModal();
+      openNativeDialog($('dialog-presets'));
     });
 
     $('preset-dialog-grid').addEventListener('click', (e) => {
@@ -2897,36 +3588,14 @@
       applyPreset('clear');
     });
 
-    // 分享指标 & 导入指标
-    $('btn-share-loadout').addEventListener('click', () => {
+    // 分享指标（直接复制配置码到剪贴板）& 导入指标
+    $('btn-share-loadout').addEventListener('click', async () => {
       Audio.playKeyTap();
-      openShareLoadoutDialog();
-    });
-    const btnResultShare = $('btn-result-share-loadout');
-    if (btnResultShare) {
-      btnResultShare.addEventListener('click', () => {
-        Audio.playKeyTap();
-        const ids = state.lastSummary && Array.isArray(state.lastSummary.activeIds)
-          ? state.lastSummary.activeIds
-          : Array.from(state.manager.activeIds);
-        openShareLoadoutDialog(ids);
-      });
-    }
-    $('btn-copy-share-code').addEventListener('click', async () => {
-      const input = $('share-code-output');
-      const code = input ? input.value : '';
-      if (!code) return;
+      const code = encodeLoadoutCode(Array.from(state.manager.activeIds));
       const ok = await copyTextToClipboard(code);
-      showToast(ok ? `已复制分享码：${code}` : '复制失败，请手动选中复制');
-    });
-    $('btn-copy-share-text').addEventListener('click', async () => {
-      const tmp = new Engine.ContractManager(RULES);
-      tmp.applyIds(state.shareIdsOverride || Array.from(state.manager.activeIds));
-      const p = tmp.computePanel();
-      const code = encodeLoadoutCode(Array.from(tmp.activeIds));
-      const text = `【危机合约：溯迹行动】${p.domainLabel} · ${p.totalScore}/${p.maxPossibleScore} [${p.rank.code}] (${p.activeCount}项指标)\n配置分享码：${code}`;
-      const ok = await copyTextToClipboard(text);
-      showToast(ok ? '已复制完整分享文本！' : '复制失败，请手动复制分享码');
+      const msg = ok ? `已复制配置码：${code}` : '复制失败，请检查剪贴板权限';
+      showToast(msg);
+      announce(msg);
     });
 
     $('btn-import-loadout').addEventListener('click', () => {
@@ -3002,22 +3671,168 @@
       if (id) handleContractClick(id);
     });
 
+    // 右侧行动清单面板收起 / 展开
+    const toggleSidebarBtn = $('btn-toggle-sidebar');
+    if (toggleSidebarBtn) {
+      toggleSidebarBtn.addEventListener('click', () => {
+        setSidebarCollapsed(!state.sidebarCollapsed);
+      });
+    }
+    const sidebarShellEl = $('manifest-sidebar-shell');
+    if (sidebarShellEl) {
+      sidebarShellEl.addEventListener('transitionend', (e) => {
+        if (e.target === sidebarShellEl && (e.propertyName === 'inline-size' || e.propertyName === 'width' || e.propertyName === 'block-size' || e.propertyName === 'height')) {
+          scheduleDrawConnectors();
+          syncCanvasZoomSizer();
+        }
+      });
+    }
+
     // 开始行动按钮
     $('btn-deploy-main').addEventListener('click', deployOperation);
 
     // 顶部功能按钮
     $('btn-open-briefing').addEventListener('click', () => {
       Audio.playKeyTap();
-      $('dialog-briefing').showModal();
+      openNativeDialog($('dialog-briefing'));
     });
     $('btn-open-records').addEventListener('click', () => {
       Audio.playKeyTap();
-      $('dialog-records').showModal();
+      openNativeDialog($('dialog-records'));
       renderRecordsDialog();
     });
+    $('btn-open-account').addEventListener('click', () => {
+      Audio.playKeyTap();
+      openAccountDialog(false);
+    });
+    $('btn-account-link-bili').addEventListener('click', async () => {
+      Audio.playKeyTap();
+      await handleLinkBiliAction($('btn-account-link-bili'));
+    });
+    $('btn-account-unlink-bili').addEventListener('click', () => {
+      Audio.playKeyTap();
+      Bridge.unlinkBiliAccount();
+      renderAccountDialog();
+      syncAccountHeaderUI();
+      showToast('已解除 B站账号关联');
+    });
+    $('btn-account-unlink-recite').addEventListener('click', () => {
+      Audio.playKeyTap();
+      Bridge.unlinkReciteAccount();
+      renderAccountDialog();
+      syncAccountHeaderUI();
+      showToast('已退出词迹账号关联');
+    });
+    $('btn-account-sync-now').addEventListener('click', async () => {
+      Audio.playKeyTap();
+      const btn = $('btn-account-sync-now');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await Bridge.syncPendingRecordsAfterAuth();
+        showToast(res && res.synced ? '云端战绩已同步至最新' : '当前已是最新同步状态');
+        renderTelemetryConsole();
+        if (state.screen === 'result') renderResultLeaderboard(true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+    $('btn-toggle-recite-pwd').addEventListener('click', () => {
+      const inp = $('recite-login-password');
+      const btn = $('btn-toggle-recite-pwd');
+      if (!inp || !btn) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? '隐藏' : '显示';
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+    });
+    $('form-recite-login').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      Audio.playKeyTap();
+      const userInp = $('recite-login-username');
+      const pwdInp = $('recite-login-password');
+      const errEl = $('recite-login-error');
+      const submitBtn = $('btn-recite-login-submit');
+      const username = userInp ? userInp.value.trim() : '';
+      const password = pwdInp ? pwdInp.value.trim() : '';
+
+      if (!username || !password) {
+        if (errEl) {
+          errEl.textContent = !username ? '请输入词迹用户名' : '请输入词迹账号密码';
+          errEl.hidden = false;
+        }
+        if (!username && userInp) userInp.focus();
+        else if (pwdInp) pwdInp.focus();
+        return;
+      }
+      if (errEl) errEl.hidden = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '验证同步中...';
+      }
+      try {
+        const res = await Bridge.loginReciteAccount(username, password);
+        if (!res.ok) {
+          if (errEl) {
+            errEl.textContent = res.message || '登录失败，请检查用户名和密码';
+            errEl.hidden = false;
+          }
+          return;
+        }
+        if (pwdInp) pwdInp.value = '';
+        const syncedScore = res.syncRes && res.syncRes.thirdParty && res.syncRes.thirdParty.rankSubmitted;
+        showToast(syncedScore ? `已关联词迹账号「${res.account.username}」，战绩已同步至第三方榜与活动中心` : `已关联词迹账号「${res.account.username}」`, 2600);
+        renderAccountDialog();
+        syncAccountHeaderUI();
+        renderTelemetryConsole();
+        if (state.screen === 'result') {
+          state.leaderboardTab = 'third_party';
+          syncLeaderboardTabButtons();
+          renderResultLeaderboard(true);
+        }
+        const lbDlg = $('dialog-leaderboard');
+        if (lbDlg && lbDlg.open) renderLeaderboardDialog(true);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '登录并关联词迹账号';
+        }
+      }
+    });
+
+    // 官方榜 / 第三方榜分段切换 + 榜单内「去关联」快捷入口
+    document.querySelectorAll('.lb-board-tab').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        Audio.playKeyTap();
+        const tab = btn.getAttribute('data-lb-tab');
+        switchLeaderboardTab(tab);
+      });
+    });
+    ['dialog-lb-my-rank', 'result-lb-my-rank'].forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-lb-open-auth]');
+        if (!btn) return;
+        Audio.playKeyTap();
+        const mode = btn.getAttribute('data-lb-open-auth');
+        openAccountDialog(mode === 'third_party');
+      });
+    });
+
+    window.addEventListener('crisis-auth-change', () => {
+      syncAccountHeaderUI();
+      renderTelemetryConsole();
+      const accDlg = $('dialog-account');
+      if (accDlg && accDlg.open) renderAccountDialog();
+    });
+
     $('btn-open-leaderboard').addEventListener('click', () => {
       Audio.playKeyTap();
-      $('dialog-leaderboard').showModal();
+      syncLeaderboardTabButtons();
+      openNativeDialog($('dialog-leaderboard'));
       renderLeaderboardDialog(false);
     });
     $('btn-dialog-lb-refresh').addEventListener('click', () => {
@@ -3033,7 +3848,7 @@
     $('btn-open-settings').addEventListener('click', () => {
       Audio.playKeyTap();
       syncSettingsDialogUI();
-      $('dialog-settings').showModal();
+      openNativeDialog($('dialog-settings'));
     });
     $('setting-page-scale').addEventListener('input', (e) => {
       const pct = Number(e.target.value) || 100;
@@ -3056,6 +3871,10 @@
       state.settings.phraseAutoSubmit = Boolean(e.target.checked);
       saveSettings();
       applySettings();
+      if (state.screen === 'battle' && state.session && state.session.status === 'running') {
+        const q = state.session.getCurrentQuestion();
+        if (q && q.type === 'phrase') paintPhraseUI();
+      }
     });
     $('setting-full-keyboard').addEventListener('change', (e) => {
       Audio.playKeyTap();
@@ -3088,18 +3907,20 @@
       });
     }
 
-    // 返回词迹（带跨页斜切战术过渡动画）
-    if (Bridge.canReturnToReciteWords()) {
-      $('btn-back-recite').hidden = false;
-      $('btn-result-recite').hidden = false;
-    }
-    $('btn-back-recite').addEventListener('click', () => returnToReciteWithTransition());
-    $('btn-result-recite').addEventListener('click', () => returnToReciteWithTransition());
+    // 顶栏返回按钮（大厅返回词迹，结算页返回调整指标）
+    syncBackButtonForScreen();
+    $('btn-back-recite').addEventListener('click', () => {
+      if (state.screen === 'result') {
+        returnToLobbyWithTransition();
+      } else {
+        returnToReciteWithTransition();
+      }
+    });
 
     // 中止作战
     $('btn-abort-battle').addEventListener('click', () => {
       Audio.playKeyTap();
-      $('dialog-abort').showModal();
+      openNativeDialog($('dialog-abort'));
     });
 
     // 战绩弹窗历史配置复用
@@ -3119,8 +3940,60 @@
       }
     });
 
-    // 作战区交互委托
-    $('question-body').addEventListener('click', (e) => {
+    // 作战区交互委托（软键盘采用 pointerdown 零延迟触发 + 长按退格连删，显著优化手机端打字手感）
+    let _lastKbPointerDownAt = 0;
+    let _activeKbBtn = null;
+    let _backHoldTimer = null;
+    let _backRepeatTimer = null;
+
+    const clearKbHold = () => {
+      if (_backHoldTimer) { clearTimeout(_backHoldTimer); _backHoldTimer = null; }
+      if (_backRepeatTimer) { clearInterval(_backRepeatTimer); _backRepeatTimer = null; }
+      if (_activeKbBtn) {
+        _activeKbBtn.classList.remove('is-pressed');
+        _activeKbBtn = null;
+      }
+    };
+
+    const fireKbKey = (k) => {
+      if (k === 'CLEAR') clearSpellInput();
+      else if (k === 'BACK') handleSpellBackspace();
+      else if (k) appendSpellChar(k);
+    };
+
+    const qBodyEl = $('question-body');
+    qBodyEl.addEventListener('pointerdown', (e) => {
+      const kbBtn = e.target.closest('.kb-key');
+      if (!kbBtn || kbBtn.disabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      clearKbHold();
+      _lastKbPointerDownAt = performance.now();
+      _activeKbBtn = kbBtn;
+      kbBtn.classList.add('is-pressed');
+
+      const k = kbBtn.getAttribute('data-kb-key');
+      fireKbKey(k);
+
+      // 非「落子无悔」状态下，长按退格键支持连续快速删除
+      if (k === 'BACK' && state.session && !state.session.has('sen_noback')) {
+        _backHoldTimer = setTimeout(() => {
+          _backRepeatTimer = setInterval(() => {
+            if (!state.session || state.session.status !== 'running' || state.spellValue.length === 0) {
+              clearKbHold();
+              return;
+            }
+            handleSpellBackspace();
+          }, 70);
+        }, 320);
+      }
+    });
+
+    qBodyEl.addEventListener('pointerup', clearKbHold);
+    qBodyEl.addEventListener('pointercancel', clearKbHold);
+    qBodyEl.addEventListener('pointerleave', clearKbHold);
+
+    qBodyEl.addEventListener('click', (e) => {
       const optBtn = e.target.closest('.mcq-option');
       if (optBtn) {
         const idx = parseInt(optBtn.getAttribute('data-opt-idx'), 10);
@@ -3155,10 +4028,10 @@
 
       const kbBtn = e.target.closest('.kb-key');
       if (kbBtn && !kbBtn.disabled) {
+        // 指针事件已即时触发过则跳过合成 click；保留键盘无障碍激活 (Enter/Space)
+        if (performance.now() - _lastKbPointerDownAt < 450) return;
         const k = kbBtn.getAttribute('data-kb-key');
-        if (k === 'CLEAR') clearSpellInput();
-        else if (k === 'BACK') handleSpellBackspace();
-        else if (k) appendSpellChar(k);
+        fireKbKey(k);
       }
     });
 
@@ -3172,11 +4045,7 @@
       renderResultLog();
     });
     $('btn-retry-same').addEventListener('click', () => deployOperation());
-    $('btn-back-lobby').addEventListener('click', () => {
-      Audio.playKeyTap();
-      renderLobby();
-      setScreen('lobby');
-    });
+    $('btn-back-lobby').addEventListener('click', () => returnToLobbyWithTransition());
 
     // 监听窗口尺寸与旋转变更，确保 SVG 连线与缩放画布始终精准对齐
     window.addEventListener('resize', () => {
@@ -3191,12 +4060,13 @@
     });
     if (typeof ResizeObserver === 'function') {
       const stageInner = $('graph-stage-inner');
-      if (stageInner) {
-        new ResizeObserver(() => {
-          scheduleDrawConnectors();
-          syncCanvasZoomSizer();
-        }).observe(stageInner);
-      }
+      const scrollViewport = $('graph-scroll-viewport');
+      const ro = new ResizeObserver(() => {
+        scheduleDrawConnectors();
+        syncCanvasZoomSizer();
+      });
+      if (stageInner) ro.observe(stageInner);
+      if (scrollViewport) ro.observe(scrollViewport);
     }
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(() => {
@@ -3218,9 +4088,7 @@
           deployOperation();
         } else if (kl === 'l' || e.key === 'Escape') {
           e.preventDefault();
-          Audio.playKeyTap();
-          renderLobby();
-          setScreen('lobby');
+          returnToLobbyWithTransition();
         }
         return;
       }
@@ -3316,7 +4184,7 @@
         return;
       }
 
-      if (q.type === 'spell') {
+      if (q.type === 'spell' || q.type === 'phrase_spell') {
         const hiddenInput = $('spell-hidden-input');
         if (e.key === 'Backspace' || e.key === 'Delete') {
           flashVirtualKbKey('BACK');
@@ -3336,6 +4204,8 @@
           } else if (e.key === 'Escape') {
             e.preventDefault();
             clearSpellInput();
+          } else if (q.type === 'phrase_spell' && e.key === ' ') {
+            e.preventDefault();
           } else if (/^[a-zA-Z'-]$/.test(e.key)) {
             e.preventDefault();
             appendSpellChar(e.key);
@@ -3360,9 +4230,9 @@
     const isMob = Bridge.isMobileDevice();
     const w = window.innerWidth || 1280;
     const h = window.innerHeight || 720;
-    const maxSide = Math.max(w, h);
     if (isMob) {
-      return maxSide <= 700 ? 0.85 : 0.90;
+      // 手机端保持 100% 原始像素比例以占满屏幕，避免整体缩放导致按键偏小或边缘缝隙
+      return 1;
     }
     if (w >= 2200) return 1.10;
     if (w <= 1280 || h <= 720) return 0.95;
@@ -3443,7 +4313,10 @@
 
   /* ==========================================================================
      画布控制：电脑端滑动条 + 右下角缩放滑动条 / 手机端自由平移与双指缩放
+     （优先使用原生 CSS zoom 重光栅化矢量/文字，彻底避免放大后“必选”/“需前置条件”/引导线模糊）
      ========================================================================== */
+  const SUPPORTS_CSS_ZOOM = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '1.25');
+
   function syncCanvasZoomSizer() {
     const sizer = $('graph-zoom-sizer');
     const stageInner = $('graph-stage-inner');
@@ -3452,19 +4325,70 @@
     if (Bridge.isMobileDevice()) {
       sizer.style.inlineSize = '';
       sizer.style.blockSize = '';
-      applyMobileCanvasTransform();
+      applyMobileCanvasTransform(false);
       return;
     }
 
     const z = state.canvasZoom;
+    stageInner.classList.remove('is-gesturing');
+    if (SUPPORTS_CSS_ZOOM) {
+      stageInner.style.transform = '';
+      stageInner.style.transformOrigin = '';
+      stageInner.style.zoom = z === 1 ? '' : String(z);
+      sizer.style.inlineSize = 'max-content';
+      sizer.style.blockSize = 'max-content';
+      sizer.style.overflow = 'visible';
+      return;
+    }
+
+    sizer.style.overflow = '';
+    stageInner.style.zoom = '';
     stageInner.style.transformOrigin = 'top left';
     stageInner.style.transform = z === 1 ? '' : `scale(${z})`;
-    const baseW = stageInner.offsetWidth || stageInner.scrollWidth || 0;
-    const baseH = stageInner.offsetHeight || stageInner.scrollHeight || 0;
+    const baseW = stageInner.offsetWidth || 0;
+    const baseH = stageInner.offsetHeight || 0;
     if (baseW > 0 && baseH > 0) {
-      sizer.style.inlineSize = `${Math.ceil(baseW * z)}px`;
-      sizer.style.blockSize = `${Math.ceil(baseH * z)}px`;
+      const nextW = `${Math.ceil(baseW * z)}px`;
+      const nextH = `${Math.ceil(baseH * z)}px`;
+      if (sizer.style.inlineSize !== nextW) sizer.style.inlineSize = nextW;
+      if (sizer.style.blockSize !== nextH) sizer.style.blockSize = nextH;
     }
+  }
+
+  function setSidebarCollapsed(collapsed, { silent = false } = {}) {
+    const next = Boolean(collapsed);
+    state.sidebarCollapsed = next;
+    const workspace = $('lobby-workspace');
+    const sidebarInner = $('manifest-sidebar-inner');
+    const toggleBtn = $('btn-toggle-sidebar');
+    const badgeEl = $('sidebar-toggle-badge');
+
+    if (workspace) {
+      workspace.classList.toggle('is-sidebar-collapsed', next);
+    }
+    if (sidebarInner) {
+      sidebarInner.inert = next;
+      sidebarInner.setAttribute('aria-hidden', next ? 'true' : 'false');
+    }
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', next ? 'false' : 'true');
+      const label = next ? '展开行动清单面板' : '收起行动清单面板';
+      toggleBtn.setAttribute('aria-label', label);
+      toggleBtn.title = next ? '展开右侧清单' : '收起右侧清单';
+    }
+    if (badgeEl) {
+      badgeEl.hidden = !next;
+    }
+    if (!silent) {
+      Audio.playKeyTap();
+      announce(next ? '已收起右侧行动清单面板' : '已展开右侧行动清单面板');
+    }
+    scheduleDrawConnectors();
+    syncCanvasZoomSizer();
+    setTimeout(() => {
+      scheduleDrawConnectors();
+      syncCanvasZoomSizer();
+    }, 280);
   }
 
   function applyDesktopCanvasZoom(nextZoom) {
@@ -3501,14 +4425,33 @@
     };
   }
 
-  function applyMobileCanvasTransform() {
+  function applyMobileCanvasTransform(isGesturing = false) {
     const stageInner = $('graph-stage-inner');
     if (!stageInner || !Bridge.isMobileDevice()) return;
     const clamped = clampMobilePan(state.mobilePanX, state.mobilePanY, state.mobileScale);
     state.mobilePanX = clamped.x;
     state.mobilePanY = clamped.y;
     stageInner.style.transformOrigin = '0 0';
-    stageInner.style.transform = `translate3d(${clamped.x.toFixed(1)}px, ${clamped.y.toFixed(1)}px, 0) scale(${state.mobileScale.toFixed(3)})`;
+
+    if (isGesturing) {
+      stageInner.classList.add('is-gesturing');
+      stageInner.style.zoom = '';
+      stageInner.style.transform = `translate3d(${clamped.x.toFixed(1)}px, ${clamped.y.toFixed(1)}px, 0) scale(${state.mobileScale.toFixed(3)})`;
+    } else {
+      stageInner.classList.remove('is-gesturing');
+      if (SUPPORTS_CSS_ZOOM) {
+        const s = state.mobileScale || 1;
+        stageInner.style.zoom = Math.abs(s - 1) < 0.002 ? '' : s.toFixed(3);
+        const tx = clamped.x / s;
+        const ty = clamped.y / s;
+        stageInner.style.transform = (Math.abs(tx) < 0.1 && Math.abs(ty) < 0.1)
+          ? ''
+          : `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+      } else {
+        stageInner.style.zoom = '';
+        stageInner.style.transform = `translate(${clamped.x.toFixed(1)}px, ${clamped.y.toFixed(1)}px) scale(${state.mobileScale.toFixed(3)})`;
+      }
+    }
 
     const resetBtn = $('btn-mobile-canvas-reset');
     if (resetBtn) {
@@ -3521,7 +4464,7 @@
     state.mobilePanX = 0;
     state.mobilePanY = 0;
     state.mobileScale = 1;
-    applyMobileCanvasTransform();
+    applyMobileCanvasTransform(false);
   }
 
   function screenDeltaToLocal(dxScreen, dyScreen) {
@@ -3651,7 +4594,7 @@
           const { dx, dy } = screenDeltaToLocal(dxScr, dyScr);
           state.mobilePanX = startPanX + dx;
           state.mobilePanY = startPanY + dy;
-          applyMobileCanvasTransform();
+          applyMobileCanvasTransform(true);
         }
       } else if (activePointers.size >= 2) {
         const [p1, p2] = getTwoPointers();
@@ -3662,7 +4605,7 @@
         state.mobileScale = nextScale;
         state.mobilePanX = curMid.x - (pinchStartMid.x - pinchStartPan.x) * ratio;
         state.mobilePanY = curMid.y - (pinchStartMid.y - pinchStartPan.y) * ratio;
-        applyMobileCanvasTransform();
+        applyMobileCanvasTransform(true);
       }
     });
 
@@ -3676,8 +4619,12 @@
         startPanX = state.mobilePanX;
         startPanY = state.mobilePanY;
       } else if (activePointers.size === 0) {
+        const wasDragging = dragging;
         dragging = false;
         vp.classList.remove('is-panning');
+        if (wasDragging) {
+          applyMobileCanvasTransform(false);
+        }
         if (suppressNextClick) {
           setTimeout(() => { suppressNextClick = false; }, 60);
         }
@@ -3696,33 +4643,123 @@
   }
 
   /* ==========================================================================
-     词迹 ↔ 危机合约 跨页过渡动画控制
+     结算页 -> 大厅（调整指标）过渡 & 进入/返回词迹 deploy-loader 过渡动画
      ========================================================================== */
-  function playPageEnterReveal() {
+  let _isReturningToLobby = false;
+  async function returnToLobbyWithTransition() {
+    if (_isReturningToLobby || state.screen === 'lobby') return;
+    _isReturningToLobby = true;
+    Audio.playKeyTap();
+
+    const curtain = $('result-transition-curtain');
+    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    try {
+      if (!curtain || reduced) {
+        renderLobby();
+        setScreen('lobby');
+        return;
+      }
+
+      const panel = state.manager.computePanel();
+      curtain.className = 'result-transition-curtain is-lobby-return';
+      const kicker = $('rtc-kicker');
+      const title = $('rtc-title');
+      const rank = $('rtc-rank');
+      if (kicker) kicker.textContent = 'TACTICAL RECONFIG';
+      if (title) title.textContent = '调整指标';
+      if (rank) rank.textContent = `${panel.totalScore} PT`;
+
+      curtain.hidden = false;
+      void curtain.offsetWidth;
+      curtain.classList.add('is-closing');
+
+      await new Promise((r) => setTimeout(r, 340));
+      renderLobby();
+      setScreen('lobby');
+      await waitTwoFrames();
+      await new Promise((r) => setTimeout(r, 120));
+
+      curtain.classList.remove('is-closing');
+      curtain.classList.add('is-opening');
+      await new Promise((r) => setTimeout(r, 380));
+
+      curtain.classList.remove('is-opening', 'is-lobby-return');
+      curtain.hidden = true;
+    } finally {
+      _isReturningToLobby = false;
+    }
+  }
+
+  async function playEnterDeployLoader(initPromise) {
     const root = document.documentElement;
-    if (root.getAttribute('data-page-enter') !== 'from-recite') return;
+    const loader = $('deploy-loader');
+    const barEl = $('loader-progressbar');
+    const fillEl = $('loader-fill');
+    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
     try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) {}
 
-    const curtain = $('page-transition-curtain');
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    if (!curtain || reduced) {
-      root.removeAttribute('data-page-enter');
-      if (curtain) curtain.hidden = true;
+    if (!loader || !barEl || !fillEl || reduced) {
+      try { await initPromise; } catch (_) {}
+      root.removeAttribute('data-boot-loader');
+      if (loader) {
+        loader.classList.remove('is-visible');
+        loader.hidden = true;
+      }
       return;
     }
 
-    curtain.hidden = false;
-    curtain.classList.add('is-covered');
-    requestAnimationFrame(() => {
-      root.removeAttribute('data-page-enter');
-      void curtain.offsetWidth;
-      requestAnimationFrame(() => {
-        curtain.classList.remove('is-covered');
-        setTimeout(() => {
-          curtain.hidden = true;
-        }, 380);
+    try {
+      // 保持进入过渡期间右上角隐藏且提示与底栏文字完全静态，不发生任何内容跳变
+      const readout = $('loader-mission-readout');
+      if (readout) readout.hidden = true;
+
+      fillEl.style.inlineSize = '12%';
+      barEl.setAttribute('aria-valuenow', '12');
+      loader.hidden = false;
+      loader.classList.add('is-visible');
+
+      let initDone = false;
+      const cappedInit = Promise.race([
+        Promise.resolve(initPromise).catch(() => {}),
+        new Promise((r) => setTimeout(r, 420))
+      ]);
+      cappedInit.then(() => { initDone = true; });
+
+      const minDurationMs = 240;
+      const startTs = performance.now();
+      await new Promise((resolve) => {
+        const tick = (now) => {
+          const elapsed = now - startTs;
+          const timeRatio = Math.min(1, elapsed / minDurationMs);
+          const eased = 1 - Math.pow(1 - timeRatio, 2.2);
+          const pct = initDone ? Math.round(18 + eased * 82) : Math.min(92, Math.round(18 + eased * 74));
+          fillEl.style.inlineSize = `${pct}%`;
+          barEl.setAttribute('aria-valuenow', String(pct));
+
+          if (initDone && elapsed >= minDurationMs) {
+            fillEl.style.inlineSize = '100%';
+            barEl.setAttribute('aria-valuenow', '100');
+            setTimeout(resolve, 45);
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
       });
-    });
+
+      await waitTwoFrames();
+      root.removeAttribute('data-boot-loader');
+      void loader.offsetWidth;
+      loader.classList.remove('is-visible');
+      await waitForFadeOut(loader, 200);
+      loader.hidden = true;
+    } catch (err) {
+      console.error('[Crisis] Enter deploy-loader error:', err);
+      root.removeAttribute('data-boot-loader');
+      loader.classList.remove('is-visible');
+      loader.hidden = true;
+    }
   }
 
   let _isLeavingToRecite = false;
@@ -3731,46 +4768,87 @@
     _isLeavingToRecite = true;
     Audio.playKeyTap();
 
+    const loader = $('deploy-loader');
+    const barEl = $('loader-progressbar');
+    const fillEl = $('loader-fill');
     const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const supportsMpaVt = window.location.protocol !== 'file:' && ('onpagereveal' in window) && !reduced;
+
+    const prepareReturnLoader = (initialPct) => {
+      if (!loader || !barEl || !fillEl) return;
+      const readout = $('loader-mission-readout');
+      if (readout) readout.hidden = true;
+      $('loader-tip-title').textContent = '返回词迹主站';
+      $('loader-tip-body').textContent = '正在同步危机合约战绩数据，即将回到活动详情页。';
+      $('loader-foot-status').textContent = 'RETURNING TO ACTIVITY DETAIL';
+      fillEl.style.inlineSize = `${initialPct}%`;
+      barEl.setAttribute('aria-valuenow', String(initialPct));
+      loader.hidden = false;
+      void loader.offsetWidth;
+      loader.classList.add('is-visible');
+    };
 
     try {
       sessionStorage.setItem('recite_crisis_transition', JSON.stringify({
         dir: 'exit',
-        mode: supportsMpaVt ? 'vt' : 'curtain',
+        mode: 'deploy-loader',
+        target: 'act_crisis_contract',
         ts: Date.now()
       }));
     } catch (_) {}
 
-    if (supportsMpaVt) {
-      Bridge.returnToReciteWords();
-      return;
+    // 独立 Toy 跳转必须在 click 同步手势上下文中立即触发 toy.navigate，同时立即显示 deploy-loader
+    if (typeof Bridge.shouldUseToyNavigateToRecite === 'function' && Bridge.shouldUseToyNavigateToRecite()) {
+      prepareReturnLoader(100);
+      if (typeof Bridge.returnToReciteViaToySync === 'function' && Bridge.returnToReciteViaToySync()) {
+        // 若宿主在新标签页打开或取消跳转，超时后自动收起加载幕避免卡死
+        setTimeout(() => {
+          _isLeavingToRecite = false;
+          if (document.visibilityState === 'visible' && loader) {
+            loader.classList.remove('is-visible');
+            loader.hidden = true;
+          }
+        }, 2400);
+        return;
+      }
     }
 
-    const curtain = $('page-transition-curtain');
-    if (curtain && !reduced) {
-      const kicker = $('ptc-kicker');
-      const title = $('ptc-title');
-      if (kicker) kicker.textContent = 'SYNC COMPLETE // RECITE-WORDS';
-      if (title) title.textContent = '返回词迹主站';
-      curtain.hidden = false;
-      void curtain.offsetWidth;
-      curtain.classList.add('is-covered');
-      await new Promise((r) => setTimeout(r, 270));
+    if (loader && barEl && fillEl && !reduced) {
+      prepareReturnLoader(0);
+      const durationMs = 540;
+      const startTs = performance.now();
+      await new Promise((resolve) => {
+        const tick = (now) => {
+          const elapsed = now - startTs;
+          const t = Math.min(1, elapsed / durationMs);
+          const eased = 1 - Math.pow(1 - t, 2.2);
+          const pct = Math.round(eased * 100);
+          fillEl.style.inlineSize = `${pct}%`;
+          barEl.setAttribute('aria-valuenow', String(pct));
+          if (t >= 1) {
+            setTimeout(resolve, 90);
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    } else if (loader && barEl && fillEl) {
+      prepareReturnLoader(100);
     }
 
+    // 保持 deploy-loader 处于完全不透明状态直至页面跳转，杜绝退场闪烁旧画面
     Bridge.returnToReciteWords();
   }
 
   window.addEventListener('pageshow', (e) => {
     _isLeavingToRecite = false;
     if (e && e.persisted) {
-      const curtain = $('page-transition-curtain');
-      if (curtain) {
-        curtain.classList.remove('is-covered');
-        curtain.hidden = true;
+      const loader = $('deploy-loader');
+      if (loader) {
+        loader.classList.remove('is-visible');
+        loader.hidden = true;
       }
-      document.documentElement.removeAttribute('data-page-enter');
+      document.documentElement.removeAttribute('data-boot-loader');
     }
   });
 
@@ -3802,21 +4880,36 @@
     if (!importedFromUrl) {
       const lastIds = Bridge.loadLastLoadout();
       if (lastIds.length > 0) {
-        state.manager.applyIds(lastIds);
+        state.manager.applyIds(migrateLegacyContractIds(lastIds));
       }
     }
 
     renderLobby();
-    playPageEnterReveal();
+
+    const initWork = (async () => {
+      await Bridge.init();
+      syncBackButtonForScreen();
+      const authAfterInit = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : null;
+      if (authAfterInit) {
+        if (!authAfterInit.isToyEnv || (authAfterInit.hasRecite && !authAfterInit.hasBili)) {
+          state.leaderboardTab = 'third_party';
+        } else {
+          state.leaderboardTab = 'official';
+        }
+      }
+      syncAccountHeaderUI();
+      syncLeaderboardTabButtons();
+      renderTelemetryConsole();
+      scheduleDrawConnectors();
+    })();
+
+    await playEnterDeployLoader(initWork);
+    scheduleDrawConnectors();
 
     if (importedFromUrl) {
       const p = state.manager.computePanel();
       showToast(`已从分享链接载入 ${p.activeCount} 项指标（${p.totalScore} 分）`, 2400);
     }
-
-    await Bridge.init();
-    renderTelemetryConsole();
-    scheduleDrawConnectors();
   }
 
   if (document.readyState === 'loading') {

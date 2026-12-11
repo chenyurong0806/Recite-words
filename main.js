@@ -68,7 +68,7 @@ function createWindow() {
     ensureAppDirectories();
 
     const icoPath = path.join(__dirname, 'assets/images/icon.ico');
-    const pngPath = path.join(__dirname, 'assets/images/icon-web.png');
+    const pngPath = path.join(__dirname, 'assets/images/icon-transparency.png');
     const appIcon = (process.platform === 'win32' && fs.existsSync(icoPath))
         ? icoPath
         : (fs.existsSync(pngPath) ? pngPath : undefined);

@@ -2498,11 +2498,13 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
         ? []
         : Array.from(container.querySelectorAll('.detailed-svg-wrap')).map(w => w.scrollLeft || 0);
 
-    document.querySelectorAll('#detailed-stats-range-tabs .settings-cat-tab').forEach(btn => {
-        const isActive = btn.getAttribute('data-range') === currentDetailedStatsRange;
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    });
+    const isWeekRange = currentDetailedStatsRange !== 'month';
+    const buildRangeTabsHtml = (isPrimary) => `
+        <div class="settings-category-tabs bc-type-tabs detailed-stats-range-tabs"${isPrimary ? ' id="detailed-stats-range-tabs"' : ''} role="tablist" aria-label="统计时间范围">
+            <button type="button" class="settings-cat-tab${isWeekRange ? ' active' : ''}" role="tab" aria-selected="${isWeekRange ? 'true' : 'false'}" data-range="week" onclick="switchDetailedStatsRange('week')">近 7 天</button>
+            <button type="button" class="settings-cat-tab${!isWeekRange ? ' active' : ''}" role="tab" aria-selected="${!isWeekRange ? 'true' : 'false'}" data-range="month" onclick="switchDetailedStatsRange('month')">近 30 天</button>
+        </div>
+    `;
 
     const daysCount = currentDetailedStatsRange === 'month' ? 30 : 7;
     const rangeLabel = currentDetailedStatsRange === 'month' ? '近30天' : '近7天';
@@ -2659,7 +2661,10 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
         <!-- 图表1：每日新学与复习词数 -->
         <div class="detailed-chart-card">
             <div class="detailed-chart-header">
-                <div class="detailed-chart-title">单词输入量</div>
+                <div class="detailed-chart-title-group">
+                    <div class="detailed-chart-title">单词输入量</div>
+                    ${buildRangeTabsHtml(true)}
+                </div>
                 <div class="detailed-chart-controls detailed-chart-controls--stacked">
                     <label class="detailed-chart-toggle-label">
                         <span>显示详细数据</span>
@@ -2701,7 +2706,10 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
         <!-- 图表2：学习时长趋势 (分钟) -->
         <div class="detailed-chart-card">
             <div class="detailed-chart-header">
-                <div class="detailed-chart-title">学习时长</div>
+                <div class="detailed-chart-title-group">
+                    <div class="detailed-chart-title">学习时长</div>
+                    ${buildRangeTabsHtml(false)}
+                </div>
                 <div class="detailed-chart-controls">
                     <label class="detailed-chart-toggle-label">
                         <span>显示详细数据</span>

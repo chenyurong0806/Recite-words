@@ -1,20 +1,22 @@
 /**
  * 危机合约：溯迹行动 - 核心规则引擎与战斗状态机
- * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 940 分）与核心规则规范。
+ * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 940 分，考纲域必选前提）与核心规则规范。
  * 纯逻辑模块，与 DOM 解耦，可同时在浏览器与 Node.js 中直接测试。
  */
 (function (global) {
   'use strict';
 
   const BASE_COUNT = 20;
-  const BASE_TIME = 240;
-  const BASE_HP = 6;
+  const BASE_TIME = 180;
+  const BASE_HP = 5;
   const FOG_DURATION_MS = 2000;
   const FREEZE_DURATION_MS = 3000;
-  const SIPHON_WINDOW_MS = 5000;
-  const SIPHON_BONUS_SEC = 3;
+  const SIPHON_WINDOW_MS = 4000;
+  const SIPHON_BONUS_SEC = 4;
+  const SIPHON_PENALTY_SEC = 4;
   const ALLIN_REVEAL_REMAINING = 3;
   const ALLIN_HEAL_STREAK = 5;
+  const DOMAIN_IDS = ['dom_1', 'dom_2', 'dom_3'];
 
   function parseReplaceCountFromDesc(desc, fallback) {
     const m = String(desc || '').match(/将\s*(\d+)\s*道/);
@@ -29,31 +31,129 @@
     return m ? parseInt(m[1], 10) : fallback;
   }
 
-  /**
-   * 计算给定规则集下的理论最高危机分（在每个互斥组中取最高分项 + 全部无互斥项）
-   */
-  function computeTheoreticalMaxScore(rulesData) {
-    const contracts = (rulesData && rulesData.contracts) || [];
-    const mutexBest = Object.create(null);
-    let total = 0;
-    for (const c of contracts) {
-      const val = Number(c.scoreValue) || 0;
-      if (c.mutexGroup) {
-        if (!mutexBest[c.mutexGroup] || val > mutexBest[c.mutexGroup]) {
-          mutexBest[c.mutexGroup] = val;
-        }
-      } else {
-        total += val;
-      }
+  function areRequirementsSatisfied(contract, activeSet) {
+    const reqs = Array.isArray(contract && contract.requires) ? contract.requires : [];
+    if (reqs.length === 0) return true;
+    const mode = contract.requireMode || 'any';
+    if (mode === 'all') {
+      return reqs.every(r => activeSet.has(r));
     }
-    for (const g of Object.keys(mutexBest)) {
-      total += mutexBest[g];
-    }
-    return total;
+    return reqs.some(r => activeSet.has(r));
   }
 
   /**
-   * 指标管理器（处理互斥组替换、前置依赖解锁、级联失效与面板公式计算）
+   * 精确求解规则集下满足所有互斥组、双向显式冲突与前置依赖的最高危机分组合
+   * 返回 { maxScore, ids }
+   */
+  function solveOptimalMaxSelection(rulesData) {
+    const contracts = (rulesData && rulesData.contracts) || [];
+    if (contracts.length === 0) return { maxScore: 0, ids: [] };
+
+    const byId = Object.create(null);
+    const conflictMap = Object.create(null);
+    for (const c of contracts) {
+      byId[c.id] = c;
+      conflictMap[c.id] = new Set();
+    }
+    for (const c of contracts) {
+      if (Array.isArray(c.conflicts)) {
+        for (const cid of c.conflicts) {
+          if (byId[cid] && cid !== c.id) {
+            conflictMap[c.id].add(cid);
+            conflictMap[cid].add(c.id);
+          }
+        }
+      }
+    }
+
+    // 拆分为决策单元：每个互斥组为一个多选一单元（含“不选”），独立项为二选一单元
+    const mutexGroups = new Map();
+    const units = [];
+    for (const c of contracts) {
+      if (c.mutexGroup) {
+        if (!mutexGroups.has(c.mutexGroup)) mutexGroups.set(c.mutexGroup, []);
+        mutexGroups.get(c.mutexGroup).push(c);
+      } else {
+        units.push([c, null]);
+      }
+    }
+    for (const list of mutexGroups.values()) {
+      list.sort((a, b) => (Number(b.scoreValue) || 0) - (Number(a.scoreValue) || 0));
+      units.push([...list, null]);
+    }
+
+    // 按单元最高潜在分值降序排列，加快剪枝
+    units.sort((a, b) => {
+      const va = a[0] ? (Number(a[0].scoreValue) || 0) : 0;
+      const vb = b[0] ? (Number(b[0].scoreValue) || 0) : 0;
+      return vb - va;
+    });
+
+    const suffixMax = new Array(units.length + 1).fill(0);
+    for (let i = units.length - 1; i >= 0; i--) {
+      const topVal = units[i][0] ? Math.max(0, Number(units[i][0].scoreValue) || 0) : 0;
+      suffixMax[i] = suffixMax[i + 1] + topVal;
+    }
+
+    let bestScore = -1;
+    let bestIds = [];
+    const chosen = new Set();
+
+    function isValidFinalSet(set) {
+      for (const id of set) {
+        if (!areRequirementsSatisfied(byId[id], set)) return false;
+      }
+      return true;
+    }
+
+    function dfs(idx, curScore) {
+      if (curScore + suffixMax[idx] <= bestScore) return;
+      if (idx === units.length) {
+        if (curScore > bestScore && isValidFinalSet(chosen)) {
+          bestScore = curScore;
+          bestIds = Array.from(chosen);
+        }
+        return;
+      }
+
+      const options = units[idx];
+      for (let i = 0; i < options.length; i++) {
+        const cand = options[i];
+        if (!cand) {
+          dfs(idx + 1, curScore);
+          continue;
+        }
+        let hasConflict = false;
+        for (const cid of conflictMap[cand.id]) {
+          if (chosen.has(cid)) {
+            hasConflict = true;
+            break;
+          }
+        }
+        if (hasConflict) continue;
+
+        chosen.add(cand.id);
+        dfs(idx + 1, curScore + (Number(cand.scoreValue) || 0));
+        chosen.delete(cand.id);
+      }
+    }
+
+    dfs(0, 0);
+    return {
+      maxScore: Math.max(0, bestScore),
+      ids: bestIds
+    };
+  }
+
+  /**
+   * 计算给定规则集下的理论最高危机分
+   */
+  function computeTheoreticalMaxScore(rulesData) {
+    return solveOptimalMaxSelection(rulesData).maxScore;
+  }
+
+  /**
+   * 指标管理器（处理考纲必选前提、互斥组替换、双向冲突替换、前置依赖解锁、级联失效与面板公式计算）
    */
   class ContractManager {
     constructor(rulesData) {
@@ -64,29 +164,76 @@
         this.byId[c.id] = c;
       }
       this.activeIds = new Set();
-      this.maxPossibleScore = computeTheoreticalMaxScore(rulesData);
+      const optimal = solveOptimalMaxSelection(rulesData);
+      this.maxPossibleScore = optimal.maxScore;
+      this._optimalMaxIds = optimal.ids;
+    }
+
+    hasRequiredDomain() {
+      return DOMAIN_IDS.some(id => this.activeIds.has(id));
     }
 
     isUnlocked(contractId) {
       const c = this.byId[contractId];
       if (!c) return false;
-      const reqs = Array.isArray(c.requires) ? c.requires : [];
-      if (reqs.length === 0) return true;
-      const mode = c.requireMode || 'any';
-      if (mode === 'all') {
-        return reqs.every(r => this.activeIds.has(r));
+      return areRequirementsSatisfied(c, this.activeIds);
+    }
+
+    /**
+     * 获取与目标指标冲突的当前已激活指标 ID 列表（含同互斥组与双向 conflicts）
+     */
+    getActiveConflictIds(contractId) {
+      const c = this.byId[contractId];
+      if (!c || this.activeIds.has(contractId)) return [];
+      const out = [];
+      for (const activeId of this.activeIds) {
+        if (activeId === contractId) continue;
+        const other = this.byId[activeId];
+        if (!other) continue;
+        const sameMutex = Boolean(c.mutexGroup && other.mutexGroup === c.mutexGroup);
+        const forwardConflict = Array.isArray(c.conflicts) && c.conflicts.includes(activeId);
+        const reverseConflict = Array.isArray(other.conflicts) && other.conflicts.includes(contractId);
+        if (sameMutex || forwardConflict || reverseConflict) {
+          out.push(activeId);
+        }
       }
-      return reqs.some(r => this.activeIds.has(r));
+      return out;
+    }
+
+    hasExplicitConflict(contractId) {
+      const c = this.byId[contractId];
+      if (!c || this.activeIds.has(contractId)) return false;
+      for (const activeId of this.activeIds) {
+        const other = this.byId[activeId];
+        if (!other || activeId === contractId) continue;
+        const forward = Array.isArray(c.conflicts) && c.conflicts.includes(activeId);
+        const reverse = Array.isArray(other.conflicts) && other.conflicts.includes(contractId);
+        if (forward || reverse) return true;
+      }
+      return false;
     }
 
     getMissingRequirementLabel(contractId) {
       const c = this.byId[contractId];
       if (!c || !Array.isArray(c.requires) || c.requires.length === 0) return '';
+      const isDomainReq = c.requires.every(id => DOMAIN_IDS.includes(id));
+      if (isDomainReq) return '任意「考纲域」指标';
+
+      if (contractId === 'mode_phr_spell') {
+        if (!this.hasRequiredDomain()) return '先选「考纲域」，再启用任意「默写变动」';
+        return '任意「默写变动」指标';
+      }
+
       const hasSpell = c.requires.some(id => id.startsWith('mode_spell'));
       const hasPhr = c.requires.some(id => id.startsWith('mode_phr'));
-      if (hasSpell && hasPhr) return '任意「词组变动」或「默写变动」指标';
-      if (hasSpell) return '任意「默写变动」指标';
-      if (hasPhr) return '任意「词组变动」指标';
+      if (!this.hasRequiredDomain()) {
+        if (hasSpell && hasPhr) return '先选「考纲域」，再启用 ≥5 题词组/默写变动';
+        if (hasSpell) return '先选「考纲域」，再启用「铭刻 II / 铭刻潮汐」';
+        if (hasPhr) return '先选「考纲域」，再启用「纠缠 II / 短语潮汐」';
+      }
+      if (hasSpell && hasPhr) return '≥5 题的「词组变动」或「默写变动」';
+      if (hasSpell) return '「铭刻拼写 II」或「铭刻潮汐」';
+      if (hasPhr) return '「纠缠 II」或「短语潮汐」';
       return c.requires.map(id => (this.byId[id] ? this.byId[id].name : id)).join(' / ');
     }
 
@@ -121,25 +268,10 @@
         };
       }
 
-      const replacedIds = [];
-      // 互斥组自动替换
-      if (c.mutexGroup) {
-        for (const activeId of Array.from(this.activeIds)) {
-          const other = this.byId[activeId];
-          if (other && other.mutexGroup === c.mutexGroup && other.id !== c.id) {
-            this.activeIds.delete(activeId);
-            replacedIds.push(activeId);
-          }
-        }
-      }
-      // 显式冲突替换
-      if (Array.isArray(c.conflicts)) {
-        for (const conflictId of c.conflicts) {
-          if (this.activeIds.has(conflictId)) {
-            this.activeIds.delete(conflictId);
-            replacedIds.push(conflictId);
-          }
-        }
+      // 互斥组 + 双向显式冲突自动替换
+      const replacedIds = this.getActiveConflictIds(contractId);
+      for (const rid of replacedIds) {
+        this.activeIds.delete(rid);
       }
 
       this.activeIds.add(contractId);
@@ -175,13 +307,26 @@
 
     applyIds(ids) {
       this.activeIds.clear();
-      // 先按无前置依赖排序，再启用有前置依赖的指标
-      const list = Array.isArray(ids) ? ids.filter(id => Boolean(this.byId[id])) : [];
-      const baseFirst = list.filter(id => !this.byId[id].requires || this.byId[id].requires.length === 0);
-      const depLater = list.filter(id => this.byId[id].requires && this.byId[id].requires.length > 0);
-      for (const id of [...baseFirst, ...depLater]) {
-        if (!this.activeIds.has(id)) {
-          this.toggle(id);
+      const pending = Array.isArray(ids)
+        ? Array.from(new Set(ids.filter(id => Boolean(this.byId[id]))))
+        : [];
+      // 按多级前置依赖逐层解锁（考纲域 -> 题型改写 -> 神经封锁/零容错）
+      let progressed = true;
+      while (progressed && pending.length > 0) {
+        progressed = false;
+        for (let i = 0; i < pending.length; ) {
+          const id = pending[i];
+          if (this.activeIds.has(id)) {
+            pending.splice(i, 1);
+            continue;
+          }
+          if (this.isUnlocked(id)) {
+            this.toggle(id);
+            pending.splice(i, 1);
+            progressed = true;
+          } else {
+            i++;
+          }
         }
       }
     }
@@ -191,38 +336,31 @@
         case 'clear':
           return [];
         case 'recruit':
-          // 新兵试炼：初中考纲 + 微尘 I + 纠缠 I + 词性失真 + 沙漏 I (80 分)
-          return ['dom_1', 'dom_short1', 'mode_phr1', 'sig_nopos', 'haz_time1'];
+          // 新兵试炼：初中考纲 + 纠缠 I + 词性失真 I + 沙漏 I (90 分 · B)
+          return ['dom_1', 'mode_phr1', 'sig_trim1', 'haz_time1'];
         case 'veteran':
-          // 高危旧约：高中考纲 + 微尘 I + 纠缠 II + 铭刻 I + 双极映射 + 六重回响 + 词性失真 + 迷失 + 沙漏 I + 脆弱 I + 错义反噬 + 时间虹吸 (400 分)
-          return ['dom_2', 'dom_short1', 'mode_phr2', 'mode_spell1', 'mode_rev', 'sig_opt6', 'sig_nopos', 'sen_noanchor', 'haz_time1', 'haz_hp1', 'haz_chase2', 'pro_siphon'];
-        case 'lockdown':
-          // 全境封锁：考研深渊 + 微尘 II + 僻义 + 短语潮汐 + 铭刻 II + 双极 + 六重 + 同源 + 弥漫 + 迷失 + 落子无悔 + 沙漏 II + 脆弱 II + 错义反噬 + 零容错 + 孤注一掷 (785 分)
+          // 高危旧约：高中考纲 + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 I + 六重回响 + 词性失真 I + 闪瞬 + 全盘退回 + 沙漏 I + 脆弱 I + 错义反噬 + 时间虹吸 (400 分 · S)
           return [
-            'dom_3', 'dom_short2', 'dom_rare',
-            'mode_phr_add', 'mode_spell2', 'mode_rev',
-            'sig_opt6', 'sig_confuse', 'sig_fog',
-            'sen_noanchor', 'sen_noback',
-            'haz_time2', 'haz_hp2', 'haz_chase2', 'haz_zero_s', 'pro_allin'
+            'dom_2', 'dom_long',
+            'mode_rev', 'mode_phr2', 'mode_spell1',
+            'sig_opt6', 'sig_trim1',
+            'sen_flash', 'sen_phr_reset',
+            'haz_time1', 'haz_hp1', 'haz_chase2',
+            'pro_siphon'
           ];
-        case 'max': {
-          // 自动计算最高分组合（满配 940 分）
-          const chosen = [];
-          const byGroup = Object.create(null);
-          for (const c of this.contracts) {
-            if (c.mutexGroup) {
-              if (!byGroup[c.mutexGroup] || c.scoreValue > byGroup[c.mutexGroup].scoreValue) {
-                byGroup[c.mutexGroup] = c;
-              }
-            } else {
-              chosen.push(c.id);
-            }
-          }
-          for (const g of Object.keys(byGroup)) {
-            chosen.push(byGroup[g].id);
-          }
-          return chosen;
-        }
+        case 'lockdown':
+          // 全境封锁：考研深渊 + 长词纵深 + 僻义沉降 + 双极映射 + 短语潮汐 + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 落子无悔 + 闪瞬 + 沙漏 II + 脆弱 II + 错义反噬 + 零容错 + 孤注一掷 (780 分 · SSS)
+          return [
+            'dom_3', 'dom_long', 'dom_rare',
+            'mode_rev', 'mode_phr_add', 'mode_spell2', 'mode_phr_spell',
+            'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
+            'sen_noback', 'sen_flash',
+            'haz_time2', 'haz_hp2', 'haz_chase2', 'haz_zero_s',
+            'pro_allin'
+          ];
+        case 'max':
+          // 精确求解最高分组合（满配 940 分，自动遵守冲突约束）
+          return this._optimalMaxIds.slice();
         default:
           return [];
       }
@@ -248,6 +386,7 @@
 
       const totalTime = Math.max(10, BASE_TIME + timeDelta);
       const maxHp = Math.max(1, BASE_HP + hpDelta);
+      const startHp = this.activeIds.has('pro_allin') ? Math.max(1, maxHp - 1) : maxHp;
       const initialCount = BASE_COUNT + countDelta;
 
       // 题型分配优先级
@@ -260,11 +399,11 @@
         phraseCount = n;
         mcqCount -= n;
       } else if (this.activeIds.has('mode_phr2')) {
-        const n = parseReplaceCountFromDesc(this.byId.mode_phr2.desc, 4);
+        const n = parseReplaceCountFromDesc(this.byId.mode_phr2.desc, 5);
         phraseCount = n;
         mcqCount -= n;
       } else if (this.activeIds.has('mode_phr_add')) {
-        phraseCount = parseAddCountFromContract(this.byId.mode_phr_add, 4);
+        phraseCount = parseAddCountFromContract(this.byId.mode_phr_add, 5);
       }
 
       if (this.activeIds.has('mode_spell1')) {
@@ -272,19 +411,21 @@
         spellCount = n;
         mcqCount -= n;
       } else if (this.activeIds.has('mode_spell2')) {
-        const n = parseReplaceCountFromDesc(this.byId.mode_spell2.desc, 4);
+        const n = parseReplaceCountFromDesc(this.byId.mode_spell2.desc, 5);
         spellCount = n;
         mcqCount -= n;
       } else if (this.activeIds.has('mode_spell_add')) {
-        spellCount = parseAddCountFromContract(this.byId.mode_spell_add, 4);
+        spellCount = parseAddCountFromContract(this.byId.mode_spell_add, 5);
       }
 
       mcqCount = Math.max(0, mcqCount);
       const revMcqCount = this.activeIds.has('mode_rev') ? Math.floor(mcqCount / 2) : 0;
       const normalMcqCount = mcqCount - revMcqCount;
+      const phraseSpellCount = this.activeIds.has('mode_phr_spell') ? Math.min(2, spellCount) : 0;
+      const wordSpellCount = Math.max(0, spellCount - phraseSpellCount);
 
-      let domainId = 'base';
-      let domainLabel = '基础通用词库';
+      let domainId = '';
+      let domainLabel = '待选考纲域（必选）';
       if (this.activeIds.has('dom_3')) {
         domainId = 'dom_3';
         domainLabel = '考研红宝书 · 高频词组';
@@ -296,9 +437,12 @@
         domainLabel = '初中考纲 · 考纲词组';
       }
 
-      const rank = getCrisisRank(totalScore, this.maxPossibleScore);
+      const hasDomain = Boolean(domainId);
+      const rank = getCrisisRank(totalScore, this.maxPossibleScore, hasDomain);
 
       return {
+        hasDomain,
+        canDeploy: hasDomain,
         totalScore,
         maxPossibleScore: this.maxPossibleScore,
         rank,
@@ -306,6 +450,7 @@
         totalTime,
         timeDelta,
         maxHp,
+        startHp,
         hpDelta,
         initialCount,
         countDelta,
@@ -314,6 +459,8 @@
         revMcqCount,
         phraseCount,
         spellCount,
+        wordSpellCount,
+        phraseSpellCount,
         domainId,
         domainLabel,
         activeContracts: Array.from(this.activeIds).map(id => this.byId[id]).filter(Boolean)
@@ -321,18 +468,18 @@
     }
   }
 
-  function getCrisisRank(score, maxScore = 940) {
-    if (score >= maxScore) return { code: 'MAX', label: '终末满配', tier: 'max' };
-    if (score >= 700) return { code: 'SSS', label: '绝境危机', tier: 'sss' };
-    if (score >= 520) return { code: 'SS', label: '极危封锁', tier: 'ss' };
-    if (score >= 340) return { code: 'S', label: '高危合约', tier: 's' };
-    if (score >= 180) return { code: 'A', label: '警戒协议', tier: 'a' };
-    if (score > 0) return { code: 'B', label: '常规试炼', tier: 'b' };
-    return { code: 'STD', label: '标准演练', tier: 'std' };
+  function getCrisisRank(score, maxScore = 940, hasDomain = true) {
+    if (!hasDomain || score <= 0) return { code: 'F', label: '未选指标', tier: 'f' };
+    if (score >= maxScore) return { code: 'φ', label: '终末满配', tier: 'phi' };
+    if (score >= 680) return { code: 'V', label: '绝境封锁', tier: 'v' };
+    if (score >= 400) return { code: 'S', label: '高危合约', tier: 's' };
+    if (score >= 260) return { code: 'A', label: '警戒协议', tier: 'a' };
+    if (score >= 140) return { code: 'B', label: '常规试炼', tier: 'b' };
+    return { code: 'C', label: '基础演练', tier: 'c' };
   }
 
   /**
-   * 局内战斗状态机（负责题列、HP、倒计时、连击、试错缓冲、冷却、追击、虹吸、孤注一掷、胜负结算）
+   * 局内战斗状态机（负责题列、HP、倒计时、连击、试错缓冲、冻结、闪瞬、追击、虹吸、孤注一掷、胜负结算）
    */
   class BattleSession {
     constructor({ panel, activeIds, queue, domainData, lexicon }) {
@@ -346,7 +493,7 @@
       this.endReason = '';     // 'cleared' | 'hp_zero' | 'timeout' | 'aborted'
 
       this.maxHp = panel.maxHp;
-      this.hp = panel.maxHp;
+      this.hp = this.has('pro_allin') ? Math.max(1, this.maxHp - 1) : this.maxHp;
       this.initialTimeSec = panel.totalTime;
       this.remainingMs = panel.totalTime * 1000;
       this.elapsedMs = 0;
@@ -362,15 +509,18 @@
       this.chaseAddedCount = 0;
       this.siphonCount = 0;
       this.siphonTotalSec = 0;
+      this.siphonPenaltyCount = 0;
+      this.siphonPenaltySec = 0;
       this.allInHealCount = 0;
       this.allInHealStreak = 0;
 
       this.freezeRemainingMs = 0;
-      this.freezeKind = ''; // 'mud' (泥沼) | 'lag' (迟滞罚时)
+      this.freezeKind = ''; // 'mud' (冻结后切题) | 'mud_retry' (冻结后继续重试)
       this.pendingAdvanceAfterFreeze = false;
       this.awaitingAdvance = false;
 
       this.fogObscured = false;
+      this.flashObscured = false;
       this.log = [];
     }
 
@@ -397,6 +547,18 @@
 
     isInputFrozen() {
       return this.freezeRemainingMs > 0;
+    }
+
+    /**
+     * 环境：闪瞬 —— 词组与默写开始作答后立即隐藏题干
+     */
+    triggerFlashObscuration() {
+      if (this.status !== 'running' || this.awaitingAdvance || this.flashObscured) return false;
+      if (!this.has('sen_flash')) return false;
+      const q = this.getCurrentQuestion();
+      if (!q || (q.type !== 'phrase' && q.type !== 'spell' && q.type !== 'phrase_spell')) return false;
+      this.flashObscured = true;
+      return true;
     }
 
     /**
@@ -431,7 +593,7 @@
         }
       }
 
-      // 冻结冷却倒计时（泥沼 / 迟滞罚时）
+      // 冻结冷却倒计时（环境：冻结）
       if (this.freezeRemainingMs > 0) {
         this.freezeRemainingMs = Math.max(0, this.freezeRemainingMs - dtMs);
         if (this.freezeRemainingMs <= 0) {
@@ -446,6 +608,14 @@
       }
 
       return events;
+    }
+
+    _applySiphonWrongPenalty() {
+      if (!this.has('pro_siphon')) return 0;
+      this.remainingMs = Math.max(0, this.remainingMs - SIPHON_PENALTY_SEC * 1000);
+      this.siphonPenaltyCount++;
+      this.siphonPenaltySec += SIPHON_PENALTY_SEC;
+      return SIPHON_PENALTY_SEC;
     }
 
     /**
@@ -474,11 +644,12 @@
         };
       }
 
-      // 选择题答错：直接扣 1 HP，清空连击与孤注一掷计数
+      // 选择题答错：直接扣 1 HP，清空连击与孤注一掷计数，叠加虹吸答错罚时
       this.hp = Math.max(0, this.hp - 1);
       this.combo = 0;
       this.allInHealStreak = 0;
       this.totalAnsweredCount++;
+      const siphonPenaltySec = this._applySiphonWrongPenalty();
 
       this.log.push({
         index: this.currentIndex + 1,
@@ -490,36 +661,37 @@
         userAnswer: q.type === 'word_mcq_rev' ? chosen.word : `${chosen.word}（${chosen.meaning}）`,
         correct: false,
         firstTryCorrect: false,
-        responseMs
+        responseMs,
+        siphonPenaltySec
       });
 
-      if (this.hp <= 0) {
+      if (this.hp <= 0 || this.remainingMs <= 0) {
         this.status = 'defeat';
-        this.endReason = 'hp_zero';
+        this.endReason = this.hp <= 0 ? 'hp_zero' : 'timeout';
         return {
           ignored: false,
           correct: false,
           hpDelta: -1,
+          siphonPenaltySec,
           chosenIndex: optionIndex,
           correctIndex: q.correctIdx,
           defeated: true,
-          endReason: 'hp_zero',
+          endReason: this.endReason,
           chaseAdded: null,
           freezeMs: 0
         };
       }
 
-      // 追击惩罚互斥组检测：泥沼 / 错义反噬 / 铭刻
+      // 失误追击互斥组检测：环境泥沼 / 错义反噬 / 铭刻（追击题本身不再二次触发追击）
       let chaseAdded = null;
       let freezeMs = 0;
 
-      if (this.has('copy_1796397196129')) {
-        // 环境：泥沼 -> 冻结操作 3 秒后切入下一题
+      if (this.has('haz_mud')) {
         freezeMs = FREEZE_DURATION_MS;
         this.freezeRemainingMs = FREEZE_DURATION_MS;
         this.freezeKind = 'mud';
         this.pendingAdvanceAfterFreeze = true;
-      } else if (this.has('haz_chase2') || this.has('haz_chase3')) {
+      } else if (!q.isChase && (this.has('haz_chase2') || this.has('haz_chase3'))) {
         const chaseMode = this.has('haz_chase3') ? 'haz_chase3' : 'haz_chase2';
         if (this.lexicon && this.domainData) {
           const chaseQ = this.lexicon.buildChaseQuestion(
@@ -543,6 +715,7 @@
         ignored: false,
         correct: false,
         hpDelta: -1,
+        siphonPenaltySec,
         chosenIndex: optionIndex,
         correctIndex: q.correctIdx,
         defeated: false,
@@ -553,23 +726,46 @@
     }
 
     /**
-     * 提交单词默写题答案
+     * 提交单词默写 / 词组默写题答案
      */
     submitSpell(rawInput) {
       if (this.status !== 'running' || this.awaitingAdvance) return { ignored: true };
       if (this.isInputFrozen()) return { ignored: true, reason: 'frozen' };
       const q = this.getCurrentQuestion();
-      if (!q || q.type !== 'spell') return { ignored: true };
+      if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return { ignored: true };
 
       const cleaned = String(rawInput || '').trim();
       if (!cleaned) return { ignored: true, reason: 'empty' };
 
       const responseMs = this.getQuestionElapsedMs();
-      const isCorrect = cleaned.toLowerCase() === q.word.toLowerCase();
+      let isCorrect = false;
+      let displayAnswer = cleaned;
+
+      if (q.type === 'phrase_spell') {
+        const fillable = Array.isArray(q.fillableWords) && q.fillableWords.length > 0
+          ? q.fillableWords
+          : String(q.word || '').split(/\s+/).filter(Boolean);
+        const targetCompact = fillable.join('').toLowerCase();
+        const userCompact = cleaned.replace(/\s+/g, '').toLowerCase();
+        isCorrect = userCompact === targetCompact;
+
+        // 按词块长度切分展示用户作答（供战报记录可读展示）
+        const parts = [];
+        let cursor = 0;
+        for (const fw of fillable) {
+          const seg = userCompact.slice(cursor, cursor + fw.length);
+          if (seg) parts.push(seg);
+          cursor += fw.length;
+        }
+        if (cursor < userCompact.length) parts.push(userCompact.slice(cursor));
+        displayAnswer = parts.join(' ') || cleaned;
+      } else {
+        isCorrect = cleaned.toLowerCase() === q.word.toLowerCase();
+      }
 
       if (isCorrect) {
         const isFirstTry = this.currentAttempt === 0;
-        const res = this._handleCorrect(q, cleaned, responseMs, isFirstTry);
+        const res = this._handleCorrect(q, displayAnswer, responseMs, isFirstTry);
         return {
           ignored: false,
           correct: true,
@@ -578,7 +774,7 @@
         };
       }
 
-      return this._handleConstructedWrong(q, cleaned, responseMs);
+      return this._handleConstructedWrong(q, displayAnswer, responseMs);
     }
 
     /**
@@ -622,20 +818,36 @@
     }
 
     _handleConstructedWrong(q, userAnswerStr, responseMs) {
-      // 任何答错（包含首次试错）均清空连击与孤注一掷连击计数
+      // 任何答错（包含首次试错）均清空连击与孤注一掷计数，并结算虹吸答错罚时
       this.combo = 0;
       this.allInHealStreak = 0;
+      const siphonPenaltySec = this._applySiphonWrongPenalty();
 
       const zeroTolerance = this.has('haz_zero_s');
 
       // 默认拥有 1 次修改缓冲（除非激活队列：零容错或已用完试错次数）
       if (!zeroTolerance && this.currentAttempt === 0) {
         this.currentAttempt = 1;
+        if (this.remainingMs <= 0) {
+          this.status = 'defeat';
+          this.endReason = 'timeout';
+          return {
+            ignored: false,
+            correct: false,
+            retryAvailable: false,
+            hpDelta: 0,
+            siphonPenaltySec,
+            freezeMs: 0,
+            defeated: true,
+            endReason: 'timeout'
+          };
+        }
+
         let freezeMs = 0;
-        if (this.has('haz_chase1')) {
+        if (this.has('haz_mud')) {
           freezeMs = FREEZE_DURATION_MS;
           this.freezeRemainingMs = FREEZE_DURATION_MS;
-          this.freezeKind = 'lag';
+          this.freezeKind = 'mud_retry';
           this.pendingAdvanceAfterFreeze = false;
         }
         return {
@@ -643,12 +855,13 @@
           correct: false,
           retryAvailable: true,
           hpDelta: 0,
+          siphonPenaltySec,
           freezeMs,
           defeated: false
         };
       }
 
-      // 零容错首次答错 或 二次提交仍错误 -> 扣 1 HP 并切题
+      // 零容错首次答错 或 二次提交仍错误 -> 扣 1 HP 并切题（泥沼生效时冻结 3 秒供复盘后切题）
       this.hp = Math.max(0, this.hp - 1);
       this.totalAnsweredCount++;
       this.log.push({
@@ -661,32 +874,44 @@
         userAnswer: userAnswerStr,
         correct: false,
         firstTryCorrect: false,
-        responseMs
+        responseMs,
+        siphonPenaltySec
       });
 
-      if (this.hp <= 0) {
+      if (this.hp <= 0 || this.remainingMs <= 0) {
         this.status = 'defeat';
-        this.endReason = 'hp_zero';
+        this.endReason = this.hp <= 0 ? 'hp_zero' : 'timeout';
         return {
           ignored: false,
           correct: false,
           retryAvailable: false,
           hpDelta: -1,
+          siphonPenaltySec,
           freezeMs: 0,
           defeated: true,
-          endReason: 'hp_zero'
+          endReason: this.endReason
         };
       }
 
-      this.awaitingAdvance = true;
+      let freezeMs = 0;
+      if (this.has('haz_mud')) {
+        freezeMs = FREEZE_DURATION_MS;
+        this.freezeRemainingMs = FREEZE_DURATION_MS;
+        this.freezeKind = 'mud';
+        this.pendingAdvanceAfterFreeze = true;
+      } else {
+        this.awaitingAdvance = true;
+      }
+
       return {
         ignored: false,
         correct: false,
         retryAvailable: false,
         hpDelta: -1,
-        freezeMs: 0,
+        siphonPenaltySec,
+        freezeMs,
         defeated: false,
-        needsManualAdvance: true
+        needsManualAdvance: freezeMs === 0
       };
     }
 
@@ -700,7 +925,7 @@
         if (this.combo > this.maxCombo) this.maxCombo = this.combo;
         this.firstTryCorrectCount++;
 
-        // 协议：孤注一掷 —— 扣血后连续首答正确 5 题回复 1 HP
+        // 协议：孤注一掷 —— 血量不满时每连续首答正确 5 题回复 1 HP
         if (this.has('pro_allin') && this.hp < this.maxHp) {
           this.allInHealStreak++;
           if (this.allInHealStreak >= ALLIN_HEAL_STREAK) {
@@ -755,6 +980,7 @@
       this.currentIndex++;
       this.currentAttempt = 0;
       this.fogObscured = false;
+      this.flashObscured = false;
       this.questionStartElapsedMs = this.elapsedMs;
 
       if (this.currentIndex >= this.queue.length) {
@@ -803,6 +1029,8 @@
         chaseAddedCount: this.chaseAddedCount,
         siphonCount: this.siphonCount,
         siphonTotalSec: this.siphonTotalSec,
+        siphonPenaltyCount: this.siphonPenaltyCount,
+        siphonPenaltySec: this.siphonPenaltySec,
         allInHealCount: this.allInHealCount,
         domainLabel: this.panel.domainLabel,
         activeContracts: this.panel.activeContracts,
@@ -821,8 +1049,11 @@
     FREEZE_DURATION_MS,
     SIPHON_WINDOW_MS,
     SIPHON_BONUS_SEC,
+    SIPHON_PENALTY_SEC,
     ALLIN_REVEAL_REMAINING,
     ALLIN_HEAL_STREAK,
+    DOMAIN_IDS,
+    solveOptimalMaxSelection,
     computeTheoreticalMaxScore,
     getCrisisRank,
     ContractManager,

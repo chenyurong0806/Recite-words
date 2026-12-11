@@ -334,45 +334,380 @@
   }
 
   /* ==========================================================================
-     释义格式化（支持 dom_rare / sig_single / sig_nopos 精准叠加）
-     - 普通模式 (single=false)：优先按多词性轮询展示（最多 3 条释义），与孤义孤岛拉开差距
-     - 孤义孤岛 (single=true)：仅保留 1 个词性下的释义（最多 3 条，隐藏其余词性）
+     中文近义词与释义重叠检测（避免 MCQ 抽到同义词干扰项，并辅助过滤伪僻义）
      ========================================================================== */
-  function formatWordMeaning(entry, opts = {}) {
-    const rare = Boolean(opts.rare);
-    const single = Boolean(opts.single);
-    const noPos = Boolean(opts.noPos);
-    const senses = Array.isArray(entry && entry.s) ? entry.s : [];
-    if (senses.length === 0) return '---';
+  const SYNONYM_GROUPS = [
+    ['高兴', '愉快', '开心', '快乐', '欢乐', '喜悦', '愉悦', '欣喜', '欢喜', '乐意'],
+    ['悲伤', '伤心', '难过', '哀伤', '悲痛', '痛苦', '忧伤', '沮丧'],
+    ['生气', '愤怒', '发怒', '恼怒', '气愤', '暴怒', '愤慨'],
+    ['害怕', '恐惧', '畏惧', '惧怕', '惊恐', '担忧', '担心', '忧虑'],
+    ['惊讶', '吃惊', '震惊', '惊奇', '惊愕', '骇然'],
+    ['喜欢', '喜爱', '热爱', '钟爱', '偏好', '青睐'],
+    ['讨厌', '厌恶', '憎恨', '痛恨', '反感', '嫌弃'],
+    ['美丽', '漂亮', '优美', '秀丽', '俊美', '美观', '迷人'],
+    ['丑陋', '难看', '丑恶'],
+    ['大', '巨大', '庞大', '宏大', '硕大', '宽大', '宽广', '广大', '辽阔'],
+    ['小', '微小', '细小', '微弱', '袖珍', '渺小'],
+    ['快', '迅速', '快速', '敏捷', '飞快', '急速', '迅捷'],
+    ['慢', '缓慢', '迟缓', '慢吞吞'],
+    ['好', '优秀', '出色', '卓越', '杰出', '优良', '良好', '极佳'],
+    ['坏', '糟糕', '恶劣', '极差', '差劲'],
+    ['重要', '重大', '关键', '核心', '首要', '至关重要'],
+    ['困难', '艰难', '艰巨', '棘手', '难题', '困境'],
+    ['容易', '简单', '轻易', '简便', '简易'],
+    ['聪明', '机智', '聪慧', '智慧', '聪颖', '明智', '聪敏'],
+    ['愚蠢', '愚笨', '蠢笨', '荒唐'],
+    ['正确', '准确', '精确', '确切', '无误'],
+    ['错误', '失误', '过错', '谬误', '差错'],
+    ['开始', '着手', '启动', '开端', '起始', '发起', '发动'],
+    ['结束', '完成', '完毕', '终止', '中止', '停止', '终结', '完结'],
+    ['继续', '持续', '延续', '不断'],
+    ['放弃', '抛弃', '丢弃', '遗弃', '离弃', '舍弃', '摒弃'],
+    ['获得', '得到', '取得', '获取', '赢得', '博得', '收获'],
+    ['失去', '丧失', '丢失', '遗失', '损失'],
+    ['买', '购买', '采购', '购置'],
+    ['卖', '出售', '销售', '贩卖'],
+    ['增加', '增长', '增添', '添加', '增多', '扩增'],
+    ['减少', '降低', '削减', '缩减', '减弱', '下降', '递减'],
+    ['提高', '提升', '改善', '改进', '增进', '增强'],
+    ['破坏', '毁坏', '摧毁', '损害', '损坏', '损毁', '毁灭'],
+    ['保护', '维护', '守卫', '捍卫', '保卫', '防护'],
+    ['帮助', '协助', '援助', '辅助', '帮扶', '资助'],
+    ['需要', '需求', '必要', '必需', '须要'],
+    ['允许', '准许', '许可', '容许', '批准'],
+    ['禁止', '严禁', '阻止', '制止', '妨碍', '阻拦', '防止', '预防'],
+    ['避免', '回避', '避开', '躲避', '逃避'],
+    ['建议', '劝告', '忠告', '提议', '倡议', '意见'],
+    ['回答', '答复', '回复', '应答', '回应'],
+    ['询问', '盘问', '质问', '打听', '咨询'],
+    ['要求', '请求', '恳求', '祈求', '索求'],
+    ['命令', '指示', '指令', '号令', '下令'],
+    ['同意', '赞同', '赞成', '应允', '认同'],
+    ['反对', '抵制', '抗议', '排斥'],
+    ['拒绝', '谢绝', '回绝', '推辞', '否决'],
+    ['承认', '认可', '公认', '供认'],
+    ['否认', '否定', '抵赖'],
+    ['相信', '信任', '信赖', '确信', '深信'],
+    ['怀疑', '质疑', '猜疑', '疑惑', '不信'],
+    ['思考', '考虑', '思索', '沉思', '斟酌', '推敲'],
+    ['发现', '发觉', '察觉', '觉察', '探明'],
+    ['知道', '了解', '知晓', '懂得', '熟悉', '认识'],
+    ['理解', '明白', '领会', '领悟', '体谅'],
+    ['记住', '铭记', '牢记', '回忆', '想起', '记得'],
+    ['忘记', '遗忘', '忘却', '淡忘'],
+    ['决定', '决心', '判定', '裁定', '决断'],
+    ['改变', '变化', '更改', '修改', '转变', '变革', '变换'],
+    ['保持', '维持', '保留', '保存', '维系'],
+    ['包含', '包括', '含有', '涵盖', '囊括', '容纳'],
+    ['组成', '构成', '形成', '组建'],
+    ['产生', '引起', '导致', '引发', '招致', '造成', '酿成'],
+    ['提供', '供给', '供应', '给予', '授予'],
+    ['使用', '运用', '利用', '采用', '应用', '动用'],
+    ['创造', '创建', '建立', '创立', '创办', '设立', '构建'],
+    ['发展', '开发', '进步', '进展', '演化'],
+    ['展示', '显示', '呈现', '表现', '展现', '揭示', '显露'],
+    ['说明', '解释', '阐明', '阐述', '表明', '阐释'],
+    ['证明', '证实', '论证', '印证', '佐证'],
+    ['声称', '宣称', '断言', '宣告', '宣布'],
+    ['预测', '预言', '预计', '预料', '推测', '推断'],
+    ['比较', '对比', '对照', '比拟'],
+    ['区分', '分辨', '辨别', '鉴别', '识别'],
+    ['连接', '联系', '结合', '联合', '关联', '衔接'],
+    ['分离', '分开', '分割', '拆分', '隔离', '脱离'],
+    ['代替', '替代', '取代', '替换', '顶替'],
+    ['收集', '搜集', '聚集', '汇集', '采集', '集合'],
+    ['分发', '分配', '散发', '散布', '派发'],
+    ['花费', '消耗', '耗费', '开销', '消费'],
+    ['节省', '节约', '省下', '节俭'],
+    ['到达', '抵达', '达到', '赶到'],
+    ['离开', '离去', '出发', '动身', '启程'],
+    ['寻找', '搜寻', '探寻', '查找', '寻求', '寻觅'],
+    ['观看', '观察', '注视', '凝视', '审视', '盯'],
+    ['鼓励', '激励', '鼓舞', '勉励', '振奋'],
+    ['安慰', '抚慰', '宽慰', '慰藉'],
+    ['责备', '指责', '批评', '谴责', '斥责', '埋怨', '抱怨'],
+    ['赞扬', '表扬', '称赞', '夸奖', '赞美', '颂扬', '赞赏'],
+    ['欺骗', '蒙骗', '哄骗', '诈骗', '欺诈'],
+    ['隐藏', '躲藏', '隐瞒', '遮掩', '潜藏', '掩藏'],
+    ['揭露', '暴露', '揭发', '曝露', '抖露'],
+    ['解决', '处理', '应对', '处置', '化解'],
+    ['忍受', '容忍', '忍耐', '承受', '经受'],
+    ['期待', '期望', '盼望', '渴望', '热望', '憧憬', '企盼'],
+    ['忽略', '忽视', '无视', '漠视', '轻视'],
+    ['注意', '留意', '关注', '注重', '留心'],
+    ['逃跑', '逃离', '逃脱', '逃逸', '潜逃'],
+    ['攻击', '进攻', '袭击', '打击', '猛攻'],
+    ['防御', '抵御', '抵抗', '抗拒', '抗击'],
+    ['释放', '解放', '放出', '排泄', '散发'],
+    ['限制', '约束', '限定', '制约', '局限'],
+    ['强迫', '逼迫', '迫使', '胁迫', '强制'],
+    ['说服', '劝说', '劝服', '游说'],
+    ['能力', '才能', '本领', '才干', '才华'],
+    ['目的', '目标', '意图', '打算', '宗旨'],
+    ['原因', '理由', '缘故', '起因', '成因'],
+    ['结果', '后果', '成果', '结局', '成效'],
+    ['方法', '方式', '办法', '途径', '手段', '措施'],
+    ['机会', '机遇', '时机', '契机'],
+    ['危险', '风险', '危机', '隐患', '险境'],
+    ['安全', '平安', '稳妥', '安稳'],
+    ['影响', '作用', '效应', '波及'],
+    ['著名', '有名', '闻名', '知名', '赫赫有名'],
+    ['普通', '常见', '平常', '一般', '寻常', '平凡'],
+    ['特殊', '特别', '独特', '奇特', '与众不同'],
+    ['丰富', '充足', '充裕', '丰盛', '充沛', '丰裕'],
+    ['缺乏', '缺少', '短缺', '不足', '匮乏', '欠缺', '稀缺'],
+    ['安静', '宁静', '平静', '寂静', '静谧', '幽静', '沉静'],
+    ['明亮', '光亮', '耀眼', '灿烂', '明朗'],
+    ['黑暗', '昏暗', '阴暗', '漆黑', '幽暗'],
+    ['干净', '洁净', '清洁', '整洁', '纯净'],
+    ['肮脏', '污秽', '脏', '邋遢', '污浊'],
+    ['富裕', '富有', '富饶', '殷实', '富足'],
+    ['贫穷', '贫困', '穷困', '贫乏', '清贫'],
+    ['强壮', '强大', '强劲', '坚强', '雄厚', '强健'],
+    ['虚弱', '软弱', '脆弱', '薄弱', '衰弱'],
+    ['古老', '古代', '陈旧', '老旧', '过时'],
+    ['现代', '当代', '近代', '当今'],
+    ['立即', '立刻', '马上', '即刻', '顿时', '当即'],
+    ['经常', '常常', '频繁', '屡次', '时常', '往常'],
+    ['偶尔', '有时', '偶然', '间或'],
+    ['几乎', '差不多', '将近', '近乎'],
+    ['完全', '彻底', '全部', '绝对', '十足', '全然'],
+    ['大概', '大约', '也许', '可能', '或许', '约莫'],
+    ['必须', '一定', '务必', '必定', '必然'],
+    ['当然', '自然', '无疑', '理所当然'],
+    ['但是', '然而', '可是', '不过', '却'],
+    ['因为', '由于', '鉴于', '缘于'],
+    ['因此', '所以', '因而', '故而'],
+    ['尽管', '虽然', '纵然', '即便'],
+    ['疼', '痛', '疼痛', '酸痛'],
+    ['反常', '异常', '不正常', '畸形'],
+    ['娱乐', '消遣', '文娱'],
+    ['优势', '优点', '长处', '有利条件'],
+    ['思考', '想法', '思想', '思维', '观念', '见解', '看法', '观点'],
+    ['全部', '所有', '整体', '全体', '总计', '总共']
+  ];
 
-    let ordered = senses;
-    if (rare && senses.length >= 2) {
-      // 跳过第一顺位常见释义，优先使用后端生僻释义
-      const primaryText = senses[0][1];
-      const nonPrimary = senses.slice(1).filter(pair => pair[1] !== primaryText);
-      const rareFirst = nonPrimary.length > 0 ? nonPrimary.slice().reverse() : senses.slice(1).reverse();
-      ordered = rareFirst;
+  const SYNONYM_WORD_TO_GROUPS = new Map();
+  SYNONYM_GROUPS.forEach((group, gIdx) => {
+    for (const w of group) {
+      if (!SYNONYM_WORD_TO_GROUPS.has(w)) SYNONYM_WORD_TO_GROUPS.set(w, []);
+      SYNONYM_WORD_TO_GROUPS.get(w).push(gIdx);
+    }
+  });
+
+  function isCleanGloss(rawGloss) {
+    const g = String(rawGloss || '').trim();
+    if (!g) return false;
+    // 过滤原始词典中混入的残缺英文片段（如 "使personified"）
+    if (/[a-zA-Z]{3,}/.test(g)) return false;
+    return true;
+  }
+
+  function normalizeGlossTokens(rawGloss) {
+    let str = String(rawGloss || '').trim();
+    if (!str) return [];
+    // 去除括号及角括号中的语境注释
+    str = str
+      .replace(/[（(〈\[【][^）)〉\]】]*[）)〉\]】]/g, ' ')
+      .replace(/……|\.\.\./g, ' ')
+      .replace(/[；;，,、/｜|]/g, ' ');
+    const parts = str.split(/\s+/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (let tok of parts) {
+      tok = tok.replace(/[的地得了着过们]+$/g, '');
+      if (tok.length >= 3 && (tok.startsWith('使') || tok.startsWith('令') || tok.startsWith('把'))) {
+        tok = tok.slice(1);
+      }
+      tok = tok.replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, '');
+      if (tok) out.push(tok.toLowerCase());
+    }
+    return out;
+  }
+
+  function extractGlossSemanticInfo(rawGloss) {
+    const cores = normalizeGlossTokens(rawGloss);
+    const coreSet = new Set(cores);
+    const groups = new Set();
+    const cjkChars = new Set();
+
+    for (const c of cores) {
+      const gList = SYNONYM_WORD_TO_GROUPS.get(c);
+      if (gList) {
+        for (const gi of gList) groups.add(gi);
+      }
+      // 长度 >= 3 的短语若包含同义词库里的核心双字词，也归入该同义簇
+      if (c.length >= 3) {
+        for (let i = 0; i <= c.length - 2; i++) {
+          const sub = c.slice(i, i + 2);
+          const sg = SYNONYM_WORD_TO_GROUPS.get(sub);
+          if (sg) {
+            for (const gi of sg) groups.add(gi);
+          }
+        }
+      }
+      for (const ch of c) {
+        if (/[\u4e00-\u9fff]/.test(ch)) cjkChars.add(ch);
+      }
+    }
+    return { cores, coreSet, groups, cjkChars };
+  }
+
+  function areSemanticInfosOverlapping(infoA, infoB, strictCharOverlap = false) {
+    if (!infoA || !infoB) return false;
+    for (const c of infoA.coreSet) {
+      if (infoB.coreSet.has(c)) return true;
+    }
+    for (const g of infoA.groups) {
+      if (infoB.groups.has(g)) return true;
+    }
+    // 2 字及以上规范核心词相互包含（如 "生气" 与 "非常生气"、"愉快" 与 "令人愉快"）
+    for (const a of infoA.cores) {
+      if (a.length < 2) continue;
+      for (const b of infoB.cores) {
+        if (b.length < 2) continue;
+        if (a.includes(b) || b.includes(a)) return true;
+      }
+    }
+    if (strictCharOverlap) {
+      for (const ch of infoA.cjkChars) {
+        if (infoB.cjkChars.has(ch)) return true;
+      }
+    }
+    return false;
+  }
+
+  const entryProfileCache = new WeakMap();
+
+  function getEntryMeaningProfile(entry) {
+    if (!entry || typeof entry !== 'object') {
+      return { cores: [], coreSet: new Set(), groups: new Set(), cjkChars: new Set() };
+    }
+    const cached = entryProfileCache.get(entry);
+    if (cached) return cached;
+
+    const cores = [];
+    const coreSet = new Set();
+    const groups = new Set();
+    const cjkChars = new Set();
+
+    for (const pair of (entry.s || [])) {
+      if (!Array.isArray(pair) || !pair[1]) continue;
+      const info = extractGlossSemanticInfo(pair[1]);
+      for (const c of info.cores) {
+        if (!coreSet.has(c)) {
+          coreSet.add(c);
+          cores.push(c);
+        }
+      }
+      for (const g of info.groups) groups.add(g);
+      for (const ch of info.cjkChars) cjkChars.add(ch);
     }
 
-    const maxGlosses = 3;
-    let picked = [];
+    const profile = { cores, coreSet, groups, cjkChars };
+    entryProfileCache.set(entry, profile);
+    return profile;
+  }
 
-    if (single) {
-      // 孤义孤岛：仅保留 1 个词性下的释义（最多 3 条，隐藏其余词性）
-      const targetPos = ordered[0][0] || '';
-      const seenGloss = new Set();
+  /* ==========================================================================
+     真僻义识别与分级（过滤同义重复释义与残缺词条，优先跨词性/后位生僻义）
+     ========================================================================== */
+  const entryRareCache = new WeakMap();
+
+  function getRareSenses(entry) {
+    if (!entry || typeof entry !== 'object') return { rareSenses: [], isGoldRare: false };
+    const cached = entryRareCache.get(entry);
+    if (cached) return cached;
+
+    const rawSenses = Array.isArray(entry.s) ? entry.s : [];
+    const cleanSenses = rawSenses.filter(p => Array.isArray(p) && isCleanGloss(p[1]));
+    const senses = cleanSenses.length > 0 ? cleanSenses : rawSenses;
+
+    if (senses.length < 2) {
+      const empty = { rareSenses: [], isGoldRare: false };
+      entryRareCache.set(entry, empty);
+      return empty;
+    }
+
+    const primaryPos = String(senses[0][0] || '').trim().toLowerCase();
+    const primaryInfo = extractGlossSemanticInfo(senses[0][1]);
+    // 将紧随其后且与第一释义近义的条目并入“主释义簇”，避免误把近义词标成僻义
+    const primaryClusterInfos = [primaryInfo];
+
+    const candidates = [];
+    for (let i = 1; i < senses.length; i++) {
+      const pos = String(senses[i][0] || '').trim();
+      const gloss = String(senses[i][1] || '').trim();
+      if (!gloss || !isCleanGloss(gloss)) continue;
+      const info = extractGlossSemanticInfo(gloss);
+      const isCloseToPrimary = primaryClusterInfos.some(pInfo => areSemanticInfosOverlapping(pInfo, info, true));
+      if (isCloseToPrimary) {
+        if (i <= 2) primaryClusterInfos.push(info);
+        continue;
+      }
+      const posLower = pos.toLowerCase();
+      const isCrossPos = Boolean(primaryPos && posLower && posLower !== primaryPos);
+      // 跨词性僻义优先，其次按词典顺位越靠后越偏僻
+      const priority = (isCrossPos ? 100 : 0) + i * 10 + (senses.length >= 3 ? 5 : 0);
+      candidates.push({ pos, gloss, isCrossPos, index: i, priority });
+    }
+
+    candidates.sort((a, b) => b.priority - a.priority);
+    const rareSenses = candidates.map(c => [c.pos, c.gloss]);
+    const hasCrossPos = candidates.some(c => c.isCrossPos);
+    const isGoldRare = rareSenses.length > 0 && (hasCrossPos || senses.length >= 3);
+
+    const res = { rareSenses, isGoldRare };
+    entryRareCache.set(entry, res);
+    return res;
+  }
+
+  /* ==========================================================================
+     释义格式化（支持 dom_rare / sig_trim1 / sig_trim2 独立叠加）
+     - 默认：展示词性，最多保留 3 条释义
+     - 剥离：词性失真 I (noPos=true)：选择题隐藏词性
+     - 截断：孤义孤岛 II (maxGlosses=2)：选择题每词最多保留 2 条释义
+     - 畸变：僻义沉降 (rare=true)：仅抽取与第一顺位语义显著不同的真实僻义
+     ========================================================================== */
+  function formatWordMeaningDetail(entry, opts = {}) {
+    const rare = Boolean(opts.rare);
+    const noPos = typeof opts.noPos === 'boolean'
+      ? opts.noPos
+      : (typeof opts.trimLevel === 'number' && opts.trimLevel >= 1);
+    const maxGlosses = typeof opts.maxGlosses === 'number'
+      ? Math.max(1, opts.maxGlosses)
+      : (opts.trim2 ? 2 : (opts.single ? 1 : 3));
+
+    const rawSenses = Array.isArray(entry && entry.s) ? entry.s : [];
+    const cleanSenses = rawSenses.filter(p => Array.isArray(p) && isCleanGloss(p[1]));
+    const senses = cleanSenses.length > 0 ? cleanSenses : rawSenses;
+    if (senses.length === 0) return { text: '---', isNonPrimary: false };
+
+    let ordered = senses;
+    let isNonPrimary = false;
+    let effectiveMax = maxGlosses;
+
+    if (rare && senses.length >= 2) {
+      const { rareSenses } = getRareSenses(entry);
+      if (rareSenses.length > 0) {
+        ordered = rareSenses;
+        isNonPrimary = true;
+        // 僻义展示保持精炼（最多 2 条真实僻义，受 sig_trim2 进一步约束）
+        effectiveMax = Math.min(maxGlosses, 2);
+      }
+    }
+
+    const picked = [];
+    if (effectiveMax <= 1) {
       for (const [pos, g] of ordered) {
-        if ((pos || '') !== targetPos) continue;
-        if (!g || seenGloss.has(g)) continue;
-        seenGloss.add(g);
+        if (!g) continue;
         picked.push([pos || '', g]);
-        if (picked.length >= maxGlosses) break;
+        break;
       }
       if (picked.length === 0) {
         picked.push([ordered[0][0] || '', ordered[0][1]]);
       }
     } else {
-      // 普通模式：优先展示多个词性的释义（轮询各词性最多取 3 条）
+      // 优先展示多个词性的释义（轮询各词性最多取 effectiveMax 条）
       const posOrder = [];
       const posBuckets = new Map();
       for (const [pos, g] of ordered) {
@@ -389,7 +724,7 @@
       if (posOrder.length >= 2) {
         const seenGlobal = new Set();
         let depth = 0;
-        while (picked.length < maxGlosses) {
+        while (picked.length < effectiveMax) {
           let progressed = false;
           for (const k of posOrder) {
             const bucket = posBuckets.get(k);
@@ -399,7 +734,7 @@
               if (!seenGlobal.has(`${k}|${g}`)) {
                 seenGlobal.add(`${k}|${g}`);
                 picked.push([k, g]);
-                if (picked.length >= maxGlosses) break;
+                if (picked.length >= effectiveMax) break;
               }
             }
           }
@@ -412,7 +747,7 @@
           if (!g || seenGloss.has(g)) continue;
           seenGloss.add(g);
           picked.push([pos || '', g]);
-          if (picked.length >= maxGlosses) break;
+          if (picked.length >= effectiveMax) break;
         }
       }
     }
@@ -422,7 +757,7 @@
       for (const [, g] of picked) {
         if (!uniqueGlosses.includes(g)) uniqueGlosses.push(g);
       }
-      return uniqueGlosses.join('；');
+      return { text: uniqueGlosses.join('；'), isNonPrimary };
     }
 
     const byPos = new Map();
@@ -435,11 +770,34 @@
     for (const [pos, list] of byPos.entries()) {
       parts.push(pos ? `${pos} ${list.join('，')}` : list.join('，'));
     }
-    return parts.join('；');
+    return { text: parts.join('；'), isNonPrimary };
+  }
+
+  function formatWordMeaning(entry, opts = {}) {
+    return formatWordMeaningDetail(entry, opts).text;
+  }
+
+  function formatAllSenses(entry) {
+    const senses = Array.isArray(entry && entry.s) ? entry.s : [];
+    if (senses.length === 0) return '---';
+    const byPos = new Map();
+    for (const pair of senses) {
+      if (!Array.isArray(pair)) continue;
+      const pos = String(pair[0] || '').trim();
+      const g = String(pair[1] || '').trim();
+      if (!g) continue;
+      if (!byPos.has(pos)) byPos.set(pos, []);
+      if (!byPos.get(pos).includes(g)) byPos.get(pos).push(g);
+    }
+    const parts = [];
+    for (const [pos, list] of byPos.entries()) {
+      parts.push(pos ? `${pos} ${list.join('，')}` : list.join('，'));
+    }
+    return parts.length > 0 ? parts.join('；') : '---';
   }
 
   function formatFullMeaning(entry) {
-    return formatWordMeaning(entry, { rare: false, single: false, noPos: false });
+    return formatAllSenses(entry);
   }
 
   /* ==========================================================================
@@ -447,11 +805,9 @@
      ========================================================================== */
   function hasMeaningOverlap(entryA, entryB) {
     if (!entryA || !entryB) return false;
-    const setA = new Set((entryA.s || []).map(x => x[1]));
-    for (const pair of (entryB.s || [])) {
-      if (setA.has(pair[1])) return true;
-    }
-    return false;
+    const profA = getEntryMeaningProfile(entryA);
+    const profB = getEntryMeaningProfile(entryB);
+    return areSemanticInfosOverlapping(profA, profB, false);
   }
 
   function findConfusableEntries(targetEntry, pool, maxCount = 3) {
@@ -529,7 +885,7 @@
   }
 
   /* ==========================================================================
-     题目构造器（选择题 / 逆转选择题 / 词组搭配 / 单词默写 / 追击题）
+     题目构造器（选择题 / 逆转选择题 / 词组搭配 / 单词默写 / 词组默写 / 追击题）
      ========================================================================== */
   function buildWordMcqQuestion(targetEntry, fullWordPool, opts = {}) {
     const optionCount = opts.opt6 ? 6 : 4;
@@ -537,47 +893,65 @@
     const useConfuse = Boolean(opts.confuse);
     const fmtOpts = {
       rare: Boolean(opts.rare),
-      single: Boolean(opts.single),
-      noPos: Boolean(opts.noPos)
+      noPos: typeof opts.noPos === 'boolean' ? opts.noPos : Boolean(opts.trimLevel >= 1),
+      maxGlosses: typeof opts.maxGlosses === 'number'
+        ? opts.maxGlosses
+        : (opts.trim2 ? 2 : (opts.single ? 1 : 3))
     };
 
-    const targetDisplayMeaning = formatWordMeaning(targetEntry, fmtOpts);
+    const targetDetail = formatWordMeaningDetail(targetEntry, fmtOpts);
+    const targetDisplayMeaning = targetDetail.text;
+    const targetIsNonPrimary = targetDetail.isNonPrimary;
     const usedWords = new Set([targetEntry.w.toLowerCase()]);
     const usedDisplayText = new Set([isReversed ? targetEntry.w.toLowerCase() : targetDisplayMeaning]);
     const distractorEntries = [];
 
-    // 若激活畸变：同源镜像，优先注入形近词/同词根干扰项
+    const hasAnySynonymConflict = (cand) => {
+      if (hasMeaningOverlap(targetEntry, cand)) return true;
+      for (const d of distractorEntries) {
+        if (hasMeaningOverlap(d.entry, cand)) return true;
+      }
+      return false;
+    };
+
+    // 若激活畸变：同源镜像，优先注入形近词/同词根干扰项（严格排除同义词）
     if (useConfuse) {
       const wantedConfuse = Math.min(optionCount - 1, Math.max(2, Math.floor((optionCount - 1) * 0.75)));
-      const confusables = findConfusableEntries(targetEntry, fullWordPool, wantedConfuse + 3);
+      const confusables = findConfusableEntries(targetEntry, fullWordPool, wantedConfuse + 6);
       for (const c of confusables) {
         if (distractorEntries.length >= wantedConfuse) break;
         const cw = c.w.toLowerCase();
-        const cm = formatWordMeaning(c, fmtOpts);
+        if (usedWords.has(cw) || hasAnySynonymConflict(c)) continue;
+        const cd = formatWordMeaningDetail(c, fmtOpts);
+        const cm = cd.text;
         const key = isReversed ? cw : cm;
-        if (!usedWords.has(cw) && !usedDisplayText.has(key)) {
+        if (!usedDisplayText.has(key)) {
           usedWords.add(cw);
           usedDisplayText.add(key);
-          distractorEntries.push({ entry: c, meaning: cm, isConfusable: true });
+          distractorEntries.push({ entry: c, meaning: cm, isNonPrimary: cd.isNonPrimary, isConfusable: true });
         }
       }
     }
 
-    // 随机补足剩余干扰项
+    // 随机补足剩余干扰项（严格避免同义词；僻义沉降激活时前半轮优先抽取同样具有真实僻义的词，避免“僻义”标注泄露答案）
     let guard = 0;
     const poolLen = fullWordPool.length;
-    while (distractorEntries.length < optionCount - 1 && guard < 400 && poolLen > 0) {
+    while (distractorEntries.length < optionCount - 1 && guard < 600 && poolLen > 0) {
       guard++;
       const cand = fullWordPool[Math.floor(Math.random() * poolLen)];
       if (!cand) continue;
+      if (fmtOpts.rare && targetIsNonPrimary && guard < 320 && getRareSenses(cand).rareSenses.length === 0) {
+        continue;
+      }
       const cw = cand.w.toLowerCase();
-      if (usedWords.has(cw) || hasMeaningOverlap(targetEntry, cand)) continue;
-      const cm = formatWordMeaning(cand, fmtOpts);
+      if (usedWords.has(cw) || hasAnySynonymConflict(cand)) continue;
+      const cd = formatWordMeaningDetail(cand, fmtOpts);
+      const cm = cd.text;
       const key = isReversed ? cw : cm;
       if (usedDisplayText.has(key)) continue;
       usedWords.add(cw);
       usedDisplayText.add(key);
-      distractorEntries.push({ entry: cand, meaning: cm, isConfusable: false });
+      distractorEntries.push({ entry: cand, meaning: cm, isNonPrimary: cd.isNonPrimary, isConfusable: false });
     }
 
     const rawOptions = [
@@ -588,7 +962,8 @@
         fullMeaning: formatFullMeaning(targetEntry),
         entry: targetEntry,
         isCorrect: true,
-        isConfusable: false
+        isConfusable: false,
+        isNonPrimary: targetIsNonPrimary
       },
       ...distractorEntries.map(d => ({
         word: d.entry.w,
@@ -597,7 +972,8 @@
         fullMeaning: formatFullMeaning(d.entry),
         entry: d.entry,
         isCorrect: false,
-        isConfusable: d.isConfusable
+        isConfusable: d.isConfusable,
+        isNonPrimary: Boolean(d.isNonPrimary)
       }))
     ];
 
@@ -609,6 +985,7 @@
       type: isReversed ? 'word_mcq_rev' : 'word_mcq',
       prompt: isReversed ? targetDisplayMeaning : targetEntry.w,
       promptSub: isReversed ? '' : (targetEntry.p || ''),
+      isPromptNonPrimary: Boolean(isReversed && targetIsNonPrimary),
       word: targetEntry.w,
       meaning: targetDisplayMeaning,
       fullMeaning: formatFullMeaning(targetEntry),
@@ -623,7 +1000,10 @@
   }
 
   function buildSpellQuestion(targetEntry, opts = {}) {
-    const meaning = opts.overrideMeaning || formatFullMeaning(targetEntry);
+    const allMeaning = formatAllSenses(targetEntry);
+    const meaning = (allMeaning && allMeaning !== '---')
+      ? allMeaning
+      : (opts.overrideMeaning || '---');
     return {
       id: `q_spell_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type: 'spell',
@@ -631,7 +1011,7 @@
       word: targetEntry.w,
       phone: targetEntry.p || '',
       meaning,
-      fullMeaning: formatFullMeaning(targetEntry),
+      fullMeaning: meaning,
       entry: targetEntry,
       isChase: Boolean(opts.isChase),
       chaseLabel: opts.chaseLabel || '',
@@ -655,6 +1035,48 @@
     };
   }
 
+  function buildPhraseSpellQuestion(phraseEntry) {
+    const targetWords = extractPhraseTargetWords(phraseEntry.w);
+    const tokens = [];
+    const fillableWords = [];
+    const chunkStarts = [];
+    let offset = 0;
+
+    for (const tw of targetWords) {
+      if (isFixedPhraseToken(tw)) {
+        tokens.push({ text: tw, fixed: true });
+      } else {
+        const clean = String(tw).trim();
+        tokens.push({
+          text: clean,
+          fixed: false,
+          chunkIdx: fillableWords.length,
+          start: offset,
+          length: clean.length
+        });
+        chunkStarts.push(offset);
+        fillableWords.push(clean);
+        offset += clean.length;
+      }
+    }
+
+    return {
+      id: `q_phrspl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type: 'phrase_spell',
+      prompt: phraseEntry.m,
+      word: phraseEntry.w,
+      meaning: phraseEntry.m,
+      fullMeaning: phraseEntry.m,
+      targetWords,
+      tokens,
+      fillableWords,
+      chunkStarts,
+      totalLetters: offset,
+      isChase: false,
+      chaseLabel: ''
+    };
+  }
+
   /**
    * 构造追击追加题：
    *  - haz_chase2: 追击：错义反噬 -> 看刚才误选释义，选出其对应的正确英文单词 (ZH->EN MCQ)
@@ -668,11 +1090,12 @@
     };
     const isOpt6 = activeSet.has('sig_opt6');
     const isConfuse = activeSet.has('sig_confuse');
-    const isRare = activeSet.has('dom_rare') && Math.random() < 0.5;
-    const isSingle = activeSet.has('sig_single');
-    const isNoPos = activeSet.has('sig_nopos');
+    const isRare = activeSet.has('dom_rare') && Math.random() < 0.7;
+    const noPos = activeSet.has('sig_trim1');
+    const maxGlosses = activeSet.has('sig_trim2') ? 2 : 3;
 
-    if (chaseMode === 'haz_chase3') {
+    // 追击：铭刻仅对纯字母单词生成默写追击（避免带连字符/撇号词在移动端软键盘无法输入）
+    if (chaseMode === 'haz_chase3' && /^[a-zA-Z]{2,16}$/.test(String(targetEntry.w || ''))) {
       return buildSpellQuestion(targetEntry, {
         overrideMeaning: wrongOption.meaning || wrongOption.fullMeaning,
         isChase: true,
@@ -681,21 +1104,22 @@
       });
     }
 
-    // haz_chase2: 错义反噬 -> 选出错误释义对应的单词
+    // haz_chase2: 错义反噬（或特殊词形追击降级）-> 选出错误释义对应的单词
     const q = buildWordMcqQuestion(targetEntry, fullWordPool, {
       reversed: true,
       opt6: isOpt6,
       confuse: isConfuse,
       rare: isRare,
-      single: isSingle,
-      noPos: isNoPos,
+      noPos,
+      maxGlosses,
       isChase: true,
-      chaseLabel: '追击：错义反噬',
+      chaseLabel: chaseMode === 'haz_chase3' ? '追击：铭刻' : '追击：错义反噬',
       chaseSourceWord: sourceWord || ''
     });
     if (wrongOption.meaning) {
       q.prompt = wrongOption.meaning;
       q.meaning = wrongOption.meaning;
+      q.isPromptNonPrimary = Boolean(wrongOption.isNonPrimary);
     }
     return q;
   }
@@ -707,31 +1131,36 @@
     const allWords = Array.isArray(domainData && domainData.words) ? domainData.words : [];
     const allPhrases = Array.isArray(domainData && domainData.phrases) ? domainData.phrases : [];
 
-    // 1. 单词选择题候选池（应用短词过滤 + 僻义沉降优先多义词）
-    let minMcqLen = 0;
-    if (activeSet.has('dom_short2')) minMcqLen = 5;
-    else if (activeSet.has('dom_short1')) minMcqLen = 4;
+    // 1. 单词选择题候选池（应用筛滤：长词纵深 + 僻义沉降优先多义词）
+    const minWordLen = activeSet.has('dom_long') ? 6 : 0;
 
     const cleanAlphaLen = (w) => String(w || '').replace(/[^a-zA-Z]/g, '').length;
-    let mcqCandidates = allWords.filter(item => cleanAlphaLen(item.w) >= minMcqLen);
+    let mcqCandidates = allWords.filter(item => cleanAlphaLen(item.w) >= minWordLen);
     if (mcqCandidates.length < config.mcqCount + 8) {
       mcqCandidates = allWords.slice();
     }
 
     const isRareActive = activeSet.has('dom_rare');
     const rareQuota = (isRareActive && config.mcqCount > 0)
-      ? Math.max(1, Math.round(config.mcqCount * 0.5))
+      ? Math.max(1, Math.round(config.mcqCount * 0.7))
       : 0;
 
     const usedWords = new Set();
     const pickedMcqItems = [];
 
     if (rareQuota > 0) {
-      // 僻义沉降：仅部分（约半数）单词选择题优先抽取多义词并启用非第一顺位释义
-      const multiSense = shuffle(mcqCandidates.filter(item => Array.isArray(item.s) && item.s.length >= 2));
+      // 僻义沉降：优先抽取拥有跨词性或后位真实僻义的优质多义词，排除仅同义重复的词条
+      const goldRare = [];
+      const silverRare = [];
+      for (const item of mcqCandidates) {
+        const info = getRareSenses(item);
+        if (info.isGoldRare) goldRare.push(item);
+        else if (info.rareSenses.length > 0) silverRare.push(item);
+      }
+      const rareOrdered = [...shuffle(goldRare), ...shuffle(silverRare)];
       const remainingPool = shuffle(mcqCandidates);
 
-      for (const item of multiSense) {
+      for (const item of rareOrdered) {
         if (pickedMcqItems.length >= rareQuota) break;
         const key = item.w.toLowerCase();
         if (!usedWords.has(key)) {
@@ -744,7 +1173,7 @@
         const key = item.w.toLowerCase();
         if (!usedWords.has(key)) {
           usedWords.add(key);
-          pickedMcqItems.push({ entry: item, useRare: pickedMcqItems.length < rareQuota });
+          pickedMcqItems.push({ entry: item, useRare: false });
         }
       }
     } else {
@@ -761,16 +1190,67 @@
 
     const orderedMcqItems = shuffle(pickedMcqItems);
 
-    // 2. 默写题候选池（过滤含连字符/撇号过怪异的词，优先纯字母 >=3 字母单词）
-    const spellPool = shuffle(
-      allWords.filter(item => /^[a-zA-Z]{3,14}$/.test(item.w) && !usedWords.has(item.w.toLowerCase()))
+    // 2. 单词默写与词组默写候选池
+    const phraseSpellCount = typeof config.phraseSpellCount === 'number'
+      ? Math.max(0, config.phraseSpellCount)
+      : (activeSet.has('mode_phr_spell') ? Math.min(2, config.spellCount || 0) : 0);
+    const wordSpellCount = typeof config.wordSpellCount === 'number'
+      ? Math.max(0, config.wordSpellCount)
+      : Math.max(0, (config.spellCount || 0) - phraseSpellCount);
+
+    const spellMinLen = Math.max(3, minWordLen);
+    const spellMaxLen = minWordLen >= 6 ? 16 : 14;
+    let spellPool = shuffle(
+      allWords.filter(item => {
+        if (usedWords.has(item.w.toLowerCase())) return false;
+        return /^[a-zA-Z]+$/.test(item.w) && item.w.length >= spellMinLen && item.w.length <= spellMaxLen;
+      })
     );
-    const pickedSpellWords = spellPool.slice(0, config.spellCount);
+    if (spellPool.length < wordSpellCount) {
+      spellPool = shuffle(
+        allWords.filter(item => /^[a-zA-Z]{3,16}$/.test(item.w) && !usedWords.has(item.w.toLowerCase()))
+      );
+    }
+    const pickedSpellWords = spellPool.slice(0, wordSpellCount);
     pickedSpellWords.forEach(item => usedWords.add(item.w.toLowerCase()));
 
-    // 3. 词组搭配候选池（至少包含 1 个非固定词元）
+    // 3. 词组默写候选池（优先抽取纯英文 2–4 词块、无 '/' 或 '=' 歧义的清晰词组）
+    const usedPhraseKeys = new Set();
+    const pickedPhraseSpells = [];
+    if (phraseSpellCount > 0) {
+      const pureSpellPhrases = [];
+      const fixedSpellPhrases = [];
+      for (const p of allPhrases) {
+        if (!p || !p.w || p.w.includes('/') || p.w.includes('=')) continue;
+        const toks = extractPhraseTargetWords(p.w);
+        const fillable = toks.filter(t => !isFixedPhraseToken(t));
+        if (fillable.length < 2 || fillable.length > 5) continue;
+        if (!fillable.every(t => /^[a-zA-Z]+$/.test(t))) continue;
+        const totalLetters = fillable.reduce((sum, t) => sum + t.length, 0);
+        if (totalLetters < 4 || totalLetters > 24) continue;
+        if (toks.length === fillable.length && fillable.length <= 4) {
+          pureSpellPhrases.push(p);
+        } else {
+          fixedSpellPhrases.push(p);
+        }
+      }
+      const spellPhrasePool = [...shuffle(pureSpellPhrases), ...shuffle(fixedSpellPhrases)];
+      for (const p of spellPhrasePool) {
+        if (pickedPhraseSpells.length >= phraseSpellCount) break;
+        const pKey = String(p.w).trim().toLowerCase();
+        if (!usedPhraseKeys.has(pKey)) {
+          usedPhraseKeys.add(pKey);
+          pickedPhraseSpells.push(p);
+        }
+      }
+    }
+
+    // 4. 词组搭配候选池（至少包含 1 个非固定词元，且不与词组默写重复）
     const validPhrases = shuffle(
       allPhrases.filter(p => {
+        if (!p || !p.w) return false;
+        const pKey = String(p.w).trim().toLowerCase();
+        if (usedPhraseKeys.has(pKey)) return false;
         const toks = extractPhraseTargetWords(p.w);
         const fillable = toks.filter(t => !isFixedPhraseToken(t));
         return fillable.length >= 1 && fillable.length <= 6;
@@ -778,12 +1258,12 @@
     );
     const pickedPhrases = validPhrases.slice(0, config.phraseCount);
 
-    // 4. 构造各类题目
+    // 5. 构造各类题目
     const mcqOptsBase = {
       opt6: activeSet.has('sig_opt6'),
       confuse: activeSet.has('sig_confuse'),
-      single: activeSet.has('sig_single'),
-      noPos: activeSet.has('sig_nopos')
+      noPos: activeSet.has('sig_trim1'),
+      maxGlosses: activeSet.has('sig_trim2') ? 2 : 3
     };
 
     const queue = [];
@@ -802,6 +1282,10 @@
 
     pickedSpellWords.forEach(entry => {
       queue.push(buildSpellQuestion(entry));
+    });
+
+    pickedPhraseSpells.forEach(pEntry => {
+      queue.push(buildPhraseSpellQuestion(pEntry));
     });
 
     return shuffle(queue);
@@ -847,7 +1331,11 @@
     store: lexiconStore,
     loadDomainLexicon,
     formatWordMeaning,
+    formatWordMeaningDetail,
+    formatAllSenses,
     formatFullMeaning,
+    hasMeaningOverlap,
+    getRareSenses,
     findConfusableEntries,
     extractPhraseTargetWords,
     isFixedPhraseToken,
@@ -858,6 +1346,7 @@
     buildWordMcqQuestion,
     buildSpellQuestion,
     buildPhraseQuestion,
+    buildPhraseSpellQuestion,
     buildChaseQuestion,
     generateSessionQueue
   };

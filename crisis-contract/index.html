@@ -9,29 +9,45 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>危机合约：溯迹行动 · 词迹</title>
-  <link rel="icon" type="image/png" href="../assets/images/icon-web.png" sizes="512x512">
+  <link rel="icon" type="image/png" href="./icon-transparency.png" sizes="512x512">
 
-  <!-- Google Fonts：非阻塞加载，避免网络延迟卡住跨页过渡 -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500;700&family=Roboto:wght@400;500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Roboto+Mono:wght@500;600;700&display=swap"
-    media="print" onload="this.media='all'">
-  <noscript>
-    <link rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@500;700&family=Roboto:wght@400;500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Roboto+Mono:wght@500;600;700&display=swap">
-  </noscript>
+  <!-- 文本字体按网络环境按需延后加载：国内 / B站 Toy 环境直接使用系统高清无衬线字体，避免访问 Google Fonts 超时拖慢首屏 -->
+  <script>
+    (function () {
+      try {
+        var host = (window.location && window.location.hostname) || '';
+        if (window.location.protocol === 'file:' || /bilibili|bilibilitoy/i.test(host)) return;
+        var tz = '';
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
+        if (/Shanghai|Chongqing|Harbin|Urumqi/i.test(tz)) return;
+        var loadFonts = function () {
+          var l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = 'https://fonts.googleapis.com/css2?family=Google+Sans:wght@500;700&family=Roboto:wght@400;500;700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Roboto+Mono:wght@500;600;700&display=swap';
+          document.head.appendChild(l);
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+          window.addEventListener('load', function () { window.requestIdleCallback(loadFonts, { timeout: 2000 }); }, { once: true });
+        } else {
+          window.addEventListener('load', function () { setTimeout(loadFonts, 120); }, { once: true });
+        }
+      } catch (_) {}
+    })();
+  </script>
 
-  <!-- 阻塞首帧渲染直到主舞台解析完成，保障跨文档 View Transition 零白屏 -->
-  <link rel="expect" href="#crisis-stage" blocking="render">
   <style>
-    html[data-page-enter="from-recite"],
-    html[data-page-enter="from-recite"] body {
-      background: #0E1728 !important;
+    html[data-boot-loader="true"],
+    html[data-boot-loader="true"] body {
+      background: #1E2942 !important;
+    }
+    html[data-boot-loader="true"] #deploy-loader {
+      display: flex !important;
+      opacity: 1 !important;
+      transition: none !important;
     }
   </style>
 
-  <!-- 首帧前同步判断手机竖屏、智能页面缩放与跨页过渡状态，避免切换闪烁 -->
+  <!-- 首帧前同步判断手机竖屏、智能页面缩放与进入 deploy-loader 过渡状态，避免首帧闪烁 -->
   <script>
     (function () {
       try {
@@ -41,7 +57,7 @@
         var minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
         var maxSide = Math.max(window.innerWidth || 0, window.innerHeight || 0);
         var isPortrait = (window.innerWidth || 0) < (window.innerHeight || 0);
-        var isMob = (isCoarse || isMobileUa) && minSide > 0 && minSide <= 600;
+        var isMob = (isCoarse || isMobileUa) && minSide > 0 && minSide <= 640;
         if (isMob) {
           document.documentElement.classList.add('is-mobile-device');
           if (isPortrait) {
@@ -61,7 +77,7 @@
         } catch (_) {}
         if (savedScale == null) {
           if (isMob) {
-            savedScale = maxSide <= 700 ? 0.85 : 0.90;
+            savedScale = 1;
           } else if (window.innerWidth >= 2200) {
             savedScale = 1.10;
           } else if (window.innerWidth <= 1280 || window.innerHeight <= 720) {
@@ -73,36 +89,26 @@
         document.documentElement.style.setProperty('--page-scale', String(savedScale));
       } catch (_) {}
 
+      // 进入危机合约 Toy 首帧立即显示 deploy-loader，防止未初始化大厅闪烁
       try {
-        var raw = sessionStorage.getItem('recite_crisis_transition');
-        if (raw) {
-          var data = JSON.parse(raw);
-          if (data && data.dir === 'enter' && (Date.now() - (data.ts || 0)) < 6000) {
-            if (data.mode !== 'vt') {
-              document.documentElement.setAttribute('data-page-enter', 'from-recite');
-            }
-          }
+        var reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        if (!reduced) {
+          document.documentElement.setAttribute('data-boot-loader', 'true');
         }
       } catch (_) {}
     })();
   </script>
 
+  <link rel="preload" href="./css/crisis.css" as="style">
   <link rel="stylesheet" href="./css/crisis.css">
 
-  <!-- 跨文档 View Transition 方向标记（原生丝滑过渡时自动抑制兜底帘幕，避免双重动画） -->
-  <script>
-    window.addEventListener('pagereveal', function (e) {
-      try {
-        if (e && e.viewTransition) {
-          document.documentElement.removeAttribute('data-page-enter');
-          try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) {}
-          if (e.viewTransition.types) {
-            e.viewTransition.types.add('to-crisis');
-          }
-        }
-      } catch (_) {}
-    });
-  </script>
+  <!-- 提前以 defer 并行拉取核心脚本，与 HTML/CSS 解析重叠执行以缩短首屏可交互时间 -->
+  <script src="./data/rules.js" defer></script>
+  <script src="./js/audio.js" defer></script>
+  <script src="./js/lexicon.js" defer></script>
+  <script src="./js/engine.js" defer></script>
+  <script src="./js/toy-bridge.js" defer></script>
+  <script src="./js/ui.js" defer></script>
 
   <!-- 安全拦截独立非 B站宿主环境下的 Toy SDK 握手超时 -->
   <script>
@@ -155,18 +161,15 @@
           <span class="best-val tabular" id="header-best-score">0</span>
           <span class="best-meta">
             <span class="best-label">最高纪录</span>
-            <span class="best-rank" id="header-best-rank">STD</span>
+            <span class="best-rank" id="header-best-rank">F</span>
           </span>
         </div>
       </div>
 
       <nav class="header-actions" aria-label="终端功能">
-        <button type="button" id="btn-open-records" class="nav-tac-btn is-mission lobby-only-ctrl" aria-label="个人战绩档案">
-          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="4" y="3" width="16" height="18" rx="2"/>
-            <path d="M8 8h8M8 12h8M8 16h5"/>
-          </svg>
-          <span class="btn-label">战绩</span>
+        <button type="button" id="btn-open-account" class="nav-tac-btn is-account" aria-label="账号与跨端同步" aria-haspopup="dialog">
+          <!-- <span class="account-status-dot is-guest" id="header-account-dot" aria-hidden="true"></span> -->
+          <span class="btn-label" id="header-account-label">登录</span>
         </button>
 
         <button type="button" id="btn-open-leaderboard" class="nav-tac-btn is-leaderboard lobby-only-ctrl" aria-label="危机合约排行榜">
@@ -186,6 +189,13 @@
             <line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor" stroke="none"/>
           </svg>
           <span class="btn-label">预设</span>
+        </button>
+
+        <button type="button" id="btn-open-records" class="nav-tac-btn is-mission lobby-only-ctrl" aria-label="个人战绩档案">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="3" width="16" height="18" rx="2"/>
+            <path d="M8 8h8M8 12h8M8 16h5"/>
+          </svg>
         </button>
 
         <button type="button" id="btn-open-settings" class="nav-icon-btn is-settings-btn" aria-label="终端设置" title="终端设置" aria-haspopup="dialog">
@@ -234,7 +244,7 @@
            SCREEN 1: 战前合约整备终端 (LOBBY — 明亮无容器化游戏拓扑画布 × 悬浮战术翼)
            ============================================================== -->
       <section id="screen-lobby" class="screen is-active" aria-label="合约配置终端">
-        <div class="lobby-workspace">
+        <div id="lobby-workspace" class="lobby-workspace">
           <!-- 左侧：明亮银钛战术大气画布 -->
           <div class="lobby-canvas-pane">
             <!-- 大气战术背景元素层（体积光束、等高测绘线、漂浮棱镜、雷达圆环、巨幅字标） -->
@@ -365,9 +375,20 @@
             </div>
           </div>
 
-          <!-- 右侧：明亮通透战术总控翼（开放式无繁重盒子） -->
-          <aside class="manifest-sidebar" aria-label="行动参数与已选指标清单">
-            <!-- 1. 开放式斜切遥测参数带 -->
+          <!-- 右侧：明亮通透战术总控翼（开放式无繁重盒子 · 支持收起与展开） -->
+          <div id="manifest-sidebar-shell" class="manifest-sidebar-shell">
+            <button type="button" id="btn-toggle-sidebar" class="sidebar-toggle-handle" aria-controls="manifest-sidebar" aria-expanded="true" aria-label="收起行动清单面板" title="收起右侧清单">
+              <svg class="ui-icon sidebar-toggle-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <polyline points="9 6 15 12 9 18"/>
+              </svg>
+              <span class="sidebar-toggle-badge tabular" id="sidebar-toggle-badge" hidden>
+                <span class="sidebar-toggle-tri" aria-hidden="true"></span>
+                <span id="sidebar-toggle-score">0</span>
+              </span>
+            </button>
+            <aside id="manifest-sidebar" class="manifest-sidebar" aria-label="行动参数与已选指标清单">
+              <div id="manifest-sidebar-inner" class="manifest-sidebar-inner">
+                <!-- 1. 开放式斜切遥测参数带 -->
             <div class="manifest-telemetry">
               <div class="tele-row">
                 <div class="tele-chip">
@@ -380,14 +401,14 @@
                 <div class="tele-chip">
                   <span class="tele-k">倒计时</span>
                   <div class="tele-v-row">
-                    <strong id="panel-time" class="tele-v tabular">240s</strong>
+                    <strong id="panel-time" class="tele-v tabular">180s</strong>
                     <span id="panel-time-delta" class="tele-d tabular"></span>
                   </div>
                 </div>
                 <div class="tele-chip">
                   <span class="tele-k">血条</span>
                   <div class="tele-v-row">
-                    <strong id="panel-hp" class="tele-v tabular">6 HP</strong>
+                    <strong id="panel-hp" class="tele-v tabular">5 HP</strong>
                     <span id="panel-hp-delta" class="tele-d tabular"></span>
                   </div>
                 </div>
@@ -429,7 +450,7 @@
                 <span id="panel-active-count" class="manifest-list-count tabular">0</span>
               </div>
               <div class="manifest-io-actions">
-                <button type="button" id="btn-share-loadout" class="manifest-io-btn" title="生成并分享当前指标代码">
+                <button type="button" id="btn-share-loadout" class="manifest-io-btn" title="复制当前指标配置码">
                   <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
                     <polyline points="16 6 12 2 8 6"/>
@@ -451,10 +472,10 @@
 
             <!-- 4. 底部终末地行动启动坞 -->
             <div class="manifest-launch-dock">
-              <div id="difficulty-banner" class="difficulty-banner" data-rank="std">
+              <div id="difficulty-banner" class="difficulty-banner" data-rank="f">
                 <div class="diff-left">
-                  <span id="panel-rank-label" class="diff-status">标准演练</span>
-                  <span class="diff-sub tabular">评级 <strong id="panel-rank-code">STD</strong> / <span id="panel-max-score">940</span></span>
+                  <span id="panel-rank-label" class="diff-status tabular">评级 <strong id="panel-rank-code" class="diff-rank-code">F</strong></span>
+                  <span id="panel-rank-sub" class="diff-sub" hidden></span>
                 </div>
                 <div class="diff-score-wrap">
                   <span id="panel-score" class="diff-score tabular">0</span>
@@ -481,7 +502,9 @@
                 </button>
               </div>
             </div>
-          </aside>
+              </div>
+            </aside>
+          </div>
         </div>
       </section>
 
@@ -604,7 +627,7 @@
               <div class="hp-module">
                 <div class="hp-top">
                   <span class="hp-tag">血条</span>
-                  <strong id="hud-hp-text" class="tabular">6/6</strong>
+                  <strong id="hud-hp-text" class="tabular">5/5</strong>
                   <span id="hud-allin-heal" class="allin-heal-bar" hidden></span>
                 </div>
                 <div id="hud-hp-blocks" class="hp-blocks" aria-label="生命血条"></div>
@@ -613,7 +636,7 @@
 
             <div class="hud-center">
               <div class="hud-progress-row">
-                <span id="hud-progress-text" class="hud-progress-text tabular">Q 01 / 20</span>
+                <span id="hud-progress-text" class="hud-progress-text tabular">1 / 20</span>
                 <div class="hud-center-badges">
                   <span id="hud-combo-badge" class="hud-combo-badge tabular">×0</span>
                 </div>
@@ -626,7 +649,7 @@
             <div class="hud-right">
               <div id="hud-timer-box" class="timer-box">
                 <span class="timer-label">TIME</span>
-                <span id="hud-timer-val" class="timer-value tabular">04:00.0</span>
+                <span id="hud-timer-val" class="timer-value tabular">03:00.0</span>
                 <span id="hud-siphon-float" class="siphon-float" aria-hidden="true">+3.0s</span>
               </div>
             </div>
@@ -649,10 +672,6 @@
                 <span class="prompt-corner is-br" aria-hidden="true"></span>
                 <div id="prompt-main" class="prompt-main">---</div>
                 <div id="prompt-sub" class="prompt-sub"></div>
-                <div class="fog-overlay" aria-hidden="true">
-                  <span class="fog-title">SIGNAL OBSCURED // 弥漫</span>
-                  <span class="fog-sub">凭记忆作答</span>
-                </div>
                 <!-- 柔和分段词条窗口进度条（支持单弥漫、单虹吸、及弥漫+虹吸双分段标注） -->
                 <div id="prompt-effect-bar" class="prompt-effect-bar" hidden aria-hidden="true">
                   <div id="effect-seg-fog" class="effect-seg is-fog" hidden>
@@ -674,14 +693,15 @@
               <span id="battle-feedback-sub" class="tabular"></span>
             </div>
 
-            <!-- 泥沼 / 迟滞罚时 3 秒冻结遮罩 -->
+            <!-- 环境：冻结 3 秒非遮挡冻结复盘条（仿上方斜切战报横幅样式） -->
             <div id="freeze-overlay" class="freeze-overlay" aria-live="assertive">
-              <div id="freeze-title" class="freeze-title">环境：泥沼冻结</div>
-              <div id="freeze-countdown" class="freeze-countdown tabular">3.0s</div>
+              <div class="freeze-dock-head">
+                <span id="freeze-title" class="freeze-title">触发冻结</span>
+                <span id="freeze-countdown" class="freeze-countdown tabular">3.0s</span>
+              </div>
               <div class="freeze-bar-track">
                 <div id="freeze-bar-fill" class="freeze-bar-fill" style="inline-size:100%;"></div>
               </div>
-              <div id="freeze-sub" class="freeze-sub">操作锁定 · 倒计时持续流逝</div>
             </div>
           </div>
         </div>
@@ -732,9 +752,9 @@
                     <h2 id="result-headline" class="result-headline">突破成功</h2>
                     <p id="result-subline" class="result-subline"></p>
                   </div>
-                  <div id="result-rank-emblem" class="rank-emblem" data-rank="std">
-                    <div id="result-rank-code" class="rank-emblem-code">STD</div>
-                    <div id="result-rank-label" class="rank-emblem-label">标准演练</div>
+                  <div id="result-rank-emblem" class="rank-emblem" data-rank="f">
+                    <div id="result-rank-code" class="rank-emblem-code">F</div>
+                    <div id="result-rank-label" class="rank-emblem-label">未选指标</div>
                   </div>
                 </div>
 
@@ -759,7 +779,7 @@
                   <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
                   <path d="M3 3v5h5"/>
                 </svg>
-                <span class="tac-redeploy-main">同配再战</span>
+                <span class="tac-redeploy-main">再次行动</span>
               </button>
               <button type="button" id="btn-back-lobby" class="md3-tonal-btn">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -769,26 +789,20 @@
                 </svg>
                 <span>调整指标</span>
               </button>
-              <button type="button" id="btn-result-recite" class="md3-outline-btn" hidden>
-                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
-                </svg>
-                <span>返回词迹</span>
-              </button>
             </div>
           </div>
 
-          <!-- 右列：可收起溯迹复盘 + 下方 Toy 云端危机排行榜 -->
+          <!-- 右列：可收起 PRTS记录 + 下方 Toy 云端排行榜 -->
           <div class="result-right-col">
             <details id="result-log-details" class="result-accordion is-log" open>
               <summary class="result-accordion-summary">
-                <span class="result-acc-title">溯迹复盘</span>
+                <span class="result-acc-title">PRTS记录</span>
                 <span id="result-log-meta" class="result-panel-meta tabular"></span>
               </summary>
               <div class="result-accordion-body">
                 <div class="log-filter-pills">
-                  <button type="button" id="btn-log-all" class="filter-chip is-active">全部</button>
-                  <button type="button" id="btn-log-mistakes" class="filter-chip">错题 / 追击</button>
+                  <button type="button" id="btn-log-mistakes" class="filter-chip is-active">错题</button>
+                  <button type="button" id="btn-log-all" class="filter-chip">全部</button>
                 </div>
                 <div id="result-log-list" class="battle-log-list"></div>
               </div>
@@ -797,13 +811,7 @@
             <details id="result-leaderboard-details" class="result-accordion is-leaderboard" open>
               <summary class="result-accordion-summary is-leaderboard-summary">
                 <span class="result-lb-title-group">
-                  <svg class="ui-icon result-lb-icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M8 21h8M12 17v4"/>
-                    <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
-                    <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
-                    <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
-                  </svg>
-                  <span class="result-acc-title">危机排行榜</span>
+                  <span class="result-acc-title">排行榜</span>
                   <span id="result-lb-source" class="lb-source-tag">Toy 云端</span>
                 </span>
                 <button type="button" id="btn-result-lb-refresh" class="manifest-io-btn result-lb-refresh-btn" aria-label="刷新排行榜">
@@ -815,6 +823,10 @@
                 </button>
               </summary>
               <div class="result-accordion-body">
+                <div class="lb-board-tabs" role="tablist" aria-label="排行榜通道">
+                  <button type="button" role="tab" class="lb-board-tab is-active" data-lb-scope="result" data-lb-tab="official" aria-selected="true">官方榜</button>
+                  <button type="button" role="tab" class="lb-board-tab" data-lb-scope="result" data-lb-tab="third_party" aria-selected="false">第三方榜</button>
+                </div>
                 <div id="result-lb-my-rank" class="lb-my-rank-bar" hidden></div>
                 <div id="result-leaderboard-list" class="result-leaderboard-list"></div>
               </div>
@@ -904,17 +916,17 @@
           <span class="loader-brand-en">CONTINGENCY CONTRACT // OPERATION TRACEBACK</span>
         </div>
 
-        <div class="loader-mission-readout">
+        <div id="loader-mission-readout" class="loader-mission-readout" hidden>
           <div class="loader-mission-score tabular">
             <span class="loader-mission-tag">目标评分</span>
             <strong id="loader-score-val">0</strong>
-            <span id="loader-rank-val" class="loader-rank-pill">STD</span>
+            <span id="loader-rank-val" class="loader-rank-pill">F</span>
           </div>
-          <div id="loader-params-val" class="loader-mission-params tabular">基础通用词库 · 20 题 · 240s · 6 HP</div>
+          <div id="loader-params-val" class="loader-mission-params tabular">待选考纲域 · 20 题 · 180s · 5 HP</div>
         </div>
       </div>
 
-      <div class="loader-tips-area">
+      <div id="loader-tips-area" class="loader-tips-area">
         <div class="loader-telemetry-rail" aria-hidden="true">
           <span class="rail-code">0001</span>
           <span class="rail-line"></span>
@@ -925,8 +937,8 @@
 
         <div class="loader-tips-content">
           <span class="loader-tips-badge">TIPS:</span>
-          <div id="loader-tip-title" class="loader-tip-title">危机合约</div>
-          <p id="loader-tip-body" class="loader-tip-body">正在校验词典地层与战术题列，请做好作战准备。</p>
+          <div id="loader-tip-title" class="loader-tip-title">危机合约 · 溯迹行动</div>
+          <p id="loader-tip-body" class="loader-tip-body">先选定「考纲域」词库作为起点，再自由叠加互斥组与联动指标，冲击 940 分终末满配。</p>
         </div>
       </div>
 
@@ -953,12 +965,33 @@
           <span class="loader-signal-bars" aria-hidden="true">
             <i></i><i></i><i></i>
           </span>
-          <span id="loader-foot-status">SYNC READY</span>
+          <span id="loader-foot-status">SYNCING CRISIS CONTRACT</span>
           <span class="loader-foot-sep">·</span>
           <span id="loader-foot-uid">RECITE-TRACEBACK</span>
         </div>
       </div>
     </div>
+    <script>
+      /* 首帧前同步选定进入过渡的静态提示，确保加载全程文字内容零跳变 */
+      (function () {
+        if (document.documentElement.getAttribute('data-boot-loader') !== 'true') return;
+        try {
+          var tips = [
+            { title: '危机合约 · 战术提醒', body: '先选定「考纲域」词库作为起点，再自由叠加互斥组与联动指标，冲击 940 分终末满配。' },
+            { title: '危机合约 · 战术提醒', body: '基础配置为 20 题 · 180s · 5 HP；词组与默写默认含 1 次试错缓冲，开启「零容错」取消缓冲。' },
+            { title: '危机合约 · 战术提醒', body: '电脑端选择题支持数字键 1–6 或字母键 A–F 极速选答，Enter 提交、Esc 清空。' },
+            { title: '危机合约 · 战术提醒', body: '“环境：冻结”指标：任意题型答错冻结操作 3 秒，期间不遮挡题目与答案，可趁机复盘。' },
+            { title: '危机合约 · 战术提醒', body: '“协议：时间虹吸”指标：开局 -45 秒，5 秒内答对回充 +3 秒，答错将额外扣除 5 秒。' },
+            { title: '危机合约 · 战术提醒', body: '“协议：孤注一掷”指标：开局扣除 1 点生命并遮蔽进度至最后 3 题，每连对 5 题回复 1 HP。' }
+          ];
+          var pick = tips[Math.floor(Math.random() * tips.length)];
+          var tEl = document.getElementById('loader-tip-title');
+          var bEl = document.getElementById('loader-tip-body');
+          if (tEl) tEl.textContent = pick.title;
+          if (bEl) bEl.textContent = pick.body;
+        } catch (_) {}
+      })();
+    </script>
 
     <!-- ================================================================
          结算页面专属电影级战术过渡遮罩 (BATTLE -> RESULT)
@@ -972,32 +1005,9 @@
         <div id="rtc-title" class="rtc-title">行动突破</div>
         <div class="rtc-rank-row">
           <span class="rtc-bar-line"></span>
-          <span id="rtc-rank" class="rtc-rank tabular">SSS</span>
+          <span id="rtc-rank" class="rtc-rank tabular">V</span>
           <span class="rtc-bar-line"></span>
         </div>
-      </div>
-    </div>
-
-    <!-- ================================================================
-         词迹 ↔ 危机合约 跨页协议同步战术过渡帘幕
-         ================================================================ -->
-    <div id="page-transition-curtain" class="page-transition-curtain" hidden aria-hidden="true">
-      <div class="ptc-blade is-left"></div>
-      <div class="ptc-blade is-right"></div>
-      <div class="ptc-grid-overlay"></div>
-      <div class="ptc-seam-glow"></div>
-      <div class="ptc-accent-stripe"></div>
-      <div class="ptc-center">
-        <div class="ptc-emblem">
-          <svg viewBox="0 0 56 56" fill="none">
-            <polygon points="28,3 53,28 28,53 3,28" stroke="#FFE11A" stroke-width="1.8" opacity="0.9"/>
-            <polygon points="28,11 45,28 28,45 11,28" stroke="#FFFFFF" stroke-width="1.4" opacity="0.55"/>
-            <polygon points="28,19 37,28 28,37 19,28" fill="#FFE11A"/>
-          </svg>
-        </div>
-        <div id="ptc-kicker" class="ptc-kicker">PROTOCOL LINK // CC-01</div>
-        <div id="ptc-title" class="ptc-title">危机合约：溯迹行动</div>
-        <div class="ptc-telemetry-bar"><span></span></div>
       </div>
     </div>
 
@@ -1030,19 +1040,20 @@
     <div class="dialog-body">
       <h2>基础配置</h2>
       <ul>
-        <li>默认 <strong>20 题</strong> · <strong>240s</strong> · <strong>6 HP</strong>；34 项指标自由叠加，满配 <strong>940 分</strong>。</li>
-        <li><strong>OR 互斥组</strong>单选自动替换；箭头连线代表<strong>前置解锁</strong>条件。</li>
+        <li>默认 <strong>20 题</strong> · <strong>180s</strong> · <strong>5 HP</strong>；34 项指标自由叠加，满配 <strong>940 分</strong>。</li>
+        <li><strong>考纲域（必选）</strong>为全部其他指标的前置起点；神经封锁与零容错需先启用 <strong>≥5 题</strong>的词组或默写变动。</li>
+        <li><strong>OR 互斥组</strong>与<strong>⊘ 冲突</strong>指标点击可自动切换；箭头连线代表<strong>前置解锁</strong>条件。</li>
       </ul>
       <h2>容错与胜负</h2>
       <ul>
-        <li><strong>选择题</strong>：答错扣 <strong>1 HP</strong>；词组 / 默写默认含 <strong>1 次试错缓冲</strong>（开启「零容错」取消）。</li>
-        <li><strong>词组搭配题</strong>：答错后默认标出正确词块并将错误词块放回（开启「全盘退回」后直接放回所有词块）。</li>
-        <li>倒计时归零前完成全部题目且 <code>HP &gt; 0</code> 即通关。</li>
+        <li><strong>选择题</strong>：答错扣 <strong>1 HP</strong>；词组 / 默写默认含 <strong>1 次试错缓冲</strong>（开启「零容错」取消，且与「全盘退回」互斥）。</li>
+        <li><strong>词组搭配题</strong>：答错后默认标出正确词块并将错误词块放回（开启「全盘退回」后直接放回全部词块）。</li>
+        <li><strong>环境：冻结</strong>冻结操作 3 秒期间不会遮挡题目与答案，可趁机复盘；倒计时归零前完成全部题目且 <code>HP &gt; 0</code> 即通关。</li>
       </ul>
       <h2>双刃协议</h2>
       <ul>
-        <li><strong>时间虹吸</strong>：开局 -60s，所有题型 5 秒内答对 <code>+3s</code>。</li>
-        <li><strong>孤注一掷</strong>：隐藏进度至最后 3 题，扣血后连对 5 题回复 <code>+1 HP</code>。</li>
+        <li><strong>时间虹吸</strong>：开局 <code>-45s</code>，5 秒内答对 <code>+3s</code>，答错额外 <code>-5s</code>。</li>
+        <li><strong>孤注一掷</strong>：开局扣除 <code>1 HP</code>（最低 1 HP）并隐藏进度至最后 3 题，每连续答对 5 题回复 <code>+1 HP</code>。</li>
       </ul>
       <h2>快捷键与全键盘模式</h2>
       <ul>
@@ -1051,7 +1062,7 @@
     </div>
     <div class="dialog-foot">
       <form method="dialog">
-        <button type="submit" value="ok" class="md3-filled-btn" autofocus>明白</button>
+        <button type="submit" value="ok" class="md3-filled-btn" data-dialog-focus>明白</button>
       </form>
     </div>
   </dialog>
@@ -1064,7 +1075,7 @@
           <rect x="4" y="3" width="16" height="18" rx="2"/>
           <path d="M8 8h8M8 12h8M8 16h5"/>
         </svg>
-        <h1 id="dialog-records-title" class="dialog-title">溯迹战绩档案</h1>
+        <h1 id="dialog-records-title" class="dialog-title">历史记录</h1>
       </div>
       <form method="dialog">
         <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭战绩弹窗">
@@ -1077,7 +1088,7 @@
     </div>
     <div class="dialog-foot">
       <form method="dialog">
-        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+        <button type="submit" value="close" class="md3-tonal-btn" data-dialog-focus>关闭</button>
       </form>
     </div>
   </dialog>
@@ -1092,7 +1103,7 @@
           <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
           <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
         </svg>
-        <h1 id="dialog-leaderboard-title" class="dialog-title">全服危机排行榜</h1>
+        <h1 id="dialog-leaderboard-title" class="dialog-title">排行榜</h1>
         <span id="dialog-lb-source" class="lb-source-tag">Toy 云端</span>
       </div>
       <form method="dialog">
@@ -1102,52 +1113,22 @@
       </form>
     </div>
     <div class="dialog-body">
+      <div class="lb-board-tabs" role="tablist" aria-label="排行榜通道">
+        <button type="button" role="tab" class="lb-board-tab is-active" data-lb-scope="dialog" data-lb-tab="official" aria-selected="true">官方</button>
+        <button type="button" role="tab" class="lb-board-tab" data-lb-scope="dialog" data-lb-tab="third_party" aria-selected="false">第三方</button>
+      </div>
       <div id="dialog-lb-my-rank" class="lb-my-rank-bar" hidden></div>
       <div id="dialog-leaderboard-list" class="records-list"></div>
     </div>
     <div class="dialog-foot">
       <button type="button" id="btn-dialog-lb-refresh" class="md3-outline-btn">刷新榜单</button>
       <form method="dialog">
-        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+        <button type="submit" value="close" class="md3-tonal-btn" data-dialog-focus>关闭</button>
       </form>
     </div>
   </dialog>
 
-  <!-- 2c. 分享指标弹窗 -->
-  <dialog id="dialog-share-loadout" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-share-title">
-    <div class="dialog-head">
-      <div class="dialog-head-title">
-        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
-          <polyline points="16 6 12 2 8 6"/>
-          <line x1="12" y1="2" x2="12" y2="15"/>
-        </svg>
-        <h1 id="dialog-share-title" class="dialog-title">分享合约指标</h1>
-      </div>
-      <form method="dialog">
-        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭分享弹窗">
-          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </form>
-    </div>
-    <div class="dialog-body">
-      <div id="share-loadout-summary" class="io-summary-banner"></div>
-      <label for="share-code-output" class="io-field-label">配置分享码</label>
-      <div class="io-code-box">
-        <input id="share-code-output" class="io-code-input tabular" type="text" readonly>
-        <button type="button" id="btn-copy-share-code" class="md3-filled-btn io-inline-btn" autofocus>复制代码</button>
-      </div>
-      <div id="share-contracts-preview" class="io-preview-chips"></div>
-    </div>
-    <div class="dialog-foot">
-      <button type="button" id="btn-copy-share-text" class="md3-outline-btn">复制完整文本</button>
-      <form method="dialog">
-        <button type="submit" value="close" class="md3-tonal-btn">关闭</button>
-      </form>
-    </div>
-  </dialog>
-
-  <!-- 2d. 导入指标弹窗 -->
+  <!-- 2c. 导入指标弹窗 -->
   <dialog id="dialog-import-loadout" class="md3-dialog is-compact" closedby="any" aria-labelledby="dialog-import-title">
     <div class="dialog-head">
       <div class="dialog-head-title">
@@ -1166,7 +1147,7 @@
     </div>
     <div class="dialog-body">
       <label for="import-code-input" class="io-field-label">粘贴分享码或包含分享码的文本</label>
-      <textarea id="import-code-input" class="io-textarea" rows="3" placeholder="例如：CC2-XXXXXXX-XX 或整段分享文本" autocomplete="off" spellcheck="false" autofocus></textarea>
+      <textarea id="import-code-input" class="io-textarea" rows="3" placeholder="例如：CC3-XXXXXXX-XX 或整段分享文本" autocomplete="off" spellcheck="false" data-dialog-focus></textarea>
       <div id="import-preview-box" class="io-import-preview" aria-live="polite"></div>
     </div>
     <div class="dialog-foot">
@@ -1187,7 +1168,7 @@
           <line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/>
           <line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="currentColor" stroke="none"/>
         </svg>
-        <h1 id="dialog-presets-title" class="dialog-title">合约预设方案</h1>
+        <h1 id="dialog-presets-title" class="dialog-title">预设方案</h1>
       </div>
       <form method="dialog">
         <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭预设弹窗">
@@ -1199,29 +1180,24 @@
       <div class="preset-dialog-grid" id="preset-dialog-grid">
         <button type="button" class="preset-option-card" data-preset="clear">
           <div class="preset-opt-head"><strong>重置清空</strong><span class="preset-opt-score tabular">0</span></div>
-          <span>20 题 · 240s · 6 HP</span>
         </button>
         <button type="button" class="preset-option-card" data-preset="recruit">
-          <div class="preset-opt-head"><strong>新兵试炼</strong><span class="preset-opt-score tabular">115</span></div>
-          <span>初中考纲 · 纠缠 I · 词性失真 · 沙漏 I</span>
+          <div class="preset-opt-head"><strong>新兵试炼</strong><span class="preset-opt-score tabular">90</span></div>
         </button>
         <button type="button" class="preset-option-card" data-preset="veteran">
-          <div class="preset-opt-head"><strong>高危旧约</strong><span class="preset-opt-score tabular">385</span></div>
-          <span>高中考纲 · 双极逆转 · 六重回响 · 脆弱 I · 时间虹吸</span>
+          <div class="preset-opt-head"><strong>高危旧约</strong><span class="preset-opt-score tabular">400</span></div>
         </button>
         <button type="button" class="preset-option-card" data-preset="lockdown">
-          <div class="preset-opt-head"><strong>全境封锁</strong><span class="preset-opt-score tabular">715</span></div>
-          <span>考研深渊 · 短语潮汐 · 弥漫 · 脆弱 II · 零容错 · 孤注一掷</span>
+          <div class="preset-opt-head"><strong>全境封锁</strong><span class="preset-opt-score tabular">780</span></div>
         </button>
         <button type="button" class="preset-option-card is-max" data-preset="max">
-          <div class="preset-opt-head"><strong>终末满配 · MAX</strong><span class="preset-opt-score tabular">940</span></div>
-          <span>全互斥组顶配 + 全独立指标</span>
+          <div class="preset-opt-head"><strong>终末满配 · φ</strong><span class="preset-opt-score tabular">940</span></div>
         </button>
       </div>
     </div>
     <div class="dialog-foot">
       <form method="dialog">
-        <button type="submit" value="close" class="md3-tonal-btn" autofocus>关闭</button>
+        <button type="submit" value="close" class="md3-tonal-btn" data-dialog-focus>关闭</button>
       </form>
     </div>
   </dialog>
@@ -1242,7 +1218,7 @@
     </div>
     <div class="dialog-foot">
       <form method="dialog">
-        <button type="submit" value="cancel" class="md3-filled-btn" autofocus>继续作战</button>
+        <button type="submit" value="cancel" class="md3-filled-btn" data-dialog-focus>继续作战</button>
         <button type="submit" value="abort" class="md3-danger-btn">确认撤离</button>
       </form>
     </div>
@@ -1278,15 +1254,15 @@
         </div>
         <div class="setting-slider-wrap">
           <span class="setting-slider-bound tabular">75%</span>
-          <input type="range" id="setting-page-scale" class="tac-range-slider" min="75" max="130" step="5" value="100" aria-valuetext="100%" autofocus>
+          <input type="range" id="setting-page-scale" class="tac-range-slider" min="75" max="130" step="5" value="100" aria-valuetext="100%" data-dialog-focus>
           <span class="setting-slider-bound tabular">130%</span>
         </div>
       </div>
 
       <label class="setting-row is-toggle-row" for="setting-phrase-autosubmit">
         <div class="setting-info">
-          <span class="setting-title">词组搭配题填满自动提交</span>
-          <span class="setting-desc">最后一个空槽填满词块后自动校验提交</span>
+          <span class="setting-title">自动提交</span>
+          <span class="setting-desc">词组搭配题最后一个空槽填满后自动提交</span>
         </div>
         <span class="tac-switch">
           <input type="checkbox" id="setting-phrase-autosubmit">
@@ -1296,8 +1272,8 @@
 
       <label class="setting-row is-toggle-row" for="setting-full-keyboard">
         <div class="setting-info">
-          <span class="setting-title">开启全键盘模式</span>
-          <span class="setting-desc">使用键盘选择选项（1-6 / A-F / 方向键）与词组词块（1-9 / A-I）</span>
+          <span class="setting-title">全键盘模式</span>
+          <span class="setting-desc">选择选项（1-6 / A-F / 方向键），词组词块（1-9 / A-I）</span>
         </div>
         <span class="tac-switch">
           <input type="checkbox" id="setting-full-keyboard">
@@ -1312,12 +1288,112 @@
     </div>
   </dialog>
 
-  <script src="./data/rules.js"></script>
-  <script src="./js/audio.js"></script>
-  <script src="./js/lexicon.js"></script>
-  <script src="./js/engine.js"></script>
-  <script src="./js/toy-bridge.js"></script>
-  <script src="./js/ui.js"></script>
+  <!-- 6. 账号登录与跨 Toy 同步关联弹窗（B站账号 / 词迹账号双轨支持） -->
+  <dialog id="dialog-account" class="md3-dialog" closedby="any" aria-labelledby="dialog-account-title">
+    <div class="dialog-head">
+      <div class="dialog-head-title">
+        <svg class="ui-icon dialog-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+          <circle cx="12" cy="7" r="4"/>
+        </svg>
+        <h1 id="dialog-account-title" class="dialog-title">账号与数据同步</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭账号弹窗">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </div>
+    <div class="dialog-body account-dialog-body">
+      <div id="account-guest-hint" class="account-hint-banner">
+        当前为游客状态，关联B站账号或词迹账号后将自动上传成绩。
+      </div>
+
+      <!-- 通道 A：B站账号（官方榜 & Toy 云存储） -->
+      <section class="account-channel-card" aria-label="B站账号关联">
+        <div class="account-channel-head">
+          <div class="account-channel-meta">
+            <span class="account-channel-tag is-bili">官方</span>
+            <h2 class="account-channel-title">B站账号</h2>
+          </div>
+          <span id="account-bili-status" class="account-status-pill is-unlinked">未关联</span>
+        </div>
+        <p id="account-bili-desc" class="account-channel-desc">授权读取 B站 Toy 昵称与云存档，通关成绩将上传至官方榜。</p>
+        <div class="account-channel-foot">
+          <div id="account-bili-identity" class="account-identity-row" hidden></div>
+          <div class="account-channel-actions">
+            <button type="button" id="btn-account-link-bili" class="md3-tonal-btn">一键关联B站账号</button>
+            <button type="button" id="btn-account-unlink-bili" class="md3-outline-btn" hidden>解除关联</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 通道 B：词迹账号（第三方榜 & 跨 Toy 活动同步） -->
+      <section class="account-channel-card" aria-label="词迹账号关联">
+        <div class="account-channel-head">
+          <div class="account-channel-meta">
+            <span class="account-channel-tag is-recite">第三方</span>
+            <h2 class="account-channel-title">词迹账号</h2>
+          </div>
+          <span id="account-recite-status" class="account-status-pill is-unlinked">未关联</span>
+        </div>
+        <p id="account-recite-desc" class="account-channel-desc">关联词迹账号，通关成绩将上传至第三方榜。</p>
+
+        <div id="account-recite-linked-box" class="account-linked-box" hidden>
+          <div id="account-recite-identity" class="account-identity-row"></div>
+          <div class="account-channel-actions">
+            <button type="button" id="btn-account-sync-now" class="md3-tonal-btn">立即同步战绩</button>
+            <button type="button" id="btn-account-unlink-recite" class="md3-outline-btn">退出关联</button>
+          </div>
+        </div>
+
+        <form id="form-recite-login" class="recite-login-form" novalidate>
+          <div class="recite-field">
+            <label for="recite-login-username" class="io-field-label">用户名</label>
+            <input
+              type="text"
+              id="recite-login-username"
+              name="username"
+              class="tac-text-input"
+              placeholder="输入词迹账号名"
+              autocomplete="username"
+              spellcheck="false"
+              autocapitalize="off"
+              autocorrect="off"
+              enterkeyhint="next"
+              required
+            >
+          </div>
+          <div class="recite-field">
+            <label for="recite-login-password" class="io-field-label">密码</label>
+            <div class="recite-pwd-wrap">
+              <input
+                type="password"
+                id="recite-login-password"
+                name="password"
+                class="tac-text-input"
+                placeholder="输入词迹账号密码"
+                autocomplete="current-password"
+                enterkeyhint="done"
+                required
+              >
+              <button type="button" id="btn-toggle-recite-pwd" class="recite-pwd-toggle" aria-label="显示密码" aria-pressed="false">显示</button>
+            </div>
+          </div>
+          <div id="recite-login-error" class="recite-login-error" role="alert" hidden></div>
+          <div class="recite-form-actions">
+            <button type="submit" id="btn-recite-login-submit" class="md3-filled-btn">登录并关联词迹账号</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button type="submit" value="close" class="md3-tonal-btn">关闭</button>
+      </form>
+    </div>
+  </dialog>
+
 </body>
 
 </html>

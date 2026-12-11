@@ -5526,12 +5526,9 @@ function showWelcomeUpdateToast(log) {
         : null);
 
     const verStr = currentLog && currentLog.version ? currentLog.version : `v${APP_VERSION}`;
-    const firstHighlight = (currentLog && Array.isArray(currentLog.items) && currentLog.items.length > 0)
-        ? String(currentLog.items[0]).replace(/[。.]$/, '')
-        : '包含多项体验优化与问题修复';
 
     const titleText = `已更新至 ${verStr}`;
-    const descText = `${firstHighlight} · 点击查看更新日志`;
+    const descText = '点击查看更新日志';
 
     if (titleEl) titleEl.textContent = titleText;
     if (descEl) descEl.textContent = descText;
@@ -5550,7 +5547,7 @@ function showWelcomeUpdateToast(log) {
         toastEl.addEventListener('focusout', () => {
             setTimeout(() => {
                 if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
-                    _scheduleVersionUpdateToastAutoHide(toastEl, 4000);
+                    _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
                 }
             }, 0);
         });
@@ -5581,7 +5578,7 @@ function showWelcomeUpdateToast(log) {
         }
     } catch (e) { }
 
-    _scheduleVersionUpdateToastAutoHide(toastEl, 9000);
+    _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
 }
 window.showWelcomeUpdateToast = showWelcomeUpdateToast;
 window.showWelcomeUpdateModal = showWelcomeUpdateToast;

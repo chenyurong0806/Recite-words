@@ -614,7 +614,9 @@ function switchView(viewId, options = {}) {
                     else el.setAttribute('aria-hidden', 'true');
                 }
             });
-            if (activeKey === 'main' && typeof renderMeView === 'function') {
+            if (typeof renderMeSubviewContent === 'function') {
+                renderMeSubviewContent(activeKey);
+            } else if (activeKey === 'main' && typeof renderMeView === 'function') {
                 renderMeView();
             }
         } else if (viewId === 'view-settings') {

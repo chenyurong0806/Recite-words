@@ -8,28 +8,37 @@
     <title>词迹</title>
 
     <!-- PWA & Web App 配置 -->
-    <link rel="icon" type="image/png" href="./assets/images/icon-web.png" sizes="512x512">
+    <link rel="icon" type="image/png" href="./assets/images/icon-transparency.png" sizes="512x512">
     <link rel="apple-touch-icon" href="./assets/images/icon.jpg" sizes="512x512">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="词迹">
     <meta name="theme-color" content="#0061A4">
-
-    <!-- Web Manifest 配置 (仅在 http/https 环境下注入真实 manifest.json，避免 file:// 协议报错及 data: URI 导致 PWA 存储与作用域异常) -->
+    <!-- Web Manifest 配置 (仅在独立 http/https 顶层页面注入真实 manifest.json，避免 file:// 报错及 B 站 Toy/iframe 容器内 404) -->
     <script>
-        if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-            var manifestLink = document.createElement('link');
-            manifestLink.rel = 'manifest';
-            manifestLink.href = './manifest.json';
-            document.head.appendChild(manifestLink);
-        }
+        (function () {
+            try {
+                var proto = window.location.protocol;
+                var host = (window.location.hostname || '').toLowerCase();
+                var isFramed = false;
+                try { isFramed = window.self !== window.top; } catch (e) { isFramed = true; }
+                var isToyHost = /bilibili\.com$|bilibilitoy\.com$/i.test(host);
+                if ((proto === 'http:' || proto === 'https:') && !isFramed && !isToyHost) {
+                    var manifestLink = document.createElement('link');
+                    manifestLink.rel = 'manifest';
+                    manifestLink.href = './manifest.json';
+                    document.head.appendChild(manifestLink);
+                }
+            } catch (e) { }
+        })();
     </script>
 
     <meta name="referrer" content="no-referrer">
 
-    <!-- 优先预加载精简图标字体子集（~98KB），显著加快首次打开图标显示速度 -->
-    <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
+    <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
+    <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./assets/css/style.css" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 模式，避免顶部系统模糊区域遮挡页面标题 -->
     <script>
@@ -92,13 +101,604 @@
             display: none !important;
         }
     </style>
+    <!-- 首屏实时加载进度遮罩样式（内联零依赖，先于 style.css 与 JS 渲染，防止脚本未就绪时点击无响应） -->
+    <style id="app-boot-loader-style">
+        html.is-app-boot-skipped #app-boot-loader {
+            display: none !important;
+        }
+        html.is-app-booting,
+        html.is-app-booting body {
+            overflow: hidden !important;
+        }
+        #app-boot-loader {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: var(--md-sys-color-background, #F4F7FC);
+            color: var(--md-sys-color-on-background, #191C20);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+            transition: opacity 0.22s ease, visibility 0.22s ease;
+        }
+        #app-boot-loader.is-done {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .app-boot-card {
+            width: min(372px, 100%);
+            background: var(--md-sys-color-surface-container-lowest, #FFFFFF);
+            border: 1px solid var(--md-sys-color-outline-variant, #E0E5EF);
+            border-radius: 24px;
+            padding: 24px 24px 20px;
+            box-shadow: 0 12px 32px rgba(0, 29, 54, 0.08), 0 2px 6px rgba(0, 29, 54, 0.04);
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .app-boot-brand {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .app-boot-logo-wrap {
+            width: 48px;
+            height: 48px;
+            padding: 7px;
+            box-sizing: border-box;
+            border-radius: 14px;
+            background: linear-gradient(145deg, #EBF3FF 0%, #D4E6FF 100%);
+            border: 1px solid rgba(0, 97, 164, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .app-boot-logo {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+        .app-boot-brand-text {
+            min-width: 0;
+        }
+        .app-boot-title {
+            font-size: 1.125rem;
+            font-weight: 800;
+            line-height: 1.25;
+            letter-spacing: 0.01em;
+            color: var(--md-sys-color-on-surface, #191C20);
+        }
+        .app-boot-subtitle {
+            margin-top: 3px;
+            font-size: 0.8rem;
+            line-height: 1.35;
+            color: var(--md-sys-color-outline, #64748B);
+        }
+        .app-boot-progress-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .app-boot-status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--md-sys-color-on-surface-variant, #43474E);
+        }
+        #app-boot-status-text {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .app-boot-pct {
+            font-variant-numeric: tabular-nums;
+            font-weight: 800;
+            color: var(--md-sys-color-primary, #0061A4);
+            flex-shrink: 0;
+        }
+        .app-boot-progress {
+            --boot-progress-radius: 999px;
+            --boot-progress-fill: var(--md-sys-color-primary, #0061A4);
+            display: block;
+            width: 100%;
+            height: 8px;
+            appearance: none;
+            -webkit-appearance: none;
+            border: 0 solid;
+            border-radius: var(--boot-progress-radius);
+            overflow: clip;
+            background: var(--md-sys-color-surface-container-high, #E7EAF2);
+            box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.07);
+        }
+        .app-boot-progress::-webkit-progress-bar {
+            background: transparent;
+        }
+        .app-boot-progress::-webkit-progress-value {
+            background: var(--boot-progress-fill);
+            border-radius: var(--boot-progress-radius);
+            transition: inline-size 0.16s ease-out;
+        }
+        .app-boot-progress::-moz-progress-bar {
+            background: var(--boot-progress-fill);
+            border-radius: var(--boot-progress-radius);
+            transition: inline-size 0.16s ease-out;
+        }
+        .app-boot-steps {
+            list-style: none;
+            margin: 0;
+            padding: 14px 0 0;
+            border-top: 1px dashed var(--md-sys-color-outline-variant, #E2E8F0);
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .app-boot-step {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            padding: 7px 10px;
+            border-radius: 10px;
+            background: var(--md-sys-color-surface-container-low, #F5F7FB);
+            font-size: 0.76rem;
+            color: var(--md-sys-color-outline, #6E7685);
+        }
+        .app-boot-step-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .app-boot-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #CBD5E1;
+            flex-shrink: 0;
+        }
+        .app-boot-step[data-state="loading"] {
+            color: var(--md-sys-color-on-surface, #191C20);
+            background: rgba(0, 97, 164, 0.07);
+            font-weight: 600;
+        }
+        .app-boot-step[data-state="loading"] .app-boot-dot {
+            background: var(--md-sys-color-primary, #0061A4);
+            animation: app-boot-pulse 1.1s ease-in-out infinite;
+        }
+        .app-boot-step[data-state="done"] {
+            color: #15803D;
+            background: rgba(22, 163, 74, 0.08);
+        }
+        .app-boot-step[data-state="done"] .app-boot-dot {
+            background: #16A34A;
+        }
+        .app-boot-step[data-state="error"] {
+            color: #BA1A1A;
+            background: rgba(220, 38, 38, 0.08);
+        }
+        .app-boot-step[data-state="error"] .app-boot-dot {
+            background: #DC2626;
+        }
+        .app-boot-step-meta {
+            font-variant-numeric: tabular-nums;
+            font-size: 0.72rem;
+            opacity: 0.9;
+            white-space: nowrap;
+        }
+        .app-boot-slow-actions {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 10px;
+            border-top: 1px solid var(--md-sys-color-outline-variant, #E2E8F0);
+            font-size: 0.76rem;
+            color: var(--md-sys-color-outline, #64748B);
+        }
+        .app-boot-slow-actions.visible {
+            display: flex;
+        }
+        .app-boot-retry-btn {
+            border: 1px solid var(--md-sys-color-primary, #0061A4);
+            background: var(--md-sys-color-primary-container, #D1E4FF);
+            color: var(--md-sys-color-primary, #0061A4);
+            border-radius: 999px;
+            padding: 4px 12px;
+            font-size: 0.76rem;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: inherit;
+        }
+        @keyframes app-boot-pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.82); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #app-boot-loader,
+            .app-boot-progress::-webkit-progress-value,
+            .app-boot-progress::-moz-progress-bar {
+                transition: none;
+            }
+            .app-boot-step[data-state="loading"] .app-boot-dot {
+                animation: none;
+            }
+        }
+        [data-theme="dark"] #app-boot-loader {
+            background: #111318;
+            color: #E2E2E9;
+        }
+        [data-theme="dark"] .app-boot-card {
+            background: #1B1F27;
+            border-color: #2E3440;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+        }
+        [data-theme="dark"] .app-boot-logo-wrap {
+            background: linear-gradient(145deg, #DCEBFF 0%, #C6DFFF 100%);
+            border-color: rgba(255, 255, 255, 0.14);
+        }
+        [data-theme="dark"] .app-boot-title {
+            color: #EEF1F8;
+        }
+        [data-theme="dark"] .app-boot-subtitle,
+        [data-theme="dark"] .app-boot-slow-actions {
+            color: #94A3B8;
+        }
+        [data-theme="dark"] .app-boot-status-row {
+            color: #CBD5E1;
+        }
+        [data-theme="dark"] .app-boot-pct {
+            color: #9ECAFF;
+        }
+        [data-theme="dark"] .app-boot-progress {
+            --boot-progress-fill: #9ECAFF;
+            background: #272D38;
+        }
+        [data-theme="dark"] .app-boot-steps,
+        [data-theme="dark"] .app-boot-slow-actions {
+            border-color: #2E3440;
+        }
+        [data-theme="dark"] .app-boot-step {
+            background: #232833;
+            color: #94A3B8;
+        }
+        [data-theme="dark"] .app-boot-step[data-state="loading"] {
+            color: #EEF1F8;
+            background: rgba(158, 202, 255, 0.12);
+        }
+        [data-theme="dark"] .app-boot-step[data-state="loading"] .app-boot-dot {
+            background: #9ECAFF;
+        }
+        [data-theme="dark"] .app-boot-step[data-state="done"] {
+            color: #4ADE80;
+            background: rgba(74, 222, 128, 0.12);
+        }
+        [data-theme="dark"] .app-boot-step[data-state="error"] {
+            color: #FCA5A5;
+            background: rgba(248, 113, 113, 0.12);
+        }
+    </style>
+    <script>
+        (function () {
+            var shouldSkipBootLoader = false;
+            try {
+                var params = new URLSearchParams(window.location.search || '');
+                var forceShow = params.get('boot_loader') === '1';
+                if (!forceShow) {
+                    var proto = (window.location && window.location.protocol) || '';
+                    var host = ((window.location && window.location.hostname) || '').toLowerCase();
+                    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+                    var isElectronEnv = Boolean((window.electronAPI && window.electronAPI.isElectron) || /\bElectron\//i.test(ua));
+                    var isLocalEnv = proto === 'file:' ||
+                        host === 'localhost' ||
+                        host === '127.0.0.1' ||
+                        host === '0.0.0.0' ||
+                        host === '[::1]' ||
+                        host === '::1' ||
+                        /\.local$/i.test(host);
+                    var isOfflineEnv = (typeof navigator !== 'undefined' && navigator.onLine === false);
+                    if (!isOfflineEnv) {
+                        try { isOfflineEnv = localStorage.getItem('vocab_offline_mode') === 'true'; } catch (e) { }
+                    }
+                    shouldSkipBootLoader = isElectronEnv || isLocalEnv || isOfflineEnv;
+                }
+            } catch (e) { }
+
+            if (shouldSkipBootLoader) {
+                document.documentElement.classList.add('is-app-boot-skipped');
+                var removeOverlay = function () {
+                    var el = document.getElementById('app-boot-loader');
+                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                };
+                window.__appBootLoader = {
+                    finished: true,
+                    skipped: true,
+                    bindDom: removeOverlay,
+                    onStyleDone: function () { },
+                    onFontDone: function () { },
+                    markHtmlParsed: removeOverlay,
+                    onScriptDone: function () { },
+                    onScriptError: function () { },
+                    setUserDataProgress: function () { },
+                    finish: removeOverlay
+                };
+                return;
+            }
+
+            document.documentElement.classList.add('is-app-booting');
+            var boot = {
+                finished: false,
+                domBound: false,
+                rafId: 0,
+                slowTimer: 0,
+                fontTimer: 0,
+                state: {
+                    html: 'loading',
+                    styleDone: false,
+                    fontDone: false,
+                    fontSkipped: false,
+                    jsTotal: 40,
+                    jsDownloaded: 0,
+                    jsExecuted: 0,
+                    jsErrors: 0,
+                    jsSeen: {},
+                    userdataState: 'pending',
+                    userdataRatio: 0,
+                    userdataHint: ''
+                },
+                els: {},
+                bindDom: function () {
+                    this.domBound = true;
+                    this.els = {
+                        overlay: document.getElementById('app-boot-loader'),
+                        bar: document.getElementById('app-boot-progress'),
+                        pct: document.getElementById('app-boot-pct'),
+                        status: document.getElementById('app-boot-status-text'),
+                        slowBox: document.getElementById('app-boot-slow-actions'),
+                        slowMsg: document.getElementById('app-boot-slow-msg'),
+                        stepHtml: document.getElementById('boot-step-html'),
+                        metaHtml: document.getElementById('boot-meta-html'),
+                        stepIcons: document.getElementById('boot-step-icons'),
+                        metaIcons: document.getElementById('boot-meta-icons'),
+                        stepJs: document.getElementById('boot-step-js'),
+                        metaJs: document.getElementById('boot-meta-js'),
+                        stepUser: document.getElementById('boot-step-user'),
+                        metaUser: document.getElementById('boot-meta-user')
+                    };
+                    var scripts = document.querySelectorAll('script[data-boot-js]');
+                    if (scripts && scripts.length > 0) {
+                        this.state.jsTotal = scripts.length;
+                    }
+                    var styleLink = document.getElementById('app-main-stylesheet');
+                    if (styleLink && styleLink.sheet) {
+                        this.state.styleDone = true;
+                    }
+                    this._scanPerfResources();
+                    this._scheduleRender();
+                    var self = this;
+                    if (!this.slowTimer) {
+                        this.slowTimer = setTimeout(function () {
+                            if (self.finished) return;
+                            if (self.els.slowBox) self.els.slowBox.classList.add('visible');
+                        }, 8000);
+                    }
+                },
+                _recordJsDownloadUrl: function (name) {
+                    if (!name || name.indexOf('/assets/js/') === -1) return;
+                    var clean = name.split('?')[0].split('#')[0];
+                    if (this.state.jsSeen[clean]) return;
+                    this.state.jsSeen[clean] = true;
+                    this.state.jsDownloaded = Math.min(this.state.jsTotal, this.state.jsDownloaded + 1);
+                    this._scheduleRender();
+                },
+                _scanPerfResources: function () {
+                    try {
+                        if (window.performance && typeof performance.getEntriesByType === 'function') {
+                            var entries = performance.getEntriesByType('resource') || [];
+                            for (var i = 0; i < entries.length; i++) {
+                                if (entries[i] && entries[i].name) {
+                                    this._recordJsDownloadUrl(entries[i].name);
+                                }
+                            }
+                        }
+                    } catch (e) { }
+                },
+                onStyleDone: function () {
+                    if (this.state.styleDone) return;
+                    this.state.styleDone = true;
+                    this._scheduleRender();
+                },
+                onFontDone: function (skipped) {
+                    if (this.state.fontDone) return;
+                    this.state.fontDone = true;
+                    this.state.fontSkipped = Boolean(skipped);
+                    if (this.fontTimer) {
+                        clearTimeout(this.fontTimer);
+                        this.fontTimer = 0;
+                    }
+                    this._scheduleRender();
+                },
+                markHtmlParsed: function () {
+                    this.state.html = 'done';
+                    var scripts = document.querySelectorAll('script[data-boot-js]');
+                    if (scripts && scripts.length > 0) {
+                        this.state.jsTotal = scripts.length;
+                    }
+                    this._scanPerfResources();
+                    this._scheduleRender();
+                },
+                onScriptDone: function (el) {
+                    this.state.jsExecuted = Math.min(this.state.jsTotal, this.state.jsExecuted + 1);
+                    if (el && el.src) this._recordJsDownloadUrl(el.src);
+                    if (this.state.jsDownloaded < this.state.jsExecuted) {
+                        this.state.jsDownloaded = this.state.jsExecuted;
+                    }
+                    this._scheduleRender();
+                },
+                onScriptError: function (el) {
+                    this.state.jsErrors += 1;
+                    this.onScriptDone(el);
+                    if (this.els.slowBox) this.els.slowBox.classList.add('visible');
+                    if (this.els.slowMsg) this.els.slowMsg.textContent = '部分脚本加载失败，请点击刷新重试';
+                },
+                setUserDataProgress: function (ratio, hint) {
+                    if (this.finished) return;
+                    var r = Math.max(0, Math.min(1, Number(ratio) || 0));
+                    this.state.userdataState = r >= 1 ? 'done' : 'loading';
+                    if (r > this.state.userdataRatio) this.state.userdataRatio = r;
+                    if (hint) this.state.userdataHint = hint;
+                    this._scheduleRender();
+                },
+                _computeProgress: function () {
+                    var s = this.state;
+                    var htmlScore = s.html === 'done' ? 10 : 5;
+                    var assetScore = (s.styleDone ? 7 : 2) + (s.fontDone ? 8 : 0);
+                    var total = Math.max(1, s.jsTotal);
+                    var jsBlend = Math.max(s.jsDownloaded * 0.65 + s.jsExecuted * 0.35, s.jsExecuted);
+                    var jsScore = Math.min(60, (jsBlend / total) * 60);
+                    var userScore = s.userdataState === 'done' ? 15 : (s.userdataRatio * 15);
+                    var pct = Math.round(htmlScore + assetScore + jsScore + userScore);
+                    return this.finished ? 100 : Math.max(5, Math.min(99, pct));
+                },
+                _scheduleRender: function () {
+                    if (!this.domBound || this.rafId) return;
+                    var self = this;
+                    var runner = function () {
+                        self.rafId = 0;
+                        self._renderNow();
+                    };
+                    if (typeof window.requestAnimationFrame === 'function') {
+                        this.rafId = window.requestAnimationFrame(runner);
+                    } else {
+                        this.rafId = setTimeout(runner, 16);
+                    }
+                },
+                _renderNow: function () {
+                    if (!this.domBound || !this.els.overlay) return;
+                    var s = this.state;
+                    var pct = this._computeProgress();
+                    if (this.els.bar) this.els.bar.value = pct;
+                    if (this.els.pct) this.els.pct.textContent = pct + '%';
+
+                    // Step 1: HTML
+                    if (this.els.stepHtml) this.els.stepHtml.setAttribute('data-state', s.html);
+                    if (this.els.metaHtml) this.els.metaHtml.textContent = s.html === 'done' ? '完成' : '解析中';
+
+                    // Step 2: Icon Font
+                    var iconsDone = s.styleDone && s.fontDone;
+                    if (this.els.stepIcons) this.els.stepIcons.setAttribute('data-state', iconsDone ? 'done' : 'loading');
+                    if (this.els.metaIcons) {
+                        this.els.metaIcons.textContent = iconsDone
+                            ? (s.fontSkipped ? '就绪' : '完成')
+                            : '加载中';
+                    }
+
+                    // Step 3: JS Scripts
+                    var jsDone = s.jsExecuted >= s.jsTotal;
+                    var jsDisplayCount = Math.max(s.jsDownloaded, s.jsExecuted);
+                    var jsState = s.jsErrors > 0 ? 'error' : (jsDone ? 'done' : (jsDisplayCount > 0 || s.html === 'done' ? 'loading' : 'pending'));
+                    if (this.els.stepJs) this.els.stepJs.setAttribute('data-state', jsState);
+                    if (this.els.metaJs) {
+                        this.els.metaJs.textContent = jsDone
+                            ? (s.jsErrors > 0 ? ('异常 ' + s.jsErrors) : '完成')
+                            : (jsDisplayCount + '/' + s.jsTotal);
+                    }
+
+                    // Step 4: User Data
+                    if (this.els.stepUser) this.els.stepUser.setAttribute('data-state', s.userdataState);
+                    if (this.els.metaUser) {
+                        this.els.metaUser.textContent = s.userdataState === 'done'
+                            ? '完成'
+                            : (s.userdataState === 'loading' ? '读取中' : '等待中');
+                    }
+
+                    // Status headline
+                    if (this.els.status) {
+                        if (this.finished) {
+                            this.els.status.textContent = '加载完成，即将进入词迹';
+                        } else if (s.userdataState === 'loading') {
+                            this.els.status.textContent = s.userdataHint || '正在加载用户数据...';
+                        } else if (!jsDone) {
+                            this.els.status.textContent = '正在加载 JS 脚本 (' + jsDisplayCount + '/' + s.jsTotal + ')...';
+                        } else if (!iconsDone) {
+                            this.els.status.textContent = '正在加载图标库...';
+                        } else if (s.html !== 'done') {
+                            this.els.status.textContent = '正在解析页面结构...';
+                        } else {
+                            this.els.status.textContent = '正在启动应用...';
+                        }
+                    }
+                },
+                finish: function () {
+                    if (this.finished) return;
+                    this.finished = true;
+                    this.state.html = 'done';
+                    this.state.styleDone = true;
+                    this.state.fontDone = true;
+                    this.state.jsExecuted = this.state.jsTotal;
+                    this.state.jsDownloaded = this.state.jsTotal;
+                    this.state.userdataState = 'done';
+                    this.state.userdataRatio = 1;
+                    if (this.slowTimer) { clearTimeout(this.slowTimer); this.slowTimer = 0; }
+                    if (this.fontTimer) { clearTimeout(this.fontTimer); this.fontTimer = 0; }
+                    if (this._perfObserver) {
+                        try { this._perfObserver.disconnect(); } catch (e) { }
+                        this._perfObserver = null;
+                    }
+                    this._renderNow();
+                    document.documentElement.classList.remove('is-app-booting');
+                    var overlay = this.els.overlay || document.getElementById('app-boot-loader');
+                    if (overlay) {
+                        overlay.classList.add('is-done');
+                        setTimeout(function () {
+                            if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                        }, 280);
+                    }
+                }
+            };
+
+            try {
+                if (typeof PerformanceObserver === 'function') {
+                    var obs = new PerformanceObserver(function (list) {
+                        var items = list.getEntries();
+                        for (var i = 0; i < items.length; i++) {
+                            if (items[i] && items[i].name) boot._recordJsDownloadUrl(items[i].name);
+                        }
+                    });
+                    obs.observe({ type: 'resource', buffered: true });
+                    boot._perfObserver = obs;
+                }
+            } catch (e) { }
+
+            // 图标库超时兜底，避免字体缺失/离线时无限等待
+            boot.fontTimer = setTimeout(function () {
+                boot.onFontDone(true);
+            }, 3500);
+
+            window.__appBootLoader = boot;
+        })();
+    </script>
     <script>
         /* 立即触发本地精简图标字体解码，无需等待 body 解析与业务脚本加载完毕 */
         try {
             if (document.fonts && typeof document.fonts.load === 'function') {
-                document.fonts.load('24px "Material Symbols Rounded"', 'home').catch(function () { });
+                document.fonts.load('24px "Material Symbols Rounded"', 'home')
+                    .then(function () { if (window.__appBootLoader) window.__appBootLoader.onFontDone(false); })
+                    .catch(function () { if (window.__appBootLoader) window.__appBootLoader.onFontDone(true); });
+            } else if (window.__appBootLoader) {
+                window.__appBootLoader.onFontDone(true);
             }
-        } catch (e) { }
+        } catch (e) {
+            if (window.__appBootLoader) window.__appBootLoader.onFontDone(true);
+        }
     </script>
     <!-- 捕获本地/独立标签页测试时 ToySDK 找不到宿主父窗口导致的握手超时异常 -->
     <script>
@@ -113,58 +713,67 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css">
-    <!-- 危机合约 ↔ 词迹 跨页平滑过渡状态同步（首帧前防闪烁 + 原生 View Transition 协调） -->
-    <link rel="expect" href="#crisis-page-transition" blocking="render">
+    <link rel="stylesheet" href="./assets/css/style.css" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
-        html[data-crisis-return="true"],
-        html[data-crisis-return="true"] body {
-            background: #0E1728 !important;
+        html[data-crisis-return="true"] #view-hub {
+            visibility: hidden !important;
         }
     </style>
     <script>
         (function () {
             var isReturningFromCrisis = false;
             try {
+                var params = new URLSearchParams(window.location.search || '');
+                if (params.get('from') === 'crisis' || params.get('activity') === 'act_crisis_contract') {
+                    isReturningFromCrisis = true;
+                }
+            } catch (e) { }
+            try {
                 var raw = sessionStorage.getItem('recite_crisis_transition');
                 if (raw) {
                     var data = JSON.parse(raw);
-                    if (data && data.dir === 'exit' && (Date.now() - (data.ts || 0)) < 6000) {
+                    if (data && data.dir === 'exit' && (Date.now() - (data.ts || 0)) < 15000) {
                         isReturningFromCrisis = true;
-                        if (data.mode !== 'vt') {
-                            document.documentElement.setAttribute('data-crisis-return', 'true');
-                        }
                     }
                 }
             } catch (e) { }
-            window.addEventListener('pagereveal', function (e) {
-                try {
-                    if (e && e.viewTransition) {
-                        document.documentElement.removeAttribute('data-crisis-return');
-                        if (isReturningFromCrisis) {
-                            try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) { }
-                            if (e.viewTransition.types) {
-                                e.viewTransition.types.add('to-recite');
-                            }
-                        }
-                    }
-                } catch (err) { }
-            });
+            if (isReturningFromCrisis) {
+                window.__returningFromCrisisActivity = true;
+                document.documentElement.setAttribute('data-crisis-return', 'true');
+                try { sessionStorage.removeItem('recite_crisis_transition'); } catch (e) { }
+            }
         })();
     </script>
-    <!-- Google Fonts 文本字体异步非阻塞加载（置于本地样式与图标字体之后，不抢占首屏连接） -->
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Roboto+Mono:wght@500;600&display=swap"
-        media="print" onload="this.media='all'">
-    <noscript>
-        <link rel="stylesheet"
-            href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Roboto+Mono:wght@500;600&display=swap">
-    </noscript>
-    <!-- Bilibili Toy JS SDK (非 file: 协议环境下异步动态加载，避免阻塞首屏与图标加载) -->
+    <!-- 文本字体按网络环境按需延后加载：国内 / B站 Toy 环境直接使用系统高清无衬线字体，避免请求 Google Fonts 超时阻塞 window.load -->
+    <script>
+        (function () {
+            try {
+                var host = (window.location && window.location.hostname) || '';
+                if (window.location.protocol === 'file:' || /bilibili|bilibilitoy/i.test(host)) return;
+                var tz = '';
+                try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { }
+                if (/Shanghai|Chongqing|Harbin|Urumqi/i.test(tz)) return;
+                var loadGoogleFonts = function () {
+                    var link = document.createElement('link');
+                    link.rel = 'stylesheet';
+                    link.href = 'https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Roboto+Mono:wght@500;600&display=swap';
+                    document.head.appendChild(link);
+                };
+                if (typeof window.requestIdleCallback === 'function') {
+                    window.addEventListener('load', function () { window.requestIdleCallback(loadGoogleFonts, { timeout: 2000 }); }, { once: true });
+                } else {
+                    window.addEventListener('load', function () { setTimeout(loadGoogleFonts, 120); }, { once: true });
+                }
+            } catch (e) { }
+        })();
+    </script>
+    <!-- Bilibili Toy JS SDK (非 file: 协议环境下异步动态加载，提升关键异步脚本优先级以避免阻塞首屏并加快 Toy 初始化) -->
     <script>
         if (window.location.protocol !== 'file:') {
             var toyScript = document.createElement('script');
             toyScript.async = true;
+            toyScript.fetchPriority = 'high';
             toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
             toyScript.onload = function () {
                 try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (e) { }
@@ -172,81 +781,105 @@
             document.head.appendChild(toyScript);
         }
     </script>
-    <!-- Supabase JS Client 与业务脚本全部使用 defer 按序加载，避免阻塞 HTML 解析与图标首屏渲染 -->
-    <script src="./assets/js/core/supabase.client.js" defer></script>
-    <script src="./assets/lib/html2pdf.bundle.min.js" defer></script>
+    <!-- Supabase JS Client 与业务脚本全部使用 defer 按序加载（html2pdf 906KB 已由 export-data.js 按需动态懒加载，不再阻塞首屏） -->
+    <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
-    <script src="./assets/js/core/env.js" defer></script>
-    <script src="./assets/js/core/supabase.js" defer></script>
-    <script src="./assets/js/core/storage.js" defer></script>
-    <script src="./assets/js/core/audio.js" defer></script>
-    <script src="./assets/js/core/state.js" defer></script>
+    <script src="./assets/js/core/env.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/supabase.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/state.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
-    <script src="./assets/js/managers/sync-manager.js" defer></script>
-    <script src="./assets/js/managers/book-manager.js" defer></script>
-    <script src="./assets/js/managers/electron-manager.js" defer></script>
-    <script src="./assets/js/managers/tracker.js" defer></script>
-    <script src="./assets/js/managers/ebbinghaus.js" defer></script>
-    <script src="./assets/js/managers/level-manager.js" defer></script>
-    <script src="./assets/js/managers/item-manager.js" defer></script>
-    <script src="./assets/js/managers/coin-manager.js" defer></script>
-    <script src="./assets/js/managers/activity-manager.js" defer></script>
-    <script src="./assets/js/managers/mail-manager.js" defer></script>
+    <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/book-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/electron-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/tracker.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/ebbinghaus.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/level-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/item-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/coin-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/activity-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/mail-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 共享交互组件 (Shared Components) -->
-    <script src="./assets/js/components/virtual-keyboard.js" defer></script>
-    <script src="./assets/js/components/md3-select.js" defer></script>
-    <script src="./assets/js/components/md3-slider.js" defer></script>
-    <script src="./assets/js/components/version-card.js" defer></script>
-    <script src="./assets/js/components/avatar-cropper.js" defer></script>
-    <script src="./assets/js/components/poster-generator.js" defer></script>
+    <script src="./assets/js/components/virtual-keyboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/components/md3-select.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/components/md3-slider.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/components/version-card.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/components/avatar-cropper.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/components/poster-generator.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
-    <script src="./assets/js/views/auth.js" defer></script>
-    <script src="./assets/js/views/hub.js" defer></script>
-    <script src="./assets/js/views/book-selector.js" defer></script>
-    <script src="./assets/js/views/leaderboard.js" defer></script>
-    <script src="./assets/js/views/riddle.js" defer></script>
-    <script src="./assets/js/views/single.js" defer></script>
-    <script src="./assets/js/views/words-engine.js" defer></script>
-    <script src="./assets/js/views/profile.js" defer></script>
-    <script src="./assets/js/views/duel.js" defer></script>
-    <script src="./assets/js/views/ai-duel.js" defer></script>
-    <script src="./assets/js/views/mistakes.js" defer></script>
-    <script src="./assets/js/views/local-duel.js" defer></script>
-    <script src="./assets/js/views/dictation.js" defer></script>
-    <script src="./assets/js/views/shici.js" defer></script>
-    <script src="./assets/js/views/settings.js" defer></script>
-    <script src="./assets/js/views/search.js" defer></script>
-    <script src="./assets/js/views/export-data.js" defer></script>
+    <script src="./assets/js/views/auth.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/single.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/words-engine.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/profile.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/duel.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/ai-duel.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/mistakes.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/local-duel.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/dictation.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/shici.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/settings.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/search.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/export-data.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 应用主启动入口 (Bootstrap Entry) -->
-    <script src="./assets/js/app.js" defer></script>
+    <script src="./assets/js/app.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 </head>
 
 <body class="has-nav">
-    <!-- 词迹 ↔ 危机合约 跨页协议同步战术过渡帘幕（置于 body 顶部确保首帧零白屏） -->
-    <div id="crisis-page-transition" class="crisis-page-transition" hidden aria-hidden="true">
-        <div class="cpt-blade is-left"></div>
-        <div class="cpt-blade is-right"></div>
-        <div class="cpt-grid-overlay"></div>
-        <div class="cpt-seam-glow"></div>
-        <div class="cpt-stripe"></div>
-        <div class="cpt-center">
-            <div class="cpt-emblem">
-                <svg viewBox="0 0 56 56" fill="none">
-                    <polygon points="28,3 53,28 28,53 3,28" stroke="#FFE11A" stroke-width="1.8" opacity="0.9"/>
-                    <polygon points="28,11 45,28 28,45 11,28" stroke="#FFFFFF" stroke-width="1.4" opacity="0.55"/>
-                    <polygon points="28,19 37,28 28,37 19,28" fill="#FFE11A"/>
-                </svg>
+    <!-- 首屏加载进度提示遮罩（等待 HTML、图标库、JS 核心脚本与用户数据就绪后自动淡出） -->
+    <div id="app-boot-loader" role="dialog" aria-modal="true" aria-label="词迹加载进度">
+        <div class="app-boot-card">
+            <div class="app-boot-brand">
+                <div class="app-boot-logo-wrap">
+                    <img class="app-boot-logo" src="./assets/images/icon-transparency.png" alt="词迹" width="34" height="34" onerror="this.parentNode.style.display='none'">
+                </div>
+                <div class="app-boot-brand-text">
+                    <div class="app-boot-title">词迹</div>
+                    <div class="app-boot-subtitle">正在加载数据，请稍候...</div>
+                </div>
             </div>
-            <div id="cpt-kicker" class="cpt-kicker">PROTOCOL LINK // CC-01</div>
-            <div id="cpt-title" class="cpt-title">危机合约：溯迹行动</div>
-            <div class="cpt-telemetry-bar"><span></span></div>
+            <div class="app-boot-progress-wrap">
+                <div class="app-boot-status-row">
+                    <span id="app-boot-status-text" role="status" aria-live="polite">正在解析页面结构...</span>
+                    <span id="app-boot-pct" class="app-boot-pct">5%</span>
+                </div>
+                <progress id="app-boot-progress" class="app-boot-progress" max="100" value="5" aria-labelledby="app-boot-status-text"></progress>
+            </div>
+            <ul class="app-boot-steps" aria-label="加载阶段明细">
+                <li class="app-boot-step" id="boot-step-html" data-state="loading">
+                    <span class="app-boot-step-left"><i class="app-boot-dot" aria-hidden="true"></i><span>HTML 页面</span></span>
+                    <span class="app-boot-step-meta" id="boot-meta-html">解析中</span>
+                </li>
+                <li class="app-boot-step" id="boot-step-icons" data-state="loading">
+                    <span class="app-boot-step-left"><i class="app-boot-dot" aria-hidden="true"></i><span>图标库</span></span>
+                    <span class="app-boot-step-meta" id="boot-meta-icons">加载中</span>
+                </li>
+                <li class="app-boot-step" id="boot-step-js" data-state="pending">
+                    <span class="app-boot-step-left"><i class="app-boot-dot" aria-hidden="true"></i><span>JS 脚本</span></span>
+                    <span class="app-boot-step-meta" id="boot-meta-js">0/40</span>
+                </li>
+                <li class="app-boot-step" id="boot-step-user" data-state="pending">
+                    <span class="app-boot-step-left"><i class="app-boot-dot" aria-hidden="true"></i><span>用户数据</span></span>
+                    <span class="app-boot-step-meta" id="boot-meta-user">等待中</span>
+                </li>
+            </ul>
+            <div id="app-boot-slow-actions" class="app-boot-slow-actions">
+                <span id="app-boot-slow-msg">当前网络较慢，仍在继续加载...</span>
+                <button type="button" class="app-boot-retry-btn" onclick="window.location.reload()">刷新重试</button>
+            </div>
         </div>
     </div>
-
+    <script>
+        if (window.__appBootLoader) window.__appBootLoader.bindDom();
+    </script>
     <!-- Google MD3 左侧导航栏 (桌面端) -->
     <nav id="app-nav-rail" class="md3-nav-rail">
         <div class="md3-nav-rail-menu">
@@ -1306,6 +1939,60 @@
             </div>
         </div>
 
+        <!-- 危机合约：主站活动详情页内置排行榜弹窗（原生 <dialog>） -->
+        <dialog id="dialog-crisis-leaderboard" class="crisis-main-dialog" closedby="any" aria-labelledby="dialog-crisis-lb-title">
+            <div class="crisis-dlg-head">
+                <div class="crisis-dlg-title-group">
+                    <span class="crisis-dlg-kicker">// RANKING</span>
+                    <h1 id="dialog-crisis-lb-title" class="crisis-dlg-title">危机合约排行榜</h1>
+                </div>
+                <form method="dialog">
+                    <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭排行榜弹窗">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </form>
+            </div>
+            <div class="crisis-dlg-body">
+                <div class="crisis-dlg-tabs" role="tablist" aria-label="危机合约排行榜通道">
+                    <button type="button" role="tab" class="crisis-dlg-tab is-active" data-main-cc-lb-tab="third_party" aria-selected="true" onclick="ActivityManager.switchCrisisLeaderboardTab('third_party')">第三方榜</button>
+                    <button type="button" role="tab" class="crisis-dlg-tab" data-main-cc-lb-tab="official" aria-selected="false" onclick="ActivityManager.switchCrisisLeaderboardTab('official')">官方榜</button>
+                </div>
+                <div id="main-cc-lb-my-rank" class="crisis-dlg-my-rank" hidden></div>
+                <div id="main-cc-lb-list" class="crisis-dlg-list"></div>
+            </div>
+            <div class="crisis-dlg-foot">
+                <button type="button" class="crisis-dlg-btn is-outline" onclick="ActivityManager.refreshCrisisLeaderboard(true)">刷新榜单</button>
+                <form method="dialog">
+                    <button type="submit" value="close" class="crisis-dlg-btn is-primary" data-dialog-focus>关闭</button>
+                </form>
+            </div>
+        </dialog>
+
+        <!-- 危机合约：主站活动详情页内置合约任务弹窗（原生 <dialog>） -->
+        <dialog id="dialog-crisis-tasks" class="crisis-main-dialog" closedby="any" aria-labelledby="dialog-crisis-tasks-title">
+            <div class="crisis-dlg-head">
+                <div class="crisis-dlg-title-group">
+                    <span class="crisis-dlg-kicker">// CONTRACT MISSIONS</span>
+                    <h1 id="dialog-crisis-tasks-title" class="crisis-dlg-title">合约任务</h1>
+                </div>
+                <form method="dialog">
+                    <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭合约任务弹窗">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </form>
+            </div>
+            <div class="crisis-dlg-body">
+                <div id="main-cc-tasks-summary" class="crisis-dlg-summary"></div>
+                <div id="main-cc-tasks-list" class="crisis-dlg-list"></div>
+            </div>
+            <div class="crisis-dlg-foot">
+                <button type="button" class="crisis-dlg-btn is-outline" onclick="ActivityManager.refreshCrisisContractModalData()">刷新进度</button>
+                <form method="dialog">
+                    <button type="submit" value="close" class="crisis-dlg-btn is-primary" data-dialog-focus>关闭</button>
+                </form>
+            </div>
+        </dialog>
+
         <!-- VIEW: 词币商店 (Shop) -->
         <div id="view-shop" class="view">
             <div class="shop-view-wrapper" style="max-width: 820px; margin: 0 auto; width: 100%; padding: 12px 16px 48px;">
@@ -1464,11 +2151,13 @@
 
                         <!-- 词币余额快捷条 (离线模式隐藏，无嵌套容器，与页面风格统一) -->
                         <div id="me-coin-wallet-bar" class="me-coin-wallet-bar offline-hide" style="display:none;">
-                            <div class="me-coin-wallet-left" onclick="openShopView('view-me')" role="button" tabindex="0">
+                            <button type="button" class="me-coin-wallet-left" onclick="openShopView('view-me')">
                                 <svg class="coin-svg-icon me-coin-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>
-                                <span class="me-coin-label">我的词币</span>
-                                <strong id="me-coin-balance-val" class="me-coin-amount coin-num-tabular">0</strong>
-                            </div>
+                                <span class="me-coin-text-group">
+                                    <!-- <span class="me-coin-label">我的词币</span> -->
+                                    <strong id="me-coin-balance-val" class="me-coin-amount coin-num-tabular">0</strong>
+                                </span>
+                            </button>
                             <div class="me-coin-wallet-actions">
                                 <button type="button" class="me-coin-mini-btn" onclick="openCoinRulesView('view-me')">
                                     <span class="material-symbols-rounded" aria-hidden="true">help</span>
@@ -2116,10 +2805,6 @@
                         <div>
                             <h3 style="margin:0; font-size:1.15rem; font-weight:700;">详细数据</h3>
                         </div>
-                    </div>
-                    <div class="settings-category-tabs bc-type-tabs" id="detailed-stats-range-tabs" role="tablist" aria-label="统计时间范围" style="margin:0;">
-                        <button type="button" class="settings-cat-tab active" role="tab" aria-selected="true" data-range="week" onclick="switchDetailedStatsRange('week')">近 7 天</button>
-                        <button type="button" class="settings-cat-tab" role="tab" aria-selected="false" data-range="month" onclick="switchDetailedStatsRange('month')">近 30 天</button>
                     </div>
                 </div>
 
@@ -4036,7 +4721,7 @@
                 </span>
                 <span class="version-update-toast-text">
                     <span class="version-update-toast-title" id="version-update-toast-title">已更新至新版本</span>
-                    <span class="version-update-toast-desc" id="version-update-toast-desc">点击前往更新日志页查看详情</span>
+                    <span class="version-update-toast-desc" id="version-update-toast-desc">点击查看更新日志</span>
                 </span>
                 <span class="material-symbols-rounded version-update-toast-arrow" aria-hidden="true">arrow_forward</span>
             </button>
@@ -5302,69 +5987,35 @@
         <div id="dialog-shop-purchase-body" class="shop-dialog-body"></div>
         <div class="shop-dialog-footer">
             <form method="dialog" style="margin:0;">
-                <button type="submit" value="cancel" class="btn btn-outlined btn-sm" autofocus style="border-radius:999px; padding:0 18px;">取消</button>
+                <button type="submit" value="cancel" class="btn btn-outlined btn-sm" data-dialog-focus style="border-radius:999px; padding:0 18px;">取消</button>
             </form>
             <button type="button" id="dialog-shop-purchase-confirm" class="btn btn-filled btn-sm" onclick="CoinManager.confirmPendingPurchase()" style="border-radius:999px; padding:0 20px;">确认兑换</button>
         </div>
     </dialog>
 
     <script>
-        (function () {
-            function revealFromCrisis() {
-                var root = document.documentElement;
-                var curtain = document.getElementById('crisis-page-transition');
-                if (!curtain) return;
-                var returning = root.getAttribute('data-crisis-return') === 'true';
-                if (!returning) {
-                    try {
-                        var raw = sessionStorage.getItem('recite_crisis_transition');
-                        if (raw) {
-                            var d = JSON.parse(raw);
-                            if (d && d.dir === 'exit' && d.mode !== 'vt' && (Date.now() - (d.ts || 0)) < 6000) returning = true;
-                        }
-                    } catch (e) { }
+        window.addEventListener('pageshow', function (e) {
+            if (e && e.persisted) {
+                var returning = false;
+                try {
+                    var raw = sessionStorage.getItem('recite_crisis_transition');
+                    if (raw) {
+                        var d = JSON.parse(raw);
+                        if (d && d.dir === 'exit' && (Date.now() - (d.ts || 0)) < 15000) returning = true;
+                        sessionStorage.removeItem('recite_crisis_transition');
+                    }
+                } catch (_) { }
+                document.documentElement.removeAttribute('data-crisis-return');
+                if (returning && typeof ActivityManager !== 'undefined' && typeof ActivityManager.openDetailView === 'function') {
+                    ActivityManager.openDetailView('act_crisis_contract', { skipTransition: true });
                 }
-                if (!returning) {
-                    curtain.classList.remove('is-covered', 'is-returning');
-                    curtain.hidden = true;
-                    return;
-                }
-                try { sessionStorage.removeItem('recite_crisis_transition'); } catch (e) { }
-                var reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-                if (reduced) {
-                    root.removeAttribute('data-crisis-return');
-                    curtain.hidden = true;
-                    return;
-                }
-                var kicker = document.getElementById('cpt-kicker');
-                var title = document.getElementById('cpt-title');
-                if (kicker) kicker.textContent = 'SYNC COMPLETE // RECITE-WORDS';
-                if (title) title.textContent = '返回词迹主站';
-                curtain.classList.add('is-returning', 'is-covered');
-                curtain.hidden = false;
-                requestAnimationFrame(function () {
-                    root.removeAttribute('data-crisis-return');
-                    void curtain.offsetWidth;
-                    requestAnimationFrame(function () {
-                        curtain.classList.remove('is-covered');
-                        setTimeout(function () {
-                            curtain.classList.remove('is-returning');
-                            curtain.hidden = true;
-                        }, 360);
-                    });
-                });
             }
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', revealFromCrisis);
-            } else {
-                revealFromCrisis();
-            }
-            window.addEventListener('pageshow', function (e) {
-                if (e && e.persisted) revealFromCrisis();
-            });
-        })();
+        });
     </script>
 
+    <script>
+        if (window.__appBootLoader) window.__appBootLoader.markHtmlParsed();
+    </script>
 </body>
 
 </html>

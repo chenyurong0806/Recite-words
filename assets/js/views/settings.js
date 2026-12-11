@@ -17,6 +17,41 @@ function handleNavClick(dest) {
 }
 if (typeof window !== 'undefined') window.handleNavClick = handleNavClick;
 
+function renderMeSubviewContent(subviewKey) {
+    if (subviewKey === 'items' && typeof ItemManager !== 'undefined') {
+        ItemManager.renderItemsView();
+    }
+    if (subviewKey === 'main') {
+        if (typeof renderMeView === 'function') renderMeView();
+    } else if (subviewKey === 'books') {
+        if (typeof renderManageLocalBooksInSettings === 'function') renderManageLocalBooksInSettings();
+    } else if (subviewKey === 'mastered') {
+        if (typeof renderMasteredWordsInSettings === 'function') renderMasteredWordsInSettings();
+    } else if (subviewKey === 'trash') {
+        if (typeof renderTrashWordsInSettings === 'function') renderTrashWordsInSettings();
+    } else if (subviewKey === 'export-data') {
+        if (typeof initExportStudyDataView === 'function') {
+            initExportStudyDataView();
+        }
+    } else if (subviewKey === 'account') {
+        if (typeof renderAccountManageSubview === 'function') {
+            renderAccountManageSubview();
+        }
+    } else if (subviewKey === 'detailed-stats') {
+        if (typeof renderDetailedStatsSubview === 'function') {
+            renderDetailedStatsSubview();
+        }
+        if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+            CoinManager.syncFromCloud({ force: false }).catch(() => { });
+        }
+    } else if (subviewKey === 'review-plan') {
+        if (typeof renderReviewPlanSubview === 'function') {
+            renderReviewPlanSubview();
+        }
+    }
+}
+if (typeof window !== 'undefined') window.renderMeSubviewContent = renderMeSubviewContent;
+
 function openMeSubview(subviewKey, skipTransition = false) {
     if (subviewKey === 'books') {
         if (typeof openManageBooksPage === 'function') {
@@ -70,37 +105,7 @@ function openMeSubview(subviewKey, skipTransition = false) {
                 else el.setAttribute('aria-hidden', 'true');
             }
         });
-        if (subviewKey === 'items' && typeof ItemManager !== 'undefined') {
-            ItemManager.renderItemsView();
-        }
-        if (subviewKey === 'main') {
-            renderMeView();
-        } else if (subviewKey === 'books') {
-            renderManageLocalBooksInSettings();
-        } else if (subviewKey === 'mastered') {
-            renderMasteredWordsInSettings();
-        } else if (subviewKey === 'trash') {
-            renderTrashWordsInSettings();
-        } else if (subviewKey === 'export-data') {
-            if (typeof initExportStudyDataView === 'function') {
-                initExportStudyDataView();
-            }
-        } else if (subviewKey === 'account') {
-            if (typeof renderAccountManageSubview === 'function') {
-                renderAccountManageSubview();
-            }
-        } else if (subviewKey === 'detailed-stats') {
-            if (typeof renderDetailedStatsSubview === 'function') {
-                renderDetailedStatsSubview();
-            }
-            if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
-                CoinManager.syncFromCloud({ force: false }).catch(() => { });
-            }
-        } else if (subviewKey === 'review-plan') {
-            if (typeof renderReviewPlanSubview === 'function') {
-                renderReviewPlanSubview();
-            }
-        }
+        renderMeSubviewContent(subviewKey);
         if (isReturningToMain && typeof restoreScrollPositionForState === 'function') {
             restoreScrollPositionForState('view-me', 'main');
         } else if (!window.__deferScrollRestoreForSwipeBack) {
@@ -2014,12 +2019,27 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.15.0';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.17.0';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.17.0',
+        date: '2026-12-11',
+        badge: '当前版本',
+        items: [
+            '新增「危机合约：溯迹行动」活动玩法。',
+            '新增「词币」与「词币商店」系统。',
+            '新增每日任务与签到日历。',
+            '新增《考研高频词组》《SSP翻译》词书，更新《高三翻译》并优化翻译词书分类。',
+            '词书学习范围区分「首字母」与「词书分类」筛选，优化选书与加载交互。',
+            '新增加载进度提示，优化启动速度。',
+            '优化晒成绩海报排版、原图分享与版本更新提示。',
+            '修复若干bug。'
+        ]
+    },
     {
         version: 'v2.15.0',
         date: '2026-11-29',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '优化首次打开速度，加快图标渲染。',
             '优化页面返回与 iOS 左滑返回手势动画。',

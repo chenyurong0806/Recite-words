@@ -7,67 +7,128 @@
    14. 系统初始化启动逻辑
    ========================================================================== */
 async function bootstrapApp() {
-    initDisplaySettings();
-    document.querySelectorAll('.view:not(.active)').forEach(v => {
-        v.inert = true;
-        v.setAttribute('aria-hidden', 'true');
-    });
-
-    // 1. 首先并行等待 IndexedDB 与 PWA CacheStorage 恢复所有离线 KV 数据（确保在分配游客号、判断更新日志与活动已读前恢复完成）
+    const bootLoader = (typeof window !== 'undefined' && window.__appBootLoader) ? window.__appBootLoader : null;
     try {
-        const restoreJobs = [];
-        if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
-            restoreJobs.push(VocabOfflineDB.init().catch(() => null));
+        if (bootLoader && typeof bootLoader.setUserDataProgress === 'function') {
+            bootLoader.setUserDataProgress(0.15, '正在恢复本地与云端用户数据...');
         }
-        if (typeof PwaCacheBackup !== 'undefined' && typeof PwaCacheBackup.restore === 'function') {
-            restoreJobs.push(PwaCacheBackup.restore().catch(() => false));
-        }
-        if (restoreJobs.length > 0) {
-            await Promise.all(restoreJobs);
-        }
-        if (typeof loadSingleConfig === 'function') loadSingleConfig();
-    } catch (e) { }
+        initDisplaySettings();
+        document.querySelectorAll('.view:not(.active)').forEach(v => {
+            v.inert = true;
+            v.setAttribute('aria-hidden', 'true');
+        });
 
-    // 2. 仅在真实 Toy 平台环境下检查 Toy 云端持久化账号、登录态、游客身份或统计数据
+    // 1 & 2. 并行执行离线存储恢复、Toy 云端基础状态拉取与启动参数探测，避免多段串行等待拖慢首屏
     const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : false;
     const hasToyApi = inToyEnv && typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function';
-    if (hasToyApi) {
+    const applyToyCloudBootstrapData = (tData) => {
+        if (!tData) return false;
+        let updated = false;
+        const rawAuth = tData.auth_session || tData.vocab_auth_session;
+        if (rawAuth) {
+            const sStr = typeof rawAuth === 'string' ? rawAuth : JSON.stringify(rawAuth);
+            if (SafeStorage.getItem('vocab_auth_session') !== sStr) {
+                SafeStorage.setItem('vocab_auth_session', sStr);
+                updated = true;
+            }
+        }
+        const rawAccounts = tData.device_accounts || tData.vocab_device_accounts;
+        if (rawAccounts) {
+            const aStr = typeof rawAccounts === 'string' ? rawAccounts : JSON.stringify(rawAccounts);
+            SafeStorage.setItem('vocab_device_accounts', aStr);
+        }
+        const rawUser = tData.current_user || tData.vocab_pk_user;
+        if (rawUser && !String(rawUser).startsWith('游客')) {
+            if (SafeStorage.getItem('vocab_pk_user') !== String(rawUser)) {
+                SafeStorage.setItem('vocab_pk_user', String(rawUser));
+                updated = true;
+            }
+        }
+        const gid = tData.guest_id || tData.vocab_guest_name;
+        if (gid && /^游客_\d{4,}$/.test(gid)) {
+            window.__cachedToyGuestId = gid;
+            SafeStorage.setItem('vocab_guest_name', gid);
+        }
+        if (tData.toy_stats) {
+            try {
+                const p = typeof tData.toy_stats === 'string' ? JSON.parse(tData.toy_stats) : tData.toy_stats;
+                const statGid = gid || SafeStorage.getItem('vocab_guest_name');
+                if (statGid && !SafeStorage.getItem(`vocab_stats_${statGid}`)) {
+                    SafeStorage.setItem(`vocab_stats_${statGid}`, JSON.stringify({ total: p.t || 0, correct: p.c || 0, mistakes: {} }));
+                    updated = true;
+                }
+            } catch (e) { }
+        }
+        return updated;
+    };
+
+    const restoreLocalJob = (async () => {
         try {
-            const fetchPromise = window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name']);
-            const timeoutPromise = new Promise(resolve => setTimeout(() => resolve(null), 1200));
-            const tData = await Promise.race([fetchPromise, timeoutPromise]);
-            if (tData) {
-                const rawAuth = tData.auth_session || tData.vocab_auth_session;
-                if (rawAuth) {
-                    const sStr = typeof rawAuth === 'string' ? rawAuth : JSON.stringify(rawAuth);
-                    SafeStorage.setItem('vocab_auth_session', sStr);
-                }
-                const rawAccounts = tData.device_accounts || tData.vocab_device_accounts;
-                if (rawAccounts) {
-                    const aStr = typeof rawAccounts === 'string' ? rawAccounts : JSON.stringify(rawAccounts);
-                    SafeStorage.setItem('vocab_device_accounts', aStr);
-                }
-                const rawUser = tData.current_user || tData.vocab_pk_user;
-                if (rawUser && !String(rawUser).startsWith('游客')) {
-                    SafeStorage.setItem('vocab_pk_user', String(rawUser));
-                }
-                const gid = tData.guest_id || tData.vocab_guest_name;
-                if (gid && /^游客_\d{4,}$/.test(gid)) {
-                    window.__cachedToyGuestId = gid;
-                    SafeStorage.setItem('vocab_guest_name', gid);
-                }
-                if (tData.toy_stats) {
-                    try {
-                        const p = typeof tData.toy_stats === 'string' ? JSON.parse(tData.toy_stats) : tData.toy_stats;
-                        const statGid = gid || SafeStorage.getItem('vocab_guest_name');
-                        if (statGid && !SafeStorage.getItem(`vocab_stats_${statGid}`)) {
-                            SafeStorage.setItem(`vocab_stats_${statGid}`, JSON.stringify({ total: p.t || 0, correct: p.c || 0, mistakes: {} }));
-                        }
-                    } catch (e) { }
-                }
+            const restoreJobs = [];
+            if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.init === 'function') {
+                restoreJobs.push(VocabOfflineDB.init().catch(() => null));
+            }
+            if (typeof PwaCacheBackup !== 'undefined' && typeof PwaCacheBackup.restore === 'function') {
+                restoreJobs.push(PwaCacheBackup.restore().catch(() => false));
+            }
+            if (restoreJobs.length > 0) {
+                await Promise.race([
+                    Promise.all(restoreJobs),
+                    new Promise(resolve => setTimeout(resolve, 600))
+                ]);
+            }
+        } catch (e) { }
+    })();
+
+    let toyCloudResolvedInBoot = false;
+    const toyCloudRawPromise = hasToyApi
+        ? Promise.resolve().then(() => window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name'])).catch(() => null)
+        : Promise.resolve(null);
+    const toyCloudJob = hasToyApi
+        ? Promise.race([
+            toyCloudRawPromise.then(d => { toyCloudResolvedInBoot = true; return d; }),
+            new Promise(resolve => setTimeout(() => resolve(null), 650))
+        ])
+        : Promise.resolve(null);
+
+    let shouldOpenCrisisDetail = Boolean(window.__returningFromCrisisActivity);
+    if (!shouldOpenCrisisDetail) {
+        try {
+            const urlParams = new URLSearchParams(window.location.search || '');
+            if (urlParams.get('from') === 'crisis' || urlParams.get('activity') === 'act_crisis_contract') {
+                shouldOpenCrisisDetail = true;
             }
         } catch (e) { }
     }
+    const launchOptsJob = (!shouldOpenCrisisDetail && typeof window !== 'undefined' && window.toy && typeof window.toy.getLaunchOptions === 'function')
+        ? Promise.race([
+            Promise.resolve(window.toy.getLaunchOptions()).catch(() => null),
+            new Promise(resolve => setTimeout(() => resolve(null), 320))
+        ])
+        : Promise.resolve(null);
+
+    const [, tData, launchOpts] = await Promise.all([restoreLocalJob, toyCloudJob, launchOptsJob]);
+    if (bootLoader && typeof bootLoader.setUserDataProgress === 'function') {
+        bootLoader.setUserDataProgress(0.65, '正在载入账号与学习记录...');
+    }
+    try {
+        applyToyCloudBootstrapData(tData);
+        if (hasToyApi && !toyCloudResolvedInBoot) {
+            toyCloudRawPromise.then(lateData => {
+                if (applyToyCloudBootstrapData(lateData)) {
+                    if (typeof refreshCurrentUserProfileFromStorage === 'function') refreshCurrentUserProfileFromStorage(false);
+                    if (typeof updateHub === 'function') updateHub();
+                }
+            }).catch(() => { });
+        }
+        if (!shouldOpenCrisisDetail && launchOpts) {
+            const extra = (launchOpts && (launchOpts.extra || launchOpts.query || launchOpts)) || null;
+            if (extra && (extra.from === 'crisis' || extra.activity === 'act_crisis_contract')) {
+                shouldOpenCrisisDetail = true;
+            }
+        }
+        if (typeof loadSingleConfig === 'function') loadSingleConfig();
+    } catch (e) { }
 
     // 3. 从已完整恢复的存储中刷新当前登录用户 Profile；仅在确实无任何历史账号与游客号时才生成新的唯一游客号
     if (typeof refreshCurrentUserProfileFromStorage === 'function') {
@@ -157,9 +218,40 @@ async function bootstrapApp() {
         loadUserData((currentUserProfile && currentUserProfile.username) || (typeof defaultGuestName !== 'undefined' ? defaultGuestName : '游客'));
     }
 
-    // 5. 首次且唯一一次切换到主页，避免异步任务完成后再次 switchView 导致页面闪烁重置
-    if (typeof switchView === 'function') {
+    // 5. 若从危机合约返回，直接回到危机合约活动详情页并平滑淡出 deploy-loader，避免闪烁首页
+
+    let activityInitializedEarly = false;
+    if (shouldOpenCrisisDetail && typeof ActivityManager !== 'undefined' && typeof ActivityManager.init === 'function') {
+        try {
+            await ActivityManager.init();
+            activityInitializedEarly = true;
+        } catch (e) {
+            console.warn('[ActivityManager] early init error:', e);
+        }
+    }
+
+    if (shouldOpenCrisisDetail && typeof ActivityManager !== 'undefined' && typeof ActivityManager.openDetailView === 'function' && ActivityManager.isAvailable()) {
+        if (typeof updateHub === 'function') updateHub();
+        ActivityManager.openDetailView('act_crisis_contract', { skipTransition: true });
+        try {
+            const cleanUrl = new URL(window.location.href);
+            if (cleanUrl.searchParams.has('from') || cleanUrl.searchParams.has('activity')) {
+                cleanUrl.searchParams.delete('from');
+                cleanUrl.searchParams.delete('activity');
+                window.history.replaceState(null, '', cleanUrl.pathname + (cleanUrl.search || '') + (cleanUrl.hash || ''));
+            }
+        } catch (e) { }
+    } else if (typeof switchView === 'function') {
         switchView('view-hub');
+    }
+
+    document.documentElement.removeAttribute('data-crisis-return');
+
+    if (bootLoader && typeof bootLoader.setUserDataProgress === 'function') {
+        bootLoader.setUserDataProgress(1, '初始化完成');
+    }
+    if (bootLoader && typeof bootLoader.finish === 'function') {
+        bootLoader.finish();
     }
 
     if (typeof updatePronunciationSettingsChips === 'function') {
@@ -189,12 +281,17 @@ async function bootstrapApp() {
         CoinManager.init().catch(e => console.warn('[CoinManager] init error:', e));
     }
 
-    if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.init === 'function') {
+    if (!activityInitializedEarly && typeof ActivityManager !== 'undefined' && typeof ActivityManager.init === 'function') {
         ActivityManager.init().catch(e => console.warn('[ActivityManager] init error:', e));
     }
 
     if (typeof MailManager !== 'undefined' && typeof MailManager.init === 'function') {
         MailManager.init().catch(e => console.warn('[MailManager] init error:', e));
+    }
+    } finally {
+        if (bootLoader && typeof bootLoader.finish === 'function') {
+            bootLoader.finish();
+        }
     }
 }
 

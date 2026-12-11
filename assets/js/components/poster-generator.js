@@ -82,7 +82,7 @@
     const _POSTER_BG_STORAGE_KEY = 'poster_bg_cached_base64';
     const APP_ICON_URL = (typeof window !== 'undefined' && window.APP_ICON_DATA_URL)
         ? window.APP_ICON_DATA_URL
-        : './assets/images/icon-web.png';
+        : './assets/images/icon-transparency.png';
 
     let _cachedBgImage = null;
     let _bgPreloadPromise = null;

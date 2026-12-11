@@ -24,7 +24,7 @@
         {
             id: 'daily_checkin',
             title: '每日签到',
-            shortDesc: '每日签到领 5 词币，连续第 7 天领 30 词币',
+            shortDesc: '每日打卡领词币，连续第 7 天 +30',
             icon: 'event_available',
             rewardCoins: 5,
             seventhDayCoins: 30,
@@ -50,7 +50,7 @@
         {
             id: 'daily_ranked_first_win',
             title: '每日排位首胜',
-            shortDesc: '人机或联机排位赛取得首胜',
+            shortDesc: '人机或联机排位赛赢得首胜',
             icon: 'emoji_events',
             rewardCoins: 10,
             actionLabel: '去排位'
@@ -65,14 +65,17 @@
         }
     ];
 
+    const NON_SALE_ITEM_TYPES = new Set(['tier_protect']);
+    const NON_SALE_ITEM_CODES = new Set(['shop_tier_protect']);
+
     const DEFAULT_SHOP_ITEMS = [
         {
             item_code: 'shop_rank_double',
             item_type: 'rank_double',
             name: '排位翻倍卡',
-            subtitle: '胜局积分翻倍',
-            description: '下一次排位赛获胜时等级分翻倍，胜利后消耗，战败不消耗。',
-            price_coins: 40,
+            subtitle: '一次性',
+            description: '使用后，下一次排位赛获取的等级分翻倍。一次性使用，战败不消耗。',
+            price_coins: 150,
             duration_days: 30,
             daily_limit: 0,
             sort_order: 10
@@ -81,23 +84,12 @@
             item_code: 'shop_rank_protect',
             item_type: 'rank_protect',
             name: '排位保护卡',
-            subtitle: '战败不扣分',
-            description: '下一次排位赛战败时免除扣分，触发后消耗。',
-            price_coins: 50,
+            subtitle: '一次性',
+            description: '使用后，下一次排位赛战败免受扣分惩罚。一次性使用。',
+            price_coins: 200,
             duration_days: 30,
             daily_limit: 0,
             sort_order: 20
-        },
-        {
-            item_code: 'shop_tier_protect',
-            item_type: 'tier_protect',
-            name: '段位保护卡',
-            subtitle: '免受一次掉段',
-            description: '排位赛战败将导致掉段时自动触发，保留当前段位最低分。',
-            price_coins: 60,
-            duration_days: 30,
-            daily_limit: 0,
-            sort_order: 30
         }
     ];
 
@@ -476,7 +468,10 @@
 
                         if (!error && data && typeof data === 'object') {
                             if (Array.isArray(data.shop_items) && data.shop_items.length > 0) {
-                                this._shopItems = data.shop_items;
+                                const saleItems = this._filterSaleShopItems(data.shop_items);
+                                if (saleItems.length > 0) {
+                                    this._shopItems = saleItems;
+                                }
                             }
                             if (u && data.status === 'ok') {
                                 const todayStr = data.server_today || getBeijingTodayKey();
@@ -684,7 +679,7 @@
             }
 
             if (typeof showToast === 'function') {
-                showToast(`日常任务【${def.title}】已完成！前往活动中心可领取 +${def.rewardCoins} 词币`, 3800);
+                showToast(`日常任务【${def.title}】已完成！`, 3800);
             }
             return true;
         },
@@ -816,7 +811,7 @@
                             delta: reward,
                             balance_after: eco.balance,
                             source_type: 'daily_checkin',
-                            title: cycleDay === 7 ? `连续签到第 ${newStreak} 天（7日连签超级奖励）` : `每日签到（连续第 ${newStreak} 天）`,
+                            title: cycleDay === 7 ? `连续签到第 ${newStreak} 天` : `每日签到（连续第 ${newStreak} 天）`,
                             created_at: new Date().toISOString()
                         });
                         eco.ledger = eco.ledger.slice(0, 40);
@@ -862,7 +857,7 @@
                             delta: reward,
                             balance_after: this._wallet.balance,
                             source_type: 'daily_checkin',
-                            title: cycleDay === 7 ? `连续签到第 ${streak} 天（7日连签超级奖励）` : `每日签到（连续第 ${streak} 天）`,
+                            title: cycleDay === 7 ? `连续签到第 ${streak} 天` : `每日签到（连续第 ${streak} 天）`,
                             created_at: new Date().toISOString()
                         },
                         ...(this._wallet.ledger || [])
@@ -1192,59 +1187,37 @@
             const totalSpent = isGuestUser ? 0 : (Number(this._wallet.totalSpent) || 0);
             const summary = this.getDailyTasksSummary();
 
-            const heroHtml = `
-                <section class="coin-wallet-hero">
-                    <div class="coin-wallet-hero-top">
-                        <div class="coin-wallet-hero-main">
-                            <div class="coin-wallet-label">
-                                ${COIN_ICON_SVG}
-                                <span>我的词币余额</span>
-                            </div>
-                            <div class="coin-wallet-amount">
-                                <span class="coin-num-tabular">${isGuestUser ? '--' : balance}</span>
-                                <small>枚词币</small>
-                            </div>
-                            <div class="coin-wallet-substats">
-                                <span>累计获得 <strong>${totalEarned}</strong></span>
-                                <span class="coin-dot-sep" aria-hidden="true">·</span>
-                                <span>累计消耗 <strong>${totalSpent}</strong></span>
-                                ${!isGuestUser ? `<span class="coin-dot-sep" aria-hidden="true">·</span><span>连续签到 <strong>${summary.streak}</strong> 天</span>` : ''}
-                            </div>
-                        </div>
-                        <div class="coin-wallet-hero-actions">
-                            <button type="button" class="coin-hero-pill-btn is-primary" onclick="CoinManager.openDailyActivitiesFromAnywhere()">
-                                <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
-                                <span>${summary.claimableCount > 0 ? `赚词币 (${summary.claimableCount}可领)` : '去赚词币'}</span>
-                            </button>
-                            <button type="button" class="coin-hero-pill-btn" onclick="openCoinRulesView('view-shop')">
-                                <span class="material-symbols-rounded" aria-hidden="true">help</span>
-                                <span>词币规则</span>
-                            </button>
-                            ${!isGuestUser ? `
-                                <button type="button" class="coin-hero-pill-btn" onclick="openMyItemsPage()">
-                                    <span class="material-symbols-rounded" aria-hidden="true">backpack</span>
-                                    <span>我的道具</span>
-                                </button>
-                            ` : ''}
+            const summaryBarHtml = `
+                <section class="shop-summary-bar" aria-label="词币余额">
+                    <div class="shop-summary-main">
+                        <div class="shop-summary-balance">
+                            ${COIN_ICON_SVG}
+                            <strong class="coin-num-tabular">${isGuestUser ? '--' : balance}</strong>
+                            <span>词币</span>
                         </div>
                     </div>
-                    ${isGuestUser ? `
-                        <div class="coin-guest-inline-notice">
-                            <span class="material-symbols-rounded" aria-hidden="true">lock</span>
-                            <span>登录云端账号或 B站授权账号即可通过活动赚取词币并兑换道具。</span>
-                            <button type="button" class="btn btn-filled btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; margin-inline-start:auto;">去登录</button>
-                        </div>
-                    ` : (!summary.checkedInToday ? `
-                        <div class="coin-checkin-quick-strip">
-                            <div class="coin-checkin-quick-text">
-                                <span class="material-symbols-rounded filled" aria-hidden="true">event_available</span>
-                                <span>今日未签到，签到可领 <strong>+${summary.todayCheckinCoins} 词币</strong>${summary.cycleDay === 7 ? '（7天连签大奖）' : ''}</span>
-                            </div>
-                            <button type="button" class="btn btn-filled btn-sm" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'} style="border-radius:999px; flex-shrink:0;">
-                                <span>${this._isCheckingIn ? '签到中...' : '立即签到'}</span>
+                    <div class="shop-summary-actions">
+                        ${!isGuestUser && !summary.checkedInToday ? `
+                            <button type="button" class="btn btn-filled btn-sm shop-action-pill" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'}>
+                                <span class="material-symbols-rounded" aria-hidden="true">event_available</span>
+                                <span>${this._isCheckingIn ? '签到中...' : `签到 +${summary.todayCheckinCoins}`}</span>
                             </button>
-                        </div>
-                    ` : '')}
+                        ` : ''}
+                        <button type="button" class="btn ${(!isGuestUser && summary.claimableCount > 0 && summary.checkedInToday) ? 'btn-filled' : 'btn-tonal'} btn-sm shop-action-pill" onclick="CoinManager.openDailyActivitiesFromAnywhere()">
+                            <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
+                            <span>${summary.claimableCount > 0 ? `每日任务 (${summary.claimableCount})` : '每日任务'}</span>
+                        </button>
+                        ${!isGuestUser ? `
+                            <button type="button" class="btn btn-outlined btn-sm shop-action-pill" onclick="openMyItemsPage()">
+                                <span class="material-symbols-rounded" aria-hidden="true">backpack</span>
+                                <span>我的道具</span>
+                            </button>
+                        ` : `
+                            <button type="button" class="btn btn-filled btn-sm shop-action-pill" onclick="switchView('view-auth')">
+                                <span>去登录</span>
+                            </button>
+                        `}
+                    </div>
                 </section>
             `;
 
@@ -1267,13 +1240,28 @@
                 ? this._renderLedgerHtml(isGuestUser)
                 : this._renderShopCatalogHtml(isGuestUser, balance);
 
-            container.innerHTML = heroHtml + tabsHtml + bodyHtml;
+            container.innerHTML = summaryBarHtml + tabsHtml + bodyHtml;
+        },
+
+        _filterSaleShopItems(items) {
+            if (!Array.isArray(items)) return [];
+            return items.filter(it => it && !NON_SALE_ITEM_TYPES.has(it.item_type) && !NON_SALE_ITEM_CODES.has(it.item_code));
+        },
+
+        _getSaleShopItems() {
+            const filtered = this._filterSaleShopItems(this._shopItems);
+            return filtered.length > 0 ? filtered : DEFAULT_SHOP_ITEMS;
+        },
+
+        _getCanonicalItemDesc(item, def) {
+            if (def && (def.handbookDesc || def.detailDesc)) {
+                return def.handbookDesc || def.detailDesc;
+            }
+            return (item && item.description) || (def && def.shortDesc) || '';
         },
 
         _renderShopCatalogHtml(isGuestUser, balance) {
-            const items = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
-                ? this._shopItems
-                : DEFAULT_SHOP_ITEMS;
+            const items = this._getSaleShopItems();
 
             const itemDefs = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS : {};
 
@@ -1287,20 +1275,23 @@
                 const owned = isGuestUser ? 0 : this._getOwnedUnusedOrActiveCount(item.item_type);
                 const canAfford = !isGuestUser && balance >= price;
                 const deficit = Math.max(0, price - balance);
+                const descText = this._getCanonicalItemDesc(item, def);
+
+                const metaParts = [def.badgeText || '一次性', `${durationDays}天有效`];
+                if (!isGuestUser && owned > 0) metaParts.push(`已有 ${owned}`);
+                if (item.daily_limit > 0) metaParts.push(`日限 ${item.daily_limit}`);
 
                 let btnHtml = '';
                 if (isGuestUser) {
                     btnHtml = `
                         <button type="button" class="btn btn-tonal btn-sm shop-buy-btn" onclick="switchView('view-auth')">
-                            <span class="material-symbols-rounded" aria-hidden="true">login</span>
-                            <span>登录后兑换</span>
+                            <span>去登录</span>
                         </button>
                     `;
                 } else if (canAfford) {
                     btnHtml = `
                         <button type="button" class="btn btn-filled btn-sm shop-buy-btn" onclick="CoinManager.openPurchaseDialog('${safeEscapeHtml(item.item_code)}')">
-                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
-                            <span>立即兑换</span>
+                            <span>兑换</span>
                         </button>
                     `;
                 } else {
@@ -1318,21 +1309,11 @@
                                 <span class="material-symbols-rounded" aria-hidden="true">${icon}</span>
                             </div>
                             <div class="shop-item-title-box">
-                                <div class="shop-item-title-row">
-                                    <h4>${safeEscapeHtml(item.name || def.name || '道具')}</h4>
-                                    <span class="shop-item-validity-tag">${durationDays}天有效</span>
-                                </div>
-                                ${item.subtitle ? `<div class="shop-item-subtitle">${safeEscapeHtml(item.subtitle)}</div>` : ''}
+                                <h4>${safeEscapeHtml(item.name || def.name || '道具')}</h4>
+                                <div class="shop-item-meta-line">${safeEscapeHtml(metaParts.join(' · '))}</div>
                             </div>
                         </div>
-                        <p class="shop-item-desc">${safeEscapeHtml(item.description || def.detailDesc || def.shortDesc || '')}</p>
-                        <div class="shop-item-meta-row">
-                            <span class="shop-item-owned-chip">
-                                <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span>
-                                <span>背包已有 ${owned} 个</span>
-                            </span>
-                            ${item.daily_limit > 0 ? `<span class="shop-item-limit-chip">每日限购 ${item.daily_limit} 件</span>` : ''}
-                        </div>
+                        <p class="shop-item-desc">${safeEscapeHtml(descText)}</p>
                         <div class="shop-item-card-footer">
                             <div class="shop-item-price">
                                 ${COIN_ICON_SVG}
@@ -1349,10 +1330,7 @@
                 <div class="shop-catalog-grid">
                     ${cardsHtml}
                 </div>
-                <div class="shop-footer-tip">
-                    <span class="material-symbols-rounded" aria-hidden="true">info</span>
-                    <span>兑换后自动发放至「我的道具」，同类道具不可叠加生效。</span>
-                </div>
+                <p class="shop-footnote">兑换后自动发放至「我的道具」，同类道具不可叠加生效。</p>
             `;
         },
 
@@ -1449,9 +1427,11 @@
                 if (typeof showToast === 'function') showToast('请先登录云端账号后再兑换道具');
                 return;
             }
-            const items = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
-                ? this._shopItems
-                : DEFAULT_SHOP_ITEMS;
+            if (NON_SALE_ITEM_CODES.has(itemCode)) {
+                if (typeof showToast === 'function') showToast('段位保护卡为非卖品，暂不支持商店兑换');
+                return;
+            }
+            const items = this._getSaleShopItems();
             const item = items.find(it => it.item_code === itemCode);
             if (!item) return;
 
@@ -1463,6 +1443,10 @@
             const dlg = document.getElementById('dialog-shop-purchase');
             if (dlg && typeof dlg.showModal === 'function') {
                 if (!dlg.open) dlg.showModal();
+                const focusTarget = dlg.querySelector('[data-dialog-focus]');
+                if (focusTarget && typeof focusTarget.focus === 'function') {
+                    try { focusTarget.focus({ preventScroll: true }); } catch (e) { }
+                }
             }
         },
 
@@ -1495,6 +1479,7 @@
             const enough = balance >= totalCost;
             const afterBalance = balance - totalCost;
 
+            const descText = this._getCanonicalItemDesc(item, def);
             if (titleEl) titleEl.textContent = `兑换 ${item.name || '道具'}`;
 
             body.innerHTML = `
@@ -1504,44 +1489,38 @@
                     </div>
                     <div class="shop-dialog-item-meta">
                         <div class="shop-dialog-item-name">${safeEscapeHtml(item.name || '')}</div>
-                        <div class="shop-dialog-item-sub">单价 ${unitPrice} 词币 · 领取后 ${Number(item.duration_days) || 30} 天内有效</div>
+                        <div class="shop-dialog-item-sub">单价 ${unitPrice} 词币 · ${Number(item.duration_days) || 30}天有效</div>
                     </div>
                 </div>
-                <p class="shop-dialog-item-desc">${safeEscapeHtml(item.description || def.shortDesc || '')}</p>
+                <p class="shop-dialog-item-desc">${safeEscapeHtml(descText)}</p>
                 <div class="shop-dialog-qty-row">
                     <span>兑换数量</span>
                     <div class="shop-qty-stepper">
                         <button type="button" class="shop-qty-btn" onclick="CoinManager.adjustPurchaseQty(-1)" ${qty <= 1 ? 'disabled' : ''} aria-label="减少数量">
-                            <span class="material-symbols-rounded" aria-hidden="true">remove</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
                         </button>
                         <span class="shop-qty-val coin-num-tabular">${qty}</span>
                         <button type="button" class="shop-qty-btn" onclick="CoinManager.adjustPurchaseQty(1)" ${qty >= 20 ? 'disabled' : ''} aria-label="增加数量">
-                            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                         </button>
                     </div>
                 </div>
                 <div class="shop-dialog-cost-box">
                     <div class="shop-dialog-cost-line">
-                        <span>需消耗词币</span>
-                        <strong class="coin-num-tabular" style="color:#d97706;">${totalCost} 枚</strong>
+                        <span>需消耗</span>
+                        <strong class="coin-num-tabular" style="color:#d97706;">${totalCost} 词币</strong>
                     </div>
                     <div class="shop-dialog-cost-line">
                         <span>当前余额</span>
-                        <span class="coin-num-tabular">${balance} 枚</span>
+                        <span class="coin-num-tabular">${balance} 词币</span>
                     </div>
                     <div class="shop-dialog-cost-line">
                         <span>${enough ? '兑换后余额' : '还差词币'}</span>
                         <span class="coin-num-tabular" style="font-weight:700; color:${enough ? '#15803d' : '#dc2626'};">
-                            ${enough ? `${afterBalance} 枚` : `${totalCost - balance} 枚`}
+                            ${enough ? `${afterBalance} 词币` : `${totalCost - balance} 词币`}
                         </span>
                     </div>
                 </div>
-                ${!enough ? `
-                    <div class="shop-dialog-insufficient-tip">
-                        <span class="material-symbols-rounded" aria-hidden="true">info</span>
-                        <span>词币不足，完成每日签到与日常活动即可免费赚取更多词币。</span>
-                    </div>
-                ` : ''}
             `;
 
             if (confirmBtn) {
@@ -1567,9 +1546,11 @@
             const u = this.getCurrentUsername();
             if (!u || this._isPurchasing) return { status: 'busy' };
 
-            const itemsCatalog = (Array.isArray(this._shopItems) && this._shopItems.length > 0)
-                ? this._shopItems
-                : DEFAULT_SHOP_ITEMS;
+            if (NON_SALE_ITEM_CODES.has(itemCode)) {
+                if (typeof showToast === 'function') showToast('段位保护卡为非卖品，暂不支持商店兑换');
+                return { status: 'item_not_found' };
+            }
+            const itemsCatalog = this._getSaleShopItems();
             const targetItem = itemsCatalog.find(it => it.item_code === itemCode);
             if (!targetItem) {
                 if (typeof showToast === 'function') showToast('商品不存在或已下架');
@@ -1729,130 +1710,85 @@
             const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
             const balance = this.getBalance();
             const isGuestUser = this.isGuest();
+            const shopItems = this._getSaleShopItems();
+
+            const shopRowsHtml = shopItems.map(it => `
+                <div class="coin-rules-kv-row">
+                    <span class="coin-rules-kv-label">${safeEscapeHtml(it.name || '道具')}</span>
+                    <span class="coin-rules-kv-val coin-num-tabular">${Number(it.price_coins) || 0} 词币</span>
+                </div>
+            `).join('');
 
             container.innerHTML = `
-                <section class="coin-rules-hero">
-                    <div class="coin-rules-hero-badge">
-                        ${COIN_ICON_SVG}
-                        <span>词迹虚拟货币体系</span>
-                    </div>
-                    <h3>什么是「词币」？</h3>
-                    <p>
-                        <strong>词币</strong>是词迹专属虚拟积分，仅可通过参与日常活动<strong>免费获取</strong>（不可充值），用于在「词币商店」兑换排位道具。
+                <section class="coin-rules-intro">
+                    <p class="coin-rules-intro-text">
+                        <strong>词币</strong>是词迹app内通行的虚拟货币，通过活动任务或邮箱奖励获取，可在词币商店兑换道具。
                     </p>
                     ${!isOffline ? `
-                        <div class="coin-rules-hero-footer">
-                            <div class="coin-rules-balance-chip">
+                        <div class="coin-rules-intro-bar">
+                            <span class="coin-rules-balance-inline">
                                 ${COIN_ICON_SVG}
-                                <span>当前余额：<strong>${isGuestUser ? '未登录' : `${balance} 词币`}</strong></span>
-                            </div>
-                            <div class="coin-rules-hero-btns">
-                                <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.openDailyActivitiesFromAnywhere()" style="border-radius:999px;">
-                                    <span class="material-symbols-rounded" aria-hidden="true">celebration</span>
-                                    <span>日常活动</span>
-                                </button>
-                                <button type="button" class="btn btn-tonal btn-sm" onclick="openShopView('view-coin-rules')" style="border-radius:999px;">
-                                    <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
-                                    <span>词币商店</span>
-                                </button>
+                                <span>当前余额</span>
+                                <strong class="coin-num-tabular">${isGuestUser ? '0 词币' : `${balance} 词币`}</strong>
+                            </span>
+                            <div class="coin-rules-intro-actions">
+                                <button type="button" class="btn btn-filled btn-sm shop-action-pill" onclick="CoinManager.openDailyActivitiesFromAnywhere()">每日任务</button>
+                                <button type="button" class="btn btn-tonal btn-sm shop-action-pill" onclick="openShopView('view-coin-rules')">词币商店</button>
                             </div>
                         </div>
                     ` : ''}
                 </section>
 
-                <section class="coin-rules-card">
-                    <div class="coin-rules-card-header">
-                        <span class="material-symbols-rounded" aria-hidden="true">trending_up</span>
-                        <h4>一、词币获取途径</h4>
+                <section class="coin-rules-section">
+                    <div class="coin-rules-section-head">
+                        <h4>获取途径</h4>
                     </div>
-                    <p class="coin-rules-lead">在「活动中心 → 日常活动」完成任务即可领取，每日最高 <strong>40 枚</strong>（连签第 7 天最高 <strong>65 枚</strong>）：</p>
-                    <div class="coin-rules-earn-grid">
-                        <div class="coin-rules-earn-item">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded" aria-hidden="true">event_available</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">每日签到</div>
-                                    <div class="coin-rules-earn-desc">每日打卡签到领取</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill">+5 词币</span>
+                    <div class="coin-rules-kv-grid">
+                        <div class="coin-rules-kv-row">
+                            <span class="coin-rules-kv-label">每日签到</span>
+                            <span class="coin-rules-kv-val coin-num-tabular">+5 词币</span>
                         </div>
-                        <div class="coin-rules-earn-item is-highlight">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded filled" aria-hidden="true">workspace_premium</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">连续签到第 7 天</div>
-                                    <div class="coin-rules-earn-desc">每连签满 7 天触发超级奖励</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill is-gold">+30 词币</span>
+                        <div class="coin-rules-kv-row is-highlight">
+                            <span class="coin-rules-kv-label">连续签到第 7 天</span>
+                            <span class="coin-rules-kv-val is-gold coin-num-tabular">+30 词币</span>
                         </div>
-                        <div class="coin-rules-earn-item">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">每日首组学习</div>
-                                    <div class="coin-rules-earn-desc">完成当日首组新词学习</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill">+10 词币</span>
+                        <div class="coin-rules-kv-row">
+                            <span class="coin-rules-kv-label">每日首组学习</span>
+                            <span class="coin-rules-kv-val coin-num-tabular">+10 词币</span>
                         </div>
-                        <div class="coin-rules-earn-item">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded" aria-hidden="true">replay</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">每日首组复习</div>
-                                    <div class="coin-rules-earn-desc">完成当日首组复习任务</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill">+10 词币</span>
+                        <div class="coin-rules-kv-row">
+                            <span class="coin-rules-kv-label">每日首组复习</span>
+                            <span class="coin-rules-kv-val coin-num-tabular">+10 词币</span>
                         </div>
-                        <div class="coin-rules-earn-item">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded" aria-hidden="true">emoji_events</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">每日排位首胜</div>
-                                    <div class="coin-rules-earn-desc">人机或联机排位赛赢得首胜</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill">+10 词币</span>
+                        <div class="coin-rules-kv-row">
+                            <span class="coin-rules-kv-label">每日排位首胜</span>
+                            <span class="coin-rules-kv-val coin-num-tabular">+10 词币</span>
                         </div>
-                        <div class="coin-rules-earn-item">
-                            <div class="coin-rules-earn-left">
-                                <span class="material-symbols-rounded" aria-hidden="true">share</span>
-                                <div>
-                                    <div class="coin-rules-earn-title">每日首次晒成绩</div>
-                                    <div class="coin-rules-earn-desc">保存或分享学习 / 对战海报</div>
-                                </div>
-                            </div>
-                            <span class="coin-reward-pill">+5 词币</span>
+                        <div class="coin-rules-kv-row">
+                            <span class="coin-rules-kv-label">每日首次晒成绩</span>
+                            <span class="coin-rules-kv-val coin-num-tabular">+5 词币</span>
                         </div>
                     </div>
                 </section>
 
-                <section class="coin-rules-card">
-                    <div class="coin-rules-card-header">
-                        <span class="material-symbols-rounded" aria-hidden="true">storefront</span>
-                        <h4>二、词币使用与商店兑换</h4>
+                <section class="coin-rules-section">
+                    <div class="coin-rules-section-head">
+                        <h4>商店兑换</h4>
                     </div>
-                    <ul class="coin-rules-list">
-                        <li><strong>兑换道具</strong>：在「词币商店」兑换排位翻倍卡（40）、排位保护卡（50）、段位保护卡（60）等道具。</li>
-                        <li><strong>自动发放</strong>：兑换后即时发放至「我 → 我的道具」，<strong>30 天内有效</strong>。</li>
-                        <li><strong>明细查询</strong>：收支记录可在「词币商店 → 词币明细」查看。</li>
-                    </ul>
+                    <div class="coin-rules-kv-grid">
+                        ${shopRowsHtml}
+                    </div>
                 </section>
 
-                <section class="coin-rules-card">
-                    <div class="coin-rules-card-header">
-                        <span class="material-symbols-rounded" aria-hidden="true">info</span>
-                        <h4>三、详细规则与注意事项</h4>
+                <section class="coin-rules-section">
+                    <div class="coin-rules-section-head">
+                        <h4>规则说明</h4>
                     </div>
                     <ul class="coin-rules-list">
-                        <li><strong>账号要求</strong>：需登录云端账号或 B站账号并保持联网；游客与离线模式暂不支持。</li>
-                        <li><strong>每日重置</strong>：按<strong>北京时间（UTC+8）00:00</strong> 重置，已完成任务请当日 23:59 前领取。</li>
-                        <li><strong>连签规则</strong>：每连签满 7 天当日领 30 词币（替代基础 5 词币），漏签则重新累计。</li>
-                        <li><strong>有效期</strong>：词币<strong>长期有效</strong>；已兑换道具不支持退还。</li>
-                        <li><strong>公平使用</strong>：仅限本账号使用，不可充值、提现或转移，异常刷取将被回收。</li>
+                        <li><strong>账号要求</strong>：需登录云端或B站账号并保持联网，游客与离线模式暂不支持。</li>
+                        <li><strong>每日重置</strong>：按北京时间（UTC+8）00:00 重置，已完成任务请在当日领取。</li>
+                        <li><strong>有效期与明细</strong>：词币长期有效，兑换的道具请在有效期限内使用；收支记录可在「词币商店 → 词币明细」查看。</li>
+                        <li><strong>公平使用</strong>：仅限本账号使用，异常刷取将被回收。</li>
                     </ul>
                 </section>
             `;
@@ -1891,12 +1827,6 @@
             const shifted = shiftYearMonth(this._calYear, this._calMonth, 1);
             this._calYear = shifted.year;
             this._calMonth = shifted.month;
-            this._calSelectedDate = null;
-            this._rerenderDetailedStatsIfActive();
-        },
-
-        resetCheckinCalendarToCurrentMonth() {
-            this._initCalendarToToday();
             this._calSelectedDate = null;
             this._rerenderDetailedStatsIfActive();
         },
@@ -1966,12 +1896,7 @@
                 cells.push(`
                     <button type="button" class="${classes}" onclick="CoinManager.selectCheckinCalendarDate('${dateKey}')" aria-label="${safeEscapeHtml(ariaLabel)}" ${isFuture ? 'disabled' : ''}>
                         <span class="checkin-cal-day-num">${day}</span>
-                        ${rec ? `
-                            <span class="checkin-cal-day-mark">
-                                <span class="material-symbols-rounded filled" aria-hidden="true">${isBonusDay ? 'workspace_premium' : 'check'}</span>
-                            </span>
-                            <span class="checkin-cal-day-coins">+${Number(rec.coins) || 5}</span>
-                        ` : (isToday ? `<span class="checkin-cal-today-dot">今</span>` : '')}
+                        ${rec ? `<span class="material-symbols-rounded filled checkin-cal-day-badge" aria-hidden="true">${isBonusDay ? 'workspace_premium' : 'check'}</span>` : ''}
                     </button>
                 `);
             }
@@ -1985,16 +1910,16 @@
                     selectedDetailHtml = `
                         <div class="checkin-cal-detail-bar is-checked">
                             <span class="material-symbols-rounded filled" aria-hidden="true">${isBonus ? 'workspace_premium' : 'check_circle'}</span>
-                            <span><strong>${this._calSelectedDate}</strong> · 已签到（连续第 ${selRec.streak_day || 1} 天）· 获得 <strong>+${selRec.coins || 5} 枚词币</strong>${isBonus ? '（7日连签大奖）' : ''}</span>
+                            <span><strong>${this._calSelectedDate}</strong> · 连续第 ${selRec.streak_day || 1} 天 · <strong>+${selRec.coins || 5} 词币</strong>${isBonus ? '（7日大奖）' : ''}</span>
                         </div>
                     `;
                 } else {
                     selectedDetailHtml = `
                         <div class="checkin-cal-detail-bar">
                             <span class="material-symbols-rounded" aria-hidden="true">calendar_today</span>
-                            <span><strong>${this._calSelectedDate}</strong> · ${isSelToday ? '今日尚未签到' : '当日未签到'}</span>
+                            <span><strong>${this._calSelectedDate}</strong> · ${isSelToday ? '今日尚未签到' : '未签到'}</span>
                             ${isSelToday && !isGuestUser && !isOffline ? `
-                                <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.performCheckin()" style="border-radius:999px; margin-inline-start:auto; height:28px; min-height:28px; padding:0 12px; font-size:0.78rem;">立即签到</button>
+                                <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.performCheckin()" style="border-radius:999px; margin-inline-start:auto; height:26px; min-height:26px; padding:0 12px; font-size:0.76rem;">立即签到</button>
                             ` : ''}
                         </div>
                     `;
@@ -2006,7 +1931,7 @@
                 actionBtnHtml = `<span class="checkin-cal-status-pill is-muted">离线模式</span>`;
             } else if (isGuestUser) {
                 actionBtnHtml = `
-                    <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; height:32px; min-height:32px; padding:0 14px; font-size:0.8rem;">
+                    <button type="button" class="btn btn-tonal btn-sm" onclick="switchView('view-auth')" style="border-radius:999px; height:30px; min-height:30px; padding:0 12px; font-size:0.78rem;">
                         <span>登录后签到</span>
                     </button>
                 `;
@@ -2014,14 +1939,13 @@
                 actionBtnHtml = `
                     <span class="checkin-cal-status-pill is-done">
                         <span class="material-symbols-rounded filled" aria-hidden="true">check_circle</span>
-                        <span>今日已签到</span>
+                        <span>已签到</span>
                     </span>
                 `;
             } else {
                 actionBtnHtml = `
-                    <button type="button" class="btn btn-filled btn-sm" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'} style="border-radius:999px; height:32px; min-height:32px; padding:0 14px; font-size:0.8rem;">
-                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">event_available</span>
-                        <span>${this._isCheckingIn ? '签到中...' : `今日签到 +${summary.todayCheckinCoins}`}</span>
+                    <button type="button" class="btn btn-filled btn-sm" ${this._isCheckingIn ? 'disabled' : 'onclick="CoinManager.performCheckin()"'} style="border-radius:999px; height:30px; min-height:30px; padding:0 12px; font-size:0.78rem;">
+                        <span>${this._isCheckingIn ? '签到中...' : `签到 +${summary.todayCheckinCoins}`}</span>
                     </button>
                 `;
             }
@@ -2029,58 +1953,41 @@
             return `
                 <section class="detailed-chart-card checkin-calendar-card" aria-label="签到日历">
                     <div class="checkin-cal-header">
-                        <div class="checkin-cal-title-group">
-                            <span class="material-symbols-rounded filled checkin-cal-title-icon" aria-hidden="true">calendar_month</span>
-                            <div>
-                                <div class="detailed-chart-title">签到日历</div>
-                                <div class="checkin-cal-subtitle">每日签到 +5 词币，连续第 7 天 +30 词币</div>
+                        <div class="checkin-cal-header-left">
+                            <div class="detailed-chart-title">签到日历</div>
+                            <div class="checkin-cal-metrics">
+                                <span>连签 <strong>${summary.streak}</strong> 天</span>
+                                <span class="checkin-cal-metrics-sep" aria-hidden="true">·</span>
+                                <span>本月 <strong>${monthCheckinCount}</strong> 天</span>
+                                <span class="checkin-cal-metrics-sep" aria-hidden="true">·</span>
+                                <span>累计 <strong>${totalCheckinCount}</strong> 天</span>
                             </div>
                         </div>
                         <div class="checkin-cal-header-right">
+                            <div class="checkin-cal-month-nav">
+                                <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.prevCheckinCalendarMonth()" title="上个月" aria-label="上个月">
+                                    <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                                </button>
+                                <span class="checkin-cal-month-label">${year}年${month}月</span>
+                                <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.nextCheckinCalendarMonth()" ${isCurrentMonth ? 'disabled' : ''} title="下个月" aria-label="下个月">
+                                    <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                                </button>
+                            </div>
                             ${actionBtnHtml}
                         </div>
                     </div>
 
-                    <div class="checkin-cal-summary-strip">
-                        <div class="checkin-cal-stat-item">
-                            <span class="checkin-cal-stat-label">当前连签</span>
-                            <span class="checkin-cal-stat-val">
-                                <span class="material-symbols-rounded filled" aria-hidden="true" style="color:#f59e0b; font-size:18px;">bolt</span>
-                                <span class="stat-num">${summary.streak}</span><small>天</small>
-                            </span>
-                        </div>
-                        <div class="checkin-cal-stat-item">
-                            <span class="checkin-cal-stat-label">本月签到</span>
-                            <span class="checkin-cal-stat-val"><span class="stat-num">${monthCheckinCount}</span><small>天</small></span>
-                        </div>
-                        <div class="checkin-cal-stat-item">
-                            <span class="checkin-cal-stat-label">累计签到</span>
-                            <span class="checkin-cal-stat-val"><span class="stat-num">${totalCheckinCount}</span><small>天</small></span>
-                        </div>
+                    <div class="checkin-cal-grid">
+                        ${weekdayHeaders}
+                        ${cells.join('')}
                     </div>
-
-                    <div class="checkin-cal-nav-bar">
-                        <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.prevCheckinCalendarMonth()" title="上个月" aria-label="上个月">
-                            <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
-                        </button>
-                        <div class="checkin-cal-month-label">
-                            <span>${year} 年 ${month} 月</span>
-                            ${!isCurrentMonth ? `<button type="button" class="checkin-cal-back-today-btn" onclick="CoinManager.resetCheckinCalendarToCurrentMonth()">本月</button>` : ''}
-                        </div>
-                        <button type="button" class="checkin-cal-nav-btn" onclick="CoinManager.nextCheckinCalendarMonth()" ${isCurrentMonth ? 'disabled' : ''} title="下个月" aria-label="下个月">
-                            <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                        </button>
-                    </div>
-
-                    <div class="checkin-cal-weekdays-grid">${weekdayHeaders}</div>
-                    <div class="checkin-cal-days-grid">${cells.join('')}</div>
 
                     ${selectedDetailHtml}
 
                     <div class="checkin-cal-legend-row">
                         <div class="checkin-cal-legend-items">
-                            <span><i class="legend-dot is-checked"></i>已签到 (+5)</span>
-                            <span><i class="legend-dot is-bonus"></i>连签第7天 (+30)</span>
+                            <span><i class="legend-dot is-checked"></i>已签到</span>
+                            <span><i class="legend-dot is-bonus"></i>第7天大奖</span>
                             <span><i class="legend-dot is-today"></i>今日</span>
                         </div>
                         ${!isOffline ? `

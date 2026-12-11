@@ -11,7 +11,7 @@
   "theme_color": "#0061A4",
   "icons": [
     {
-      "src": "./assets/images/icon-web.png",
+      "src": "./assets/images/icon-transparency.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
