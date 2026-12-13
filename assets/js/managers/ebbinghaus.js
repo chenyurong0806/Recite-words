@@ -452,11 +452,20 @@ const EbbinghausEngine = {
             this.updateDueBadge();
         }
     },
-    recordWord(word, meaning, phone, isSuccess, bookId = null) {
-        if (!word) return;
+    getTodayDateKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+    getDailyMasteryGainLimit(source) {
+        if (source === 'learn') return 2;
+        if (source === 'duel') return 1;
+        return 1; // 'review' 及默认渠道：每天最多增加 1 点掌握度
+    },
+    recordWord(word, meaning, phone, isSuccess, bookId = null, source = null) {
+        if (!word) return { prevStage: 0, stage: 0, delta: 0 };
         const rawKey = String(word).trim().toLowerCase();
         const normKey = normalizeWordKey(word);
-        if (!normKey) return;
+        if (!normKey) return { prevStage: 0, stage: 0, delta: 0 };
         const records = this.getRecords();
         const now = Date.now();
         const isMast = isWordMastered(word);
@@ -476,6 +485,12 @@ const EbbinghausEngine = {
         record.lastPracticed = now;
         record.historyCount = (record.historyCount || 0) + 1;
 
+        const todayKey = this.getTodayDateKey();
+        if (record.dailyGainDate !== todayKey || !record.dailyGains || typeof record.dailyGains !== 'object') {
+            record.dailyGainDate = todayKey;
+            record.dailyGains = { duel: 0, review: 0, learn: 0 };
+        }
+
         // 标为熟词后永久免复习：保持已掌握状态，不再安排下次复习，也不因作答失误重置回待复习队列
         if (isMast) {
             record.stage = 5;
@@ -486,40 +501,37 @@ const EbbinghausEngine = {
             }
             this.saveRecords(records);
             this.updateDueBadge();
-            return;
+            return { prevStage: 5, stage: 5, delta: 0 };
         }
 
         const currentStage = (typeof record.stage === 'number') ? record.stage : 0;
+        const channel = (source === 'duel' || source === 'review' || source === 'learn')
+            ? source
+            : (currentStage === 0 ? 'learn' : 'review');
 
-        if (currentStage === 0) {
-            if (isSuccess) {
-                record.stage = 2;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[1];
-            } else {
-                record.stage = 1;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[0];
-            }
-        } else {
-            if (isSuccess) {
-                if (currentStage === 1) {
-                    record.stage = 2;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[1];
-                } else if (currentStage === 2) {
-                    record.stage = 3;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[2];
-                } else if (currentStage === 3) {
-                    record.stage = 4;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[3];
-                } else {
-                    record.stage = 5;
+        if (isSuccess) {
+            const desiredGain = (currentStage === 0) ? 2 : 1;
+            const limit = this.getDailyMasteryGainLimit(channel);
+            const usedToday = Number(record.dailyGains[channel]) || 0;
+            const remaining = Math.max(0, limit - usedToday);
+            const actualGain = Math.min(desiredGain, remaining, Math.max(0, 5 - currentStage));
+
+            if (actualGain > 0) {
+                const nextStage = Math.min(5, currentStage + actualGain);
+                record.stage = nextStage;
+                record.dailyGains[channel] = usedToday + actualGain;
+                if (nextStage >= 5) {
                     record.nextReview = 0;
                     ensureWordMastered(record.word, phone, meaning, true);
+                } else {
+                    const intervalIdx = Math.max(0, Math.min(EBBINGHAUS_INTERVALS.length - 1, nextStage - 1));
+                    record.nextReview = now + EBBINGHAUS_INTERVALS[intervalIdx];
                 }
-            } else {
-                record.stage = 1;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[0];
-                removeWordMastered(record.word);
             }
+        } else {
+            record.stage = 1;
+            record.nextReview = now + EBBINGHAUS_INTERVALS[0];
+            removeWordMastered(record.word);
         }
 
         records[normKey] = record;
@@ -528,6 +540,7 @@ const EbbinghausEngine = {
         }
         this.saveRecords(records);
         this.updateDueBadge();
+        return { prevStage: currentStage, stage: record.stage, delta: record.stage - currentStage };
     },
     updateDueBadge() {
         const badgeEl = document.getElementById('hub-review-due-count');

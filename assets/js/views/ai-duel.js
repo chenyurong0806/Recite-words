@@ -668,6 +668,7 @@ function handleAiAnswerStep() {
 
     const isCorrect = Math.random() < dynamicAccuracy;
     aiDuelState.aiIdx++;
+    p2State.total = (p2State.total || 0) + 1;
 
     if (isCorrect) {
         p2State.score++;

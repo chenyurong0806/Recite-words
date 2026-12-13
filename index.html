@@ -2507,13 +2507,13 @@
                                 </div>
                                 <span id="export-selected-date-desc" style="font-size:0.8rem; color:var(--md-sys-color-outline);"></span>
                             </div>
-                            <div class="settings-category-tabs" id="export-date-presets" style="margin-bottom:10px;">
-                                <button type="button" class="settings-cat-tab active" data-range="today" onclick="selectExportDatePreset('today')">今天</button>
-                                <button type="button" class="settings-cat-tab" data-range="yesterday" onclick="selectExportDatePreset('yesterday')">昨天</button>
-                                <button type="button" class="settings-cat-tab" data-range="week" onclick="selectExportDatePreset('week')">本周</button>
-                                <button type="button" class="settings-cat-tab" data-range="month" onclick="selectExportDatePreset('month')">本月</button>
-                                <button type="button" class="settings-cat-tab" data-range="all" onclick="selectExportDatePreset('all')">全部</button>
-                                <button type="button" class="settings-cat-tab" data-range="custom" onclick="selectExportDatePreset('custom')">自定义</button>
+                            <div class="settings-category-tabs bc-type-tabs" id="export-date-presets" role="tablist" aria-label="数据日期" style="margin-bottom:10px;">
+                                <button type="button" class="settings-cat-tab active" data-range="today" role="tab" aria-selected="true" onclick="selectExportDatePreset('today')">今天</button>
+                                <button type="button" class="settings-cat-tab" data-range="yesterday" role="tab" aria-selected="false" onclick="selectExportDatePreset('yesterday')">昨天</button>
+                                <button type="button" class="settings-cat-tab" data-range="week" role="tab" aria-selected="false" onclick="selectExportDatePreset('week')">本周</button>
+                                <button type="button" class="settings-cat-tab" data-range="month" role="tab" aria-selected="false" onclick="selectExportDatePreset('month')">本月</button>
+                                <button type="button" class="settings-cat-tab" data-range="all" role="tab" aria-selected="false" onclick="selectExportDatePreset('all')">全部</button>
+                                <button type="button" class="settings-cat-tab" data-range="custom" role="tab" aria-selected="false" onclick="selectExportDatePreset('custom')">自定义</button>
                             </div>
                             <div id="export-custom-date-row" style="display:none; gap:10px; align-items:center; margin-top:10px; padding:10px 12px; background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m); flex-wrap:wrap;">
                                 <div style="display:flex; align-items:center; gap:6px; flex:1; min-width:140px;">
@@ -2546,11 +2546,16 @@
                                         </label>
                                         <span id="export-count-words" class="badge" style="background:var(--md-sys-color-surface-container-high); font-size:0.75rem;">0 条</span>
                                     </div>
-                                    <div id="export-subfields-words" style="display:flex; gap:10px; flex-wrap:wrap; padding-left:26px;">
+                                    <div id="export-subfields-words" style="display:flex; gap:8px; flex-wrap:wrap; padding-left:26px;">
                                         <label class="export-field-chk"><input type="checkbox" id="field-words-phone" checked onchange="renderExportPreview()"><span>音标</span></label>
                                         <label class="export-field-chk"><input type="checkbox" id="field-words-pos" checked onchange="renderExportPreview()"><span>词性</span></label>
                                         <label class="export-field-chk"><input type="checkbox" id="field-words-meaning" checked onchange="renderExportPreview()"><span>释义</span></label>
+                                        <label class="export-field-chk"><input type="checkbox" id="field-words-sentence" checked onchange="renderExportPreview()"><span>例句</span></label>
                                         <label class="export-field-chk"><input type="checkbox" id="field-words-example" checked onchange="renderExportPreview()"><span>相关词组</span></label>
+                                        <label class="export-field-chk"><input type="checkbox" id="field-words-derivatives" onchange="renderExportPreview()"><span>派生</span></label>
+                                        <label class="export-field-chk"><input type="checkbox" id="field-words-synonyms" onchange="renderExportPreview()"><span>同义</span></label>
+                                        <label class="export-field-chk"><input type="checkbox" id="field-words-antonyms" onchange="renderExportPreview()"><span>反义</span></label>
+                                        <label class="export-field-chk"><input type="checkbox" id="field-words-mnemonic" onchange="renderExportPreview()"><span>助记</span></label>
                                     </div>
                                 </div>
 
@@ -2597,7 +2602,13 @@
                             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:14px;">
                                 <!-- 文档大标题修改 -->
                                 <div style="grid-column: 1 / -1;">
-                                    <label style="display:block; font-size:0.84rem; font-weight:600; margin-bottom:6px; color:var(--md-sys-color-on-surface-variant);">文档标题：</label>
+                                    <div class="export-title-header-row">
+                                        <label for="export-custom-title-input" style="font-size:0.84rem; font-weight:600; color:var(--md-sys-color-on-surface-variant);">文档标题：</label>
+                                        <label class="export-append-date-label">
+                                            <input type="checkbox" class="md3-checkbox" id="export-append-date-chk" onchange="renderExportPreview()">
+                                            <span>标题后添加日期</span>
+                                        </label>
+                                    </div>
                                     <input type="text" id="export-custom-title-input" class="input-field" value="学习数据" placeholder="请输入自定义标题..." style="width:100%; height:40px; border-radius:var(--md-shape-m); font-size:0.88rem; padding:0 12px; box-sizing:border-box;" oninput="renderExportPreview()">
                                 </div>
 
@@ -2681,12 +2692,18 @@
                             </div>
                         </div>
 
-                        <!-- 操作按钮栏 (支持下载文件与复制到剪贴板) -->
+                        <!-- 操作按钮栏 (支持下载文件、取消生成与复制到剪贴板) -->
                         <div class="export-action-row">
-                            <button type="button" class="btn btn-filled" id="btn-export-download-file" onclick="handleExportDownloadClick()" style="width:100%; height:46px; font-size:0.95rem; font-weight:700; border-radius:var(--md-shape-full); box-shadow: 0 3px 10px rgba(0, 97, 164, 0.28); display:flex; align-items:center; justify-content:center; gap:8px;">
-                                <span class="material-symbols-rounded" id="export-download-btn-icon" style="font-size:20px;">download</span>
-                                <span id="export-download-btn-label">下载文件</span>
-                            </button>
+                            <div class="export-primary-actions">
+                                <button type="button" class="btn btn-filled" id="btn-export-download-file" onclick="handleExportDownloadClick()" style="flex:1; height:46px; font-size:0.95rem; font-weight:700; border-radius:var(--md-shape-full); box-shadow: 0 3px 10px rgba(0, 97, 164, 0.28); display:flex; align-items:center; justify-content:center; gap:8px;">
+                                    <span class="material-symbols-rounded" id="export-download-btn-icon" style="font-size:20px;">download</span>
+                                    <span id="export-download-btn-label">下载文件</span>
+                                </button>
+                                <button type="button" class="btn btn-outlined export-cancel-btn" id="btn-export-cancel-gen" onclick="cancelExportGeneration()" style="display:none; height:46px; padding:0 18px; font-size:0.9rem; font-weight:600; border-radius:var(--md-shape-full); align-items:center; justify-content:center; gap:6px; white-space:nowrap;">
+                                    <span class="material-symbols-rounded" style="font-size:18px;">close</span>
+                                    <span>取消</span>
+                                </button>
+                            </div>
                             <button type="button" class="btn btn-outlined" id="btn-export-copy-clipboard" onclick="handleExportCopyClick()" style="display:none; width:100%; height:42px; font-size:0.92rem; font-weight:600; border-radius:var(--md-shape-full); align-items:center; justify-content:center; gap:8px;">
                                 <span class="material-symbols-rounded" style="font-size:18px;">content_copy</span>
                                 <span>复制到剪贴板</span>
@@ -3291,13 +3308,20 @@
                 <div class="arena-quiz-card">
                     <div>
                         <div
-                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                            <div style="display: flex; align-items: center; gap: 8px;">
+                            style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px;">
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 <span style="font-size: 0.85rem; font-weight: 600; color: var(--md-sys-color-outline);"
                                     id="arena-index-tag">第 1 题</span>
                                 <span class="badge" id="arena-book-badge"
                                     style="background: #ffeedb; color: #c45716; border: none; font-weight: 600; font-size: 0.78rem;">对决词库</span>
                                 <span class="shici-word-badge" id="arena-shici-badge" style="display:none;"></span>
+                                <div class="mastery-stars-bar" id="arena-mastery-stars" style="display:none;" title="掌握程度：生词 - 1至4轮复习 - 熟词">
+                                    <span class="mastery-diamond" id="arena-mastery-star-1">◇</span>
+                                    <span class="mastery-diamond" id="arena-mastery-star-2">◇</span>
+                                    <span class="mastery-diamond" id="arena-mastery-star-3">◇</span>
+                                    <span class="mastery-diamond" id="arena-mastery-star-4">◇</span>
+                                    <span class="mastery-diamond" id="arena-mastery-star-5">◇</span>
+                                </div>
                             </div>
                             <button class="btn btn-outlined btn-sm"
                                 style="min-height: 32px; padding: 0 12px; font-size: 0.8rem;"
@@ -5270,12 +5294,22 @@
                     </div>
                 </div>
 
-                <div class="rule-group" id="riddle-settings-group-history" style="margin-bottom:0;">
+                <div class="rule-group" id="riddle-settings-group-history">
                     <div style="display:flex; justify-content:space-between; align-items:center;">
                         <span class="rule-label" style="margin:0;">历史答题记录</span>
                         <button type="button" class="btn btn-outlined btn-sm" onclick="openNormalWordleHistoryModal()">
                             <span class="material-symbols-rounded" style="font-size:16px;">history</span>
                             <span class="btn-label-text">查看历史</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="rule-group" id="riddle-settings-group-tutorial" style="margin-bottom:0;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="rule-label" style="margin:0;">新手教程</span>
+                        <button type="button" class="btn btn-outlined btn-sm" onclick="replayWordleTutorialFromSettings()">
+                            <span class="material-symbols-rounded" style="font-size:16px;">school</span>
+                            <span class="btn-label-text">重新查看</span>
                         </button>
                     </div>
                 </div>

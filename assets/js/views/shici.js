@@ -242,19 +242,59 @@ function buildMinimalSummaryLayoutHtml(items, options = {}) {
                 meaning: item.rawObj?.meaning || lines.join('；')
             };
 
-        const targetMistakeMeaning = item.isMistake
-            ? (item.rawObj?.options && item.rawObj.options[item.rawObj.correctIdx]
-                ? item.rawObj.options[item.rawObj.correctIdx].meaning
-                : (item.rawObj?.sense ? item.rawObj.sense.meaning : (item.rawObj?.meaning || lines.join('；'))))
+        const isPhraseItem = Boolean(
+            item.rawObj?.isPhrase
+            || (Array.isArray(item.rawObj?.wrongPhraseAttempts) && item.rawObj.wrongPhraseAttempts.length > 0)
+        );
+        const targetMistakeMeaning = (item.isMistake && !isPhraseItem)
+            ? (Array.isArray(item.rawObj?.mistakeMeanings) && item.rawObj.mistakeMeanings.length > 0
+                ? item.rawObj.mistakeMeanings
+                : (item.rawObj?.options && item.rawObj.options[item.rawObj.correctIdx]
+                    ? item.rawObj.options[item.rawObj.correctIdx].meaning
+                    : (item.rawObj?.sense ? item.rawObj.sense.meaning : (item.rawObj?.meaning || lines.join('；')))))
             : null;
 
         const detail = (typeof buildUnifiedWordDetailData === 'function')
             ? buildUnifiedWordDetailData(wordObj, item.isShiCi, targetMistakeMeaning)
             : {
                 phoneDisplay: item.phone || '',
-                meaningsHtml: lines.map(line => `<div class="bc-meaning-row ${item.isMistake ? 'mistake-highlight' : ''}"><span class="bc-meaning-text">${escapeHtml(line)}</span></div>`).join(''),
+                meaningsHtml: lines.map(line => `<div class="bc-meaning-row ${item.isMistake && !isPhraseItem ? 'mistake-highlight' : ''}"><span class="bc-meaning-text">${escapeHtml(line)}</span></div>`).join(''),
                 extraDrawerHtml: ''
             };
+
+        const wrongAttempts = isPhraseItem && Array.isArray(item.rawObj?.wrongPhraseAttempts)
+            ? item.rawObj.wrongPhraseAttempts
+            : [];
+        const phraseWrongAttemptsHtml = wrongAttempts.length > 0
+            ? `
+                <div class="settlement-phrase-attempts">
+                    <div class="settlement-phrase-attempts-title">
+                        <span class="material-symbols-rounded" style="font-size:15px;">history</span>
+                        <span>错误尝试记录（${wrongAttempts.length}次）</span>
+                    </div>
+                    <div class="settlement-phrase-attempts-list">
+                        ${wrongAttempts.map((att, aIdx) => {
+                            const tokens = Array.isArray(att?.tokens) ? att.tokens : [];
+                            const wrongSet = new Set(Array.isArray(att?.wrongSlotIndices) ? att.wrongSlotIndices : []);
+                            const fixedMask = Array.isArray(att?.fixedMask) ? att.fixedMask : [];
+                            return `
+                                <div class="settlement-phrase-attempt-row">
+                                    <span class="settlement-phrase-attempt-idx">#${aIdx + 1}</span>
+                                    <div class="settlement-phrase-attempt-tokens">
+                                        ${tokens.map((tok, tIdx) => {
+                                            const isWrongTok = wrongSet.has(tIdx);
+                                            const isFixedTok = Boolean(fixedMask[tIdx]);
+                                            const tokCls = isWrongTok ? 'is-wrong' : (isFixedTok ? 'is-fixed' : 'is-correct');
+                                            return `<span class="settlement-phrase-token ${tokCls}">${escapeHtml(tok || '___')}</span>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `
+            : '';
 
         const isExp = Boolean(item.isMistake);
         const statusTagHtml = statusInfo.isMastered
@@ -289,6 +329,7 @@ function buildMinimalSummaryLayoutHtml(items, options = {}) {
                     <div class="bc-meanings-group">
                         ${detail.meaningsHtml}
                     </div>
+                    ${phraseWrongAttemptsHtml}
                     ${detail.extraDrawerHtml || ''}
                 </div>
             </div>
@@ -349,13 +390,30 @@ function renderSingleSummaryHtml(pool, sessionMistakes, options = {}) {
         if (!q || !q.word) return;
         const key = q.word.trim().toLowerCase();
         const wasEverMistake = mistakeSet.has(key) || (q.isCorrect === false);
+        const qMistakeMeaning = (q.isCorrect === false)
+            ? (q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : (q.sense ? q.sense.meaning : (q.meaning || '')))
+            : '';
+        const qWrongAttempts = Array.isArray(q.wrongPhraseAttempts) ? q.wrongPhraseAttempts : [];
         if (!seenWords.has(key)) {
-            const itemCopy = { ...q, isCorrect: !wasEverMistake };
+            const itemCopy = {
+                ...q,
+                isCorrect: !wasEverMistake,
+                mistakeMeanings: qMistakeMeaning ? [qMistakeMeaning] : [],
+                wrongPhraseAttempts: qWrongAttempts.slice()
+            };
             seenWords.set(key, itemCopy);
             uniquePool.push(itemCopy);
         } else {
             const existing = seenWords.get(key);
             if (wasEverMistake) existing.isCorrect = false;
+            if (q.isPhrase) existing.isPhrase = true;
+            if (qMistakeMeaning && !existing.mistakeMeanings.includes(qMistakeMeaning)) {
+                existing.mistakeMeanings.push(qMistakeMeaning);
+            }
+            if (qWrongAttempts.length > 0) {
+                if (!Array.isArray(existing.wrongPhraseAttempts)) existing.wrongPhraseAttempts = [];
+                existing.wrongPhraseAttempts.push(...qWrongAttempts);
+            }
         }
     });
 
@@ -461,8 +519,17 @@ const ShiCiEbbinghausEngine = {
         const records = this.getRecords();
         return Object.values(records).filter(r => r && (r.stage >= 1 || this.isWordMastered(r.word)));
     },
-    recordWord(word, meaning, phone, isSuccess, forceMastered = false) {
-        if (!word || !currentUser) return;
+    getTodayDateKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+    getDailyMasteryGainLimit(source) {
+        if (source === 'learn') return 2;
+        if (source === 'duel') return 1;
+        return 1;
+    },
+    recordWord(word, meaning, phone, isSuccess, forceMastered = false, source = null) {
+        if (!word || !currentUser) return { prevStage: 0, stage: 0, delta: 0 };
         const key = word.trim();
         const records = this.getRecords();
         const now = Date.now();
@@ -481,6 +548,12 @@ const ShiCiEbbinghausEngine = {
         record.lastPracticed = now;
         record.historyCount = (record.historyCount || 0) + 1;
 
+        const todayKey = this.getTodayDateKey();
+        if (record.dailyGainDate !== todayKey || !record.dailyGains || typeof record.dailyGains !== 'object') {
+            record.dailyGainDate = todayKey;
+            record.dailyGains = { duel: 0, review: 0, learn: 0 };
+        }
+
         // 标为熟词后永久免复习：保持已掌握状态，不再安排下次复习
         if (forceMastered || isMast) {
             if (forceMastered) {
@@ -495,37 +568,26 @@ const ShiCiEbbinghausEngine = {
             records[key] = record;
             this.saveRecords(records);
             this.updateDueBadge();
-            return;
+            return { prevStage: 5, stage: 5, delta: 0 };
         }
 
         const currentStage = (typeof record.stage === 'number') ? record.stage : 0;
+        const channel = (source === 'duel' || source === 'review' || source === 'learn')
+            ? source
+            : (currentStage === 0 ? 'learn' : 'review');
 
-        if (currentStage === 0) {
-            // 首次学习生词
-            if (isSuccess) {
-                // 首次答对直接跳到第 2 轮复习（4天后）
-                record.stage = 2;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[1];
-            } else {
-                // 首次答错进入第 1 轮复习（次日）
-                record.stage = 1;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[0];
-            }
-        } else {
-            // 复习阶段 (Stage 1..4) 或熟词 (Stage 5)
-            if (isSuccess) {
-                if (currentStage === 1) {
-                    record.stage = 2;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[1];
-                } else if (currentStage === 2) {
-                    record.stage = 3;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[2];
-                } else if (currentStage === 3) {
-                    record.stage = 4;
-                    record.nextReview = now + EBBINGHAUS_INTERVALS[3];
-                } else {
-                    // 第 4 轮复习答对 -> 标记为熟词
-                    record.stage = 5;
+        if (isSuccess) {
+            const desiredGain = (currentStage === 0) ? 2 : 1;
+            const limit = this.getDailyMasteryGainLimit(channel);
+            const usedToday = Number(record.dailyGains[channel]) || 0;
+            const remaining = Math.max(0, limit - usedToday);
+            const actualGain = Math.min(desiredGain, remaining, Math.max(0, 5 - currentStage));
+
+            if (actualGain > 0) {
+                const nextStage = Math.min(5, currentStage + actualGain);
+                record.stage = nextStage;
+                record.dailyGains[channel] = usedToday + actualGain;
+                if (nextStage >= 5) {
                     record.nextReview = 0;
                     if (!shiciProgress.masteredWords) shiciProgress.masteredWords = {};
                     shiciProgress.masteredWords[key] = true;
@@ -533,22 +595,26 @@ const ShiCiEbbinghausEngine = {
                     if (typeof ensureWordMastered === 'function') {
                         ensureWordMastered(key, phone || '', meaning || '', true);
                     }
+                } else {
+                    const intervalIdx = Math.max(0, Math.min(EBBINGHAUS_INTERVALS.length - 1, nextStage - 1));
+                    record.nextReview = now + EBBINGHAUS_INTERVALS[intervalIdx];
                 }
-            } else {
-                // 任何一轮答错，回到第 1 轮复习（次日）
-                record.stage = 1;
-                record.nextReview = now + EBBINGHAUS_INTERVALS[0];
-                if (shiciProgress.masteredWords) delete shiciProgress.masteredWords[key];
-                saveShiCiState();
-                if (typeof removeWordMastered === 'function') {
-                    removeWordMastered(key);
-                }
+            }
+        } else {
+            // 任何一轮答错，回到第 1 轮复习（次日）
+            record.stage = 1;
+            record.nextReview = now + EBBINGHAUS_INTERVALS[0];
+            if (shiciProgress.masteredWords) delete shiciProgress.masteredWords[key];
+            saveShiCiState();
+            if (typeof removeWordMastered === 'function') {
+                removeWordMastered(key);
             }
         }
 
         records[key] = record;
         this.saveRecords(records);
         this.updateDueBadge();
+        return { prevStage: currentStage, stage: record.stage, delta: record.stage - currentStage };
     },
     unmarkMastered(word) {
         if (!word || !currentUser) return;
@@ -1470,14 +1536,16 @@ function handleShiCiAnswer(idx) {
         }
         if (!shiciProgress.learnedWords) shiciProgress.learnedWords = {};
         shiciProgress.learnedWords[q.word] = (shiciProgress.learnedWords[q.word] || 0) + 1;
-        ShiCiEbbinghausEngine.recordWord(q.word, fullMeaning, q.pinyin, true);
-        renderShiCiMasteryDiamonds(q.word, 'gain');
+        const shiciSource = (shiciState && shiciState.isReview) ? 'review' : 'learn';
+        const shiciRes = ShiCiEbbinghausEngine.recordWord(q.word, fullMeaning, q.pinyin, true, false, shiciSource);
+        renderShiCiMasteryDiamonds(q.word, (shiciRes && shiciRes.delta > 0) ? 'gain' : null);
         if (userStats.mistakes && userStats.mistakes[q.word]) {
             delete userStats.mistakes[q.word];
         }
     } else {
         if (shiciState.completedWords) shiciState.completedWords.delete(wKey);
-        ShiCiEbbinghausEngine.recordWord(q.word, fullMeaning, q.pinyin, false);
+        const shiciSource = (shiciState && shiciState.isReview) ? 'review' : 'learn';
+        ShiCiEbbinghausEngine.recordWord(q.word, fullMeaning, q.pinyin, false, false, shiciSource);
         renderShiCiMasteryDiamonds(q.word, 'loss');
         scheduleRetestForCurrentShiCiQuestion();
         recordShiCiUserMistake(currentUser, {

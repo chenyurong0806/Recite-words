@@ -1916,7 +1916,7 @@
                 } else {
                     selectedDetailHtml = `
                         <div class="checkin-cal-detail-bar">
-                            <span class="material-symbols-rounded" aria-hidden="true">calendar_today</span>
+                            <span class="material-symbols-rounded" aria-hidden="true">today</span>
                             <span><strong>${this._calSelectedDate}</strong> · ${isSelToday ? '今日尚未签到' : '未签到'}</span>
                             ${isSelToday && !isGuestUser && !isOffline ? `
                                 <button type="button" class="btn btn-filled btn-sm" onclick="CoinManager.performCheckin()" style="border-radius:999px; margin-inline-start:auto; height:26px; min-height:26px; padding:0 12px; font-size:0.76rem;">立即签到</button>

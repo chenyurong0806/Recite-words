@@ -1377,3 +1377,19 @@ function confirmExitSingle() {
     switchView(target, { direction: 'back' });
 }
 
+/**
+ * 在选择题选项（single-opt-btn）中强调词性标签
+ */
+function formatOptionMeaningWithPosHtml(meaningText) {
+    const raw = String(meaningText || '');
+    if (!raw) return '';
+    const escaped = (typeof escapeHtml === 'function')
+        ? escapeHtml(raw)
+        : raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const posPattern = /(^|[\s;；/])((?:(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.)(?:(?:&amp;|\/)(?:(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.))?)(?=\s|$|[\u4e00-\u9fa5])/gi;
+    return escaped.replace(posPattern, (match, prefix, posToken) => {
+        return `${prefix}<span class="opt-pos-tag">${posToken}</span>`;
+    });
+}
+window.formatOptionMeaningWithPosHtml = formatOptionMeaningWithPosHtml;
+

@@ -10,6 +10,7 @@
   const Lexicon = window.CrisisLexicon;
   const Audio = window.CrisisAudio;
   const Bridge = window.CrisisBridge;
+  const Tutorial = window.CrisisTutorial;
 
   /* 34 项指标专属独一无二战术图标 + 6 项分类概览图标（24x24 明日方舟风几何剪影） */
   const ICONS = {
@@ -184,6 +185,7 @@
     lastWarnSecond: -1,
     advanceTimer: null,
     isDeploying: false,
+    isTutorialBattle: false,
     phrasePlaced: [],
     phraseLockedSlots: new Set(),
     phraseAutoSubmitTimer: null,
@@ -887,6 +889,7 @@
       </div>
     `;
 
+    if (Tutorial) Tutorial.syncTargetNodeBeacons();
     syncExpandCollapseControls();
     scheduleDrawConnectors();
   }
@@ -1492,8 +1495,13 @@
 
     if (res.changed) {
       Audio.playToggle(res.action === 'selected', res.contract.tier);
-      Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
+      if (!(Tutorial && Tutorial.isActive())) {
+        Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
+      }
       renderLobby();
+      if (Tutorial && Tutorial.isActive()) {
+        Tutorial.onContractToggled(contractId, res);
+      }
 
       if (res.replacedIds.length > 0) {
         const names = res.replacedIds.map(id => SHORT_LABELS[id] || state.manager.byId[id]?.name || id).join('、');
@@ -1639,6 +1647,9 @@
      SCREEN 2: 行动部署与战斗循环
      ========================================================================== */
   async function deployOperation() {
+    if (Tutorial && Tutorial.shouldInterceptDeployAsTutorial()) {
+      return deployTutorialOperation();
+    }
     if (state.isDeploying) return;
     const prePanel = state.manager.computePanel();
     if (!prePanel.canDeploy) {
@@ -1650,6 +1661,7 @@
     }
 
     state.isDeploying = true;
+    state.isTutorialBattle = false;
     const btnMain = $('btn-deploy-main');
     if (btnMain) btnMain.disabled = true;
 
@@ -1693,6 +1705,85 @@
     } catch (err) {
       console.error('[Crisis] Deploy failed:', err);
       showToast('词库载入失败，请检查文件完整性后重试');
+    } finally {
+      state.isDeploying = false;
+      if (btnMain) btnMain.disabled = false;
+    }
+  }
+
+  async function deployTutorialOperation() {
+    if (state.isDeploying || !Tutorial) return;
+
+    // 确保演习必备指标已就绪（初中考纲 I + 四项题型改写）
+    const drillIds = Tutorial.DRILL_ALL_IDS || ['dom_1', 'mode_rev', 'mode_phr1', 'mode_spell2', 'mode_phr_spell'];
+    if (!drillIds.every(id => state.manager.activeIds.has(id))) {
+      state.manager.applyIds(drillIds);
+      renderLobby();
+    }
+
+    state.isDeploying = true;
+    state.isTutorialBattle = true;
+    const btnMain = $('btn-deploy-main');
+    if (btnMain) btnMain.disabled = true;
+
+    Tutorial.onTutorialDeployStart();
+
+    try {
+      Audio.playDeploy();
+      const basePanel = state.manager.computePanel();
+      const tutorialPanel = {
+        ...basePanel,
+        initialCount: 5,
+        totalTime: Engine.BASE_TIME,
+        maxHp: Engine.BASE_HP,
+        startHp: Engine.BASE_HP
+      };
+      const activeIds = Array.from(state.manager.activeIds);
+
+      const loadTask = (async () => {
+        const domainData = await Lexicon.loadDomainLexicon('dom_1');
+        const queue = Tutorial.buildTutorialQueue(domainData);
+        return { domainData, queue };
+      })();
+
+      let battlePrepared = false;
+      let preparedQueue = [];
+      await runEndfieldDeployLoader(tutorialPanel, loadTask, ({ domainData, queue }) => {
+        if (!queue || queue.length === 0) {
+          showToast('教学词库加载异常，请重试');
+          return;
+        }
+        stopBattleLoop();
+        state.session = new Engine.BattleSession({
+          panel: tutorialPanel,
+          activeIds,
+          queue,
+          domainData,
+          lexicon: Lexicon
+        });
+        state.lastWarnSecond = -1;
+        preparedQueue = queue;
+
+        setScreen('battle');
+        renderCurrentQuestion();
+        updateBattleHud();
+        battlePrepared = true;
+      });
+
+      if (!battlePrepared) {
+        state.isTutorialBattle = false;
+        Tutorial.onTutorialDeployFailed();
+        return;
+      }
+
+      startBattleLoop();
+      Tutorial.onTutorialBattleReady(preparedQueue);
+      announce('PRTS 模拟教学演习已启动');
+    } catch (err) {
+      console.error('[Crisis] Tutorial deploy failed:', err);
+      state.isTutorialBattle = false;
+      showToast('教学词库载入失败，请稍后重试');
+      Tutorial.onTutorialDeployFailed();
     } finally {
       state.isDeploying = false;
       if (btnMain) btnMain.disabled = false;
@@ -1795,6 +1886,12 @@
       // 始终按真实墙钟间隔推进逻辑时钟，确保 30/60/不限帧率下倒计时完全一致
       const dt = Math.min(250, Math.max(0, ts - state.lastFrameTs));
       state.lastFrameTs = ts;
+
+      // PRTS 新手教学讲解期间自动冻结倒计时，避免博士阅读说明时扣时
+      if (Tutorial && Tutorial.isBattlePaused()) {
+        state.rafId = requestAnimationFrame(step);
+        return;
+      }
 
       const ev = state.session.tick(dt);
       if (!document.hidden) {
@@ -2279,6 +2376,10 @@
       void grid.offsetWidth;
       grid.classList.add('is-question-enter');
     }
+
+    if (state.isTutorialBattle && Tutorial) {
+      Tutorial.onBattleQuestionRendered(q, s.currentIndex, s.queue.length);
+    }
   }
 
   function updateAttemptChip() {
@@ -2748,9 +2849,11 @@
     });
 
     paintSpellDisplay();
-    if (!isMob) {
+    if (!isMob && !(Tutorial && Tutorial.isBattlePaused())) {
       setTimeout(() => {
-        if ($('spell-hidden-input')) $('spell-hidden-input').focus({ preventScroll: true });
+        if ($('spell-hidden-input') && !(Tutorial && Tutorial.isBattlePaused())) {
+          $('spell-hidden-input').focus({ preventScroll: true });
+        }
       }, 30);
     }
   }
@@ -3144,24 +3247,36 @@
     const s = state.session;
     if (!s) return;
 
+    const isTutBattle = Boolean(state.isTutorialBattle);
+    state.isTutorialBattle = false;
+
     const summary = s.getSummary();
     state.lastSummary = summary;
     state.logFilter = 'mistakes';
 
+    if (isTutBattle && Tutorial) {
+      Tutorial.onTutorialBattleEnteringResult();
+    }
+
     if (summary.victory) Audio.playVictory(summary.rank && summary.rank.code);
     else Audio.playDefeat();
 
-    const savePromise = Bridge.recordRun(summary).catch(() => ({ isNewBest: false }));
-    const fastSave = Promise.race([
-      savePromise,
-      new Promise((r) => setTimeout(() => r({ isNewBest: summary.victory && summary.crisisScore > (Bridge.getRecord().bestScore || 0) }), 350))
-    ]);
+    // 教学局不写入个人最高成绩、本机历史记录或云端排行榜
+    const savePromise = isTutBattle
+      ? Promise.resolve({ isNewBest: false, skippedTutorial: true })
+      : Bridge.recordRun(summary).catch(() => ({ isNewBest: false }));
+    const fastSave = isTutBattle
+      ? savePromise
+      : Promise.race([
+          savePromise,
+          new Promise((r) => setTimeout(() => r({ isNewBest: summary.victory && summary.crisisScore > (Bridge.getRecord().bestScore || 0) }), 350))
+        ]);
 
     await playResultTransition(summary, async () => {
       const saved = await fastSave;
-      state.lastIsNewBest = Boolean(saved && saved.isNewBest);
+      state.lastIsNewBest = Boolean(!isTutBattle && saved && saved.isNewBest);
       state.lastSaveResult = saved || null;
-      renderResultScreen(summary, state.lastIsNewBest);
+      renderResultScreen(summary, state.lastIsNewBest, isTutBattle);
       renderTelemetryConsole();
       setScreen('result');
 
@@ -3175,24 +3290,32 @@
     });
 
     // 等待完整云端提交返回后刷新排行榜
-    savePromise.then((fullSaved) => {
-      state.lastSaveResult = fullSaved || state.lastSaveResult;
-      if (state.screen === 'result') {
-        renderTelemetryConsole();
-        if (fullSaved && fullSaved.rankSubmitted) {
-          renderResultLeaderboard(true);
+    if (!isTutBattle) {
+      savePromise.then((fullSaved) => {
+        state.lastSaveResult = fullSaved || state.lastSaveResult;
+        if (state.screen === 'result') {
+          renderTelemetryConsole();
+          if (fullSaved && fullSaved.rankSubmitted) {
+            renderResultLeaderboard(true);
+          }
         }
-      }
-    }).catch(() => {});
+      }).catch(() => {});
+    }
+
+    if (isTutBattle && Tutorial) {
+      Tutorial.onTutorialBattleFinished(summary);
+    }
 
     announce(summary.victory
-      ? `溯迹行动胜利，达成危机评分 ${summary.crisisScore} 分`
+      ? (isTutBattle ? 'PRTS 模拟教学演习突破成功' : `溯迹行动胜利，达成危机评分 ${summary.crisisScore} 分`)
       : '溯迹行动失败');
   }
 
-  function renderResultScreen(summary, isNewBest) {
+  function renderResultScreen(summary, isNewBest, isTutorialRun = false) {
     const screenEl = $('screen-result');
     if (screenEl) screenEl.classList.toggle('is-defeat-screen', !summary.victory);
+    const tutBanner = $('result-tutorial-banner');
+    if (tutBanner) tutBanner.hidden = !isTutorialRun;
     const wmEl = $('result-bg-watermark');
     if (wmEl) wmEl.textContent = summary.victory ? 'COMPLETE' : 'SIGNAL LOST';
 
@@ -4093,6 +4216,21 @@
     $('btn-deploy-main').addEventListener('click', deployOperation);
 
     // 顶部功能按钮
+    const btnTutorial = $('btn-open-tutorial');
+    if (btnTutorial) {
+      btnTutorial.addEventListener('click', () => {
+        Audio.playKeyTap();
+        if (Tutorial) Tutorial.start({ userInitiated: true });
+      });
+    }
+    const btnBriefingReplay = $('btn-briefing-replay-tutorial');
+    if (btnBriefingReplay) {
+      btnBriefingReplay.addEventListener('click', async () => {
+        Audio.playKeyTap();
+        await closeNativeDialog($('dialog-briefing'), 'tutorial');
+        if (Tutorial) Tutorial.start({ userInitiated: true });
+      });
+    }
     $('btn-open-briefing').addEventListener('click', () => {
       Audio.playKeyTap();
       openNativeDialog($('dialog-briefing'));
@@ -4509,7 +4647,8 @@
 
     // 全局战斗与全键盘模式快捷键
     document.addEventListener('keydown', (e) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (document.querySelector('dialog.md3-dialog[open]')) return;
+      if (Tutorial && (Tutorial.isBattlePaused() || Tutorial.isCardVisible())) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       // 结算页全键盘快捷操作
@@ -5342,6 +5481,86 @@
   });
 
   /* ==========================================================================
+     PRTS 新手教程宿主接口绑定
+     ========================================================================== */
+  function setupTutorialHost() {
+    if (!Tutorial) return;
+    Tutorial.bindHost({
+      getScreen: () => state.screen,
+      setScreen,
+      getActiveIds: () => state.manager.activeIds,
+      isContractUnlocked: (id) => state.manager.isUnlocked(id),
+      computePanel: () => state.manager.computePanel(),
+      getLastSummary: () => state.lastSummary,
+      applyIdsSilent: (ids) => {
+        state.manager.applyIds(ids);
+        state.inspectedId = ids && ids.length > 0 ? ids[ids.length - 1] : null;
+      },
+      triggerContractClick: (id) => handleContractClick(id),
+      renderLobby,
+      ensureCategoryExpanded: (catId) => {
+        if (state.collapsedCats.has(catId)) {
+          state.collapsedCats.delete(catId);
+          renderContractGraph();
+          syncExpandCollapseControls();
+        }
+      },
+      ensureSidebarOpen: () => {
+        if (state.sidebarCollapsed) {
+          setSidebarCollapsed(false, { silent: true });
+        }
+      },
+      deployTutorialOperation,
+      returnToLobbyWithTransition,
+      abortBattleQuietly: () => {
+        stopBattleLoop();
+        if (state.phraseAutoSubmitTimer) {
+          clearTimeout(state.phraseAutoSubmitTimer);
+          state.phraseAutoSubmitTimer = null;
+        }
+        state.isTutorialBattle = false;
+        state.session = null;
+        const ov = $('freeze-overlay');
+        if (ov) ov.classList.remove('is-active');
+        const qStage = $('question-stage');
+        if (qStage) qStage.classList.remove('is-frozen');
+      },
+      onBattleResumedFromTutorial: (qType) => {
+        if ((qType === 'spell' || qType === 'phrase_spell') && !Bridge.isMobileDevice()) {
+          const inp = $('spell-hidden-input');
+          if (inp) {
+            setTimeout(() => {
+              if ($('spell-hidden-input') && !(Tutorial && Tutorial.isBattlePaused())) {
+                $('spell-hidden-input').focus({ preventScroll: true });
+              }
+            }, 30);
+          }
+        }
+      },
+      focusMobileGraphTarget: (targetEl) => {
+        const vp = $('graph-scroll-viewport');
+        const stageInner = $('graph-stage-inner');
+        if (!vp || !stageInner || !targetEl) return;
+        const local = getLocalRect(targetEl, stageInner);
+        if (!local) return;
+        const s = state.mobileScale || 1;
+        state.mobilePanX = (vp.clientWidth / 2) - local.cx * s;
+        state.mobilePanY = (vp.clientHeight / 2) - local.cy * s;
+        applyMobileCanvasTransform(false);
+      },
+      closeAllDialogs: () => {
+        document.querySelectorAll('dialog.md3-dialog[open]').forEach(dlg => {
+          try { dlg.close('tutorial'); } catch (_) {}
+        });
+      },
+      getEffectivePageScale,
+      supportsTopLayerExit,
+      showToast,
+      announce
+    });
+  }
+
+  /* ==========================================================================
      启动入口
      ========================================================================== */
   async function boot() {
@@ -5351,6 +5570,7 @@
     syncAudioButton();
     bindEvents();
     setupCanvasPanAndZoom();
+    setupTutorialHost();
 
     // 支持通过 URL 参数 ?code=CC1-XXXXXX 直接导入指标配置
     let importedFromUrl = false;
@@ -5394,6 +5614,16 @@
     if (importedFromUrl) {
       const p = state.manager.computePanel();
       showToast(`已从分享链接载入 ${p.activeCount} 项指标（${p.totalScore} 分）`, 2400);
+    } else if (Tutorial) {
+      const rec = Bridge.getRecord();
+      if (Tutorial.shouldAutoLaunch(rec)) {
+        // 大厅稳定呈现后自动弹出 PRTS 新手教程，让输入动画完整呈现
+        setTimeout(() => {
+          if (state.screen === 'lobby' && !Tutorial.isActive() && !document.querySelector('dialog.md3-dialog[open]')) {
+            Tutorial.start({ userInitiated: false });
+          }
+        }, 120);
+      }
     }
   }
 

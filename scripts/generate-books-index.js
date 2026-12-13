@@ -35,7 +35,6 @@ const BOOK_DIFFICULTY_RATINGS = {
   'books/实词/高中300实词.json': { wordDifficulty: 4.5, difficultyLabel: '高中实词' },
   'books/大学/六级词汇.json': { wordDifficulty: 4.5, difficultyLabel: '大学六级' },
   'books/大学/考研高频词组.json': { wordDifficulty: 3.8, difficultyLabel: '考研词组' },
-  'books/大学/考研/考研红宝书.json': { wordDifficulty: 5.0, difficultyLabel: '考研高阶' },
   'books/大学/考研/红宝书(2027).json': { wordDifficulty: 5.0, difficultyLabel: '考研红宝书' }
 };
 

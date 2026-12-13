@@ -370,7 +370,8 @@ function getCategoriesForMode(mode) {
         cats = cats.filter(c => c !== '实词');
     }
     if (isBookSelectorRankedMode(mode)) {
-        cats = cats.filter(c => c !== '本地' && c !== 'Doris');
+        const canSeeDoris = (typeof isDorisUnlocked === 'function' && isDorisUnlocked());
+        cats = cats.filter(c => c !== '本地' && (canSeeDoris || c !== 'Doris'));
     }
     return cats;
 }
@@ -385,16 +386,21 @@ function openBookSelectorPage(mode = 'single') {
     bookSelectorPreviousView = currentView || 'view-hub';
     const isRanked = isBookSelectorRankedMode(mode);
 
-    // 排位赛模式：提前剔除已选中列表里所有未划分星级的词书
-    if (isRanked && typeof BookManager !== 'undefined' && typeof BookManager.hasBookStarRating === 'function') {
-        if (mode === 'ai_duel' && typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) {
-            aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
-        } else if (mode === 'room' && typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) {
-            roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
-        } else if (mode === 'preset' && typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) {
-            activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
-        } else if (mode === 'invite' && typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) {
-            activeInviteRules.selectedBooks = activeInviteRules.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+    // 排位赛模式：提前剔除已选中列表里所有未划分星级的词书；若已解锁 Doris 权限则确保 Doris 词书已加载
+    if (isRanked && typeof BookManager !== 'undefined') {
+        if (typeof isDorisUnlocked === 'function' && isDorisUnlocked() && (!Array.isArray(BookManager.dorisBooks) || BookManager.dorisBooks.length === 0) && typeof BookManager.loadDorisBooks === 'function') {
+            BookManager.loadDorisBooks(true).catch(() => {});
+        }
+        if (typeof BookManager.hasBookStarRating === 'function') {
+            if (mode === 'ai_duel' && typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) {
+                aiDuelConfig.selectedBooks = aiDuelConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+            } else if (mode === 'room' && typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) {
+                roomConfig.selectedBooks = roomConfig.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+            } else if (mode === 'preset' && typeof activeEditingPreset !== 'undefined' && Array.isArray(activeEditingPreset.selectedBooks)) {
+                activeEditingPreset.selectedBooks = activeEditingPreset.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+            } else if (mode === 'invite' && typeof activeInviteRules !== 'undefined' && Array.isArray(activeInviteRules.selectedBooks)) {
+                activeInviteRules.selectedBooks = activeInviteRules.selectedBooks.filter(id => BookManager.hasBookStarRating(id));
+            }
         }
     }
 
@@ -3086,24 +3092,25 @@ function applyBookContentFilters() {
     const filtered = rawWords.filter(w => {
         if (!w || !w.word) return false;
 
-        // 类型筛选：单词 / 词组 / 考题
+        // 类型筛选：默认（全部）/ 单词 / 词组 不单独列出考题，仅切换到「考题」选项卡时列出考题
         if (bookContentState.activeType === 'exam') {
             if (w.itemType !== 'exam') return false;
-        } else if (bookContentState.activeType === 'word') {
+        } else {
             if (w.itemType === 'exam') return false;
-            const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
-            if (isPh) return false;
-        } else if (bookContentState.activeType === 'phrase') {
-            if (w.itemType === 'exam') return false;
-            const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
-            if (!isPh) return false;
+            if (bookContentState.activeType === 'word') {
+                const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
+                if (isPh) return false;
+            } else if (bookContentState.activeType === 'phrase') {
+                const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
+                if (!isPh) return false;
+            }
         }
 
         // 按首字母筛选（独立维度）
         if (bookContentState.activeLetter && bookContentState.activeLetter !== 'all') {
             const firstLetter = (typeof BookManager !== 'undefined' && typeof BookManager.getWordInitialLetter === 'function')
                 ? BookManager.getWordInitialLetter(w)
-                : (w.word || '').trim().charAt(0).toLowerCase();
+                : ((w.itemType === 'exam' && w.parentWord) ? w.parentWord : (w.word || '')).trim().charAt(0).toLowerCase();
             if (firstLetter !== bookContentState.activeLetter.toLowerCase()) return false;
         }
 
@@ -3149,7 +3156,11 @@ function applyBookContentFilters() {
 
     bookContentState.filteredWords = filtered;
     bookContentState.renderedCount = 60;
-    if (subtitleEl) subtitleEl.textContent = `共 ${filtered.length} 词条`;
+    if (subtitleEl) {
+        subtitleEl.textContent = bookContentState.activeType === 'exam'
+            ? `共 ${filtered.length} 道考题`
+            : `共 ${filtered.length} 词条`;
+    }
     renderBookContentItems();
 }
 
@@ -3179,7 +3190,7 @@ function formatDiscriminationsHtml(discriminations) {
             wordsHtml = `
                 <div class="bc-discrim-words">
                     ${d.words.map((w, wi) => `
-                        <span class="bc-discrim-word-chip">${escapeHtml(w)}</span>
+                        <span class="bc-discrim-word-chip bc-chip-clickable" data-word="${escapeHtml(w)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(w)}">${escapeHtml(w)}</span>
                         ${wi < d.words.length - 1 ? '<span class="bc-discrim-vs">vs</span>' : ''}
                     `).join('')}
                 </div>
@@ -3240,12 +3251,19 @@ function formatDerivativesHtml(derivatives, title = '衍生词汇', icon = 'acco
                     const phone = d.phone ? formatPhonetic(d.phone) : '';
                     const pos = d.pos || '';
                     const trans = Array.isArray(d.trans) ? d.trans.join('； ') : (d.trans || d.meaning || '');
+                    const hasZh = Boolean(pos || trans);
                     return `
-                        <div class="bc-tag-chip derivative">
-                            <strong class="bc-deriv-name">${escapeHtml(name)}</strong>
-                            ${phone ? `<span class="bc-deriv-phone">${escapeHtml(phone)}</span>` : ''}
-                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
-                            <span class="bc-deriv-trans">${escapeHtml(trans)}</span>
+                        <div class="bc-tag-chip derivative bc-chip-clickable" data-word="${escapeHtml(name)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(name)}">
+                            <span class="bc-chip-en-group">
+                                <strong class="bc-deriv-name">${escapeHtml(name)}</strong>
+                                ${phone ? `<span class="bc-deriv-phone">${escapeHtml(phone)}</span>` : ''}
+                            </span>
+                            ${hasZh ? `
+                                <span class="bc-chip-zh-group">
+                                    ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
+                                    ${trans ? `<span class="bc-deriv-trans">${escapeHtml(trans)}</span>` : ''}
+                                </span>
+                            ` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -3255,14 +3273,46 @@ function formatDerivativesHtml(derivatives, title = '衍生词汇', icon = 'acco
 }
 
 /**
+ * 助记富文本格式化助手：清晰拆解词根词缀、释义括号与推导箭头
+ */
+function formatMnemonicRichText(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    const segments = text.split(/\s*(?:→|->)\s*/).filter(Boolean);
+    const formatSegment = (seg, isLast, totalCount) => {
+        const escaped = escapeHtml(seg);
+        if (totalCount > 1 && isLast && !escaped.includes('(') && !escaped.includes('+')) {
+            return `<strong class="bc-mnem-result">${escaped}</strong>`;
+        }
+        // 将词根/词缀与括号释义分离并格式化 "+" 连接符
+        let html = escaped.replace(
+            /([a-zA-Z][a-zA-Z\-/'()]*)(\([^)]+\))/g,
+            '<span class="bc-mnem-part"><strong class="bc-mnem-root">$1</strong><span class="bc-mnem-gloss">$2</span></span>'
+        );
+        // 仅替换不在标签内的 + 号
+        html = html.replace(/(<[^>]+>)|(\s*\+\s*)/g, (m, tag, plus) => {
+            if (tag) return tag;
+            return '<span class="bc-mnem-plus">+</span>';
+        });
+        return `<span class="bc-mnem-seg">${html}</span>`;
+    };
+    return segments
+        .map((seg, i) => formatSegment(seg, i === segments.length - 1, segments.length))
+        .join('<span class="bc-mnem-arrow" aria-hidden="true">→</span>');
+}
+
+/**
  * 助记排版助手
  */
 function formatMnemonicHtml(mnemonic) {
     if (!mnemonic || !String(mnemonic).trim()) return '';
     return `
         <div class="bc-mnemonic-box">
-            <span class="material-symbols-rounded" style="font-size:16px; flex-shrink:0;">lightbulb</span>
-            <span><strong>助记：</strong>${escapeHtml(String(mnemonic).trim())}</span>
+            <span class="material-symbols-rounded bc-mnemonic-icon">lightbulb</span>
+            <div class="bc-mnemonic-content">
+                <span class="bc-mnemonic-label">助记</span>
+                <span class="bc-mnemonic-text">${formatMnemonicRichText(mnemonic)}</span>
+            </div>
         </div>
     `;
 }
@@ -3281,9 +3331,11 @@ function formatPhrasesHtml(phrases) {
                     const name = p.name || p.word || '';
                     const trans = Array.isArray(p.trans) ? p.trans.join('； ') : (p.trans || p.meaning || '');
                     return `
-                        <div class="bc-tag-chip phrase">
-                            <strong class="bc-phrase-name">${escapeHtml(name)}</strong>
-                            ${trans ? `<span class="bc-phrase-trans">${escapeHtml(trans)}</span>` : ''}
+                        <div class="bc-tag-chip phrase bc-chip-clickable" data-word="${escapeHtml(name)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(name)}">
+                            <span class="bc-chip-en-group">
+                                <strong class="bc-phrase-name">${escapeHtml(name)}</strong>
+                            </span>
+                            ${trans ? `<span class="bc-chip-zh-group"><span class="bc-phrase-trans">${escapeHtml(trans)}</span></span>` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -3295,26 +3347,34 @@ function formatPhrasesHtml(phrases) {
 /**
  * 同义词排版助手
  */
-function formatSynonymsHtml(synonyms) {
+function formatSynonymsHtml(synonyms, resolvedSenses = null) {
     if (!Array.isArray(synonyms) || synonyms.length === 0) return '';
     const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
     return `
         <div class="bc-drawer-section">
-            <div class="bc-drawer-title"><span class="material-symbols-rounded">sync_alt</span>同义</div>
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">compare_arrows</span>同义</div>
             <div class="bc-chips-flow">
                 ${synonyms.map(s => {
                     if (!s) return '';
                     if (typeof s === 'string') {
-                        return `<div class="bc-tag-chip synonym"><strong>${escapeHtml(s)}</strong></div>`;
+                        return `<div class="bc-tag-chip synonym bc-chip-clickable" data-word="${escapeHtml(s)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(s)}"><strong class="bc-synonym-name">${escapeHtml(s)}</strong></div>`;
                     }
                     const name = s.name || s.word || '';
-                    const senseTag = (typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                    const senseIdx = (typeof s.sense === 'number' && s.sense > 0) ? s.sense : 0;
+                    const senseTag = senseIdx > 0 ? (senseSymbols[senseIdx] || `(${senseIdx})`) : '';
+                    const refSense = (senseIdx > 0 && Array.isArray(resolvedSenses)) ? resolvedSenses[senseIdx - 1] : null;
+                    const refFullTrans = refSense
+                        ? (Array.isArray(refSense.trans) ? refSense.trans.join('；') : String(refSense.trans || refSense.meaning || '')).replace(/★/g, '').trim()
+                        : '';
                     const trans = Array.isArray(s.trans) ? s.trans.join('； ') : (s.trans || s.meaning || '');
+                    const chipTitle = refFullTrans
+                        ? `对应释义${senseTag}：${refFullTrans}（点击查词 ${name}）`
+                        : `点击查词 ${name}`;
                     return `
-                        <div class="bc-tag-chip synonym">
-                            ${senseTag ? `<span class="bc-sense-badge">${escapeHtml(senseTag)}</span>` : ''}
-                            <strong>${escapeHtml(name)}</strong>
-                            ${trans ? `<span class="bc-synonym-trans">${escapeHtml(trans)}</span>` : ''}
+                        <div class="bc-tag-chip synonym bc-chip-clickable" data-word="${escapeHtml(name)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="${escapeHtml(chipTitle)}">
+                            ${senseIdx > 0 ? `<span class="bc-sense-badge" aria-label="释义${senseIdx}">${senseIdx}</span>` : ''}
+                            <strong class="bc-synonym-name">${escapeHtml(name)}</strong>
+                            ${trans ? `<span class="bc-chip-zh-group"><span class="bc-synonym-trans">${escapeHtml(trans)}</span></span>` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -3340,12 +3400,17 @@ function formatLinksHtml(links) {
                         <div class="bc-link-group">
                             <div class="bc-link-group-title">${escapeHtml(title)}</div>
                             <div class="bc-chips-flow">
-                                ${items.map(it => `
-                                    <div class="bc-tag-chip link-item">
-                                        <strong>${escapeHtml(it.word || it.name || '')}</strong>
-                                        ${it.trans ? `<span>${escapeHtml(it.trans)}</span>` : ''}
+                                ${items.map(it => {
+                                    const wName = it.word || it.name || '';
+                                    return `
+                                    <div class="bc-tag-chip link-item bc-chip-clickable" data-word="${escapeHtml(wName)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(wName)}">
+                                        <span class="bc-chip-en-group">
+                                            <strong class="bc-link-word">${escapeHtml(wName)}</strong>
+                                        </span>
+                                        ${it.trans ? `<span class="bc-chip-zh-group"><span>${escapeHtml(it.trans)}</span></span>` : ''}
                                     </div>
-                                `).join('')}
+                                `;
+                                }).join('')}
                             </div>
                         </div>
                     `;
@@ -3354,6 +3419,36 @@ function formatLinksHtml(links) {
         </div>
     `;
 }
+
+function handleBcExamOptionClick(optEl) {
+    if (!optEl) return;
+    const card = optEl.closest('.bc-exam-card');
+    if (!card || card.classList.contains('is-revealed')) return;
+    card.classList.add('is-revealed');
+    if (optEl.dataset.isAnswer !== '1') {
+        optEl.classList.add('is-selected-wrong');
+    }
+    const btn = card.querySelector('.bc-exam-reveal-btn');
+    if (btn) {
+        btn.innerHTML = '<span class="material-symbols-rounded" style="font-size:15px;">visibility_off</span><span>隐藏答案</span>';
+    }
+}
+window.handleBcExamOptionClick = handleBcExamOptionClick;
+
+function toggleBcExamAnswer(btnEl) {
+    if (!btnEl) return;
+    const card = btnEl.closest('.bc-exam-card');
+    if (!card) return;
+    const willReveal = !card.classList.contains('is-revealed');
+    card.classList.toggle('is-revealed', willReveal);
+    if (!willReveal) {
+        card.querySelectorAll('.bc-exam-opt.is-selected-wrong').forEach(el => el.classList.remove('is-selected-wrong'));
+        btnEl.innerHTML = '<span class="material-symbols-rounded" style="font-size:15px;">visibility</span><span>查看答案</span>';
+    } else {
+        btnEl.innerHTML = '<span class="material-symbols-rounded" style="font-size:15px;">visibility_off</span><span>隐藏答案</span>';
+    }
+}
+window.toggleBcExamAnswer = toggleBcExamAnswer;
 
 /**
  * 典型考题排版助手
@@ -3368,22 +3463,34 @@ function formatExamsHtml(exams) {
                     if (!ex || !ex.question) return '';
                     const opts = Array.isArray(ex.options) ? ex.options : [];
                     const ans = String(ex.answer || '').trim().toUpperCase();
+                    const showFallbackAns = Boolean(ans && opts.length === 0);
+                    const hasRevealable = Boolean(ans || ex.translation || ex.analysis);
                     return `
-                        <div class="bc-exam-card">
+                        <div class="bc-exam-card ${hasRevealable ? 'bc-exam-interactive' : ''}">
                             <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
                             ${opts.length > 0 ? `
                                 <div class="bc-exam-options">
                                     ${opts.map(o => {
                                         const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
-                                        return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                        return `<div class="bc-exam-opt ${hasRevealable ? 'bc-exam-opt-interactive' : ''} ${isAns ? 'is-answer' : ''}" data-is-answer="${isAns ? '1' : '0'}" ${hasRevealable ? 'onclick="event.stopPropagation(); handleBcExamOptionClick(this)"' : ''}>${escapeHtml(o)}</div>`;
                                     }).join('')}
                                 </div>
                             ` : ''}
-                            <div class="bc-exam-analysis">
-                                ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
-                                ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
-                                ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
-                            </div>
+                            ${hasRevealable ? `
+                                <div class="bc-exam-actions-row">
+                                    <button type="button" class="bc-exam-reveal-btn" onclick="event.stopPropagation(); toggleBcExamAnswer(this)">
+                                        <span class="material-symbols-rounded" style="font-size:15px;">visibility</span>
+                                        <span>查看答案</span>
+                                    </button>
+                                </div>
+                            ` : ''}
+                            ${(showFallbackAns || ex.translation || ex.analysis) ? `
+                                <div class="bc-exam-analysis">
+                                    ${showFallbackAns ? `<div><strong>答案：</strong>${escapeHtml(ans)}</div>` : ''}
+                                    ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                    ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                                </div>
+                            ` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -3404,16 +3511,23 @@ function formatAntonymsHtml(antonyms) {
                 ${antonyms.map(a => {
                     if (!a) return '';
                     if (typeof a === 'string') {
-                        return `<div class="bc-tag-chip antonym"><strong class="bc-antonym-name">${escapeHtml(a)}</strong></div>`;
+                        return `<div class="bc-tag-chip antonym bc-chip-clickable" data-word="${escapeHtml(a)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(a)}"><strong class="bc-antonym-name">${escapeHtml(a)}</strong></div>`;
                     }
                     const name = a.name || a.word || a.hwd || a.antonym || '';
                     const pos = a.pos || '';
                     const trans = Array.isArray(a.trans) ? a.trans.join('； ') : (a.trans || a.meaning || a.tran || '');
+                    const hasZh = Boolean(pos || trans);
                     return `
-                        <div class="bc-tag-chip antonym">
-                            <strong class="bc-antonym-name">${escapeHtml(name)}</strong>
-                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
-                            ${trans ? `<span class="bc-antonym-trans">${escapeHtml(trans)}</span>` : ''}
+                        <div class="bc-tag-chip antonym bc-chip-clickable" data-word="${escapeHtml(name)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(name)}">
+                            <span class="bc-chip-en-group">
+                                <strong class="bc-antonym-name">${escapeHtml(name)}</strong>
+                            </span>
+                            ${hasZh ? `
+                                <span class="bc-chip-zh-group">
+                                    ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
+                                    ${trans ? `<span class="bc-antonym-trans">${escapeHtml(trans)}</span>` : ''}
+                                </span>
+                            ` : ''}
                         </div>
                     `;
                 }).join('')}
@@ -3575,7 +3689,11 @@ function findWordEntryForDrawer(wordText, isShiCi = false) {
  * 构建统一词条抽屉所需的音标、释义与拓展区块 HTML
  */
 function isMistakeMeaningMatch(pos, meaningText, targetMeaning) {
-    if (!targetMeaning || typeof targetMeaning !== 'string') return false;
+    if (!targetMeaning) return false;
+    if (Array.isArray(targetMeaning)) {
+        return targetMeaning.some(t => isMistakeMeaningMatch(pos, meaningText, t));
+    }
+    if (typeof targetMeaning !== 'string') return false;
     const cleanTarget = targetMeaning.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     if (!cleanTarget) return false;
 
@@ -3583,10 +3701,22 @@ function isMistakeMeaningMatch(pos, meaningText, targetMeaning) {
     const cleanText = String(meaningText || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     const combined = ((cleanPos ? cleanPos + ' ' : '') + cleanText).trim();
 
-    if (cleanTarget === cleanText || cleanTarget === combined) return true;
+    // 若目标释义包含单个明确词性前缀（非多词性拼接），词性不一致时不误标红其他词性
+    const posMatches = cleanTarget.match(/(?:^|\s)((?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|pl|n|v|a|ad)\.)/g) || [];
+    if (posMatches.length === 1 && cleanPos) {
+        const targetPos = posMatches[0].replace(/\./g, '').trim();
+        const normPos = (p) => (p === 'vt' || p === 'vi' ? 'v' : (p === 'a' ? 'adj' : (p === 'ad' ? 'adv' : p)));
+        if (targetPos && normPos(targetPos) !== normPos(cleanPos)) {
+            return false;
+        }
+    }
+
+    const strippedTarget = cleanTarget.replace(/^(?:(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|pl|n|v|a|ad)\.(?:&(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|pl|n|v|a|ad)\.)*\s*)+/i, '').trim();
+    if (cleanTarget === cleanText || cleanTarget === combined || (strippedTarget && strippedTarget === cleanText)) return true;
+    if (strippedTarget && (strippedTarget.includes(cleanText) || cleanText.includes(strippedTarget))) return true;
     if (cleanTarget.includes(cleanText) || cleanText.includes(cleanTarget)) return true;
 
-    const targetTokens = cleanTarget.split(/[;,，；、\s]+/).map(t => t.trim()).filter(t => t.length >= 2);
+    const targetTokens = (strippedTarget || cleanTarget).split(/[;,，；、\s]+/).map(t => t.trim()).filter(t => t.length >= 2);
     const rowTokens = cleanText.split(/[;,，；、\s]+/).map(t => t.trim()).filter(t => t.length >= 2);
     if (targetTokens.length > 0 && rowTokens.length > 0) {
         const hasOverlap = targetTokens.some(t => rowTokens.some(r => r === t || r.includes(t) || t.includes(r)));
@@ -3668,25 +3798,48 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
             return `<span class="bc-top-sense-seg">${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span> ` : ''}${escapeHtml(m)}</span>`;
         }).join(' ');
     } else if (Array.isArray(resolvedSenses) && resolvedSenses.length > 0) {
+        const hasSenseRef = Array.isArray(w.synonyms) && w.synonyms.some(s => s && typeof s === 'object' && typeof s.sense === 'number' && s.sense > 0);
+        const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
         const posMap = [];
-        resolvedSenses.forEach(s => {
+        resolvedSenses.forEach((s, sIdx) => {
             if (!s) return;
             const pos = s.pos || s.part_of_speech || '';
             const rawTrans = Array.isArray(s.trans) ? s.trans.join('； ') : (s.trans || s.meaning || '');
             const clean = String(rawTrans || '').replace(/★/g, '').trim();
             if (!clean) return;
+            const senseNo = sIdx + 1;
             const last = posMap[posMap.length - 1];
-            if (last && last.pos === pos) {
+            if (!hasSenseRef && last && last.pos === pos) {
                 last.texts.push(clean);
             } else {
-                posMap.push({ pos, texts: [clean] });
+                posMap.push({ pos, texts: [clean], senseNo });
             }
         });
+        const showSenseNum = hasSenseRef && resolvedSenses.length > 1;
         meaningsHtml = posMap.map(g => {
             const rowMeaningText = g.texts.join('； ');
+            const numLabel = showSenseNum ? String(g.senseNo) : '';
+            if (targetMistakeMeaning && g.texts.length > 1) {
+                const segMatches = g.texts.map(t => isMistakeMeaningMatch(g.pos, t, targetMistakeMeaning));
+                const anyMatch = segMatches.some(Boolean);
+                const allMatch = segMatches.every(Boolean);
+                if (anyMatch && !allMatch) {
+                    const segsHtml = g.texts.map((t, i) => segMatches[i]
+                        ? `<span class="bc-meaning-seg mistake-highlight">${escapeHtml(t)}</span>`
+                        : escapeHtml(t)).join('； ');
+                    return `
+                    <div class="bc-meaning-row">
+                        ${numLabel ? `<span class="bc-meaning-sense-num" aria-label="释义${escapeHtml(numLabel)}">${escapeHtml(numLabel)}</span>` : ''}
+                        ${g.pos ? `<span class="bc-pos-inline">${escapeHtml(g.pos)}</span>` : ''}
+                        <span class="bc-meaning-text">${segsHtml}</span>
+                    </div>
+                    `;
+                }
+            }
             const isMistakeRow = Boolean(targetMistakeMeaning && (posMap.length === 1 || isMistakeMeaningMatch(g.pos, rowMeaningText, targetMistakeMeaning)));
             return `
             <div class="bc-meaning-row ${isMistakeRow ? 'mistake-highlight' : ''}">
+                ${numLabel ? `<span class="bc-meaning-sense-num" aria-label="释义${escapeHtml(numLabel)}">${escapeHtml(numLabel)}</span>` : ''}
                 ${g.pos ? `<span class="bc-pos-inline">${escapeHtml(g.pos)}</span>` : ''}
                 <span class="bc-meaning-text">${escapeHtml(rowMeaningText)}</span>
             </div>
@@ -3736,7 +3889,7 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
     const mnemonicHtml = formatMnemonicHtml(w.mnemonic);
     const examplesHtml = formatExamplesHtml(examplesList, word);
     const phrasesHtml = formatPhrasesHtml(w.phrases);
-    const synonymsHtml = formatSynonymsHtml(w.synonyms);
+    const synonymsHtml = formatSynonymsHtml(w.synonyms, resolvedSenses);
     const derivativesHtml = formatDerivativesHtml(w.derivatives, '派生', 'account_tree');
     const extensionsHtml = formatDerivativesHtml(w.extensions, '扩展', 'hub');
     const linksHtml = formatLinksHtml(w.links);
@@ -3793,13 +3946,32 @@ function renderBookContentUnifiedCard(w, idx, isCustomLocal, isShiCi) {
 
     const isZhMode = (bookContentState.collapsedDisplayMode === 'zh');
 
-    // 考题条目专属排版：顶部展示【考题】徽标 + 关联词 + 题干，展开查看选项/答案/译文/试题分析
+    // 考题条目专属排版：折叠时展示题干与选项，展开后高亮正确答案并展示译文/分析
     if (w.itemType === 'exam') {
+        const opts = Array.isArray(w.options) ? w.options : [];
+        const ans = String(w.answer || '').trim().toUpperCase();
+        const showFallbackAns = Boolean(ans && opts.length === 0);
         const examTitleHtml = `
-            <span class="bc-exam-type-pill">考题</span>
-            ${w.parentWord ? `<span class="bc-exam-parent-pill">${escapeHtml(w.parentWord)}</span>` : ''}
+            ${w.parentWord ? `<span class="bc-exam-parent-pill bc-chip-clickable" data-word="${escapeHtml(w.parentWord)}" onclick="event.stopPropagation(); jumpToSearch(this.dataset.word)" title="点击查词 ${escapeHtml(w.parentWord)}">${escapeHtml(w.parentWord)}</span>` : ''}
             <span class="bc-headword bc-headword-exam" title="${escapeHtml(w.question || word)}">${escapeHtml(w.question || word)}</span>
         `;
+        const examOptionsHtml = opts.length > 0 ? `
+            <div class="bc-exam-item-options">
+                <div class="bc-exam-options">
+                    ${opts.map(o => {
+                        const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
+                        return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                    }).join('')}
+                </div>
+            </div>
+        ` : '';
+        const examAnswerHtml = (showFallbackAns || w.translation || w.analysis) ? `
+            <div class="bc-exam-analysis">
+                ${showFallbackAns ? `<div><strong>答案：</strong>${escapeHtml(ans)}</div>` : ''}
+                ${w.translation ? `<div><strong>译文：</strong>${escapeHtml(w.translation)}</div>` : ''}
+                ${w.analysis ? `<div><strong>分析：</strong>${escapeHtml(w.analysis)}</div>` : ''}
+            </div>
+        ` : '';
         return `
             <div class="bc-unified-item bc-exam-item ${isExp ? 'expanded' : ''}" id="bc-card-${safeKey}" onclick="toggleBookContentItemDetail('${safeKey}', event)">
                 <div class="bc-item-header">
@@ -3817,8 +3989,9 @@ function renderBookContentUnifiedCard(w, idx, isCustomLocal, isShiCi) {
                         </button>
                     </div>
                 </div>
+                ${examOptionsHtml}
                 <div class="bc-item-drawer" style="display:${isExp ? 'block' : 'none'};">
-                    ${detail.examsHtml || ''}
+                    ${examAnswerHtml}
                 </div>
             </div>
         `;
@@ -3873,7 +4046,7 @@ function renderBookContentUnifiedCard(w, idx, isCustomLocal, isShiCi) {
 }
 
 function toggleBookContentItemDetail(uniqueKey, e) {
-    if (e && e.target && (e.target.closest('.btn-circle-icon-action') || e.target.closest('.btn-mastered-pill') || e.target.closest('.bc-inline-audio-btn'))) return;
+    if (e && e.target && (e.target.closest('.btn-circle-icon-action') || e.target.closest('.btn-mastered-pill') || e.target.closest('.bc-inline-audio-btn') || e.target.closest('.bc-chip-clickable'))) return;
     const card = document.getElementById(`bc-card-${uniqueKey}`);
     if (!card) return;
 

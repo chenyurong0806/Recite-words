@@ -2019,12 +2019,25 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.17.0';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.18.0';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.18.0',
+        date: '2026-12-13',
+        badge: '当前版本',
+        items: [
+            '升级联机对战系统（XMETA × Supabase），优化联机体验。',
+            '新增词书《红宝书(2027)》。',
+            '对战模式加入掌握度体系。',
+            '搜索建议优先展示云端与自建词书。',
+            '优化「危机合约：溯迹行动」活动。',
+            '修复若干 bug。'
+        ]
+    },
     {
         version: 'v2.17.0',
         date: '2026-12-11',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '新增「危机合约：溯迹行动」活动玩法。',
             '新增「词币」与「词币商店」系统。',

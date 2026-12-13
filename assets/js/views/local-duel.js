@@ -570,14 +570,20 @@ function renderLocalDuelSide(player) {
 
         if (optContainer) {
             optContainer.className = 'single-options-list';
-            optContainer.innerHTML = q.options.map((opt, idx) => `
+            optContainer.innerHTML = q.options.map((opt, idx) => {
+                const rawText = opt.meaning || opt.word;
+                const displayHtml = (!q.isShiCi && typeof formatOptionMeaningWithPosHtml === 'function')
+                    ? formatOptionMeaningWithPosHtml(rawText)
+                    : escapeHtml(rawText);
+                return `
                     <button class="single-opt-btn" 
                             id="local-opt-${player}-${idx}" 
                             data-idx="${idx}" 
                             onpointerdown="handleLocalPointerDown(event, '${player}', ${idx})">
-                        <span class="opt-trans">${escapeHtml(opt.meaning || opt.word)}</span>
+                        <span class="opt-trans">${displayHtml}</span>
                     </button>
-                `).join('');
+                `;
+            }).join('');
         }
     }
 }
@@ -735,6 +741,26 @@ function checkLocalPhraseAnswer(player) {
         if (phrState.q) {
             phrState.q.answered = true;
             phrState.q.isCorrect = false;
+            phrState.q.isPhrase = true;
+            const attemptTokens = phrState.placed.map((cid, i) => {
+                if (String(cid).startsWith('__fixed__')) return phrState.targetWords[i];
+                const c = phrState.chips.find(item => item.id === cid);
+                return c ? c.text : '';
+            });
+            const attemptFixedMask = phrState.targetWords.map(tw => isFixedPhraseToken(tw));
+            const attemptWrongSlots = phrState.targetWords.map((tw, i) => {
+                if (isFixedPhraseToken(tw)) return -1;
+                const cid = phrState.placed[i];
+                const chip = cid ? phrState.chips.find(c => c.id === cid) : null;
+                const uWord = chip ? chip.text : '';
+                return isPhraseSlotMatch(uWord, tw) ? -1 : i;
+            }).filter(idx => idx !== -1);
+            if (!Array.isArray(phrState.q.wrongPhraseAttempts)) phrState.q.wrongPhraseAttempts = [];
+            phrState.q.wrongPhraseAttempts.push({
+                tokens: attemptTokens,
+                wrongSlotIndices: attemptWrongSlots,
+                fixedMask: attemptFixedMask
+            });
             if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
             if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
         }

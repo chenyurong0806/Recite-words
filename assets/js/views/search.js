@@ -953,8 +953,8 @@ function isSearchSourceEnabled(src) {
     if (visibility[bookId] !== undefined) return !!visibility[bookId];
     if (visibility[rawName] !== undefined) return !!visibility[rawName];
 
-    // 默认展示的词书：高中考纲、高考考纲词汇、考研红宝书（前提是已下载）
-    if (rawName.includes('考研红宝书') || bookId.includes('考研红宝书')) {
+    // 默认展示的词书：高中考纲、高考考纲词汇、红宝书(2027)（前提是已下载）
+    if (rawName === '红宝书(2027)' || rawName.includes('红宝书(2027)') || bookId === 'books/大学/考研/红宝书(2027).json' || bookId.includes('红宝书(2027)')) {
         return true;
     }
     if (rawName === '高中考纲' || rawName.includes('高中考纲') || rawName.includes('高考考纲词汇') || rawName.includes('高考3500') || rawName.includes('默认词书') || bookId === 'books/高中/高中考纲.json' || bookId.includes('高中考纲') || bookId === 'builtin_default' || bookId === 'GaoKao3500') {
@@ -1097,7 +1097,7 @@ function renderSearchSettingsSourcesList() {
 
     presetItems.forEach(item => {
         const isDownloaded = isSearchBookDownloaded(item.id, item.name);
-        const isHighlight = isDownloaded && (item.name === '高中考纲' || item.name.includes('高中考纲') || item.name.includes('考研红宝书') || item.name.includes('高考3500'));
+        const isHighlight = isDownloaded && (item.name === '高中考纲' || item.name.includes('高中考纲') || item.name === '红宝书(2027)' || item.name.includes('红宝书(2027)') || item.name.includes('高考3500'));
         if (isDownloaded) {
             html += `
                 <label style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; background:var(--md-sys-color-surface-container-low); border-radius:10px; cursor:pointer;">
@@ -2040,19 +2040,7 @@ async function renderHubSearchSuggestions(query) {
     const candidateItems = [];
     const seenEntries = new Set();
 
-    if (ydData && Array.isArray(ydData.entries)) {
-        ydData.entries.forEach(e => {
-            if (e && e.entry && !seenEntries.has(e.entry.toLowerCase())) {
-                seenEntries.add(e.entry.toLowerCase());
-                candidateItems.push({
-                    word: e.entry,
-                    explain: e.explain || '',
-                    bookName: null
-                });
-            }
-        });
-    }
-
+    // 优先展示云端词书与自建词书结果（含词组），有道词典结果放在最后
     localMatches.forEach(m => {
         if (m && m.word && !seenEntries.has(m.word.toLowerCase())) {
             seenEntries.add(m.word.toLowerCase());
@@ -2074,6 +2062,19 @@ async function renderHubSearchSuggestions(query) {
             });
         }
     });
+
+    if (ydData && Array.isArray(ydData.entries)) {
+        ydData.entries.forEach(e => {
+            if (e && e.entry && !seenEntries.has(e.entry.toLowerCase())) {
+                seenEntries.add(e.entry.toLowerCase());
+                candidateItems.push({
+                    word: e.entry,
+                    explain: e.explain || '',
+                    bookName: null
+                });
+            }
+        });
+    }
 
     if (candidateItems.length === 0) {
         const emptyHtml = `
@@ -2629,6 +2630,11 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
 
         if (segs.length > 0) {
             const isGaoKao = Boolean(r.isGaoKao || r.bookId === 'books/高中/高中考纲.json' || r.bookName === '高中考纲');
+            const isHongBaoShu2027 = Boolean(
+                r.bookId === 'books/大学/考研/红宝书(2027).json' ||
+                String(r.bookId || '').includes('红宝书(2027)') ||
+                String(r.bookName || '').includes('红宝书(2027)')
+            );
             sourcesList.push({
                 key: r.bookId || ('book_' + r.bookName),
                 name: `《${r.bookName}》`,
@@ -2637,6 +2643,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 bookId: r.bookId,
                 bookName: r.bookName,
                 isGaoKao: isGaoKao,
+                isHongBaoShu2027: isHongBaoShu2027,
                 isCustom: r.isCustom,
                 rawWord: rawW,
                 segments: segs
@@ -2644,12 +2651,13 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
         }
     });
 
-    // 将《高中考纲》选项卡排在最前面
-    sourcesList.sort((a, b) => {
-        if (a.isGaoKao && !b.isGaoKao) return -1;
-        if (!a.isGaoKao && b.isGaoKao) return 1;
-        return 0;
-    });
+    // 选项卡排序：第一为《高中考纲》，第二为《红宝书(2027)》，其余保持原相对顺序
+    const getSourcePriority = (s) => {
+        if (s && s.isGaoKao) return 0;
+        if (s && s.isHongBaoShu2027) return 1;
+        return 2;
+    };
+    sourcesList.sort((a, b) => getSourcePriority(a) - getSourcePriority(b));
 
     activeSearchExplainsTab = null;
     currentSearchExplainsData = {
@@ -3088,8 +3096,8 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
 
     const mnemonicHtml = (!isInlineAddToBookOpen && wordMnemonic) ? `
         <div class="gaokao-word-note-bar bc-mnemonic-box" style="margin-top:6px;">
-            <span class="material-symbols-rounded" style="font-size:16px; color:#d97706; flex-shrink:0;">lightbulb</span>
-            <span><strong>助记：</strong>${escapeHtml(wordMnemonic)}</span>
+            <span class="material-symbols-rounded bc-mnemonic-icon">lightbulb</span>
+            <div class="bc-mnemonic-content"><span class="bc-mnemonic-label">助记</span><span class="bc-mnemonic-text">${typeof formatMnemonicRichText === 'function' ? formatMnemonicRichText(wordMnemonic) : escapeHtml(wordMnemonic)}</span></div>
         </div>
     ` : '';
 
@@ -3233,11 +3241,12 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
     const synonymsList = Array.isArray(rawWord.synonyms) ? rawWord.synonyms.filter(s => s && (typeof s === 'string' || s.name || s.word)) : [];
     if (synonymsList.length > 0) {
         const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+        const rawSenses = Array.isArray(rawWord.senses) ? rawWord.senses : [];
         blocksHtml.push(`
             <div class="search-section-block" id="search-gaokao-synonyms-block">
                 <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-synonyms-content', this)" style="cursor:pointer; user-select:none;">
                     <div class="search-section-title">
-                        <span class="material-symbols-rounded" style="color:#0891b2; font-size:20px;">sync_alt</span>
+                        <span class="material-symbols-rounded" style="color:#0891b2; font-size:20px;">compare_arrows</span>
                         <span>同义</span>
                     </div>
                     <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
@@ -3245,12 +3254,15 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                 <div class="gaokao-extra-list" id="search-gaokao-synonyms-content">
                     ${synonymsList.map(s => {
                         const sName = typeof s === 'string' ? s : (s.name || s.word || '');
-                        const sTag = (typeof s === 'object' && typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                        const senseIdx = (typeof s === 'object' && typeof s.sense === 'number' && s.sense > 0) ? s.sense : 0;
+                        const sTag = senseIdx > 0 ? (senseSymbols[senseIdx] || `(${senseIdx})`) : '';
+                        const refSense = senseIdx > 0 ? rawSenses[senseIdx - 1] : null;
+                        const refFullTrans = refSense ? (Array.isArray(refSense.trans) ? refSense.trans.join('；') : String(refSense.trans || refSense.meaning || '')).replace(/★/g, '').trim() : '';
                         const sTrans = (typeof s === 'object' && s.trans) ? (Array.isArray(s.trans) ? s.trans.join('；') : s.trans) : '';
                         return `
                             <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(sName)}', true, true)">
                                 <div class="gaokao-word-rel-main">
-                                    ${sTag ? `<span class="bc-sense-badge">${escapeHtml(sTag)}</span>` : ''}
+                                    ${senseIdx > 0 ? `<span class="bc-sense-badge" title="${escapeHtml(refFullTrans ? `对应释义${sTag}：${refFullTrans}` : `对应释义${sTag}`)}">${senseIdx}</span>` : ''}
                                     <span class="gaokao-word-rel-name">${escapeHtml(sName)}</span>
                                     ${sTrans ? `<span class="gaokao-word-rel-trans">${escapeHtml(sTrans)}</span>` : ''}
                                 </div>
@@ -3473,22 +3485,34 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                     ${examsList.map(ex => {
                         const ans = String(ex.answer || '').trim().toUpperCase();
                         const opts = Array.isArray(ex.options) ? ex.options : [];
+                        const showFallbackAns = Boolean(ans && opts.length === 0);
+                        const hasRevealable = Boolean(ans || ex.translation || ex.analysis);
                         return `
-                            <div class="bc-exam-card">
+                            <div class="bc-exam-card ${hasRevealable ? 'bc-exam-interactive' : ''}">
                                 <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
                                 ${opts.length > 0 ? `
                                     <div class="bc-exam-options">
                                         ${opts.map(o => {
                                             const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
-                                            return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                            return `<div class="bc-exam-opt ${hasRevealable ? 'bc-exam-opt-interactive' : ''} ${isAns ? 'is-answer' : ''}" data-is-answer="${isAns ? '1' : '0'}" ${hasRevealable ? 'onclick="handleBcExamOptionClick(this)"' : ''}>${escapeHtml(o)}</div>`;
                                         }).join('')}
                                     </div>
                                 ` : ''}
-                                <div class="bc-exam-analysis">
-                                    ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
-                                    ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
-                                    ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
-                                </div>
+                                ${hasRevealable ? `
+                                    <div class="bc-exam-actions-row">
+                                        <button type="button" class="bc-exam-reveal-btn" onclick="toggleBcExamAnswer(this)">
+                                            <span class="material-symbols-rounded" style="font-size:15px;">visibility</span>
+                                            <span>查看答案</span>
+                                        </button>
+                                    </div>
+                                ` : ''}
+                                ${(showFallbackAns || ex.translation || ex.analysis) ? `
+                                    <div class="bc-exam-analysis">
+                                        ${showFallbackAns ? `<div><strong>答案：</strong>${escapeHtml(ans)}</div>` : ''}
+                                        ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                        ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                                    </div>
+                                ` : ''}
                             </div>
                         `;
                     }).join('')}

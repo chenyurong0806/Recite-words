@@ -1,6 +1,6 @@
 {
   "version": "2.10.0",
-  "generatedAt": 1797129560123,
+  "generatedAt": 1797133337662,
   "categories": [
     "高中",
     "初中",
@@ -256,14 +256,15 @@
       "name": "红宝书(2027)",
       "category": "大学",
       "path": "books/大学/考研/红宝书(2027).json",
-      "count": 111,
-      "phraseCount": 41,
-      "phraseRatio": 0.3694,
-      "size": 106824,
-      "updatedAt": 1797127891804,
-      "examCount": 2,
+      "count": 224,
+      "phraseCount": 85,
+      "phraseRatio": 0.3795,
+      "size": 227441,
+      "updatedAt": 1797132217158,
+      "examCount": 6,
       "sections": [
-        "Unit 1"
+        "Unit 1",
+        "Unit 2"
       ],
       "wordDifficulty": 5,
       "phraseBonus": 0.3,
@@ -280,12 +281,7 @@
       "phraseCount": 2,
       "phraseRatio": 0.0003,
       "size": 1309181,
-      "updatedAt": 1790994144781,
-      "wordDifficulty": 5,
-      "phraseBonus": 0,
-      "stars": 5,
-      "difficulty": 5,
-      "difficultyLabel": "考研高阶"
+      "updatedAt": 1790994144781
     },
     {
       "id": "books/大学/考研高频词组.json",

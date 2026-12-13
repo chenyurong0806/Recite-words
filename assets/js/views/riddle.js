@@ -1172,6 +1172,14 @@ function openWordleRulesModal() {
 }
 window.openWordleRulesModal = openWordleRulesModal;
 
+function replayWordleTutorialFromSettings() {
+    if (typeof closeRiddleSettings === 'function') {
+        closeRiddleSettings();
+    }
+    openWordleRulesModal();
+}
+window.replayWordleTutorialFromSettings = replayWordleTutorialFromSettings;
+
 function closeWordleRulesModal() {
     const modal = document.getElementById('modal-riddle-rules');
     if (modal) modal.classList.remove('active');

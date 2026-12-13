@@ -713,6 +713,71 @@
         });
       });
     }
+
+    /** PRTS 战术终端接入 / 步骤推进轻音：清冷晶振双脉冲 */
+    playPrtsPing() {
+      this._noise({
+        duration: 0.012,
+        gain: 0.022,
+        filterType: 'bandpass',
+        filterFreq: 3400,
+        filterQ: 2.8
+      });
+      this._voice({
+        type: 'sine',
+        freq: 783.99, // G5
+        duration: 0.065,
+        attack: 0.004,
+        gain: 0.068
+      });
+      this._voice({
+        type: 'triangle',
+        freq: 1174.66, // D6
+        duration: 0.11,
+        attack: 0.005,
+        gain: 0.06,
+        delay: 0.042,
+        filterType: 'lowpass',
+        filterFreq: 3200
+      });
+    }
+
+    /** PRTS 关键信息输入轻音：仅在音频上下文已解锁时发声，避免自动弹出触发浏览器拦截 */
+    playPrtsTypeTick() {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running' || !this.masterGain) return;
+      const nowMs = performance.now();
+      if (nowMs - (this._lastPrtsTickMs || 0) < 42) return;
+      this._lastPrtsTickMs = nowMs;
+
+      this._voice({
+        type: 'triangle',
+        freq: 1480,
+        freqEnd: 1120,
+        duration: 0.022,
+        attack: 0.002,
+        gain: 0.022,
+        filterType: 'bandpass',
+        filterFreq: 2200,
+        filterQ: 2.0
+      });
+    }
+
+    /** PRTS 演习节点完成确认音：干净上行战术三连音 */
+    playPrtsComplete() {
+      const notes = [587.33, 880.0, 1174.66]; // D5 - A5 - D6
+      notes.forEach((f, idx) => {
+        this._voice({
+          type: idx === 2 ? 'sine' : 'triangle',
+          freq: f,
+          duration: idx === 2 ? 0.26 : 0.12,
+          attack: 0.006,
+          gain: 0.072,
+          delay: idx * 0.065,
+          filterType: idx === 2 ? null : 'lowpass',
+          filterFreq: 3200
+        });
+      });
+    }
   }
 
   global.CrisisAudio = new CrisisAudioEngine();

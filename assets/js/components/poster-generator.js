@@ -1744,7 +1744,7 @@
         const ctx = canvas.getContext('2d');
         ctx.scale(dpr, dpr);
 
-        const topH = 770;
+        const topH = 740;
         const bottomY = topH;
         const bottomH = height - bottomY;
 
@@ -1766,58 +1766,288 @@
         ctx.stroke();
 
         // 用户头像与日期行（仅展示日期）
-        const userRowY = bottomY + 42;
-        drawAvatarCircle(ctx, myAvatarImg, 48, userRowY - 18, 36, myName.slice(0, 1));
-        drawText(ctx, formatPosterDate(), 96, userRowY, {
-            font: `700 16px ${FONT_FAMILY}`,
+        const userRowY = bottomY + 34;
+        drawAvatarCircle(ctx, myAvatarImg, 48, userRowY - 16, 32, myName.slice(0, 1));
+        drawText(ctx, formatPosterDate(), 92, userRowY, {
+            font: `700 15px ${FONT_FAMILY}`,
             color: '#1A1C1E',
             baseline: 'middle'
         });
 
-        // 对战模式标题放在得分上方
+        // 对战模式标题 + 排位赛/友谊赛（纯文字排印，不使用胶囊）
         const modeDesc = options.modeLabel || (options.isAi ? '人机对战' : '远程联机');
-        const modeTitleY = bottomY + 86;
-        drawText(ctx, modeDesc, 48, modeTitleY, {
+        const modeTitleY = bottomY + 72;
+        const modeMidY = modeTitleY + 13;
+        drawText(ctx, modeDesc, 48, modeMidY, {
             font: `700 24px ${FONT_FAMILY}`,
-            color: '#1A1C1E'
+            color: '#1A1C1E',
+            baseline: 'middle'
+        });
+        if (options.matchTypeLabel) {
+            ctx.save();
+            ctx.font = `700 24px ${FONT_FAMILY}`;
+            const modeDescW = ctx.measureText(modeDesc).width;
+            const isRankedLabel = options.matchTypeLabel === '排位赛';
+            drawText(ctx, '·', 48 + modeDescW + 10, modeMidY, {
+                font: `700 20px ${FONT_FAMILY}`,
+                color: '#94A3B8',
+                baseline: 'middle'
+            });
+            drawText(ctx, options.matchTypeLabel, 48 + modeDescW + 26, modeMidY, {
+                font: `700 18px ${FONT_FAMILY}`,
+                color: isRankedLabel ? '#0061A4' : '#64748B',
+                baseline: 'middle'
+            });
+            ctx.restore();
+        }
+
+        // 3. 居中显示超大总比分（X : X）
+        const p1Score = Number(options.p1Score || 0);
+        const p2Score = Number(options.p2Score || 0);
+        const centerX = width / 2;
+        const scoreY = bottomY + 106;
+
+        drawText(ctx, `${p1Score}`, centerX - 36, scoreY, {
+            font: `800 88px ${FONT_FAMILY}`,
+            color: '#DC2626',
+            align: 'right'
+        });
+        drawText(ctx, ':', centerX, scoreY + 12, {
+            font: `700 62px ${FONT_FAMILY}`,
+            color: '#94A3B8',
+            align: 'center'
+        });
+        drawText(ctx, `${p2Score}`, centerX + 36, scoreY, {
+            font: `800 88px ${FONT_FAMILY}`,
+            color: '#0284C7',
+            align: 'left'
         });
 
-        // 3. 双方得分超大字体并列
-        const dataY = modeTitleY + 46;
+        // 4. 战绩统计区（无胶囊、大字号纯排印；人机对战不显示人机战绩）
+        const p1Total = Math.max(p1Score, Number(options.p1Total || 0));
+        const p1Wrong = Math.max(0, p1Total - p1Score);
+        const p1AccStr = p1Total > 0 ? `${Math.round((p1Score / p1Total) * 100)}%` : '0%';
+
         const col1X = 48;
         const col2X = width / 2 + 20;
 
-        // 我方
-        drawText(ctx, `${options.p1Score || 0}`, col1X, dataY, {
-            font: `700 62px ${FONT_FAMILY}`,
-            color: '#DC2626'
+        if (options.isAi) {
+            // 比分下方简洁标注双方名称
+            const shortMyName = String(myName || '').length > 12 ? String(myName).slice(0, 11) + '…' : String(myName || '');
+            const shortOppoName = String(oppoName || '').length > 14 ? String(oppoName).slice(0, 13) + '…' : String(oppoName || '');
+            const namesY = scoreY + 94;
+            drawText(ctx, shortMyName, centerX - 36, namesY, {
+                font: `600 15px ${FONT_FAMILY}`,
+                color: '#475569',
+                align: 'right'
+            });
+            drawText(ctx, shortOppoName, centerX + 36, namesY, {
+                font: `600 15px ${FONT_FAMILY}`,
+                color: '#475569',
+                align: 'left'
+            });
+
+            // 仅展示玩家本局战绩：答对 / 答错 / 正确率，放入统一容器中紧凑排布
+            const boxX = 48;
+            const boxY = bottomY + 234;
+            const boxW = width - 96;
+            const boxH = 114;
+            ctx.save();
+            drawRoundRect(ctx, boxX, boxY, boxW, boxH, 16, '#F8FAFC', '#E2E8F0', 1);
+
+            const colW = boxW / 3;
+            // 容器内两道细分割线
+            ctx.strokeStyle = '#E2E8F0';
+            ctx.lineWidth = 1;
+            for (let i = 1; i <= 2; i++) {
+                const divX = boxX + colW * i;
+                ctx.beginPath();
+                ctx.moveTo(divX, boxY + 24);
+                ctx.lineTo(divX, boxY + boxH - 24);
+                ctx.stroke();
+            }
+
+            const aiMetrics = [
+                { val: `${p1Score}`, color: '#15803D', label: '答对', sub: 'CORRECT' },
+                { val: `${p1Wrong}`, color: '#DC2626', label: '答错', sub: 'WRONG' },
+                { val: p1AccStr, color: '#0F172A', label: '正确率', sub: 'ACCURACY', unitRatio: 0.46 }
+            ];
+            aiMetrics.forEach((m, idx) => {
+                const cx = boxX + colW * idx + colW / 2;
+                drawMixedStatValue(ctx, m.val, cx, boxY + 14, 42, {
+                    align: 'center',
+                    numWeight: '700',
+                    numColor: m.color,
+                    unitColor: '#5F6368',
+                    unitRatio: m.unitRatio || 0.42
+                });
+                drawText(ctx, m.label, cx, boxY + 66, {
+                    font: `700 15px ${FONT_FAMILY}`,
+                    color: '#1A1C1E',
+                    align: 'center'
+                });
+                drawText(ctx, m.sub, cx, boxY + 89, {
+                    font: `600 10px ${FONT_FAMILY}`,
+                    color: '#74777F',
+                    align: 'center'
+                });
+            });
+            ctx.restore();
+        } else {
+            // 联机 / 同屏对决：双方各自战绩容器（答对 / 答错 / 正确率紧凑聚合）
+            const hasP2Total = Number(options.p2Total || 0) > 0;
+            const p2Total = hasP2Total ? Math.max(p2Score, Number(options.p2Total)) : 0;
+            const p2WrongStr = hasP2Total ? `${Math.max(0, p2Total - p2Score)}` : '--';
+            const p2AccStr = hasP2Total ? `${Math.round((p2Score / p2Total) * 100)}%` : '--';
+
+            const boxY = bottomY + 214;
+            const boxH = 134;
+            const boxW = 316;
+            const leftBoxX = 48;
+            const rightBoxX = width - 48 - boxW;
+
+            const drawPlayerStatBox = (x, name, accentColor, correctVal, wrongVal, accVal) => {
+                ctx.save();
+                drawRoundRect(ctx, x, boxY, boxW, boxH, 16, '#F8FAFC', '#E2E8F0', 1);
+
+                ctx.beginPath();
+                ctx.arc(x + 20, boxY + 24, 5, 0, Math.PI * 2);
+                ctx.fillStyle = accentColor;
+                ctx.fill();
+
+                const shortName = String(name || '').length > 14 ? String(name).slice(0, 13) + '…' : String(name || '');
+                drawText(ctx, shortName, x + 32, boxY + 24, {
+                    font: `700 15px ${FONT_FAMILY}`,
+                    color: '#1A1C1E',
+                    baseline: 'middle'
+                });
+
+                ctx.beginPath();
+                ctx.moveTo(x + 14, boxY + 44);
+                ctx.lineTo(x + boxW - 14, boxY + 44);
+                ctx.strokeStyle = '#E2E8F0';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                const subColW = (boxW - 16) / 3;
+                const metricsY = boxY + 54;
+                const items = [
+                    { val: `${correctVal}`, color: '#15803D', label: '答对', sub: 'CORRECT' },
+                    { val: `${wrongVal}`, color: '#DC2626', label: '答错', sub: 'WRONG' },
+                    { val: `${accVal}`, color: '#0F172A', label: '正确率', sub: 'ACCURACY', unitRatio: 0.48 }
+                ];
+                items.forEach((m, idx) => {
+                    const cx = x + 8 + subColW * idx + subColW / 2;
+                    if (m.val === '--') {
+                        drawText(ctx, '--', cx, metricsY + 2, {
+                            font: `700 30px ${FONT_FAMILY}`,
+                            color: '#94A3B8',
+                            align: 'center'
+                        });
+                    } else {
+                        drawMixedStatValue(ctx, m.val, cx, metricsY, 32, {
+                            align: 'center',
+                            numWeight: '700',
+                            numColor: m.color,
+                            unitColor: '#5F6368',
+                            unitRatio: m.unitRatio || 0.42
+                        });
+                    }
+                    drawText(ctx, m.label, cx, metricsY + 40, {
+                        font: `700 13px ${FONT_FAMILY}`,
+                        color: '#1A1C1E',
+                        align: 'center'
+                    });
+                    drawText(ctx, m.sub, cx, metricsY + 59, {
+                        font: `600 9px ${FONT_FAMILY}`,
+                        color: '#74777F',
+                        align: 'center'
+                    });
+                });
+                ctx.restore();
+            };
+
+            drawPlayerStatBox(leftBoxX, myName, '#DC2626', p1Score, p1Wrong, p1AccStr);
+            drawPlayerStatBox(rightBoxX, oppoName, '#0284C7', p2Score, p2WrongStr, p2AccStr);
+        }
+
+        // 5. 底部汇总指标：总题数 & 难度系数（无胶囊，与上方对称居中对齐）
+        const metaY = bottomY + 372;
+        const totalQuestions = Number(options.totalQuestions || p1Total || 0);
+        const diffText = options.difficultyText || '--';
+        const metaContentW = width - 96;
+        const leftMetaCx = 48 + metaContentW / 4;
+        const rightMetaCx = 48 + (metaContentW * 3) / 4;
+
+        // 左列：总题数（居中对齐）
+        drawMixedStatValue(ctx, `${totalQuestions} 题`, leftMetaCx, metaY, 48, {
+            align: 'center',
+            numWeight: '700',
+            numColor: '#0F172A',
+            unitColor: '#5F6368',
+            unitRatio: 0.42
         });
-        drawText(ctx, `我方得分 · ${myName}`, col1X, dataY + 76, {
+        drawText(ctx, '总题数', leftMetaCx, metaY + 58, {
             font: `700 16px ${FONT_FAMILY}`,
-            color: '#1A1C1E'
+            color: '#1A1C1E',
+            align: 'center'
         });
-        drawText(ctx, 'MY SCORE', col1X, dataY + 104, {
+        drawText(ctx, 'TOTAL QUESTIONS', leftMetaCx, metaY + 84, {
             font: `600 11px ${FONT_FAMILY}`,
-            color: '#74777F'
+            color: '#74777F',
+            align: 'center'
         });
 
-        // 对方
-        drawText(ctx, `${options.p2Score || 0}`, col2X, dataY, {
-            font: `700 62px ${FONT_FAMILY}`,
-            color: '#0284C7'
-        });
-        drawText(ctx, `对方得分 · ${oppoName}`, col2X, dataY + 76, {
+        // 右列：难度系数（附带 /5 满分刻度，整体居中对齐）
+        if (diffText === '--') {
+            drawText(ctx, '--', rightMetaCx, metaY + 2, {
+                font: `700 44px ${FONT_FAMILY}`,
+                color: '#94A3B8',
+                align: 'center'
+            });
+        } else {
+            ctx.save();
+            const diffW = measureMixedStatWidth(ctx, diffText, 48, { numWeight: '700' });
+            ctx.font = `600 20px ${FONT_FAMILY}`;
+            const suffixText = '/5';
+            const suffixGap = 4;
+            const suffixW = ctx.measureText(suffixText).width;
+            const totalDiffW = diffW + suffixGap + suffixW;
+            const diffStartX = rightMetaCx - totalDiffW / 2;
+
+            drawMixedStatValue(ctx, diffText, diffStartX, metaY, 48, {
+                numWeight: '700',
+                numColor: '#0061A4',
+                unitColor: '#5F6368'
+            });
+
+            ctx.font = `700 48px ${FONT_FAMILY}`;
+            const refMetrics = ctx.measureText('0');
+            const ascent = (refMetrics && typeof refMetrics.actualBoundingBoxAscent === 'number' && refMetrics.actualBoundingBoxAscent > 0)
+                ? refMetrics.actualBoundingBoxAscent
+                : Math.round(48 * 0.78);
+            const baselineY = Math.round(metaY + ascent + 48 * 0.08);
+            ctx.font = `600 20px ${FONT_FAMILY}`;
+            ctx.fillStyle = '#5F6368';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'alphabetic';
+            ctx.fillText(suffixText, diffStartX + diffW + suffixGap, baselineY);
+            ctx.restore();
+        }
+        drawText(ctx, '难度系数', rightMetaCx, metaY + 58, {
             font: `700 16px ${FONT_FAMILY}`,
-            color: '#1A1C1E'
+            color: '#1A1C1E',
+            align: 'center'
         });
-        drawText(ctx, 'OPPONENT SCORE', col2X, dataY + 104, {
+        drawText(ctx, 'DIFFICULTY', rightMetaCx, metaY + 84, {
             font: `600 11px ${FONT_FAMILY}`,
-            color: '#74777F'
+            color: '#74777F',
+            align: 'center'
         });
 
-        // 4. 最下方 App 信息底栏
-        const footerH = 100;
-        const footerY = height - footerH - 15;
+        // 6. 最下方 App 信息底栏
+        const footerH = 90;
+        const footerY = height - footerH - 18;
         drawSimplifiedBottomBar(ctx, width, footerY, footerH, appIconImg, qrImg, isToy);
 
         return canvas.toDataURL('image/png');
@@ -2172,6 +2402,13 @@
             }
 
             const modeLabel = isAi ? '人机对战' : (isLocal ? '同屏对决' : '远程联机');
+            const isRanked = gRes.isRanked !== undefined
+                ? Boolean(gRes.isRanked)
+                : (isAi
+                    ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.matchType) ? aiDuelConfig.matchType === 'ranked' : true)
+                    : (!isLocal && (typeof roomConfig !== 'undefined' && roomConfig.matchType ? roomConfig.matchType === 'ranked' : true)));
+            const matchTypeLabel = isLocal ? '' : (isRanked ? '排位赛' : '友谊赛');
+
             const duelPool = Array.isArray(gRes.pool) && gRes.pool.length > 0
                 ? gRes.pool
                 : ((typeof p1State !== 'undefined' && p1State && Array.isArray(p1State.pool))
@@ -2179,8 +2416,47 @@
                     : []);
             const duelMistakes = Array.isArray(gRes.mistakes) && gRes.mistakes.length > 0
                 ? gRes.mistakes
-                : duelPool.filter(q => q && q.isCorrect === false);
+                : (Array.isArray(gRes.sessionMistakes) && gRes.sessionMistakes.length > 0
+                    ? gRes.sessionMistakes
+                    : duelPool.filter(q => q && q.isCorrect === false));
             const isShiCiDuel = duelPool.length > 0 && duelPool.every(q => q && (q.isShiCi || /[\u4e00-\u9fa5]/.test(String(q.word || ''))));
+
+            const p1Total = Math.max(
+                p1Score,
+                Number(gRes.p1Total || 0) || ((typeof p1State !== 'undefined' && p1State) ? Number(p1State.total || 0) : 0) || duelPool.length
+            );
+            const p2Total = isAi
+                ? Math.max(
+                    p2Score,
+                    Number(gRes.p2Total || 0)
+                        || ((typeof p2State !== 'undefined' && p2State) ? Number(p2State.total || 0) : 0)
+                        || ((typeof aiDuelState !== 'undefined' && aiDuelState) ? Number(aiDuelState.aiIdx || 0) : 0)
+                )
+                : (Number(gRes.p2Total || 0) || ((typeof p2State !== 'undefined' && p2State) ? Number(p2State.total || 0) : 0));
+
+            let difficultyInfo = (gRes.matchResult && gRes.matchResult.difficultyInfo) ? gRes.matchResult.difficultyInfo : null;
+            if (!difficultyInfo && typeof BookManager !== 'undefined' && typeof BookManager.calculateRankedRatingMultiplier === 'function') {
+                try {
+                    const selBooks = isAi
+                        ? ((typeof aiDuelConfig !== 'undefined' && Array.isArray(aiDuelConfig.selectedBooks)) ? aiDuelConfig.selectedBooks : [])
+                        : ((typeof roomConfig !== 'undefined' && Array.isArray(roomConfig.selectedBooks)) ? roomConfig.selectedBooks : []);
+                    if (selBooks.length > 0) {
+                        const myRank = (typeof LevelManager !== 'undefined' && typeof currentUser !== 'undefined')
+                            ? (LevelManager.getUserRankData(currentUser)?.rank || 1)
+                            : 1;
+                        const calc = BookManager.calculateRankedRatingMultiplier(selBooks, myRank, {
+                            oppoRank,
+                            isAi,
+                            oppoKnown: true,
+                            meaningMode: (isAi && typeof aiDuelConfig !== 'undefined' && aiDuelConfig.meaningMode === 'random') ? 'random' : 'all'
+                        });
+                        if (calc && calc.combinedDifficulty !== null) difficultyInfo = calc;
+                    }
+                } catch (e) { }
+            }
+            const difficultyText = (difficultyInfo && difficultyInfo.combinedDifficulty !== null && difficultyInfo.combinedDifficulty !== undefined)
+                ? Number(difficultyInfo.combinedDifficulty).toFixed(2)
+                : '--';
 
             const ruleSummary = (typeof arenaTugRuleSummary !== 'undefined' && arenaTugRuleSummary)
                 ? arenaTugRuleSummary
@@ -2189,10 +2465,15 @@
             const duelPosterOpts = {
                 isAi,
                 modeLabel,
+                matchTypeLabel,
                 playerWin,
                 isDraw,
                 p1Score,
                 p2Score,
+                p1Total,
+                p2Total,
+                totalQuestions: p1Total,
+                difficultyText,
                 oppoName,
                 oppoRank,
                 matchResult: gRes.matchResult || null,

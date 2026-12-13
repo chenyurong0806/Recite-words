@@ -100,6 +100,7 @@
 
   <link rel="preload" href="./css/crisis.css" as="style">
   <link rel="stylesheet" href="./css/crisis.css">
+  <link rel="stylesheet" href="./css/tutorial.css">
 
   <!-- 提前以 defer 并行拉取核心脚本，与 HTML/CSS 解析重叠执行以缩短首屏可交互时间 -->
   <script src="./data/rules.js" defer></script>
@@ -107,6 +108,7 @@
   <script src="./js/lexicon.js" defer></script>
   <script src="./js/engine.js" defer></script>
   <script src="./js/toy-bridge.js" defer></script>
+  <script src="./js/tutorial.js" defer></script>
   <script src="./js/ui.js" defer></script>
 
   <!-- 安全拦截独立非 B站宿主环境下的 Toy SDK 握手超时 -->
@@ -314,6 +316,15 @@
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
+        </button>
+
+        <button type="button" id="btn-open-tutorial" class="nav-tac-btn is-tutorial lobby-only-ctrl" aria-label="新手教程与模拟演习" title="PRTS 新手教程">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 9.5L12 4.5l10 5-10 5-10-5z"/>
+            <path d="M6 11.8v4.7c0 1.4 2.7 2.8 6 2.8s6-1.4 6-2.8v-4.7"/>
+            <path d="M22 9.5v5.5"/>
+          </svg>
+          <span class="btn-label">教程</span>
         </button>
 
         <button type="button" id="btn-open-briefing" class="nav-icon-btn" aria-label="规则简报" title="规则简报">
@@ -860,6 +871,10 @@
           <!-- 左列：开放式大尺度战果区 + 固定底部操作栏（确保手机端永不被遮挡） -->
           <div class="result-left-col">
             <div class="result-left-scroll">
+              <div id="result-tutorial-banner" class="result-tutorial-banner" hidden>
+                <span class="tut-reticle-dot" aria-hidden="true"></span>
+                <span>PRTS 模拟演习 · 本局不计入战绩与榜单</span>
+              </div>
               <div id="result-hero" class="result-hero" data-rank="f">
                 <div class="result-hero-main">
                   <div id="result-rank-emblem" class="rank-emblem" data-rank="f">
@@ -1481,7 +1496,75 @@
 
     <!-- 浮动提示条 -->
     <div id="tac-toast" class="tac-toast" role="status" aria-live="polite"></div>
+
+    <!-- PRTS 战术新手教程：舞台聚光灯暗幕 + 瞄准取景框 + 作战中极简演习状态胶囊 -->
+    <div id="tutorial-stage-layer" class="tut-stage-layer" hidden>
+      <div id="tut-mask-top" class="tut-mask-pane" aria-hidden="true"></div>
+      <div id="tut-mask-bottom" class="tut-mask-pane" aria-hidden="true"></div>
+      <div id="tut-mask-left" class="tut-mask-pane" aria-hidden="true"></div>
+      <div id="tut-mask-right" class="tut-mask-pane" aria-hidden="true"></div>
+      <div id="tut-reticle" class="tut-reticle" hidden aria-hidden="true">
+        <span class="tut-reticle-corner is-tl"></span>
+        <span class="tut-reticle-corner is-tr"></span>
+        <span class="tut-reticle-corner is-bl"></span>
+        <span class="tut-reticle-corner is-br"></span>
+        <span class="tut-reticle-tag">
+          <span class="tut-reticle-dot"></span>
+          <span id="tut-reticle-tag-text"></span>
+        </span>
+      </div>
+      <div id="tutorial-battle-pill" class="tut-battle-pill" role="region" aria-label="教学演习状态" hidden>
+        <span class="tut-battle-pill-dot" aria-hidden="true"></span>
+        <span id="tut-battle-pill-text" class="tut-battle-pill-text">模拟演习</span>
+        <button type="button" id="btn-tut-pill-tip" class="tut-battle-pill-btn is-reopen">提示</button>
+        <button type="button" id="btn-tut-pill-skip" class="tut-battle-pill-btn">跳过</button>
+      </div>
+    </div>
   </div>
+
+  <!-- PRTS 顶层常驻战术引导对话面板（明日方舟 人物框 + 对话框 样式，popover="manual"） -->
+  <dialog id="tutorial-card" class="tut-card" popover="manual" data-dock="center" aria-labelledby="tut-title" aria-describedby="tut-body">
+    <div class="tut-ak-stage">
+      <div class="tut-avatar-frame" aria-hidden="true">
+        <span class="tut-avatar-badge">AVATAR</span>
+        <div class="tut-avatar-viewport">
+          <img class="tut-avatar-img" src="./prts-avatar.png" alt="" width="112" height="112" decoding="async">
+          <span class="tut-avatar-scanline"></span>
+        </div>
+        <span class="tut-avatar-id">PRTS</span>
+      </div>
+
+      <div class="tut-dialog-col">
+        <div class="tut-dialog-header">
+          <div class="tut-dialog-header-left">
+            <span class="tut-dialog-badge" aria-hidden="true">DIALOG</span>
+            <h2 id="tut-title" class="tut-title">TR-00 // 神经链路接入</h2>
+          </div>
+          <div class="tut-dialog-header-right">
+            <span id="tut-step-counter" class="tut-step-counter tabular">01/13</span>
+            <button type="button" id="btn-tut-skip" class="tut-skip-btn" aria-label="跳过新手教程">
+              <span class="tut-skip-tag" aria-hidden="true">SKIP</span>
+              <span>跳过</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="tut-dialog-box">
+          <div id="tut-body" class="tut-body"></div>
+          <div class="tut-dialog-foot">
+            <span class="tut-action-hint">
+              <span class="tut-action-arrow" aria-hidden="true">▸</span>
+              <span id="tut-action-hint-text"></span>
+            </span>
+            <div id="tut-btn-group" class="tut-btn-group"></div>
+          </div>
+          <div class="tut-progress-track" aria-hidden="true">
+            <div id="tut-progress-fill" class="tut-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </dialog>
 
   <!-- ================================================================
        原生模态对话框组 (<dialog>)
@@ -1526,6 +1609,13 @@
       </ul>
     </div>
     <div class="dialog-foot">
+      <button type="button" id="btn-briefing-replay-tutorial" class="md3-tonal-btn tut-briefing-replay-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 9.5L12 4.5l10 5-10 5-10-5z"/>
+          <path d="M6 11.8v4.7c0 1.4 2.7 2.8 6 2.8s6-1.4 6-2.8v-4.7"/>
+        </svg>
+        <span>重温新手教程</span>
+      </button>
       <form method="dialog">
         <button type="submit" value="ok" class="md3-filled-btn" data-dialog-focus>明白</button>
       </form>

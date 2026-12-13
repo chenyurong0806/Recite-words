@@ -4326,7 +4326,7 @@ function openActivityModal() {
                     <!-- 非 Toy 环境移动端竖屏提醒浮层 -->
                     <div id="crisis-portrait-tip" class="crisis-portrait-tip" ${showPortraitTip ? '' : 'hidden'} role="status">
                         <div class="crisis-portrait-tip-card">
-                            <span class="material-symbols-rounded crisis-portrait-tip-icon" aria-hidden="true">screen_rotation</span>
+                            <span class="material-symbols-rounded crisis-portrait-tip-icon" aria-hidden="true">rotate_right</span>
                             <div class="crisis-portrait-tip-title">建议横屏查看</div>
                             <p class="crisis-portrait-tip-desc">「危机合约：溯迹行动」为横屏战术视觉舞台，请将设备旋转至横屏获得完整体验。</p>
                             <div class="crisis-portrait-tip-actions">

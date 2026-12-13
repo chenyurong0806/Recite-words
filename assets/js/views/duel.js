@@ -397,9 +397,10 @@ function getExistingDuelBookIdSet(options = {}) {
         if (b.path) idSet.add(b.path);
     });
 
-    if (!excludeLocal && typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
+    if (typeof BookManager !== 'undefined' && Array.isArray(BookManager.dorisBooks)) {
         BookManager.dorisBooks.forEach(b => {
             if (!b || !b.id) return;
+            if (excludeLocal && !isStarred(b)) return;
             idSet.add(b.id);
             if (b.path) idSet.add(b.path);
         });
@@ -1127,7 +1128,7 @@ function selectAllRoomBooks(selectAll = true) {
         ? BookManager.availableBooks
         : BookManager.fallbackBooks;
     const isRanked = roomConfig && roomConfig.matchType === 'ranked';
-    let targetBooks = allBooks.filter(b => (!BookManager.cloudFetchSuccess || b.id !== 'builtin_default') && (isRanked ? !String(b.id).startsWith('custom_') : true) && (currentRoomBookCategory === 'shici' ? isShiCiBook(b) : isEnglishBook(b)));
+    let targetBooks = allBooks.filter(b => (!BookManager.cloudFetchSuccess || b.id !== 'builtin_default') && (isRanked ? (typeof BookManager.hasBookStarRating === 'function' ? BookManager.hasBookStarRating(b) : !String(b.id).startsWith('custom_')) : true) && (currentRoomBookCategory === 'shici' ? isShiCiBook(b) : isEnglishBook(b)));
     if (!isRanked && window.customBooks) {
         const localMatched = window.customBooks.filter(b => (currentRoomBookCategory === 'shici' ? isShiCiBook(b) : isEnglishBook(b)));
         localMatched.forEach(lb => {
@@ -2601,6 +2602,9 @@ function handleRemoteScoreUpdate(payload) {
     const nextScore = Number(payload.score);
     if (isNaN(nextScore) || nextScore < p2State.score) return;
     p2State.score = nextScore;
+    if (payload.total !== undefined && !isNaN(Number(payload.total))) {
+        p2State.total = Math.max(p2State.total || 0, Number(payload.total));
+    }
     const oppoScoreEl = document.getElementById('arena-oppo-score');
     if (oppoScoreEl) oppoScoreEl.innerText = `${p2State.score}`;
     renderArenaGauge();
@@ -2752,6 +2756,113 @@ let arenaPhraseState = {
     q: null
 };
 
+function isArenaMasteryDuelMode() {
+    return gameMode === 'ai_duel' || gameMode === 'online';
+}
+
+function renderArenaMasteryDiamonds(q, animType = null) {
+    const bar = document.getElementById('arena-mastery-stars');
+    if (!bar) return;
+
+    if (!isArenaMasteryDuelMode() || !q || !q.word) {
+        bar.style.display = 'none';
+        return;
+    }
+
+    bar.style.display = 'inline-flex';
+    const isShiCi = Boolean(q.isShiCi || q.highlightedSentence || (q.senses && !/[a-zA-Z]/.test(q.word || '')));
+    let targetStage = 0;
+
+    if (isShiCi && typeof ShiCiEbbinghausEngine !== 'undefined') {
+        if (typeof ShiCiEbbinghausEngine.isWordMastered === 'function' && ShiCiEbbinghausEngine.isWordMastered(q.word)) {
+            targetStage = 5;
+        } else if (typeof ShiCiEbbinghausEngine.getRecords === 'function') {
+            const records = ShiCiEbbinghausEngine.getRecords() || {};
+            const rec = records[String(q.word).trim()];
+            if (rec && typeof rec.stage === 'number') {
+                targetStage = rec.stage;
+            }
+        }
+    } else if (typeof EbbinghausEngine !== 'undefined') {
+        if (typeof isWordMastered === 'function' && isWordMastered(q.word)) {
+            targetStage = 5;
+        } else if (typeof EbbinghausEngine.getRecords === 'function') {
+            const records = EbbinghausEngine.getRecords() || {};
+            const rec = (typeof getEbbinghausRecordByWord === 'function')
+                ? getEbbinghausRecordByWord(records, q.word)
+                : records[String(q.word).replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase()];
+            if (rec && typeof rec.stage === 'number') {
+                targetStage = rec.stage;
+            }
+        }
+    }
+
+    for (let i = 1; i <= 5; i++) {
+        const star = document.getElementById(`arena-mastery-star-${i}`);
+        if (star) {
+            star.classList.remove('anim-gain', 'anim-loss');
+            star.style.animation = 'none';
+        }
+    }
+    void bar.offsetWidth;
+
+    for (let i = 1; i <= 5; i++) {
+        const star = document.getElementById(`arena-mastery-star-${i}`);
+        if (!star) continue;
+        star.style.animation = '';
+
+        const wasFilled = star.classList.contains('filled');
+        const willFill = i <= targetStage;
+
+        if (willFill) {
+            star.innerText = '◆';
+            star.classList.add('filled');
+        } else {
+            star.innerText = '◇';
+            star.classList.remove('filled');
+        }
+
+        if (animType === 'gain' && willFill && !wasFilled) {
+            star.style.animationDelay = `${(i - 1) * 80}ms`;
+            star.classList.add('anim-gain');
+        } else if (animType === 'loss' && !willFill && wasFilled) {
+            star.style.animationDelay = `${(5 - i) * 60}ms`;
+            star.classList.add('anim-loss');
+        } else {
+            star.style.animationDelay = '0ms';
+        }
+    }
+}
+
+function recordArenaDuelWordReview(q, isSuccess) {
+    if (!isArenaMasteryDuelMode() || !q || !q.word) return;
+    const isShiCi = Boolean(q.isShiCi || q.highlightedSentence || (q.senses && !/[a-zA-Z]/.test(q.word || '')));
+    let res = null;
+
+    if (isShiCi) {
+        if (typeof ShiCiEbbinghausEngine !== 'undefined' && typeof ShiCiEbbinghausEngine.recordWord === 'function') {
+            const fullMeaning = q.sense
+                ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}`
+                : (q.options && q.correctIdx !== undefined && q.options[q.correctIdx]
+                    ? (q.options[q.correctIdx].rawMeaning || q.options[q.correctIdx].meaning || '')
+                    : (q.meaning || ''));
+            res = ShiCiEbbinghausEngine.recordWord(q.word, fullMeaning, q.pinyin || q.phone || '', !!isSuccess, false, 'duel');
+        }
+    } else if (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.recordWord === 'function') {
+        const wordMeaning = (q.options && q.correctIdx !== undefined && q.options[q.correctIdx])
+            ? (q.options[q.correctIdx].meaning || q.meaning || '')
+            : (q.meaning || '');
+        res = EbbinghausEngine.recordWord(q.word, wordMeaning, q.phone || '', !!isSuccess, q.bookId || null, 'duel');
+    }
+
+    if (isSuccess && window.DailyStudyTracker && typeof DailyStudyTracker.record === 'function') {
+        DailyStudyTracker.record('reviewed', 1);
+    }
+
+    const animType = isSuccess ? ((res && res.delta > 0) ? 'gain' : null) : 'loss';
+    renderArenaMasteryDiamonds(q, animType);
+}
+
 function renderQuestion(state) {
     if (state.pool && state.pool.length > 0) {
         ensurePoolCapacity(state, state.currentIdx);
@@ -2772,6 +2883,8 @@ function renderQuestion(state) {
     if (arenaBookBadge) {
         arenaBookBadge.innerText = q.bookName || '对决词库';
     }
+
+    renderArenaMasteryDiamonds(q);
 
     const isShiCi = Boolean(q.isShiCi || q.highlightedSentence || (q.senses && !/[a-zA-Z]/.test(q.word || '')));
     const isPhrase = Boolean(!isShiCi && (q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0))));
@@ -2839,11 +2952,17 @@ function renderQuestion(state) {
 
         if (optContainer) {
             optContainer.className = 'single-options-list';
-            optContainer.innerHTML = q.options.map((opt, idx) => `
+            optContainer.innerHTML = q.options.map((opt, idx) => {
+                const rawText = opt.meaning || opt.word;
+                const displayHtml = (!q.isShiCi && typeof formatOptionMeaningWithPosHtml === 'function')
+                    ? formatOptionMeaningWithPosHtml(rawText)
+                    : escapeHtml(rawText);
+                return `
                         <button class="single-opt-btn" id="opt-btn-${idx}">
-                            <span class="opt-trans">${escapeHtml(opt.meaning || opt.word)}</span>
+                            <span class="opt-trans">${displayHtml}</span>
                         </button>
-                    `).join('');
+                    `;
+            }).join('');
         }
     }
 
@@ -3036,6 +3155,9 @@ function checkArenaPhraseAnswer() {
         if (userStats.mistakes && userStats.mistakes[q.word]) {
             delete userStats.mistakes[q.word];
         }
+        if (isArenaMasteryDuelMode()) {
+            recordArenaDuelWordReview(q, true);
+        }
         saveCurrentUserData();
 
         arenaPhraseState.placed.forEach((cid, i) => {
@@ -3069,10 +3191,35 @@ function checkArenaPhraseAnswer() {
     } else {
         if (q) {
             q.isCorrect = false;
+            q.isPhrase = true;
+            const attemptTokens = arenaPhraseState.placed.map((cid, i) => {
+                if (String(cid).startsWith('__fixed__')) return arenaPhraseState.targetWords[i];
+                const c = arenaPhraseState.chips.find(item => item.id === cid);
+                return c ? c.text : '';
+            });
+            const attemptFixedMask = arenaPhraseState.targetWords.map(tw => isFixedPhraseToken(tw));
+            const attemptWrongSlots = arenaPhraseState.targetWords.map((tw, i) => {
+                if (isFixedPhraseToken(tw)) return -1;
+                const cid = arenaPhraseState.placed[i];
+                const chip = cid ? arenaPhraseState.chips.find(c => c.id === cid) : null;
+                const uWord = chip ? chip.text : '';
+                return isPhraseSlotMatch(uWord, tw) ? -1 : i;
+            }).filter(idx => idx !== -1);
+            if (!Array.isArray(q.wrongPhraseAttempts)) q.wrongPhraseAttempts = [];
+            q.wrongPhraseAttempts.push({
+                tokens: attemptTokens,
+                wrongSlotIndices: attemptWrongSlots,
+                fixedMask: attemptFixedMask
+            });
             if (!Array.isArray(state.mistakes)) state.mistakes = [];
             if (q.word && !state.mistakes.includes(q.word)) state.mistakes.push(q.word);
         }
-        recordUserMistake(currentUser, q.word, q.meaning, '');
+        if (isArenaMasteryDuelMode()) {
+            if (q) q._duelWrongRecorded = true;
+            recordArenaDuelWordReview(q, false);
+        } else {
+            recordUserMistake(currentUser, q.word, q.meaning, '');
+        }
 
         arenaPhraseState.targetWords.forEach((tw, i) => {
             const slotEl = document.getElementById(`arena-slot-${i}`);
@@ -3195,7 +3342,14 @@ function revealArenaPhraseAnswerWithPenalty() {
         if (!Array.isArray(state.mistakes)) state.mistakes = [];
         if (q.word && !state.mistakes.includes(q.word)) state.mistakes.push(q.word);
     }
-    recordUserMistake(currentUser, q.word, q.meaning, '');
+    if (isArenaMasteryDuelMode()) {
+        if (q && !q._duelWrongRecorded) {
+            q._duelWrongRecorded = true;
+            recordArenaDuelWordReview(q, false);
+        }
+    } else {
+        recordUserMistake(currentUser, q.word, q.meaning, '');
+    }
 
     arenaPhraseState.targetWords.forEach((tw, i) => {
         const slotEl = document.getElementById(`arena-slot-${i}`);
@@ -3289,13 +3443,18 @@ function handleAnswer(idx, clickX, clickY) {
         if (userStats.mistakes && userStats.mistakes[q.word]) {
             delete userStats.mistakes[q.word];
         }
+        if (isArenaMasteryDuelMode()) {
+            recordArenaDuelWordReview(q, true);
+        }
     } else {
         if (q) {
             q.isCorrect = false;
             if (!Array.isArray(state.mistakes)) state.mistakes = [];
             if (q.word && !state.mistakes.includes(q.word)) state.mistakes.push(q.word);
         }
-        if (q.isShiCi) {
+        if (isArenaMasteryDuelMode()) {
+            recordArenaDuelWordReview(q, false);
+        } else if (q.isShiCi) {
             recordShiCiUserMistake(currentUser, {
                 word: q.word,
                 meaning: q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (q.options[q.correctIdx]?.rawMeaning || q.options[q.correctIdx]?.meaning || q.meaning),
@@ -3730,11 +3889,25 @@ function endGame(msg, broadcastToPeer) {
         : [];
     const matchMistakes = (p1State && Array.isArray(p1State.mistakes)) ? p1State.mistakes : [];
 
+    const isAiMode = (gameMode === 'ai_duel');
+    const isRankedMatch = isAiMode
+        ? ((typeof aiDuelConfig !== 'undefined' && aiDuelConfig.matchType) ? aiDuelConfig.matchType === 'ranked' : true)
+        : (gameMode === 'online'
+            ? ((typeof roomConfig !== 'undefined' && roomConfig.matchType) ? roomConfig.matchType === 'ranked' : true)
+            : false);
+    const p1TotalCount = Math.max(p1State.score || 0, p1State.total || 0);
+    const p2TotalCount = isAiMode
+        ? Math.max(p2State.score || 0, p2State.total || (typeof aiDuelState !== 'undefined' && aiDuelState ? (aiDuelState.aiIdx || 0) : 0))
+        : (p2State.total ? Math.max(p2State.score || 0, p2State.total) : 0);
+
     gameResult = {
         mode: gameMode,
         msg: msg,
+        isRanked: isRankedMatch,
         p1Score: p1State.score,
         p2Score: p2State.score,
+        p1Total: p1TotalCount,
+        p2Total: p2TotalCount,
         matchResult: matchResult,
         pool: matchSummaryPool,
         sessionMistakes: matchMistakes

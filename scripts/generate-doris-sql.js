@@ -16,7 +16,11 @@ if (!fs.existsSync(dorisDir)) {
   process.exit(1);
 }
 
-const files = fs.readdirSync(dorisDir).filter(f => f.endsWith('.json'));
+const files = fs.readdirSync(dorisDir).filter(f => f.endsWith('.json')).sort();
+const validIds = files.map(f => {
+  const name = f.replace(/\.json$/i, '');
+  return 'doris_' + name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/gi, '_');
+});
 
 let sql = `-- ========================================================
 -- Supabase Doris 内部词书数据表与初始数据导入脚本
@@ -44,7 +48,11 @@ CREATE POLICY "Allow anon read doris_books"
     TO anon, authenticated
     USING (true);
 
--- 4. 插入 Doris 词书数据
+-- 4. 清理旧版零散 Doris 词书记录（仅保留当前整理后的分类词书）
+DELETE FROM public.doris_books
+WHERE id NOT IN (${validIds.map(id => `'${id.replace(/'/g, "''")}'`).join(', ')});
+
+-- 5. 插入 / 更新整理后的 Doris 词书数据
 `;
 
 function countBookItems(data) {

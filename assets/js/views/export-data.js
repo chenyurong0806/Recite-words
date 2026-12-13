@@ -12,6 +12,70 @@ let exportFilteredData = {
     shici: [],
     mistakes: []
 };
+let _exportPdfGenerationId = 0;
+let _exportPdfCancelled = false;
+let _isExportingPdf = false;
+
+/**
+ * 严格根据用户输入生成文档标题与文件名，支持手动选择在标题后添加日期
+ */
+function getExportTitleAndFilename(ext) {
+    const inputEl = document.getElementById('export-custom-title-input');
+    const rawTitle = inputEl ? inputEl.value : '学习数据';
+    const appendDate = Boolean(document.getElementById('export-append-date-chk')?.checked);
+    const dateRangeStr = getExportDateRangeFilenameSuffix();
+    const docTitle = appendDate
+        ? (rawTitle ? `${rawTitle} ${dateRangeStr}` : dateRangeStr)
+        : rawTitle;
+    const safeBase = (docTitle.trim() || '学习数据').replace(/[/\\?%*:|"<>]/g, '_');
+    return {
+        docTitle,
+        fileName: ext ? `${safeBase}.${ext}` : safeBase
+    };
+}
+
+function isExportCheckboxActive(id, defaultChecked = true) {
+    const el = document.getElementById(id);
+    if (!el) return defaultChecked;
+    return !el.disabled && el.checked;
+}
+
+function setExportGeneratingState(isGenerating, statusText = '') {
+    _isExportingPdf = isGenerating;
+    const dlBtn = document.getElementById('btn-export-download-file');
+    const cancelBtn = document.getElementById('btn-export-cancel-gen');
+    const labelEl = document.getElementById('export-download-btn-label');
+    const iconEl = document.getElementById('export-download-btn-icon');
+    if (dlBtn) {
+        dlBtn.disabled = isGenerating;
+    }
+    if (cancelBtn) {
+        cancelBtn.style.display = isGenerating ? 'inline-flex' : 'none';
+    }
+    if (isGenerating) {
+        if (iconEl) iconEl.textContent = 'hourglass_top';
+        if (labelEl) labelEl.textContent = statusText || '正在生成 PDF...';
+    } else {
+        const fmt = document.getElementById('export-format-select')?.value || 'pdf';
+        const isBiliApp = isBilibiliAppEnvironment();
+        const actionVerb = isBiliApp ? '分享 / 保存' : '下载';
+        if (iconEl) iconEl.textContent = isBiliApp ? 'share' : 'download';
+        if (labelEl) {
+            if (fmt === 'pdf') labelEl.textContent = `${actionVerb} PDF 文件`;
+            else if (fmt === 'md') labelEl.textContent = `${actionVerb} Markdown 文件`;
+            else if (fmt === 'txt') labelEl.textContent = `${actionVerb} 纯文本文件`;
+            else labelEl.textContent = `${actionVerb}文件`;
+        }
+    }
+}
+
+function cancelExportGeneration() {
+    if (!_isExportingPdf) return;
+    _exportPdfCancelled = true;
+    _exportPdfGenerationId++;
+    setExportGeneratingState(false);
+    if (typeof showToast === 'function') showToast('已取消生成');
+}
 
 const FALLBACK_TOY_QR_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAACgAQMAAACxAfVuAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAABd0lEQVRIib2WQc6FIAyEa1yw5AjcRC9m1MSL6U04AksXxv4zVRP/5C0tJO9FPhaUYdoi8mtMqnpKx098ZbWpBxwwG+MZz6Ahh3xw6gOTllF6XYPussth07oQIW2KkMQbSlOwP0WuDU35rYj0vOb3dXwLzUuAXVj3FN4GqwGfAS/vovl/6nwJsXvhr98FbkptHuJcDw5pKQyoQUCAqrPl0fdwwnZI10h1c9D77B5QaR9Y1ryU9D57JTgkLJQOCbuGvDMcSOEBsSH+G94mZT4SRa4GL+W5AMyzMyQPyMrQXC2FudnqTJFrwVYPBNSzAFL51kLygJMupUFuSkBL4VjKWA8OcNSILLqbqebWlHeAMI/ENa6WqelW3gNatRP2zesVstg7pBK0Ea3Soi5leNkJPp3LCvrVoKUetK6NhOlYetHOrDK4QHsF6fUOCY/ydeFWrJ2hMuTJFdqbVu2C2TnrQSqPhLU84sIQfeDtJRy4twKoL4P5w1/jD54/YSK5eWNtAAAAAElFTkSuQmCC';
 
@@ -180,7 +244,9 @@ function getExportDateRangeFilenameSuffix() {
 function selectExportDatePreset(preset) {
     exportCurrentDatePreset = preset;
     document.querySelectorAll('#export-date-presets .settings-cat-tab').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-range') === preset);
+        const isActive = btn.getAttribute('data-range') === preset;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
 
     const customRow = document.getElementById('export-custom-date-row');
@@ -341,16 +407,19 @@ function extractWordDetails(wordKey, details, userItemMeaning) {
     let meaningStr = userItemMeaning || '';
     let posStr = '';
     let exampleStr = details.example || '';
+    let sentenceEn = '';
+    let sentenceZh = '';
     let sourceStr = details.source || '';
-    let phoneStr = details.phone || details.usphone || details.pinyin || '';
+    let phoneStr = details.phone || details.usphone || details.ukphone || details.pinyin || '';
 
-    // 1. 实词 senses 结构解析
+    // 1. 实词/新版英语 senses 结构解析
     if (details.senses && Array.isArray(details.senses) && details.senses.length > 0) {
         let matchedSense = null;
         if (meaningStr) {
             const cleanUserMeaning = meaningStr.replace(/[★\[\]（）()]/g, '').trim();
             matchedSense = details.senses.find(s => {
-                const cleanS = (s.meaning || '').replace(/[★\[\]（）()]/g, '').trim();
+                const rawS = Array.isArray(s.trans) ? s.trans.join('；') : (s.meaning || s.trans || '');
+                const cleanS = String(rawS).replace(/[★\[\]（）()]/g, '').trim();
                 return cleanS && (cleanUserMeaning.includes(cleanS) || cleanS.includes(cleanUserMeaning));
             });
         }
@@ -358,17 +427,37 @@ function extractWordDetails(wordKey, details, userItemMeaning) {
             matchedSense = details.senses.find(s => s.examples && s.examples.length > 0) || details.senses[0];
         }
         if (!posStr) posStr = matchedSense.part_of_speech || matchedSense.pos || '';
-        if (!meaningStr) meaningStr = (matchedSense.meaning || '').replace(/★/g, '');
-        if (!exampleStr && matchedSense.examples && matchedSense.examples.length > 0) {
-            exampleStr = matchedSense.examples[0].sentence || matchedSense.examples[0].text || '';
-            sourceStr = matchedSense.examples[0].source || '';
+        if (!meaningStr) {
+            const rawM = Array.isArray(matchedSense.trans) ? matchedSense.trans.join('；') : (matchedSense.meaning || matchedSense.trans || '');
+            meaningStr = String(rawM).replace(/★/g, '');
         }
-        if (!exampleStr) {
+        const pickSenseEx = (ex) => {
+            if (!ex) return;
+            if (typeof ex === 'string') {
+                if (!exampleStr) exampleStr = ex;
+                if (!sentenceEn) sentenceEn = ex;
+                return;
+            }
+            const en = ex.en || ex.sentence || ex.text || '';
+            const zh = ex.zh || ex.trans || '';
+            const src = ex.source || '';
+            if (en) {
+                if (!exampleStr) exampleStr = en;
+                if (!sentenceEn) {
+                    sentenceEn = en;
+                    sentenceZh = zh;
+                }
+                if (!sourceStr && src) sourceStr = src;
+            }
+        };
+        if (matchedSense.examples && matchedSense.examples.length > 0) {
+            pickSenseEx(matchedSense.examples[0]);
+        }
+        if (!sentenceEn) {
             for (const s of details.senses) {
-                if (s.examples && s.examples.length > 0 && s.examples[0].sentence) {
-                    exampleStr = s.examples[0].sentence;
-                    sourceStr = s.examples[0].source || '';
-                    break;
+                if (s && Array.isArray(s.examples) && s.examples.length > 0) {
+                    pickSenseEx(s.examples[0]);
+                    if (sentenceEn) break;
                 }
             }
         }
@@ -383,26 +472,100 @@ function extractWordDetails(wordKey, details, userItemMeaning) {
         if (!matchedM) matchedM = details.meanings[0];
         if (!posStr) posStr = matchedM.pos || '';
         if (!meaningStr) meaningStr = matchedM.meaning || '';
-        if (!exampleStr && matchedM.examples && matchedM.examples.length > 0) {
-            exampleStr = matchedM.examples[0].sentence || matchedM.examples[0].text || '';
+        if (!sentenceEn && matchedM.examples && matchedM.examples.length > 0) {
+            const ex0 = matchedM.examples[0];
+            if (typeof ex0 === 'string') {
+                sentenceEn = ex0;
+                if (!exampleStr) exampleStr = ex0;
+            } else if (ex0 && typeof ex0 === 'object') {
+                sentenceEn = ex0.en || ex0.sentence || ex0.text || '';
+                sentenceZh = ex0.zh || ex0.trans || '';
+                if (!exampleStr && sentenceEn) exampleStr = sentenceEn;
+            }
         }
     }
 
     // 3. 顶层 examples 兼容
-    if (!exampleStr && details.examples && Array.isArray(details.examples) && details.examples.length > 0) {
+    if (!sentenceEn && details.examples && Array.isArray(details.examples) && details.examples.length > 0) {
         const ex0 = details.examples[0];
         if (typeof ex0 === 'string') {
-            exampleStr = ex0;
+            sentenceEn = ex0;
+            if (!exampleStr) exampleStr = ex0;
         } else if (ex0 && typeof ex0 === 'object') {
-            exampleStr = ex0.sentence || ex0.text || '';
-            if (!sourceStr) sourceStr = ex0.source || '';
+            sentenceEn = ex0.en || ex0.sentence || ex0.text || '';
+            sentenceZh = ex0.zh || ex0.trans || '';
+            if (!exampleStr && sentenceEn) exampleStr = sentenceEn;
+            if (!sourceStr && ex0.source) sourceStr = ex0.source;
         }
     }
+
+    // 4. 词组、派生、同义、反义、助记
+    const phrases = [];
+    if (Array.isArray(details.phrases)) {
+        details.phrases.forEach(p => {
+            if (!p) return;
+            const pName = (typeof p === 'string') ? p.trim() : String(p.name || p.word || p.phrase || '').trim();
+            const pTrans = (typeof p === 'object')
+                ? (Array.isArray(p.trans) ? p.trans.join('；') : (p.trans || p.meaning || ''))
+                : '';
+            if (pName) phrases.push({ phrase: pName, meaning: String(pTrans || '').trim() });
+        });
+    }
+
+    const derivatives = [];
+    if (Array.isArray(details.derivatives)) {
+        details.derivatives.forEach(d => {
+            if (!d) return;
+            if (typeof d === 'string') {
+                if (d.trim()) derivatives.push(d.trim());
+                return;
+            }
+            const name = String(d.name || d.word || '').trim();
+            if (!name) return;
+            const dPos = d.pos ? `${d.pos} ` : '';
+            const dTrans = Array.isArray(d.trans) ? d.trans.join('；') : (d.trans || d.meaning || '');
+            const tail = `${dPos}${dTrans}`.trim();
+            derivatives.push(tail ? `${name} (${tail})` : name);
+        });
+    }
+
+    const synonyms = [];
+    if (Array.isArray(details.synonyms)) {
+        details.synonyms.forEach(s => {
+            if (!s) return;
+            const sName = (typeof s === 'string') ? s.trim() : String(s.name || s.word || '').trim();
+            if (sName && !synonyms.includes(sName)) synonyms.push(sName);
+        });
+    }
+
+    const antonyms = [];
+    if (Array.isArray(details.antonyms)) {
+        details.antonyms.forEach(a => {
+            if (!a) return;
+            const aName = (typeof a === 'string') ? a.trim() : String(a.name || a.word || '').trim();
+            if (aName && !antonyms.includes(aName)) antonyms.push(aName);
+        });
+    }
+
+    const mnemonic = (typeof details.mnemonic === 'string') ? details.mnemonic.trim() : '';
 
     if (details.pinyin && !phoneStr) {
         phoneStr = details.pinyin;
     }
-    return { pos: posStr, meaning: meaningStr, example: exampleStr, source: sourceStr, phone: phoneStr };
+    return {
+        pos: posStr,
+        meaning: meaningStr,
+        example: exampleStr,
+        sentenceEn,
+        sentenceZh,
+        source: sourceStr,
+        phone: phoneStr,
+        phrases,
+        derivatives,
+        synonyms,
+        antonyms,
+        mnemonic
+    };
 }
 
 /**
@@ -537,6 +700,13 @@ function collectAndFilterExportData() {
             pos: extracted.pos,
             meaning: extracted.meaning,
             example: extracted.example,
+            sentenceEn: extracted.sentenceEn,
+            sentenceZh: extracted.sentenceZh,
+            phrases: extracted.phrases,
+            derivatives: extracted.derivatives,
+            synonyms: extracted.synonyms,
+            antonyms: extracted.antonyms,
+            mnemonic: extracted.mnemonic,
             source: extracted.source,
             lastPracticed: practicedTime,
             stage: rec.stage || 1,
@@ -580,6 +750,13 @@ function collectAndFilterExportData() {
             pos: extracted.pos,
             meaning: extracted.meaning,
             example: extracted.example,
+            sentenceEn: extracted.sentenceEn,
+            sentenceZh: extracted.sentenceZh,
+            phrases: extracted.phrases,
+            derivatives: extracted.derivatives,
+            synonyms: extracted.synonyms,
+            antonyms: extracted.antonyms,
+            mnemonic: extracted.mnemonic,
             source: extracted.source,
             lastPracticed: markedTime || Date.now(),
             stage: 5,
@@ -749,6 +926,62 @@ function collectAndFilterExportData() {
     if (countWordsEl) countWordsEl.textContent = `${wordsList.length} 条`;
     if (countPhrasesEl) countPhrasesEl.textContent = `${phrasesList.length} 条`;
     if (countShiciEl) countShiciEl.textContent = `${shiciList.length} 条`;
+
+    updateExportFieldAvailability();
+}
+
+/**
+ * 根据当前筛选出的学习数据动态启用/禁用各分类与字段勾选项
+ */
+function updateExportFieldAvailability() {
+    const words = exportFilteredData.words || [];
+    const phrases = exportFilteredData.phrases || [];
+    const shici = exportFilteredData.shici || [];
+    const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+
+    const setFieldEnabled = (id, hasData) => {
+        const input = document.getElementById(id);
+        if (!input) return;
+        input.disabled = !hasData;
+        const label = input.closest('.export-field-chk');
+        if (label) {
+            label.classList.toggle('is-disabled', !hasData);
+            label.title = hasData ? '' : '当前学习数据中暂无此项';
+        }
+    };
+
+    const setSectionEnabled = (type, hasItems) => {
+        const chk = document.getElementById(`export-check-${type}`);
+        const subfields = document.getElementById(`export-subfields-${type}`);
+        const block = chk ? chk.closest('.export-content-block') : null;
+        if (chk) chk.disabled = !hasItems;
+        if (block) block.classList.toggle('is-disabled', !hasItems);
+        if (subfields) {
+            const active = hasItems && (!chk || chk.checked);
+            subfields.style.opacity = active ? '1' : '0.45';
+            subfields.style.pointerEvents = active ? 'auto' : 'none';
+        }
+    };
+
+    setSectionEnabled('words', words.length > 0);
+    setSectionEnabled('phrases', phrases.length > 0);
+    setSectionEnabled('shici', shici.length > 0);
+
+    setFieldEnabled('field-words-phone', words.some(w => Boolean(w.phone)));
+    setFieldEnabled('field-words-pos', words.some(w => Boolean(w.pos)));
+    setFieldEnabled('field-words-meaning', words.some(w => Boolean(w.meaning)));
+    setFieldEnabled('field-words-sentence', words.some(w => Boolean(w.sentenceEn || w.example)));
+    const hasWordPhrases = words.some(w => (Array.isArray(w.phrases) && w.phrases.length > 0) || Boolean(w.relatedPhrase)) || (!isOffline && words.length > 0);
+    setFieldEnabled('field-words-example', hasWordPhrases);
+    setFieldEnabled('field-words-derivatives', words.some(w => Array.isArray(w.derivatives) && w.derivatives.length > 0));
+    setFieldEnabled('field-words-synonyms', words.some(w => Array.isArray(w.synonyms) && w.synonyms.length > 0));
+    setFieldEnabled('field-words-antonyms', words.some(w => Array.isArray(w.antonyms) && w.antonyms.length > 0));
+    setFieldEnabled('field-words-mnemonic', words.some(w => Boolean(w.mnemonic)));
+
+    setFieldEnabled('field-phrases-meaning', phrases.some(p => Boolean(p.meaning)));
+
+    setFieldEnabled('field-shici-meaning', shici.some(s => Boolean(s.meaning)));
+    setFieldEnabled('field-shici-example', shici.some(s => Boolean(s.example)));
 }
 
 const exportPhraseCache = new Map();
@@ -873,27 +1106,32 @@ async function renderExportPreview() {
     const fmt = document.getElementById('export-format-select')?.value || 'pdf';
     const paperSize = document.getElementById('export-paper-size')?.value || 'a4';
     const themePreset = document.getElementById('export-theme-preset')?.value || 'blue';
-    const docTitle = (document.getElementById('export-custom-title-input')?.value || '').trim() || '学习数据';
+    const { docTitle } = getExportTitleAndFilename();
 
     // 选中内容项
-    const showWords = document.getElementById('export-check-words')?.checked !== false;
-    const showPhrases = document.getElementById('export-check-phrases')?.checked !== false;
-    const showShici = document.getElementById('export-check-shici')?.checked !== false;
+    const showWords = isExportCheckboxActive('export-check-words', true);
+    const showPhrases = isExportCheckboxActive('export-check-phrases', true);
+    const showShici = isExportCheckboxActive('export-check-shici', true);
     const showMistakes = false;
 
     // 字段勾选项
-    const fieldWordsPhone = document.getElementById('field-words-phone')?.checked !== false;
-    const fieldWordsPos = document.getElementById('field-words-pos')?.checked !== false;
-    const fieldWordsMeaning = document.getElementById('field-words-meaning')?.checked !== false;
-    const fieldWordsExample = document.getElementById('field-words-example')?.checked !== false;
+    const fieldWordsPhone = isExportCheckboxActive('field-words-phone', true);
+    const fieldWordsPos = isExportCheckboxActive('field-words-pos', true);
+    const fieldWordsMeaning = isExportCheckboxActive('field-words-meaning', true);
+    const fieldWordsSentence = isExportCheckboxActive('field-words-sentence', true);
+    const fieldWordsExample = isExportCheckboxActive('field-words-example', true);
+    const fieldWordsDerivatives = isExportCheckboxActive('field-words-derivatives', false);
+    const fieldWordsSynonyms = isExportCheckboxActive('field-words-synonyms', false);
+    const fieldWordsAntonyms = isExportCheckboxActive('field-words-antonyms', false);
+    const fieldWordsMnemonic = isExportCheckboxActive('field-words-mnemonic', false);
 
-    const fieldPhrasesMeaning = document.getElementById('field-phrases-meaning')?.checked !== false;
+    const fieldPhrasesMeaning = isExportCheckboxActive('field-phrases-meaning', true);
 
-    const fieldShiciMeaning = document.getElementById('field-shici-meaning')?.checked !== false;
-    const fieldShiciExample = document.getElementById('field-shici-example')?.checked !== false;
+    const fieldShiciMeaning = isExportCheckboxActive('field-shici-meaning', true);
+    const fieldShiciExample = isExportCheckboxActive('field-shici-example', true);
 
-    const fieldMistakesWrong = document.getElementById('field-mistakes-wrong')?.checked !== false;
-    const fieldMistakesCorrect = document.getElementById('field-mistakes-correct')?.checked !== false;
+    const fieldMistakesWrong = isExportCheckboxActive('field-mistakes-wrong', true);
+    const fieldMistakesCorrect = isExportCheckboxActive('field-mistakes-correct', true);
 
     let totalSelectedItems = 0;
     if (showWords) totalSelectedItems += exportFilteredData.words.length;
@@ -906,9 +1144,18 @@ async function renderExportPreview() {
 
     const dateRangeLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据报告';
 
-    // 例句选项勾选后，异步查找含有该词的词组（本地/云端优先，再有道）
+    // 相关词组选项勾选后，优先使用本地词条自带词组，再异步查找含有该词的词组
     if (showWords && fieldWordsExample && exportFilteredData.words.length > 0) {
-        const needsLookup = exportFilteredData.words.filter(w => w.relatedPhrase === undefined);
+        const needsLookup = exportFilteredData.words.filter(w => {
+            if (Array.isArray(w.phrases) && w.phrases.length > 0) {
+                if (w.relatedPhrase === undefined) {
+                    w.relatedPhrase = w.phrases[0].phrase;
+                    w.relatedPhraseMeaning = w.phrases[0].meaning;
+                }
+                return false;
+            }
+            return w.relatedPhrase === undefined;
+        });
         if (needsLookup.length > 0) {
             await Promise.all(needsLookup.slice(0, 60).map(async (w) => {
                 const p = await findRelatedPhraseForWord(w.word);
@@ -918,24 +1165,22 @@ async function renderExportPreview() {
         }
     }
 
+    const activeOpts = {
+        showWords, showPhrases, showShici, showMistakes,
+        fieldWordsPhone, fieldWordsPos, fieldWordsMeaning, fieldWordsSentence, fieldWordsExample,
+        fieldWordsDerivatives, fieldWordsSynonyms, fieldWordsAntonyms, fieldWordsMnemonic,
+        fieldPhrasesMeaning, fieldShiciMeaning, fieldShiciExample,
+        fieldMistakesWrong, fieldMistakesCorrect, totalSelectedItems
+    };
+
     // --- 分格式实时渲染 ---
     if (fmt === 'md') {
-        renderMarkdownPreview(paperEl, docTitle, dateRangeLabel, {
-            showWords, showPhrases, showShici, showMistakes,
-            fieldWordsPhone, fieldWordsPos, fieldWordsMeaning, fieldWordsExample,
-            fieldPhrasesMeaning, fieldShiciMeaning, fieldShiciExample,
-            fieldMistakesWrong, fieldMistakesCorrect, totalSelectedItems
-        });
+        renderMarkdownPreview(paperEl, docTitle, dateRangeLabel, activeOpts);
         return;
     }
 
     if (fmt === 'txt') {
-        renderTxtPreview(paperEl, docTitle, dateRangeLabel, {
-            showWords, showPhrases, showShici, showMistakes,
-            fieldWordsPhone, fieldWordsPos, fieldWordsMeaning, fieldWordsExample,
-            fieldPhrasesMeaning, fieldShiciMeaning, fieldShiciExample,
-            fieldMistakesWrong, fieldMistakesCorrect, totalSelectedItems
-        });
+        renderTxtPreview(paperEl, docTitle, dateRangeLabel, activeOpts);
         return;
     }
 
@@ -1032,22 +1277,25 @@ async function renderExportPreview() {
                                     ${fieldWordsPos && item.pos ? `<span style="font-size:0.75rem; font-weight:600; color:var(--paper-accent, #0284c7); background:rgba(2,132,199,0.08); padding:1px 5px; border-radius:3px;">${escapeHtml(item.pos)}</span>` : ''}
                                 </div>
                                 ${fieldWordsMeaning && item.meaning ? `<div style="color:#334155; margin-top:3px; line-height:1.45;">${escapeHtml(item.meaning)}</div>` : ''}
-                                ${fieldWordsExample ? (
-                                    item.relatedPhrase ? `
-                                        <div style="color:#64748b; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid var(--paper-primary, #0061a4);">
-                                            <div>
-                                                <strong style="color:var(--paper-primary, #0061a4); font-weight:600;">相关词组：</strong>
-                                                <span style="font-weight:600; color:#334155;">${escapeHtml(item.relatedPhrase)}</span>
-                                            </div>
-                                            <strong style="color:var(--paper-primary, #0061a4); font-weight:600;">释义：</strong>
-                                            ${cleanPhraseMeaning ? `<span style="color:#64748b; margin-top:2px;">${escapeHtml(cleanPhraseMeaning)}</span>` : ''}
+                                ${fieldWordsSentence && (item.sentenceEn || item.example) ? `
+                                    <div style="color:#475569; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid #cbd5e1;">
+                                        <div><strong style="color:var(--paper-primary, #0061a4); font-weight:600;">例句：</strong><span>${escapeHtml(item.sentenceEn || item.example)}</span></div>
+                                        ${item.sentenceZh ? `<div style="color:#64748b; margin-top:1px;">${escapeHtml(item.sentenceZh)}</div>` : ''}
+                                    </div>
+                                ` : ''}
+                                ${fieldWordsExample && item.relatedPhrase ? `
+                                    <div style="color:#64748b; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid var(--paper-primary, #0061a4);">
+                                        <div>
+                                            <strong style="color:var(--paper-primary, #0061a4); font-weight:600;">相关词组：</strong>
+                                            <span style="font-weight:600; color:#334155;">${escapeHtml(item.relatedPhrase)}</span>
+                                            ${cleanPhraseMeaning ? `<span style="color:#64748b; margin-left:6px;">${escapeHtml(cleanPhraseMeaning)}</span>` : ''}
                                         </div>
-                                    ` : (item.example ? `
-                                        <div style="color:#64748b; font-size:0.82rem; font-style:italic; margin-top:3px; padding-left:8px; border-left:2px solid #cbd5e1;">
-                                            ${escapeHtml(item.example)}
-                                        </div>
-                                    ` : '')
-                                ) : ''}
+                                    </div>
+                                ` : ''}
+                                ${fieldWordsDerivatives && Array.isArray(item.derivatives) && item.derivatives.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:3px;"><strong style="color:var(--paper-primary, #0061a4);">派生：</strong>${escapeHtml(item.derivatives.join('； '))}</div>` : ''}
+                                ${fieldWordsSynonyms && Array.isArray(item.synonyms) && item.synonyms.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#0f766e;">同义：</strong>${escapeHtml(item.synonyms.join(', '))}</div>` : ''}
+                                ${fieldWordsAntonyms && Array.isArray(item.antonyms) && item.antonyms.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#b45309;">反义：</strong>${escapeHtml(item.antonyms.join(', '))}</div>` : ''}
+                                ${fieldWordsMnemonic && item.mnemonic ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#7c3aed;">助记：</strong>${escapeHtml(item.mnemonic)}</div>` : ''}
                             </div>
                         `;
                     }).join('')}
@@ -1169,12 +1417,23 @@ function renderMarkdownPreview(paperEl, docTitle, dateRangeLabel, opts) {
             html += `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px 12px; font-size:0.88rem;">`;
             html += `<div><strong>${i + 1}. ${escapeHtml(w.word)}</strong> ${opts.fieldWordsPhone && w.phone ? `<span style="font-family:'Segoe UI', 'Lucida Sans Unicode', Arial, sans-serif; color:#64748b; font-size:0.82rem; margin-left:4px;">${escapeHtml(w.phone)}</span>` : ''} ${opts.fieldWordsPos && w.pos ? `<em>${escapeHtml(w.pos)}</em>` : ''}</div>`;
             if (opts.fieldWordsMeaning && w.meaning) html += `<div style="color:#334155; margin-top:2px;">• 释义：${escapeHtml(w.meaning)}</div>`;
-            if (opts.fieldWordsExample) {
-                if (w.relatedPhrase) {
-                    html += `<div style="color:#0061a4; margin-top:2px; font-size:0.82rem;">• 相关词组：<strong>${escapeHtml(w.relatedPhrase)}</strong>${cleanM ? ` <span style="color:#64748b;">释义：${escapeHtml(cleanM)}</span>` : ''}</div>`;
-                } else if (w.example) {
-                    html += `<div style="color:#64748b; margin-top:2px; font-size:0.82rem;">• 例句：${escapeHtml(w.example)}</div>`;
-                }
+            if (opts.fieldWordsSentence && (w.sentenceEn || w.example)) {
+                html += `<div style="color:#475569; margin-top:2px; font-size:0.82rem;">• 例句：${escapeHtml(w.sentenceEn || w.example)}${w.sentenceZh ? ` <span style="color:#64748b;">(${escapeHtml(w.sentenceZh)})</span>` : ''}</div>`;
+            }
+            if (opts.fieldWordsExample && w.relatedPhrase) {
+                html += `<div style="color:#0061a4; margin-top:2px; font-size:0.82rem;">• 相关词组：<strong>${escapeHtml(w.relatedPhrase)}</strong>${cleanM ? ` <span style="color:#64748b;">${escapeHtml(cleanM)}</span>` : ''}</div>`;
+            }
+            if (opts.fieldWordsDerivatives && Array.isArray(w.derivatives) && w.derivatives.length > 0) {
+                html += `<div style="color:#475569; margin-top:2px; font-size:0.8rem;">• 派生：${escapeHtml(w.derivatives.join('； '))}</div>`;
+            }
+            if (opts.fieldWordsSynonyms && Array.isArray(w.synonyms) && w.synonyms.length > 0) {
+                html += `<div style="color:#0f766e; margin-top:2px; font-size:0.8rem;">• 同义：${escapeHtml(w.synonyms.join(', '))}</div>`;
+            }
+            if (opts.fieldWordsAntonyms && Array.isArray(w.antonyms) && w.antonyms.length > 0) {
+                html += `<div style="color:#b45309; margin-top:2px; font-size:0.8rem;">• 反义：${escapeHtml(w.antonyms.join(', '))}</div>`;
+            }
+            if (opts.fieldWordsMnemonic && w.mnemonic) {
+                html += `<div style="color:#7c3aed; margin-top:2px; font-size:0.8rem;">• 助记：${escapeHtml(w.mnemonic)}</div>`;
             }
             html += `</div>`;
         });
@@ -1231,22 +1490,27 @@ function renderTxtPreview(paperEl, docTitle, dateRangeLabel, opts) {
  * 生成 Markdown 字符串
  */
 function generateMarkdownExportContent(docTitle, dateRangeLabel, opts) {
-    const showWords = opts ? opts.showWords : (document.getElementById('export-check-words')?.checked !== false);
-    const showPhrases = opts ? opts.showPhrases : (document.getElementById('export-check-phrases')?.checked !== false);
-    const showShici = opts ? opts.showShici : (document.getElementById('export-check-shici')?.checked !== false);
-    const showMistakes = opts ? opts.showMistakes : (document.getElementById('export-check-mistakes')?.checked !== false);
+    const showWords = opts ? opts.showWords : isExportCheckboxActive('export-check-words', true);
+    const showPhrases = opts ? opts.showPhrases : isExportCheckboxActive('export-check-phrases', true);
+    const showShici = opts ? opts.showShici : isExportCheckboxActive('export-check-shici', true);
+    const showMistakes = opts ? opts.showMistakes : false;
 
-    const fieldWordsPhone = opts ? opts.fieldWordsPhone : (document.getElementById('field-words-phone')?.checked !== false);
-    const fieldWordsPos = opts ? opts.fieldWordsPos : (document.getElementById('field-words-pos')?.checked !== false);
-    const fieldWordsMeaning = opts ? opts.fieldWordsMeaning : (document.getElementById('field-words-meaning')?.checked !== false);
-    const fieldWordsExample = opts ? opts.fieldWordsExample : (document.getElementById('field-words-example')?.checked !== false);
+    const fieldWordsPhone = opts ? opts.fieldWordsPhone : isExportCheckboxActive('field-words-phone', true);
+    const fieldWordsPos = opts ? opts.fieldWordsPos : isExportCheckboxActive('field-words-pos', true);
+    const fieldWordsMeaning = opts ? opts.fieldWordsMeaning : isExportCheckboxActive('field-words-meaning', true);
+    const fieldWordsSentence = opts ? opts.fieldWordsSentence : isExportCheckboxActive('field-words-sentence', true);
+    const fieldWordsExample = opts ? opts.fieldWordsExample : isExportCheckboxActive('field-words-example', true);
+    const fieldWordsDerivatives = opts ? opts.fieldWordsDerivatives : isExportCheckboxActive('field-words-derivatives', false);
+    const fieldWordsSynonyms = opts ? opts.fieldWordsSynonyms : isExportCheckboxActive('field-words-synonyms', false);
+    const fieldWordsAntonyms = opts ? opts.fieldWordsAntonyms : isExportCheckboxActive('field-words-antonyms', false);
+    const fieldWordsMnemonic = opts ? opts.fieldWordsMnemonic : isExportCheckboxActive('field-words-mnemonic', false);
 
-    const fieldPhrasesMeaning = opts ? opts.fieldPhrasesMeaning : (document.getElementById('field-phrases-meaning')?.checked !== false);
+    const fieldPhrasesMeaning = opts ? opts.fieldPhrasesMeaning : isExportCheckboxActive('field-phrases-meaning', true);
 
-    const fieldShiciMeaning = opts ? opts.fieldShiciMeaning : (document.getElementById('field-shici-meaning')?.checked !== false);
-    const fieldShiciExample = opts ? opts.fieldShiciExample : (document.getElementById('field-shici-example')?.checked !== false);
+    const fieldShiciMeaning = opts ? opts.fieldShiciMeaning : isExportCheckboxActive('field-shici-meaning', true);
+    const fieldShiciExample = opts ? opts.fieldShiciExample : isExportCheckboxActive('field-shici-example', true);
 
-    let md = `# ${docTitle}\n\n`;
+    let md = docTitle ? `# ${docTitle}\n\n` : '';
     md += `> 范围：${dateRangeLabel}\n\n`;
 
     if (showWords && exportFilteredData.words.length > 0) {
@@ -1255,12 +1519,23 @@ function generateMarkdownExportContent(docTitle, dateRangeLabel, opts) {
             const cleanM = (w.relatedPhraseMeaning || '').replace(/^\s*[\(（](.*)[\)）]\s*$/, '$1').trim();
             md += `${i + 1}. **${w.word}** ${fieldWordsPhone && w.phone ? `\`${w.phone}\`` : ''} ${fieldWordsPos && w.pos ? `*${w.pos}*` : ''}\n`;
             if (fieldWordsMeaning && w.meaning) md += `   - 释义：${w.meaning}\n`;
-            if (fieldWordsExample) {
-                if (w.relatedPhrase) {
-                    md += `   - 相关词组：**${w.relatedPhrase}**${cleanM ? ` 释义：${cleanM}` : ''}\n`;
-                } else if (w.example) {
-                    md += `   - 例句：${w.example}\n`;
-                }
+            if (fieldWordsSentence && (w.sentenceEn || w.example)) {
+                md += `   - 例句：${w.sentenceEn || w.example}${w.sentenceZh ? `（${w.sentenceZh}）` : ''}\n`;
+            }
+            if (fieldWordsExample && w.relatedPhrase) {
+                md += `   - 相关词组：**${w.relatedPhrase}**${cleanM ? ` ${cleanM}` : ''}\n`;
+            }
+            if (fieldWordsDerivatives && Array.isArray(w.derivatives) && w.derivatives.length > 0) {
+                md += `   - 派生：${w.derivatives.join('； ')}\n`;
+            }
+            if (fieldWordsSynonyms && Array.isArray(w.synonyms) && w.synonyms.length > 0) {
+                md += `   - 同义：${w.synonyms.join(', ')}\n`;
+            }
+            if (fieldWordsAntonyms && Array.isArray(w.antonyms) && w.antonyms.length > 0) {
+                md += `   - 反义：${w.antonyms.join(', ')}\n`;
+            }
+            if (fieldWordsMnemonic && w.mnemonic) {
+                md += `   - 助记：${w.mnemonic}\n`;
             }
         });
         md += `\n`;
@@ -1303,23 +1578,28 @@ function generateMarkdownExportContent(docTitle, dateRangeLabel, opts) {
  * 生成纯文本 TXT 字符串
  */
 function generateTxtExportContent(docTitle, dateRangeLabel, opts) {
-    const showWords = opts ? opts.showWords : (document.getElementById('export-check-words')?.checked !== false);
-    const showPhrases = opts ? opts.showPhrases : (document.getElementById('export-check-phrases')?.checked !== false);
-    const showShici = opts ? opts.showShici : (document.getElementById('export-check-shici')?.checked !== false);
-    const showMistakes = opts ? opts.showMistakes : (document.getElementById('export-check-mistakes')?.checked !== false);
+    const showWords = opts ? opts.showWords : isExportCheckboxActive('export-check-words', true);
+    const showPhrases = opts ? opts.showPhrases : isExportCheckboxActive('export-check-phrases', true);
+    const showShici = opts ? opts.showShici : isExportCheckboxActive('export-check-shici', true);
+    const showMistakes = opts ? opts.showMistakes : false;
 
-    const fieldWordsPhone = opts ? opts.fieldWordsPhone : (document.getElementById('field-words-phone')?.checked !== false);
-    const fieldWordsPos = opts ? opts.fieldWordsPos : (document.getElementById('field-words-pos')?.checked !== false);
-    const fieldWordsMeaning = opts ? opts.fieldWordsMeaning : (document.getElementById('field-words-meaning')?.checked !== false);
-    const fieldWordsExample = opts ? opts.fieldWordsExample : (document.getElementById('field-words-example')?.checked !== false);
+    const fieldWordsPhone = opts ? opts.fieldWordsPhone : isExportCheckboxActive('field-words-phone', true);
+    const fieldWordsPos = opts ? opts.fieldWordsPos : isExportCheckboxActive('field-words-pos', true);
+    const fieldWordsMeaning = opts ? opts.fieldWordsMeaning : isExportCheckboxActive('field-words-meaning', true);
+    const fieldWordsSentence = opts ? opts.fieldWordsSentence : isExportCheckboxActive('field-words-sentence', true);
+    const fieldWordsExample = opts ? opts.fieldWordsExample : isExportCheckboxActive('field-words-example', true);
+    const fieldWordsDerivatives = opts ? opts.fieldWordsDerivatives : isExportCheckboxActive('field-words-derivatives', false);
+    const fieldWordsSynonyms = opts ? opts.fieldWordsSynonyms : isExportCheckboxActive('field-words-synonyms', false);
+    const fieldWordsAntonyms = opts ? opts.fieldWordsAntonyms : isExportCheckboxActive('field-words-antonyms', false);
+    const fieldWordsMnemonic = opts ? opts.fieldWordsMnemonic : isExportCheckboxActive('field-words-mnemonic', false);
 
-    const fieldPhrasesMeaning = opts ? opts.fieldPhrasesMeaning : (document.getElementById('field-phrases-meaning')?.checked !== false);
+    const fieldPhrasesMeaning = opts ? opts.fieldPhrasesMeaning : isExportCheckboxActive('field-phrases-meaning', true);
 
-    const fieldShiciMeaning = opts ? opts.fieldShiciMeaning : (document.getElementById('field-shici-meaning')?.checked !== false);
-    const fieldShiciExample = opts ? opts.fieldShiciExample : (document.getElementById('field-shici-example')?.checked !== false);
+    const fieldShiciMeaning = opts ? opts.fieldShiciMeaning : isExportCheckboxActive('field-shici-meaning', true);
+    const fieldShiciExample = opts ? opts.fieldShiciExample : isExportCheckboxActive('field-shici-example', true);
 
     let txt = `============================================================\n`;
-    txt += `${docTitle}\n`;
+    if (docTitle) txt += `${docTitle}\n`;
     txt += `范围：${dateRangeLabel}\n`;
     txt += `============================================================\n\n`;
 
@@ -1330,12 +1610,23 @@ function generateTxtExportContent(docTitle, dateRangeLabel, opts) {
             const cleanM = (w.relatedPhraseMeaning || '').replace(/^\s*[\(（](.*)[\)）]\s*$/, '$1').trim();
             txt += `${i + 1}. ${w.word} ${fieldWordsPhone && w.phone ? `[${w.phone}]` : ''} ${fieldWordsPos && w.pos ? `[${w.pos}]` : ''}\n`;
             if (fieldWordsMeaning && w.meaning) txt += `   释义: ${w.meaning}\n`;
-            if (fieldWordsExample) {
-                if (w.relatedPhrase) {
-                    txt += `   相关词组: ${w.relatedPhrase}${cleanM ? ` 释义: ${cleanM}` : ''}\n`;
-                } else if (w.example) {
-                    txt += `   例句: ${w.example}\n`;
-                }
+            if (fieldWordsSentence && (w.sentenceEn || w.example)) {
+                txt += `   例句: ${w.sentenceEn || w.example}${w.sentenceZh ? ` (${w.sentenceZh})` : ''}\n`;
+            }
+            if (fieldWordsExample && w.relatedPhrase) {
+                txt += `   相关词组: ${w.relatedPhrase}${cleanM ? ` ${cleanM}` : ''}\n`;
+            }
+            if (fieldWordsDerivatives && Array.isArray(w.derivatives) && w.derivatives.length > 0) {
+                txt += `   派生: ${w.derivatives.join('； ')}\n`;
+            }
+            if (fieldWordsSynonyms && Array.isArray(w.synonyms) && w.synonyms.length > 0) {
+                txt += `   同义: ${w.synonyms.join(', ')}\n`;
+            }
+            if (fieldWordsAntonyms && Array.isArray(w.antonyms) && w.antonyms.length > 0) {
+                txt += `   反义: ${w.antonyms.join(', ')}\n`;
+            }
+            if (fieldWordsMnemonic && w.mnemonic) {
+                txt += `   助记: ${w.mnemonic}\n`;
             }
         });
         txt += `\n`;
@@ -1404,7 +1695,12 @@ function buildPaginatedPdfDOM(mountPoint, data, config) {
         fieldWordsPhone = true,
         fieldWordsPos = true,
         fieldWordsMeaning = true,
+        fieldWordsSentence = true,
         fieldWordsExample = true,
+        fieldWordsDerivatives = false,
+        fieldWordsSynonyms = false,
+        fieldWordsAntonyms = false,
+        fieldWordsMnemonic = false,
         fieldPhrasesMeaning = true,
         fieldShiciMeaning = true,
         fieldShiciExample = true,
@@ -1601,22 +1897,25 @@ function buildPaginatedPdfDOM(mountPoint, data, config) {
                     ${fieldWordsPos && item.pos ? `<span style="font-size:0.75rem; font-weight:600; color:${theme.accent}; background:rgba(2,132,199,0.08); padding:1px 5px; border-radius:3px;">${escapePdfHtml(item.pos)}</span>` : ''}
                 </div>
                 ${fieldWordsMeaning && item.meaning ? `<div style="color:#334155; margin-top:3px; line-height:1.45;">${escapePdfHtml(item.meaning)}</div>` : ''}
-                ${fieldWordsExample ? (
-                    item.relatedPhrase ? `
-                        <div style="color:#64748b; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid ${theme.primary};">
-                            <div>
-                                <strong style="color:${theme.primary}; font-weight:600;">相关词组：</strong>
-                                <span style="font-weight:600; color:#334155;">${escapePdfHtml(item.relatedPhrase)}</span>
-                            </div>
-                            <strong style="color:${theme.primary}; font-weight:600;">释义：</strong>
-                            ${cleanPhraseMeaning ? `<span style="color:#64748b; margin-top:2px;">${escapePdfHtml(cleanPhraseMeaning)}</span>` : ''}
+                ${fieldWordsSentence && (item.sentenceEn || item.example) ? `
+                    <div style="color:#475569; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid #cbd5e1;">
+                        <div><strong style="color:${theme.primary}; font-weight:600;">例句：</strong><span>${escapePdfHtml(item.sentenceEn || item.example)}</span></div>
+                        ${item.sentenceZh ? `<div style="color:#64748b; margin-top:1px;">${escapePdfHtml(item.sentenceZh)}</div>` : ''}
+                    </div>
+                ` : ''}
+                ${fieldWordsExample && item.relatedPhrase ? `
+                    <div style="color:#64748b; font-size:0.82rem; margin-top:3px; padding-left:8px; border-left:2px solid ${theme.primary};">
+                        <div>
+                            <strong style="color:${theme.primary}; font-weight:600;">相关词组：</strong>
+                            <span style="font-weight:600; color:#334155;">${escapePdfHtml(item.relatedPhrase)}</span>
+                            ${cleanPhraseMeaning ? `<span style="color:#64748b; margin-left:6px;">${escapePdfHtml(cleanPhraseMeaning)}</span>` : ''}
                         </div>
-                    ` : (item.example ? `
-                        <div style="color:#64748b; font-size:0.82rem; font-style:italic; margin-top:3px; padding-left:8px; border-left:2px solid #cbd5e1;">
-                            ${escapePdfHtml(item.example)}
-                        </div>
-                    ` : '')
-                ) : ''}
+                    </div>
+                ` : ''}
+                ${fieldWordsDerivatives && Array.isArray(item.derivatives) && item.derivatives.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:3px;"><strong style="color:${theme.primary};">派生：</strong>${escapePdfHtml(item.derivatives.join('； '))}</div>` : ''}
+                ${fieldWordsSynonyms && Array.isArray(item.synonyms) && item.synonyms.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#0f766e;">同义：</strong>${escapePdfHtml(item.synonyms.join(', '))}</div>` : ''}
+                ${fieldWordsAntonyms && Array.isArray(item.antonyms) && item.antonyms.length > 0 ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#b45309;">反义：</strong>${escapePdfHtml(item.antonyms.join(', '))}</div>` : ''}
+                ${fieldWordsMnemonic && item.mnemonic ? `<div style="color:#475569; font-size:0.8rem; margin-top:2px;"><strong style="color:#7c3aed;">助记：</strong>${escapePdfHtml(item.mnemonic)}</div>` : ''}
             `;
             return card;
         });
@@ -1730,14 +2029,15 @@ function buildPaginatedPdfDOM(mountPoint, data, config) {
  * 导出 PDF / 启动高保真打印 (自动分页防截断，免弹打印对话框)
  */
 async function exportStudyDataPDF() {
-    const docTitle = (document.getElementById('export-custom-title-input')?.value || '').trim() || '学习数据';
-    const paperSize = document.getElementById('export-paper-size-select')?.value || 'a4';
-    const themePreset = document.getElementById('export-theme-preset-select')?.value || 'blue';
+    if (_isExportingPdf) return;
+    const { docTitle, fileName } = getExportTitleAndFilename('pdf');
+    const paperSize = document.getElementById('export-paper-size')?.value || document.getElementById('export-paper-size-select')?.value || 'a4';
+    const themePreset = document.getElementById('export-theme-preset')?.value || document.getElementById('export-theme-preset-select')?.value || 'blue';
     const dateRangeLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据报告';
 
-    const showWords = document.getElementById('export-check-words')?.checked !== false;
-    const showPhrases = document.getElementById('export-check-phrases')?.checked !== false;
-    const showShici = document.getElementById('export-check-shici')?.checked !== false;
+    const showWords = isExportCheckboxActive('export-check-words', true);
+    const showPhrases = isExportCheckboxActive('export-check-phrases', true);
+    const showShici = isExportCheckboxActive('export-check-shici', true);
     const showMistakes = false;
     const totalItems =
         (showWords ? exportFilteredData.words.length : 0) +
@@ -1750,27 +2050,48 @@ async function exportStudyDataPDF() {
         return;
     }
 
-    const fieldWordsPhone = document.getElementById('field-words-phone')?.checked !== false;
-    const fieldWordsPos = document.getElementById('field-words-pos')?.checked !== false;
-    const fieldWordsMeaning = document.getElementById('field-words-meaning')?.checked !== false;
-    const fieldWordsExample = document.getElementById('field-words-example')?.checked !== false;
-    const fieldPhrasesMeaning = document.getElementById('field-phrases-meaning')?.checked !== false;
-    const fieldShiciMeaning = document.getElementById('field-shici-meaning')?.checked !== false;
-    const fieldShiciExample = document.getElementById('field-shici-example')?.checked !== false;
-    const fieldMistakesWrong = document.getElementById('field-mistakes-wrong')?.checked !== false;
-    const fieldMistakesCorrect = document.getElementById('field-mistakes-correct')?.checked !== false;
+    const myGenId = ++_exportPdfGenerationId;
+    _exportPdfCancelled = false;
+    const isCancelled = () => (_exportPdfCancelled || myGenId !== _exportPdfGenerationId);
+    setExportGeneratingState(true, '正在准备导出...');
+
+    const fieldWordsPhone = isExportCheckboxActive('field-words-phone', true);
+    const fieldWordsPos = isExportCheckboxActive('field-words-pos', true);
+    const fieldWordsMeaning = isExportCheckboxActive('field-words-meaning', true);
+    const fieldWordsSentence = isExportCheckboxActive('field-words-sentence', true);
+    const fieldWordsExample = isExportCheckboxActive('field-words-example', true);
+    const fieldWordsDerivatives = isExportCheckboxActive('field-words-derivatives', false);
+    const fieldWordsSynonyms = isExportCheckboxActive('field-words-synonyms', false);
+    const fieldWordsAntonyms = isExportCheckboxActive('field-words-antonyms', false);
+    const fieldWordsMnemonic = isExportCheckboxActive('field-words-mnemonic', false);
+    const fieldPhrasesMeaning = isExportCheckboxActive('field-phrases-meaning', true);
+    const fieldShiciMeaning = isExportCheckboxActive('field-shici-meaning', true);
+    const fieldShiciExample = isExportCheckboxActive('field-shici-example', true);
+    const fieldMistakesWrong = isExportCheckboxActive('field-mistakes-wrong', true);
+    const fieldMistakesCorrect = isExportCheckboxActive('field-mistakes-correct', true);
 
     // 确保异步关联短语加载完成
     if (showWords && fieldWordsExample && exportFilteredData.words.length > 0) {
-        const needsLookup = exportFilteredData.words.filter(w => w.relatedPhrase === undefined);
+        const needsLookup = exportFilteredData.words.filter(w => {
+            if (Array.isArray(w.phrases) && w.phrases.length > 0) {
+                if (w.relatedPhrase === undefined) {
+                    w.relatedPhrase = w.phrases[0].phrase;
+                    w.relatedPhraseMeaning = w.phrases[0].meaning;
+                }
+                return false;
+            }
+            return w.relatedPhrase === undefined;
+        });
         if (needsLookup.length > 0) {
             await Promise.all(needsLookup.slice(0, 60).map(async (w) => {
+                if (isCancelled()) return;
                 const p = await findRelatedPhraseForWord(w.word);
                 w.relatedPhrase = p ? p.phrase : null;
                 w.relatedPhraseMeaning = p ? p.meaning : null;
             }));
         }
     }
+    if (isCancelled()) return;
 
     // 检测 Toy 平台或水印配置
     const isToy = (typeof isToyPlatform === 'function' ? isToyPlatform() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy));
@@ -1792,12 +2113,9 @@ async function exportStudyDataPDF() {
             toyQrBase64 = FALLBACK_TOY_QR_DATA_URL;
         }
     }
+    if (isCancelled()) return;
 
     if (typeof showToast === 'function') showToast('正在排版并生成 PDF 文件...');
-
-    const safeTitle = docTitle.replace(/[/\\?%*:|"<>]/g, '_');
-    const dateRangeStr = getExportDateRangeFilenameSuffix();
-    const fileName = `${safeTitle}_${dateRangeStr}.pdf`;
 
     const paperDimensions = {
         'a4': { width: '210mm', height: '297mm' },
@@ -1827,7 +2145,12 @@ async function exportStudyDataPDF() {
             fieldWordsPhone,
             fieldWordsPos,
             fieldWordsMeaning,
+            fieldWordsSentence,
             fieldWordsExample,
+            fieldWordsDerivatives,
+            fieldWordsSynonyms,
+            fieldWordsAntonyms,
+            fieldWordsMnemonic,
             fieldPhrasesMeaning,
             fieldShiciMeaning,
             fieldShiciExample,
@@ -1837,6 +2160,7 @@ async function exportStudyDataPDF() {
 
         // 纯网页环境或降级：调用 html2pdf.js 生成精确分页 PDF 并触发浏览器直接下载 (免弹打印对话框)
         await ensureHtml2PdfLoaded();
+        if (isCancelled()) return;
 
         const opt = {
             margin: 0,
@@ -1880,6 +2204,7 @@ async function exportStudyDataPDF() {
 
         let pdfBlob = null;
         try {
+            setExportGeneratingState(true, `正在生成 PDF (0/${totalP} 页)...`);
             if (typeof showToast === 'function') {
                 showToast(`正在高清排版渲染 PDF (共 ${totalP} 页)...`, 1500);
             }
@@ -1890,6 +2215,7 @@ async function exportStudyDataPDF() {
             dummyCanvas.height = 100;
             const initWorker = html2pdfLib().set(opt).set({ canvas: dummyCanvas });
             await initWorker.toPdf();
+            if (isCancelled()) return;
             const seedPdf = await initWorker.get('pdf');
             const pageSize = await initWorker.get('pageSize');
             const pWidth = (pageSize && pageSize.inner && pageSize.inner.width) || 210;
@@ -1897,12 +2223,19 @@ async function exportStudyDataPDF() {
 
             // 2. 严格 1:1 单页独立栅格化合流，每一页单独生成 Canvas 并加入 jsPDF，杜绝跨页切片断词与空白
             for (let i = 0; i < totalP; i++) {
+                if (isCancelled()) return;
+                setExportGeneratingState(true, `正在生成 PDF (${i + 1}/${totalP} 页)...`);
                 if (typeof showToast === 'function' && totalP > 2 && (i % 2 === 0 || i === totalP - 1)) {
                     showToast(`正在排版渲染 PDF (第 ${i + 1}/${totalP} 页)...`, 1000);
                 }
 
                 const pageWorker = html2pdfLib().set(opt).from(pageElements[i]);
                 const pageCanvas = await pageWorker.toCanvas().get('canvas');
+                if (isCancelled()) {
+                    pageCanvas.width = 1;
+                    pageCanvas.height = 1;
+                    return;
+                }
                 const imgData = pageCanvas.toDataURL('image/jpeg', 0.98);
 
                 if (pageImages.length < 15) {
@@ -1917,6 +2250,7 @@ async function exportStudyDataPDF() {
                 pageCanvas.height = 1;
             }
 
+            if (isCancelled()) return;
             // 3. 删除第 1 个 dummy 页面，剩余页面恰好为真实的 1 ~ totalP 页
             seedPdf.deletePage(1);
 
@@ -1926,6 +2260,8 @@ async function exportStudyDataPDF() {
         } finally {
             HTMLCanvasElement.prototype.getContext = origGetContext;
         }
+
+        if (isCancelled()) return;
 
         if (pdfBlob && pdfBlob.size > 2000) {
             // Electron 原生环境：直接传递 PDF Base64 二进制，实现秒级落盘并自动调用系统阅读器打开
@@ -1937,6 +2273,7 @@ async function exportStudyDataPDF() {
                         reader.readAsDataURL(pdfBlob);
                     });
                     const base64Data = await base64Promise;
+                    if (isCancelled()) return;
 
                     const res = await window.electronAPI.saveAndOpenExportFile({
                         fileName,
@@ -1964,11 +2301,16 @@ async function exportStudyDataPDF() {
             if (typeof showToast === 'function') showToast('PDF 生成失败，请重试');
         }
     } catch (err) {
-        console.error('[exportStudyDataPDF error]', err);
-        if (typeof showToast === 'function') showToast('PDF 生成失败: ' + (err.message || '请重试'));
+        if (!isCancelled()) {
+            console.error('[exportStudyDataPDF error]', err);
+            if (typeof showToast === 'function') showToast('PDF 生成失败: ' + (err.message || '请重试'));
+        }
     } finally {
         if (document.body.contains(wrapper)) {
             document.body.removeChild(wrapper);
+        }
+        if (myGenId === _exportPdfGenerationId) {
+            setExportGeneratingState(false);
         }
     }
 }
@@ -1978,11 +2320,8 @@ async function exportStudyDataPDF() {
  */
 async function exportStudyDataMarkdown() {
     const dateLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据';
-    const docTitle = (document.getElementById('export-custom-title-input')?.value || '').trim() || '学习数据';
-    const dateRangeStr = getExportDateRangeFilenameSuffix();
+    const { docTitle, fileName } = getExportTitleAndFilename('md');
     const md = generateMarkdownExportContent(docTitle, dateLabel);
-    const safeTitle = docTitle.replace(/[/\\?%*:|"<>]/g, '_');
-    const fileName = `${safeTitle}_${dateRangeStr}.md`;
 
     if (window.electronAPI && typeof window.electronAPI.saveAndOpenExportFile === 'function') {
         try {
@@ -2005,11 +2344,8 @@ async function exportStudyDataMarkdown() {
  */
 async function exportStudyDataTxt() {
     const dateLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据';
-    const docTitle = (document.getElementById('export-custom-title-input')?.value || '').trim() || '学习数据';
-    const dateRangeStr = getExportDateRangeFilenameSuffix();
+    const { docTitle, fileName } = getExportTitleAndFilename('txt');
     const txt = generateTxtExportContent(docTitle, dateLabel);
-    const safeTitle = docTitle.replace(/[/\\?%*:|"<>]/g, '_');
-    const fileName = `${safeTitle}_${dateRangeStr}.txt`;
 
     if (window.electronAPI && typeof window.electronAPI.saveAndOpenExportFile === 'function') {
         try {
@@ -2389,7 +2725,7 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
  */
 async function handleExportCopyClick() {
     const fmt = document.getElementById('export-format-select')?.value || 'pdf';
-    const docTitle = (document.getElementById('export-custom-title-input')?.value || '').trim() || '学习数据';
+    const { docTitle } = getExportTitleAndFilename();
     const dateRangeLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据报告';
 
     let contentToCopy = '';
@@ -2446,5 +2782,6 @@ window.exportStudyDataMarkdown = exportStudyDataMarkdown;
 window.exportStudyDataTxt = exportStudyDataTxt;
 window.handleExportDownloadClick = handleExportDownloadClick;
 window.handleExportCopyClick = handleExportCopyClick;
+window.cancelExportGeneration = cancelExportGeneration;
 window.findRelatedPhraseForWord = findRelatedPhraseForWord;
 

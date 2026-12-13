@@ -656,6 +656,9 @@ function renderSingleQuestion() {
 
     let html = '';
     q.options.forEach((opt, idx) => {
+        const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
+            ? formatOptionMeaningWithPosHtml(opt.meaning)
+            : escapeHtml(opt.meaning);
         if (alreadyAnswered) {
             const isCorrectOpt = idx === q.correctIdx;
             const isWrongOpt = !q.isCorrect && q.userAnswerIdx === idx;
@@ -668,13 +671,13 @@ function renderSingleQuestion() {
                 `
                 : `
                 <button class="single-opt-btn ${cls}" id="single-opt-${idx}" disabled>
-                    <span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
+                    <span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${formattedMeaningHtml}</span>
                 </button>
                 `;
         } else {
             html += `
                 <button class="single-opt-btn" id="single-opt-${idx}" onclick="handleSingleAnswer(${idx})">
-                    <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
+                    <span class="opt-trans">${isExam ? escapeHtml(opt.meaning || opt.word || '') : formattedMeaningHtml}</span>
                 </button>
             `;
         }
@@ -898,8 +901,9 @@ function checkSinglePhraseAnswer() {
         q.answered = true;
         q.wrongSlotIndices = [];
 
-        EbbinghausEngine.recordWord(q.word, phraseMeaning, q.phone, true, currentBookId);
-        renderCardMasteryDiamonds(q.word, 'gain');
+        const singleSource = (singleState && (singleState.isReview || String(singleState.sessionName || '').includes('复习'))) ? 'review' : 'learn';
+        const ebbRes = EbbinghausEngine.recordWord(q.word, phraseMeaning, q.phone, true, currentBookId, singleSource);
+        renderCardMasteryDiamonds(q.word, (ebbRes && ebbRes.delta > 0) ? 'gain' : null);
         if (window.DailyStudyTracker) {
             DailyStudyTracker.record(singleState.sessionName === '复习' ? 'reviewed' : 'learned', 1);
         }
@@ -960,13 +964,26 @@ function checkSinglePhraseAnswer() {
         }
     } else {
         q.isCorrect = false;
-        q.wrongSlotIndices = singlePhraseState.targetWords.map((tw, i) => {
+        const attemptTokens = singlePhraseState.placed.map((cid, i) => {
+            if (String(cid).startsWith('__fixed__')) return singlePhraseState.targetWords[i];
+            const c = singlePhraseState.chips.find(item => item.id === cid);
+            return c ? c.text : '';
+        });
+        const attemptFixedMask = singlePhraseState.targetWords.map(tw => isFixedPhraseToken(tw));
+        const attemptWrongSlots = singlePhraseState.targetWords.map((tw, i) => {
             if (isFixedPhraseToken(tw)) return -1;
             const cid = singlePhraseState.placed[i];
             const chip = cid ? singlePhraseState.chips.find(c => c.id === cid) : null;
             const uWord = chip ? chip.text : '';
             return isPhraseSlotMatch(uWord, tw) ? -1 : i;
         }).filter(idx => idx !== -1);
+        q.wrongSlotIndices = attemptWrongSlots;
+        if (!Array.isArray(q.wrongPhraseAttempts)) q.wrongPhraseAttempts = [];
+        q.wrongPhraseAttempts.push({
+            tokens: attemptTokens,
+            wrongSlotIndices: attemptWrongSlots,
+            fixedMask: attemptFixedMask
+        });
         const wKey = (q.word || '').trim().toLowerCase();
         const normKey = _normMasteredKey(q.word);
         if (singleState.completedWords) {
@@ -978,7 +995,8 @@ function checkSinglePhraseAnswer() {
         q._hasRecordedWrong = true;
         singleState.sessionMistakes.add(normKey);
         if (isFirstWrongOnThisQ) {
-            EbbinghausEngine.recordWord(q.word, phraseMeaning, q.phone, false, currentBookId);
+            const singleSource = (singleState && (singleState.isReview || String(singleState.sessionName || '').includes('复习'))) ? 'review' : 'learn';
+            EbbinghausEngine.recordWord(q.word, phraseMeaning, q.phone, false, currentBookId, singleSource);
             renderCardMasteryDiamonds(q.word, 'loss');
             scheduleRetestForCurrentQuestion();
         }
@@ -1045,7 +1063,8 @@ function revealSingleAnswer() {
     scheduleRetestForCurrentQuestion();
     updateSingleProgressDisplay();
     const currentBookId = q.bookId || (typeof currentReviewBookId !== 'undefined' && currentReviewBookId !== 'all' ? currentReviewBookId : null);
-    EbbinghausEngine.recordWord(q.word, q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : q.meaning, q.phone, false, currentBookId);
+    const singleSource = (singleState && (singleState.isReview || String(singleState.sessionName || '').includes('复习'))) ? 'review' : 'learn';
+    EbbinghausEngine.recordWord(q.word, q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : q.meaning, q.phone, false, currentBookId, singleSource);
     renderCardMasteryDiamonds(q.word, 'loss');
 
     const isExam = Boolean(q.isExam || q.itemType === 'exam');
@@ -1111,9 +1130,12 @@ function revealSingleAnswer() {
             const btn = document.getElementById(`single-opt-${i}`);
             if (!btn) return;
             btn.disabled = true;
+            const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
+                ? formatOptionMeaningWithPosHtml(opt.meaning)
+                : escapeHtml(opt.meaning);
             btn.innerHTML = isExam
                 ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
-                : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+                : `<span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${formattedMeaningHtml}</span>`;
             if (i === q.correctIdx) {
                 btn.classList.add('correct');
             }
@@ -1180,8 +1202,9 @@ function handleSingleAnswer(idx) {
         if (userStats.mistakes && userStats.mistakes[q.word]) {
             delete userStats.mistakes[q.word];
         }
-        EbbinghausEngine.recordWord(q.word, q.options[q.correctIdx]?.meaning, q.phone, true, currentBookId);
-        renderCardMasteryDiamonds(q.word, 'gain');
+        const singleSource = (singleState && (singleState.isReview || String(singleState.sessionName || '').includes('复习'))) ? 'review' : 'learn';
+        const ebbRes = EbbinghausEngine.recordWord(q.word, q.options[q.correctIdx]?.meaning, q.phone, true, currentBookId, singleSource);
+        renderCardMasteryDiamonds(q.word, (ebbRes && ebbRes.delta > 0) ? 'gain' : null);
         if (window.DailyStudyTracker) {
             DailyStudyTracker.record(singleState.sessionName === '复习' ? 'reviewed' : 'learned', 1);
         }
@@ -1196,7 +1219,8 @@ function handleSingleAnswer(idx) {
         singleState.sessionMistakes.add(normKey);
         recordUserMistake(currentUser, q.word, q.options[q.correctIdx]?.meaning, q.phone);
         scheduleRetestForCurrentQuestion();
-        EbbinghausEngine.recordWord(q.word, q.options[q.correctIdx]?.meaning, q.phone, false, currentBookId);
+        const singleSource = (singleState && (singleState.isReview || String(singleState.sessionName || '').includes('复习'))) ? 'review' : 'learn';
+        EbbinghausEngine.recordWord(q.word, q.options[q.correctIdx]?.meaning, q.phone, false, currentBookId, singleSource);
         renderCardMasteryDiamonds(q.word, 'loss');
     }
     updateSingleProgressDisplay();
@@ -1210,9 +1234,12 @@ function handleSingleAnswer(idx) {
         const btn = document.getElementById(`single-opt-${i}`);
         if (!btn) return;
         btn.disabled = true;
+        const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
+            ? formatOptionMeaningWithPosHtml(opt.meaning)
+            : escapeHtml(opt.meaning);
         btn.innerHTML = isExam
             ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
-            : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+            : `<span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${formattedMeaningHtml}</span>`;
         if (i === q.correctIdx) {
             btn.classList.add('correct');
         }
@@ -2930,9 +2957,8 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
             <div class="detailed-chart-header">
                 <div class="detailed-chart-title-group">
                     <div class="detailed-chart-title">单词输入量</div>
-                    ${buildRangeTabsHtml(true)}
                 </div>
-                <div class="detailed-chart-controls detailed-chart-controls--stacked">
+                <div class="detailed-chart-controls">
                     <label class="detailed-chart-toggle-label">
                         <span>显示详细数据</span>
                         <span class="md3-switch detailed-chart-switch">
@@ -2940,11 +2966,12 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
                             <span class="md3-switch-track"><span class="md3-switch-thumb"></span></span>
                         </span>
                     </label>
-                    <div class="detailed-chart-legend">
-                        <span><i style="background:#0061a4;"></i>新学</span>
-                        <span><i style="background:#0d9488;"></i>复习</span>
-                    </div>
+                    ${buildRangeTabsHtml(true)}
                 </div>
+            </div>
+            <div class="detailed-chart-legend detailed-chart-legend--left">
+                <span><i style="background:#0061a4;"></i>新学</span>
+                <span><i style="background:#0d9488;"></i>复习</span>
             </div>
             <div class="detailed-svg-wrap">
                 <svg viewBox="0 0 ${svgW} ${svgH}" class="detailed-chart-svg${svgMonthClass}">
@@ -2975,7 +3002,6 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
             <div class="detailed-chart-header">
                 <div class="detailed-chart-title-group">
                     <div class="detailed-chart-title">学习时长</div>
-                    ${buildRangeTabsHtml(false)}
                 </div>
                 <div class="detailed-chart-controls">
                     <label class="detailed-chart-toggle-label">
@@ -2985,6 +3011,7 @@ function renderDetailedStatsSubview(range = currentDetailedStatsRange) {
                             <span class="md3-switch-track"><span class="md3-switch-thumb"></span></span>
                         </span>
                     </label>
+                    ${buildRangeTabsHtml(false)}
                 </div>
             </div>
             <div class="detailed-svg-wrap">
