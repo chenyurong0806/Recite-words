@@ -331,7 +331,7 @@ function applyMeaningModeToPool(pool, mode, startIdx = 0, force = false) {
     let changed = false;
     for (let i = Math.max(0, startIdx); i < pool.length; i++) {
         const q = pool[i];
-        if (!q || q.answered || q.isShiCi) continue;
+        if (!q || q.answered || q.isShiCi || q.isExam) continue;
         if (!force && q._appliedMeaningMode === targetMode) continue;
         const fullEntry = (typeof findWordEntryForDrawer === 'function') ? findWordEntryForDrawer(q.word, false) : null;
         let entries = (typeof getWordMeaningEntries === 'function')

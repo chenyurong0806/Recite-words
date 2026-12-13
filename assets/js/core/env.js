@@ -449,6 +449,10 @@ if (typeof window !== 'undefined') {
         root.style.setProperty('--safe-right', `${right}px`);
         root.style.setProperty('--safe-bottom', `${bottom}px`);
         root.style.setProperty('--safe-left', `${left}px`);
+        if (vp && Number(vp.width) > 0 && Number(vp.height) > 0) {
+            root.style.setProperty('--toy-vp-width', `${Math.round(Number(vp.width))}px`);
+            root.style.setProperty('--toy-vp-height', `${Math.round(Number(vp.height))}px`);
+        }
 
         // 容器右上角胶囊按钮不计入 safeArea：沉浸态竖屏在顶部避让，横屏在顶栏右侧避让；非沉浸态容器已让开则置 0
         if (isImmersive) {
@@ -468,6 +472,10 @@ if (typeof window !== 'undefined') {
         };
 
         _checkPendingContainerModeMatch(window.__toyContainerState);
+
+        try {
+            window.dispatchEvent(new CustomEvent('toy-container-change', { detail: window.__toyContainerState }));
+        } catch (e) { }
 
         if (typeof window.syncHubAppBarCompactState === 'function') {
             requestAnimationFrame(() => {
@@ -521,12 +529,16 @@ if (typeof window !== 'undefined') {
             let canListen = typeof window.toy.onContainerChange === 'function';
 
             if (typeof window.toy.isSupport === 'function') {
-                const [supGet, supOn] = await Promise.all([
+                const [supGet, supOn, supCloseBrowser] = await Promise.all([
                     canGetState ? window.toy.isSupport('getContainerState').catch(() => false) : Promise.resolve(false),
-                    canListen ? window.toy.isSupport('onContainerChange').catch(() => false) : Promise.resolve(false)
+                    canListen ? window.toy.isSupport('onContainerChange').catch(() => false) : Promise.resolve(false),
+                    typeof window.toy.closeBrowser === 'function' ? window.toy.isSupport('closeBrowser').catch(() => false) : Promise.resolve(false)
                 ]);
                 canGetState = Boolean(supGet);
                 canListen = Boolean(supOn);
+                window.__toyCanCloseBrowser = Boolean(supCloseBrowser);
+            } else {
+                window.__toyCanCloseBrowser = typeof window.toy.closeBrowser === 'function';
             }
 
             if (!canGetState && !canListen) {
@@ -751,110 +763,14 @@ if (typeof window !== 'undefined') {
         throw err;
     }
 
-    /* ==========================================================================
-       全站 UGC 文本安全合规检测（toy.checkInputSafety）
-       - 无需额外权限点，所有 Toy 直接可用
-       - 严格遵循三态语义：ok(passed=true) 放行；rejected 拦截；unavailable 严禁当作通过
-       - 非 Toy 环境或离线模式自动跳过，不阻塞本地/Web 正常使用
-       ========================================================================== */
-    let _toyCheckSafetySupportCached = null;
-
-    function _utf8ByteLength(str) {
-        try {
-            if (typeof TextEncoder !== 'undefined') {
-                return new TextEncoder().encode(str).length;
-            }
-        } catch (e) { }
-        return unescape(encodeURIComponent(str)).length;
-    }
-
-    async function checkTextSafetyWithToy(text, scene = 'general', options = {}) {
-        const raw = (text === null || text === undefined) ? '' : String(text);
-        const trimmed = raw.trim();
-        if (!trimmed) {
-            return { ok: true, skipped: true };
-        }
-
-        const byteLen = _utf8ByteLength(trimmed);
-        if (byteLen > 16384) {
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.tooLongMsg || '输入内容过长，请精简后再试');
-            }
-            return { ok: false, status: 'invalid_param' };
-        }
-
-        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
-            return { ok: true, skipped: true };
-        }
-        if (typeof window === 'undefined' || !window.toy || typeof window.toy.checkInputSafety !== 'function') {
-            return { ok: true, skipped: true };
-        }
-
-        try {
-            if (_toyCheckSafetySupportCached === null && typeof window.toy.isSupport === 'function') {
-                _toyCheckSafetySupportCached = Boolean(await window.toy.isSupport('checkInputSafety').catch(() => false));
-            }
-            if (_toyCheckSafetySupportCached === false) {
-                return { ok: true, skipped: true };
-            }
-
-            // scene 仅允许 [A-Za-z0-9_.:-] 且 <= 64 字节
-            const safeScene = String(scene || 'general').replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64) || 'general';
-            const res = await window.toy.checkInputSafety({
-                text: trimmed,
-                scene: safeScene
-            });
-
-            if (res && res.passed === true && res.status === 'ok') {
-                return { ok: true, status: 'ok' };
-            }
-            if (res && res.status === 'rejected') {
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast(options.rejectedMsg || '输入内容包含不合规词汇，请修改后再试');
-                }
-                return { ok: false, status: 'rejected' };
-            }
-            // status === 'unavailable' 或未知状态：严禁当作通过
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
-            }
-            return { ok: false, status: (res && res.status) || 'unavailable' };
-        } catch (err) {
-            const errType = err && err.type ? String(err.type) : '';
-            const errCode = err && err.code !== undefined ? Number(err.code) : 0;
-            if (errType === 'unsupported') {
-                return { ok: true, skipped: true };
-            }
-            if (errType === 'http_error' && errCode === 307044) {
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast('内容检测请求过于频繁，请稍后再试');
-                }
-                return { ok: false, status: 'rate_limited' };
-            }
-            if (errType === 'not_logged_in' || errType === 'unauthorized') {
-                // 未登录 B站账号时无法调用安全检测：若在公共提交场景下提示登录
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast(options.loginRequiredMsg || '请先登录 B站账号以完成内容安全校验');
-                }
-                return { ok: false, status: 'not_logged_in' };
-            }
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
-            }
-            return { ok: false, status: 'unavailable' };
-        }
-    }
-
     window.initToySafeAreaAdapter = initToySafeAreaAdapter;
     window.refreshToySafeArea = refreshToySafeArea;
     window.cleanupToySafeAreaAdapter = cleanupToySafeAreaAdapter;
     window.requestToyContainerMode = requestToyContainerMode;
     window.setLocalDuelLandscapeMode = setLocalDuelLandscapeMode;
     window.prepareToyImageBase64 = prepareToyImageBase64;
-    window.checkTextSafetyWithToy = checkTextSafetyWithToy;
 
     window.addEventListener('toy-sdk-ready', () => {
-        _toyCheckSafetySupportCached = null;
         initToySafeAreaAdapter();
     });
     window.addEventListener('DOMContentLoaded', () => {

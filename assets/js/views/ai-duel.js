@@ -586,7 +586,7 @@ function scheduleNextAiAnswer() {
             // 实词包含长例句、多种释义辨析，显著增加AI思考与作答时间
             delay = 4800 + (Math.random() * 1200);
         } else if (isPhrase) {
-            const tokens = extractPhraseTargetWords(q.word);
+            const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
             // 短词组（<=2词）适当提速；3词适中；长词组(>=4词)额外减速
             const isShort = tokens.length <= 2;
             const isMedium = tokens.length === 3;
@@ -602,7 +602,7 @@ function scheduleNextAiAnswer() {
         if (isShiCi) {
             delay = 5200 + (Math.random() * 1000);
         } else if (isPhrase) {
-            const tokens = extractPhraseTargetWords(q.word);
+            const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
             const isShort = tokens.length <= 2;
             const isMedium = tokens.length === 3;
             const phraseBase = isShort ? 2800 : (isMedium ? 3800 : 4600);
@@ -631,7 +631,7 @@ function scheduleNextAiAnswer() {
 
     let minPhraseDelay = 3000;
     if (isPhrase) {
-        const tokens = extractPhraseTargetWords(q.word);
+        const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
         if (tokens.length <= 2) minPhraseDelay = 2000;
         else if (tokens.length === 3) minPhraseDelay = 2500;
     }

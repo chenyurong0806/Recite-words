@@ -130,12 +130,6 @@ async function createAndSelectLocalOpponent() {
         showToast('对手账号不能与当前登录玩家重名');
         return;
     }
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(name, 'local_opponent_name', {
-            rejectedMsg: '对手昵称包含不合规内容，请换一个试试'
-        });
-        if (!safety.ok) return;
-    }
     if (allUsersList.includes(name)) {
         showToast(`已有账号 “${name}”，已为您直接选中该对手`);
         localDuelConfig.opponentName = name;
@@ -373,6 +367,9 @@ async function startLocalDuel() {
         }, 1000);
     }
 
+    if (typeof declineMatchInvite === 'function' && typeof currentIncomingInvite !== 'undefined' && currentIncomingInvite) {
+        declineMatchInvite(false, { isBusy: true, silent: true });
+    }
     switchView('view-local-duel');
 }
 
@@ -388,8 +385,11 @@ function generateLocalDuelQuestion(player) {
     const q = pState.pool[pState.currentIdx++];
     pState.round = (pState.round || 0) + 1;
 
-    if (q.phraseChips && q.phraseChips.length > 0) {
-        const targetWords = extractPhraseTargetWords(q.word);
+    if ((q.phraseChips && q.phraseChips.length > 0) || q.isPhrase) {
+        const resolved = (typeof resolvePhraseQuestionData === 'function')
+            ? resolvePhraseQuestionData(q, pState.pool)
+            : { targetWords: extractPhraseTargetWords(q.word), chips: q.phraseChips };
+        const targetWords = resolved.targetWords;
         const placed = new Array(targetWords.length).fill(null);
         targetWords.forEach((tw, idx) => {
             if (isFixedPhraseToken(tw)) {
@@ -402,7 +402,7 @@ function generateLocalDuelQuestion(player) {
             word: q.word,
             meaning: q.meaning,
             targetWords: targetWords,
-            chips: q.phraseChips,
+            chips: resolved.chips,
             bookName: q.bookName || '对决词库'
         };
         pState.answered = false;
@@ -410,7 +410,7 @@ function generateLocalDuelQuestion(player) {
         localPhraseState[player] = {
             targetWords: targetWords,
             placed: placed,
-            chips: q.phraseChips,
+            chips: resolved.chips,
             q: pState.currentQ,
             correctMeaning: q.meaning
         };
@@ -691,7 +691,7 @@ function checkLocalPhraseAnswer(player) {
         return c ? c.text.toLowerCase() : '';
     });
     const isRight = (typeof isPhraseAnswerMatching === 'function')
-        ? isPhraseAnswerMatching(placedWords, phrState.targetWords)
+        ? isPhraseAnswerMatching(placedWords, phrState.targetWords, phrState.q ? phrState.q.word : null)
         : (placedWords.join(' ') === phrState.targetWords.map(w => w.toLowerCase()).join(' '));
 
     if (isRight) {
@@ -740,7 +740,7 @@ function checkLocalPhraseAnswer(player) {
         }
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
         if (!localDuelState.isOnlineNoSave) {
-            recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+            recordUserMistake(pName, (phrState.q && phrState.q.word) || phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
         }
 
         phrState.targetWords.forEach((tw, i) => {
@@ -864,7 +864,7 @@ function handleLocalRevealPhrase(e, player) {
         if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
     }
     if (!localDuelState.isOnlineNoSave) {
-        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        recordUserMistake(pName, (phrState.q && phrState.q.word) || phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
     }
 
     if (pState.freezeTimer) clearTimeout(pState.freezeTimer);

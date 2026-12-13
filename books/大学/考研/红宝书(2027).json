@@ -1,0 +1,4312 @@
+{
+  "Unit 1": [
+    {
+      "name": "radiate",
+      "itemType": "word",
+      "phone": "/ˈreɪdieɪt/",
+      "mnemonic": "radi(ray 光线)+ate(使……)→使……发光→辐射",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "发出",
+            "发射出(光、热等)",
+            "辐射",
+            "发射"
+          ],
+          "examples": [
+            {
+              "en": "The sun radiates light and heat.",
+              "zh": "太阳发出光和热。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "发散",
+            "显露出"
+          ],
+          "examples": [
+            {
+              "en": "There was a tenderness that radiated from her.",
+              "zh": "从她身上人们可以感受到一种温柔。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "radiation",
+          "phone": "/ˌreɪdiˈeɪʃn/",
+          "pos": "n.",
+          "trans": [
+            "放射线",
+            "辐射",
+            "辐射的热(或能量等)"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "emit",
+          "sense": 1
+        }
+      ]
+    },
+    {
+      "name": "radiant",
+      "itemType": "word",
+      "phone": "/ˈreɪdiənt/",
+      "mnemonic": "radi(ray 光线)+ant(形容词后缀)→发光的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "发光的",
+            "辐射的",
+            "照耀的"
+          ],
+          "examples": [
+            {
+              "en": "the radiant sun",
+              "zh": "耀眼的阳光"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "容光焕发的"
+          ],
+          "examples": [
+            {
+              "en": "a radiant face",
+              "zh": "容光焕发的脸"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "满面春风的",
+            "极漂亮的"
+          ],
+          "examples": [
+            {
+              "en": "You look absolutely radiant!",
+              "zh": "你看上去真是满面春风！"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "radical",
+      "itemType": "word",
+      "phone": "/ˈrædɪkl/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "根本的",
+            "基本的",
+            "彻底的"
+          ],
+          "examples": [
+            {
+              "en": "a radical error",
+              "zh": "根本性错误"
+            },
+            {
+              "en": "radical change",
+              "zh": "彻底的改变"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "过激的",
+            "激进的"
+          ],
+          "examples": [
+            {
+              "en": "right-wing radical groups",
+              "zh": "右翼激进团体"
+            },
+            {
+              "en": "in radical language",
+              "zh": "用过激的言语"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "激进分子"
+          ],
+          "examples": [
+            {
+              "en": "political radicals",
+              "zh": "政治激进分子"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "basic",
+          "sense": 1
+        },
+        {
+          "name": "fundamental",
+          "sense": 1
+        },
+        {
+          "name": "extreme",
+          "sense": 2
+        },
+        {
+          "name": "utmost",
+          "sense": 2
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "superficial",
+          "pos": "adj.",
+          "trans": [
+            "表面的",
+            "肤浅的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object",
+      "itemType": "word",
+      "phone": "/ˈɒbdʒɪkt; əbˈdʒekt/",
+      "senses": [
+        {
+          "pos": "n.",
+          "phone": "/ˈɒbdʒɪkt/",
+          "trans": [
+            "物体",
+            "实物"
+          ],
+          "examples": [
+            {
+              "en": "What are those strange objects?",
+              "zh": "那些奇异物体是什么？"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "phone": "/ˈɒbdʒɪkt/",
+          "trans": [
+            "(情感、思想和行动的)对象",
+            "客体"
+          ],
+          "examples": [
+            {
+              "en": "The church is the main object of his interest.",
+              "zh": "他最感兴趣的是这座教堂。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "phone": "/ˈɒbdʒɪkt/",
+          "trans": [
+            "目的",
+            "宗旨"
+          ],
+          "examples": [
+            {
+              "en": "Our object is to get the truth across.",
+              "zh": "我们的目的是弄清事实真相。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "phone": "/ˈɒbdʒɪkt/",
+          "trans": [
+            "[语]宾语"
+          ],
+          "examples": [
+            {
+              "en": "the object of a sentence",
+              "zh": "句子的宾语"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "phone": "/əbˈdʒekt/",
+          "trans": [
+            "(to)反对",
+            "不赞成"
+          ],
+          "examples": [
+            {
+              "en": "My mother objects to cigar smoking.",
+              "zh": "我母亲反对抽雪茄。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "object to sth. / doing sth.",
+          "trans": [
+            "反对某事/做某事"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "object",
+            "subject"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "object",
+              "explanation": "指行为、感觉、思索的对象。",
+              "examples": [
+                {
+                  "en": "She became the object of ridicule and scorn.",
+                  "zh": "她成了嘲弄和鄙视的对象。"
+                }
+              ]
+            },
+            {
+              "word": "subject",
+              "explanation": "指批评、学习、调查及用以实验的对象。",
+              "examples": [
+                {
+                  "en": "He's now the subject of an official inquiry.",
+                  "zh": "他现在是官方调查的对象。"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object to sth. / doing sth.",
+      "itemType": "phrase",
+      "parentWord": "object",
+      "trans": [
+        "反对某事/做某事"
+      ],
+      "mistake": [
+        "against",
+        "for",
+        "at"
+      ]
+    },
+    {
+      "name": "objective",
+      "itemType": "word",
+      "phone": "/əbˈdʒektɪv/",
+      "mnemonic": "object(客体)+ive(形容词后缀)→客观的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "客观的",
+            "如实的",
+            "无偏见的"
+          ],
+          "examples": [
+            {
+              "en": "objective reality",
+              "zh": "客观现实"
+            },
+            {
+              "en": "He finds it difficult to remain objective where his son is concerned.",
+              "zh": "他觉得事关自己的儿子就很难保持客观态度了。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "目的",
+            "宗旨"
+          ],
+          "examples": [
+            {
+              "en": "political objectives",
+              "zh": "政治目标"
+            },
+            {
+              "en": "Let justice be our objective.",
+              "zh": "让正义作为我们奋斗的目标吧！"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "title": "表示态度的词",
+          "items": [
+            {
+              "word": "subjective",
+              "trans": "主观的"
+            },
+            {
+              "word": "optimistic",
+              "trans": "乐观的"
+            },
+            {
+              "word": "pessimistic",
+              "trans": "悲观的"
+            },
+            {
+              "word": "critical",
+              "trans": "批评的"
+            },
+            {
+              "word": "serious",
+              "trans": "严肃的"
+            },
+            {
+              "word": "impartial",
+              "trans": "公平的"
+            },
+            {
+              "word": "approving",
+              "trans": "赞成的"
+            },
+            {
+              "word": "doubtful",
+              "trans": "怀疑的"
+            },
+            {
+              "word": "neutral",
+              "trans": "中立的"
+            }
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "aim",
+            "goal",
+            "objective",
+            "purpose"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "aim",
+              "explanation": "指清楚地确定下来的“目的”、“目标”，并愿为它的实现而付出努力或精力的事情。"
+            },
+            {
+              "word": "goal",
+              "explanation": "指通过考虑和选择的“目标”、“目的”，必须经过坚持不懈努力和艰苦的奋斗才能达到或完成。"
+            },
+            {
+              "word": "objective",
+              "explanation": "表示具体、直接或很快可以达到的“目的”、“目标”，也可用于军事用语，表示“攻击目标”。"
+            },
+            {
+              "word": "purpose",
+              "explanation": "表示“目的”、“计划”、“意图”，指决心或打算充分利用其能力和机会而达到的目的。",
+              "examples": [
+                {
+                  "en": "What is the purpose of your coming?",
+                  "zh": "你来的目的是什么？"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "objection",
+      "itemType": "word",
+      "phone": "/əbˈdʒekʃn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "反对",
+            "异议"
+          ],
+          "examples": [
+            {
+              "en": "I'd like to come too, if you have no objection.",
+              "zh": "你要不反对的话，我也愿意来。"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "opposition"
+        }
+      ],
+      "exams": [
+        {
+          "question": "The only objection ____ her is that she can't drive.",
+          "options": [
+            "A. to hire",
+            "B. to hiring",
+            "C. to be hired",
+            "D. to being hired"
+          ],
+          "answer": "B",
+          "translation": "反对雇用她的唯一理由是她不会开车。",
+          "analysis": "objection 其后仍接介词 to，to 后接名词、动名词和代词。但此题动词 hire 并不需要用被动语态，故选项 B 正确。"
+        }
+      ]
+    },
+    {
+      "name": "The only objection ____ her is that she can't drive.",
+      "itemType": "exam",
+      "parentWord": "objection",
+      "question": "The only objection ____ her is that she can't drive.",
+      "options": [
+        "A. to hire",
+        "B. to hiring",
+        "C. to be hired",
+        "D. to being hired"
+      ],
+      "answer": "B",
+      "translation": "反对雇用她的唯一理由是她不会开车。",
+      "analysis": "objection 其后仍接介词 to，to 后接名词、动名词和代词。但此题动词 hire 并不需要用被动语态，故选项 B 正确。",
+      "trans": [
+        "答案 B：to hiring（反对雇用她的唯一理由是她不会开车。）"
+      ]
+    },
+    {
+      "name": "obligation",
+      "itemType": "word",
+      "phone": "/ˌɒblɪˈɡeɪʃn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "义务",
+            "责任(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "It is the obligation of all citizens to vote.",
+              "zh": "选举是所有公民的义务。"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "commitment"
+        }
+      ]
+    },
+    {
+      "name": "oblige",
+      "itemType": "word",
+      "phone": "/əˈblaɪdʒ/",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "强迫",
+            "迫使"
+          ],
+          "examples": [
+            {
+              "en": "The law obliges parents to send their children to school.",
+              "zh": "法律要求父母送子女上学。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "施恩惠于",
+            "帮……的忙"
+          ],
+          "examples": [
+            {
+              "en": "Could you oblige us with a song?",
+              "zh": "给我们唱支歌好吗？"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "使感激"
+          ],
+          "examples": [
+            {
+              "en": "I should be obliged if you wouldn't say so.",
+              "zh": "你如果不这样说，我就感谢你了。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "oblige by",
+          "trans": [
+            "劳驾",
+            "帮忙做……"
+          ]
+        },
+        {
+          "name": "oblige sb. with sth.",
+          "trans": [
+            "给(某人)帮忙"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "oblige by",
+      "itemType": "phrase",
+      "parentWord": "oblige",
+      "trans": [
+        "劳驾",
+        "帮忙做……"
+      ],
+      "mistake": [
+        "with",
+        "for",
+        "to"
+      ]
+    },
+    {
+      "name": "oblige sb. with sth.",
+      "itemType": "phrase",
+      "parentWord": "oblige",
+      "trans": [
+        "给(某人)帮忙"
+      ],
+      "mistake": [
+        "for",
+        "by",
+        "to"
+      ]
+    },
+    {
+      "name": "obscure",
+      "itemType": "word",
+      "phone": "/əbˈskjuə(r)/",
+      "senses": [
+        {
+          "pos": "vt.",
+          "trans": [
+            "使变暗",
+            "遮蔽"
+          ],
+          "examples": [
+            {
+              "en": "The moon was obscured by clouds.",
+              "zh": "月亮被云遮住了。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "使变模糊",
+            "混淆"
+          ],
+          "examples": [
+            {
+              "en": "Words that obscure the truth must be discarded.",
+              "zh": "必须摒弃混淆真相的词语。"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "费解的",
+            "不分明的"
+          ],
+          "examples": [
+            {
+              "en": "an obscure text",
+              "zh": "难解的文本"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "不著名的",
+            "无名的"
+          ],
+          "examples": [
+            {
+              "en": "an obscure poet",
+              "zh": "名不见经传的诗人"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "en": "He could not analyze carefully what this obscure officer may or may not have contributed to that great struggle between nations or indeed tell us anything much about the man himself.",
+          "zh": "他无法仔细分析这位默默无闻的军官是否对那场国家间的伟大斗争有所贡献，也无法确切地告诉我们关于他本人的任何情况。",
+          "source": "2022年考研英译汉",
+          "isRealExam": true
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "obvious",
+          "pos": "adj.",
+          "trans": [
+            "明显的",
+            "显而易见的"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "obscure",
+            "ambiguous",
+            "vague"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "obscure",
+              "explanation": "表示“含糊的”、“不清楚的”、“朦胧的”，指物体或观点不清晰、不明确，往往难以理解或无法看清。"
+            },
+            {
+              "word": "ambiguous",
+              "explanation": "表示“含糊的”、“模棱两可的”，指对同一表达方式有两种或两种以上的解释，但无法推断是其中的哪一种。"
+            },
+            {
+              "word": "vague",
+              "explanation": "表示“不清楚的”、“含糊的”、“模糊的”，由于光线暗淡而造成轮廓不清，指事物过于笼统，无法表述清楚，用来描述被人说得模棱两可的事物。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "observation",
+      "itemType": "word",
+      "phone": "/ˌɒbzəˈveɪʃn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "观察",
+            "观测",
+            "监视(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "He is a man of narrow observation.",
+              "zh": "他是个观察力有限的人。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "言论",
+            "观察资料或报告(c)"
+          ],
+          "examples": [
+            {
+              "en": "He's just published observations on Japanese bird life.",
+              "zh": "他刚刚发表了关于日本鸟类生活的观察报告。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "be/come under observation",
+          "trans": [
+            "被观察之中",
+            "被看到"
+          ]
+        },
+        {
+          "name": "keep sb. under observation",
+          "trans": [
+            "观察某人",
+            "监视某人"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "be/come under observation",
+      "itemType": "phrase",
+      "parentWord": "observation",
+      "trans": [
+        "被观察之中",
+        "被看到"
+      ],
+      "mistake": [
+        "in",
+        "on",
+        "with"
+      ]
+    },
+    {
+      "name": "keep sb. under observation",
+      "itemType": "phrase",
+      "parentWord": "observation",
+      "trans": [
+        "观察某人",
+        "监视某人"
+      ],
+      "mistake": [
+        "in",
+        "on",
+        "hold"
+      ]
+    },
+    {
+      "name": "observe",
+      "itemType": "word",
+      "phone": "/əbˈzɜːv/",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "观察",
+            "注意到"
+          ],
+          "examples": [
+            {
+              "en": "It has been observed that plants and animals change when removed from Europe to America.",
+              "zh": "根据观察，动植物从欧洲移到美国后是会发生变化的。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "遵守",
+            "奉行(规则、法律、习俗等)"
+          ],
+          "examples": [
+            {
+              "en": "All these rules must be strictly observed.",
+              "zh": "所有这些规定都必须严格遵守。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "(尤指就注意到或深思熟虑之事)说话",
+            "评论",
+            "评述"
+          ],
+          "examples": [
+            {
+              "en": "\"This is a fantastic painting\", observed Jim.",
+              "zh": "“这是一幅极好的画”，吉姆评论道。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "observe sb. do sth.",
+          "trans": [
+            "看到某人做某事"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "observe sb. do sth.",
+      "itemType": "phrase",
+      "parentWord": "observe",
+      "trans": [
+        "看到某人做某事"
+      ],
+      "mistake": [
+        "to",
+        "doing",
+        "watch"
+      ]
+    },
+    {
+      "name": "obsession",
+      "itemType": "word",
+      "phone": "/əbˈseʃn/",
+      "mnemonic": "obsess(迷住)+ion(名词后缀)→迷住",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "迷住",
+            "牵挂",
+            "惦念(u)"
+          ],
+          "examples": [
+            {
+              "en": "His obsession with painting began as early as his childhood.",
+              "zh": "他从小就迷上了绘画。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "萦绕于心的事物或人(c)"
+          ],
+          "examples": [
+            {
+              "en": "Fishing is an obsession for him.",
+              "zh": "他痴迷钓鱼。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "obsolete",
+      "itemType": "word",
+      "phone": "/ˈɒbsəliːt/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "废弃的",
+            "淘汰的"
+          ],
+          "examples": [
+            {
+              "en": "Wooden warships are obsolete.",
+              "zh": "木制战舰已被淘汰。"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "过时的",
+            "陈旧的"
+          ],
+          "examples": [
+            {
+              "en": "We need to replace some obsolete equipment.",
+              "zh": "我们需要更换一些陈旧的设备。"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "disused",
+          "sense": 1
+        },
+        {
+          "name": "outmoded",
+          "sense": 2
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "current",
+          "pos": "adj.",
+          "trans": [
+            "当前的",
+            "现在的",
+            "通用的",
+            "流行的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "obtain",
+      "itemType": "word",
+      "phone": "/əbˈteɪn/",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "获得",
+            "得到"
+          ],
+          "examples": [
+            {
+              "en": "This novel alone obtained him nationwide fame.",
+              "zh": "仅仅这本小说就使他名扬天下。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "存在",
+            "流行",
+            "沿袭"
+          ],
+          "examples": [
+            {
+              "en": "The custom no longer obtains in districts.",
+              "zh": "这种风俗在某些地区已不再流行。"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "en": "Rested in the Pacific Ocean, Mauna Kea's peak rises above the bulk of our planet's dense atmosphere, where conditions allow telescopes to obtain images of unsurpassed clarity.",
+          "zh": "莫纳克亚山位于太平洋，其山峰高耸于地球浓厚的大气层之上，那里的条件使得望远镜能获取无比清晰的像。",
+          "source": "2017年考研阅读",
+          "isRealExam": true
+        }
+      ]
+    },
+    {
+      "name": "obvious",
+      "itemType": "word",
+      "phone": "/ˈɒbviəs/",
+      "mnemonic": "ob(上面)+vi(看)+ous(形容词后缀)→能从上面看见的→明显的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "明显的",
+            "显而易见的",
+            "平淡无奇的",
+            "不必要的"
+          ],
+          "examples": [
+            {
+              "en": "It was obvious that I knew very little about it.",
+              "zh": "很明显，我对此所知甚少。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "obviously",
+          "phone": "/ˈɒbviəsli/",
+          "pos": "adv.",
+          "trans": [
+            "明显地",
+            "显然"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "obvious",
+            "evident",
+            "apparent"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "obvious",
+              "explanation": "指极为明显，以至有目共睹。"
+            },
+            {
+              "word": "evident",
+              "explanation": "指根据事实成为显然的。"
+            },
+            {
+              "word": "apparent",
+              "explanation": "指一目了然或一想即通。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ideal",
+      "itemType": "word",
+      "phone": "/aɪˈdiːəl/",
+      "mnemonic": "deal(做生意)前加“i”才是 ideal(理想的)",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "理想的",
+            "完美的"
+          ],
+          "examples": [
+            {
+              "en": "an ideal marriage",
+              "zh": "完美的婚姻"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "空想的",
+            "理想主义的",
+            "想象的"
+          ],
+          "examples": [
+            {
+              "en": "the ideal system of government",
+              "zh": "理想的政体"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "理想(c)"
+          ],
+          "examples": [
+            {
+              "en": "I am looking for a house in the country but haven't found my ideal yet.",
+              "zh": "我正在乡间找一栋房子，但还没有找到理想的(房子)。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ideology",
+      "itemType": "word",
+      "phone": "/ˌaɪdiˈɒlədʒi/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "思想意识",
+            "观念形态",
+            "思想方式",
+            "思想体系(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "Our ideologies are different.",
+              "zh": "我们的思想不同。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "ideological",
+          "phone": "/ˌaɪdiəˈlɒdʒɪkl/",
+          "pos": "adj.",
+          "trans": [
+            "意识形态的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "identical",
+      "itemType": "word",
+      "phone": "/aɪˈdentɪkl/",
+      "mnemonic": "ident(同一的)+ical(形容词后缀)→同一的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "同一的"
+          ],
+          "examples": [
+            {
+              "en": "She wore the identical dress on both occasions.",
+              "zh": "她在两种场合穿的是同一件衣服。"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "(完全)相同的",
+            "一模一样的"
+          ],
+          "examples": [
+            {
+              "en": "The copy was identical with the original.",
+              "zh": "复制本与原件完全一样。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "be identical to/with",
+          "trans": [
+            "与……完全相同的"
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "identically",
+          "phone": "/aɪˈdentɪkli/",
+          "pos": "adv.",
+          "trans": [
+            "同一地",
+            "相等地"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "same",
+          "sense": 1
+        },
+        {
+          "name": "alike",
+          "sense": 2
+        },
+        {
+          "name": "duplicate",
+          "sense": 2
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "different",
+          "pos": "adj.",
+          "trans": [
+            "差异的",
+            "不同的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "be identical to/with",
+      "itemType": "phrase",
+      "parentWord": "identical",
+      "trans": [
+        "与……完全相同的"
+      ],
+      "mistake": [
+        "as",
+        "for",
+        "of"
+      ]
+    },
+    {
+      "name": "identification",
+      "itemType": "word",
+      "phone": "/aɪˌdentɪfɪˈkeɪʃn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "识别",
+            "鉴别",
+            "确认",
+            "身份证明"
+          ],
+          "examples": [
+            {
+              "en": "The identification of criminals was made by their fingerprints.",
+              "zh": "通过指纹鉴别罪犯。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "identification card",
+          "trans": [
+            "身份证"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "identification card",
+      "itemType": "phrase",
+      "parentWord": "identification",
+      "trans": [
+        "身份证"
+      ],
+      "mistake": [
+        "identity",
+        "identify",
+        "pass"
+      ]
+    },
+    {
+      "name": "identify",
+      "itemType": "word",
+      "phone": "/aɪˈdentɪfaɪ/",
+      "mnemonic": "ident(同一的)+ify(使……)→使一样→使等同于",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "认为……等同于",
+            "使等同于"
+          ],
+          "examples": [
+            {
+              "en": "Never identify opinions with facts.",
+              "zh": "切莫把意见与事实混为一谈。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "识别",
+            "鉴别",
+            "确认",
+            "认出"
+          ],
+          "examples": [
+            {
+              "en": "He identified the coat as his brother's.",
+              "zh": "他认出那件外衣是他兄弟的。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "identify oneself with sb./sth.",
+          "trans": [
+            "支持某人(某事物)",
+            "与……有关联"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "identify",
+            "distinguish",
+            "recognize"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "identify",
+              "explanation": "指证实或识别某人的身份或认出某物是谁的或是什么。"
+            },
+            {
+              "word": "distinguish",
+              "explanation": "指区分两个或以上事物的差异。"
+            },
+            {
+              "word": "recognize",
+              "explanation": "指认出原来曾经见过或听到过的某人或某物。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "identify oneself with sb./sth.",
+      "itemType": "phrase",
+      "parentWord": "identify",
+      "trans": [
+        "支持某人(某事物)",
+        "与……有关联"
+      ],
+      "mistake": [
+        "to",
+        "for",
+        "in"
+      ]
+    },
+    {
+      "name": "identity",
+      "itemType": "word",
+      "phone": "/aɪˈdentəti/",
+      "mnemonic": "ident(同一的)+ity(名词后缀)→相同性",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "相同性",
+            "一致(性)(u)"
+          ],
+          "examples": [
+            {
+              "en": "The two crimes have some identity, in a way.",
+              "zh": "在某种意义上，两起案子有相同性。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "本身",
+            "本体",
+            "身份(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "The cheque will be cashed on proof of identity.",
+              "zh": "这张支票凭身份证兑换。"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "en": "Today the rapid growth of artificial intelligence (AI) raises fundamental questions: \"What is intelligence, identity, or consciousness? What makes humans humans?\"",
+          "zh": "今天，人工智能的快速发展提出了基本问题：“什么是智能、身份或意识？什么造就了人类？”",
+          "source": "2019年考研阅读",
+          "isRealExam": true
+        }
+      ]
+    },
+    {
+      "name": "journal",
+      "itemType": "word",
+      "phone": "/ˈdʒɜːnl/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "(尤指某学科或专业的)定期刊物",
+            "杂志",
+            "报纸"
+          ],
+          "examples": [
+            {
+              "en": "The technical journal is full of condensed scientific information.",
+              "zh": "这家技术刊物刊登的都是简短的科技信息。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "日志",
+            "日记"
+          ],
+          "examples": [
+            {
+              "en": "She consistently keeps a work journal.",
+              "zh": "她坚持写工作日志。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "keep a journal (of)",
+          "trans": [
+            "记日记",
+            "记下来"
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "journalism",
+          "phone": "/ˈdʒɜːnəlɪzəm/",
+          "pos": "n.",
+          "trans": [
+            "新闻业",
+            "新闻工作"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "keep a journal (of)",
+      "itemType": "phrase",
+      "parentWord": "journal",
+      "trans": [
+        "记日记",
+        "记下来"
+      ],
+      "mistake": [
+        "take",
+        "make",
+        "write"
+      ]
+    },
+    {
+      "name": "journalist",
+      "itemType": "word",
+      "phone": "/ˈdʒɜːnəlɪst/",
+      "mnemonic": "journal(杂志)+ist(表示人)→杂志社的人→记者",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "记者",
+            "新闻工作者(c)"
+          ],
+          "examples": [
+            {
+              "en": "She is a brilliant journalist.",
+              "zh": "她是一位出类拔萃的记者。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "journey",
+      "itemType": "word",
+      "phone": "/ˈdʒɜːni/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "旅行",
+            "旅程(c)"
+          ],
+          "examples": [
+            {
+              "en": "I hope you will have a pleasant journey back to your hometown.",
+              "zh": "祝你归乡途中一路顺风。"
+            }
+          ]
+        },
+        {
+          "pos": "vi.",
+          "trans": [
+            "旅行"
+          ],
+          "examples": [
+            {
+              "en": "He journeyed round the world.",
+              "zh": "他曾周游世界。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "break one's journey",
+          "trans": [
+            "途中在某地作短暂停留"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "journey",
+            "voyage",
+            "travel",
+            "trip",
+            "tour"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "journey",
+              "explanation": "意为“旅行、旅程”，指从一个地方直接到达目的地的旅行，尤指较远距离的陆上旅行。"
+            },
+            {
+              "word": "voyage",
+              "explanation": "意为“航行”，指较长距离的航空或航海旅行。"
+            },
+            {
+              "word": "travel",
+              "explanation": "意为“旅行”，常用作抽象名词，指去各地的旅行，不特指某一次旅行，有“游历”、“游记”的意思。"
+            },
+            {
+              "word": "trip",
+              "explanation": "意为“旅行”，指往返的旅行，常指从事业务或游览性质的旅行。"
+            },
+            {
+              "word": "tour",
+              "explanation": "意为“周游”，指在途中若干地点停留的旅行，有一定的目的性。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "break one's journey",
+      "itemType": "phrase",
+      "parentWord": "journey",
+      "trans": [
+        "途中在某地作短暂停留"
+      ],
+      "mistake": [
+        "stop",
+        "pause",
+        "cut"
+      ]
+    },
+    {
+      "name": "judge",
+      "itemType": "word",
+      "phone": "/dʒʌdʒ/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "法官",
+            "审判员(c)"
+          ],
+          "examples": [
+            {
+              "en": "The powers of a judge are defined by law.",
+              "zh": "法官的权限是由法律规定的。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "裁判员",
+            "评判员",
+            "鉴赏家(c)"
+          ],
+          "examples": [
+            {
+              "en": "He is a good judge of the fine arts.",
+              "zh": "他是位美术鉴赏行家。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "审判",
+            "判决"
+          ],
+          "examples": [
+            {
+              "en": "God will judge all men.",
+              "zh": "上帝将审判所有人。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "评定",
+            "裁判"
+          ],
+          "examples": [
+            {
+              "en": "Who is going to judge the horses?",
+              "zh": "谁来评判这些马的优劣呢？"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "断定",
+            "判断"
+          ],
+          "examples": [
+            {
+              "en": "Do not judge others hastily.",
+              "zh": "不要仓促地对别人下定论。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "judge of",
+          "trans": [
+            "对……做出评价"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "judge of",
+      "itemType": "phrase",
+      "parentWord": "judge",
+      "trans": [
+        "对……做出评价"
+      ],
+      "mistake": [
+        "at",
+        "on",
+        "for"
+      ]
+    },
+    {
+      "name": "judgment/judgement",
+      "itemType": "word",
+      "phone": "/ˈdʒʌdʒmənt/",
+      "mnemonic": "judg(e)(审判)+ment(名词后缀)→审判",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "审判(多作不可数)",
+            "判决(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "make a judgment",
+              "zh": "做出判决"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "判断力",
+            "识别",
+            "看法(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "You shall use your own judgment as to whether you should start to work or study for a master's degree.",
+              "zh": "你应当运用自己的判断力，决定是开始工作还是攻读硕士学位。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "an error of judgement",
+          "trans": [
+            "错误判断"
+          ]
+        },
+        {
+          "name": "reserve judgement",
+          "trans": [
+            "暂不表态"
+          ]
+        },
+        {
+          "name": "in one's judgement",
+          "trans": [
+            "在某人看来"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an error of judgement",
+      "itemType": "phrase",
+      "parentWord": "judgment/judgement",
+      "trans": [
+        "错误判断"
+      ],
+      "mistake": [
+        "in",
+        "for",
+        "mistake"
+      ]
+    },
+    {
+      "name": "reserve judgement",
+      "itemType": "phrase",
+      "parentWord": "judgment/judgement",
+      "trans": [
+        "暂不表态"
+      ],
+      "mistake": [
+        "keep",
+        "hold",
+        "save"
+      ]
+    },
+    {
+      "name": "in one's judgement",
+      "itemType": "phrase",
+      "parentWord": "judgment/judgement",
+      "trans": [
+        "在某人看来"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "by"
+      ]
+    },
+    {
+      "name": "judicial",
+      "itemType": "word",
+      "phone": "/dʒuːˈdɪʃl/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "法庭的",
+            "司法的",
+            "审判的"
+          ],
+          "examples": [
+            {
+              "en": "a judicial inquiry",
+              "zh": "法庭的审讯"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "公正的",
+            "明断的"
+          ],
+          "examples": [
+            {
+              "en": "a judicial mind",
+              "zh": "公正的心"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "judicially",
+          "phone": "/dʒuːˈdɪʃəli/",
+          "pos": "adv.",
+          "trans": [
+            "依法判决地",
+            "公平地"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jury",
+      "itemType": "word",
+      "phone": "/ˈdʒʊəri/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "陪审团",
+            "全体陪审员"
+          ],
+          "examples": [
+            {
+              "en": "The plaintiff made detailed statements to the jury.",
+              "zh": "原告向陪审团作了详尽的陈述。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(竞赛的)评判委员会",
+            "裁判委员会"
+          ],
+          "examples": [
+            {
+              "en": "The jury is about to announce the winners.",
+              "zh": "评委会将宣布优胜者。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "jurisdiction",
+      "itemType": "word",
+      "phone": "/ˌdʒʊərɪsˈdɪkʃn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "司法权",
+            "审判权",
+            "管辖权(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "Accept the jurisdiction of the court.",
+              "zh": "接受法庭的裁判。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "管辖区域",
+            "管辖范围(c)"
+          ],
+          "examples": [
+            {
+              "en": "She was arrested in another jurisdiction.",
+              "zh": "她是在另一个管辖区域内被捕的。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "justice",
+      "itemType": "word",
+      "phone": "/ˈdʒʌstɪs/",
+      "mnemonic": "just(公正的)+ice(名词后缀)→公正",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "公平",
+            "公正",
+            "合理(u)"
+          ],
+          "examples": [
+            {
+              "en": "All men should be treated with justice.",
+              "zh": "人人都应当受到公平的待遇。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "审判",
+            "司法(制度)",
+            "法律制裁(u)"
+          ],
+          "examples": [
+            {
+              "en": "The courts ensure that justice is achieved.",
+              "zh": "法庭确保审判公正。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "法官(c)"
+          ],
+          "examples": [
+            {
+              "en": "Andrew will be sworn in today as a justice on the Supreme Court.",
+              "zh": "安德鲁今天将宣誓就任最高法院法官。"
+            },
+            {
+              "en": "chief justice",
+              "zh": "首席法官"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "in justice to",
+          "trans": [
+            "为了对……公平起见"
+          ]
+        },
+        {
+          "name": "bring sb. to justice",
+          "trans": [
+            "使(犯人)归案受审"
+          ]
+        },
+        {
+          "name": "do justice to sb./sth.",
+          "trans": [
+            "公平对待某人/某事物"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "in justice to",
+      "itemType": "phrase",
+      "parentWord": "justice",
+      "trans": [
+        "为了对……公平起见"
+      ],
+      "mistake": [
+        "for",
+        "with",
+        "of"
+      ]
+    },
+    {
+      "name": "bring sb. to justice",
+      "itemType": "phrase",
+      "parentWord": "justice",
+      "trans": [
+        "使(犯人)归案受审"
+      ],
+      "mistake": [
+        "take",
+        "send",
+        "for"
+      ]
+    },
+    {
+      "name": "do justice to sb./sth.",
+      "itemType": "phrase",
+      "parentWord": "justice",
+      "trans": [
+        "公平对待某人/某事物"
+      ],
+      "mistake": [
+        "make",
+        "give",
+        "for"
+      ]
+    },
+    {
+      "name": "justify",
+      "itemType": "word",
+      "phone": "/ˈdʒʌstɪfaɪ/",
+      "note": "(justified, justifying, justifies)",
+      "senses": [
+        {
+          "pos": "vt.",
+          "trans": [
+            "证明……正当(或有理、正确)"
+          ],
+          "examples": [
+            {
+              "en": "Such action can be justified on the grounds of greater efficiency.",
+              "zh": "以提高功效为依据可以证明采取这种措施是正确的。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "justification",
+          "phone": "/ˌdʒʌstɪfɪˈkeɪʃn/",
+          "pos": "n.",
+          "trans": [
+            "辩护",
+            "正当的理由"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "defend"
+        }
+      ]
+    },
+    {
+      "name": "label",
+      "itemType": "word",
+      "phone": "/ˈleɪbl/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "标签",
+            "标记",
+            "标号"
+          ],
+          "examples": [
+            {
+              "en": "I read the information on the label before deciding which jam to buy.",
+              "zh": "我先看果酱标签上的说明再决定买哪种。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "(as)加标签于",
+            "把……称为",
+            "把……归类为"
+          ],
+          "examples": [
+            {
+              "en": "A reviewer labeled her first novel as super romantic work.",
+              "zh": "有个评论家把她的第一部小说称为“超级浪漫小说”。"
+            }
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "label",
+            "tag"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "label",
+              "explanation": "指附在物品上，标有物品性质、物主、名称、目的地等的标签。其制作材料为纸、亚麻布、金属、塑料等。"
+            },
+            {
+              "word": "tag",
+              "explanation": "指固定在物品上，标明商品的名称、产地和价格等的标签；也可指固定或系在行李等物品上的标签。其制作材料与 label 同。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lag",
+      "itemType": "word",
+      "phone": "/læɡ/",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "走得慢",
+            "落后",
+            "滞留"
+          ],
+          "examples": [
+            {
+              "en": "Prices are rising sharply, while incomes are lagging far behind.",
+              "zh": "物价飞涨而收入却远远落后。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "给(管道等)加保温层"
+          ],
+          "examples": [
+            {
+              "en": "We need to lag the water pipes to prevent heat loss.",
+              "zh": "我们需要给水管加绝缘层来防止热量损失。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "lag behind",
+          "trans": [
+            "落在……后面"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "delay",
+          "sense": 1
+        },
+        {
+          "name": "linger",
+          "sense": 1
+        }
+      ]
+    },
+    {
+      "name": "lag behind",
+      "itemType": "phrase",
+      "parentWord": "lag",
+      "trans": [
+        "落在……后面"
+      ],
+      "mistake": [
+        "after",
+        "back",
+        "fall"
+      ]
+    },
+    {
+      "name": "largely",
+      "itemType": "word",
+      "phone": "/ˈlɑːdʒli/",
+      "senses": [
+        {
+          "pos": "adv.",
+          "trans": [
+            "大量地",
+            "大规模地"
+          ],
+          "examples": [
+            {
+              "en": "This country is largely desert.",
+              "zh": "这个国家大部分都是沙漠。"
+            }
+          ]
+        },
+        {
+          "pos": "adv.",
+          "trans": [
+            "主要地",
+            "基本上"
+          ],
+          "examples": [
+            {
+              "en": "She left her job largely because she was bored.",
+              "zh": "她离开了她的工作，主要是因为她感到厌倦了。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lateral",
+      "itemType": "word",
+      "phone": "/ˈlætərəl/",
+      "mnemonic": "later(=side 边，侧)+al(形容词后缀)→旁边的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "侧面的",
+            "旁边的",
+            "横向的"
+          ],
+          "examples": [
+            {
+              "en": "a lateral idea",
+              "zh": "侧面的意见"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "lateral thinking",
+          "trans": [
+            "横向思维"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lateral thinking",
+      "itemType": "phrase",
+      "parentWord": "lateral",
+      "trans": [
+        "横向思维"
+      ],
+      "mistake": [
+        "linear",
+        "vertical",
+        "literal"
+      ]
+    },
+    {
+      "name": "latter",
+      "itemType": "word",
+      "phone": "/ˈlætə(r)/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "后一半的",
+            "末了的"
+          ],
+          "examples": [
+            {
+              "en": "In the latter years of his life, he lived alone and never welcomed visitors.",
+              "zh": "他晚年独居，从不欢迎来访者。"
+            }
+          ]
+        },
+        {
+          "pos": "pron.",
+          "trans": [
+            "后者"
+          ],
+          "examples": [
+            {
+              "en": "This white rose and that red rose are pretty, but I prefer the latter.",
+              "zh": "这朵白玫瑰和那朵红玫瑰都很漂亮，但我比较喜欢后者。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "law",
+      "itemType": "word",
+      "phone": "/lɔː/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "法律",
+            "法令",
+            "法规(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "Law and order is necessary for a peaceful society.",
+              "zh": "法律和秩序是一个安宁的社会所必需的。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "法则",
+            "规律",
+            "定律(c)"
+          ],
+          "examples": [
+            {
+              "en": "Where they saw chance, we see law.",
+              "zh": "从他们过去所看到的偶然性中，我们发现了规律。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "go to law",
+          "trans": [
+            "诉诸法律"
+          ]
+        },
+        {
+          "name": "lay down the law",
+          "trans": [
+            "发号施令"
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "lawful",
+          "phone": "/ˈlɔːfl/",
+          "pos": "adj.",
+          "trans": [
+            "合法的",
+            "法定的",
+            "法律许可的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "go to law",
+      "itemType": "phrase",
+      "parentWord": "law",
+      "trans": [
+        "诉诸法律"
+      ],
+      "mistake": [
+        "turn",
+        "come",
+        "in"
+      ]
+    },
+    {
+      "name": "lay down the law",
+      "itemType": "phrase",
+      "parentWord": "law",
+      "trans": [
+        "发号施令"
+      ],
+      "mistake": [
+        "put",
+        "set",
+        "up"
+      ]
+    },
+    {
+      "name": "lawsuit",
+      "itemType": "word",
+      "phone": "/ˈlɔːsuːt, -sjuːt/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "诉讼",
+            "起诉"
+          ],
+          "examples": [
+            {
+              "en": "win/lose a lawsuit",
+              "zh": "胜/败诉"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "magnitude",
+      "itemType": "word",
+      "phone": "/ˈmæɡnɪtjuːd/",
+      "mnemonic": "magn(大)+itude(名词后缀表示状态)→巨大，广大",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "巨大",
+            "广大(u)"
+          ],
+          "examples": [
+            {
+              "en": "The magnitude of the square is unbelievable.",
+              "zh": "广场之大令人难以置信。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "星等",
+            "震级(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "A magnitude 7.8 earthquake shook Tangshan on July 28, 1976.",
+              "zh": "1976年7月28日唐山发生了7.8级地震。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "重大",
+            "重要性(u)"
+          ],
+          "examples": [
+            {
+              "en": "A decision of this magnitude had to have national support.",
+              "zh": "如此重大的决定必须得到全国的支持。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "magnify",
+      "itemType": "word",
+      "phone": "/ˈmæɡnɪfaɪ/",
+      "mnemonic": "magn(大)+ify(动词后缀)→使变大→放大",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "放大",
+            "扩大"
+          ],
+          "examples": [
+            {
+              "en": "He used the magnifier to magnify the sample so as to observe it clearly.",
+              "zh": "他用放大镜放大样本以便更清楚地观察它。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "夸大",
+            "夸张"
+          ],
+          "examples": [
+            {
+              "en": "He tried to magnify the part he played in the battle.",
+              "zh": "他试图夸大他在战斗中发挥的作用。"
+            }
+          ]
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "diminish",
+          "pos": "v.",
+          "trans": [
+            "减少",
+            "缩小"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "increase",
+            "magnify",
+            "augment"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "increase",
+              "explanation": "意为“增加、提高”，多用于增加数量、增大距离、扩大面积、增强力量等。",
+              "examples": [
+                {
+                  "en": "Increase in population made birth control policy necessary.",
+                  "zh": "人口数量增长使得计划生育政策成为必需的。"
+                }
+              ]
+            },
+            {
+              "word": "magnify",
+              "explanation": "意为“放大、扩大、增加（影响、尺寸、强度等）”。",
+              "examples": [
+                {
+                  "en": "A lens would magnify the picture so it would be like looking at a large TV screen.",
+                  "zh": "透镜能使图像放大，看起来就像在看大的彩色电视机屏幕（一样）。"
+                }
+              ]
+            },
+            {
+              "word": "augment",
+              "explanation": "意为“扩大、增加”，使（已经发展的事物）在尺寸、程度或数量上的增大，常用于增加势力、权力、财富、幸福、处分等。",
+              "examples": [
+                {
+                  "en": "I augment my income by working hard.",
+                  "zh": "我努力工作以增加收入。"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "magnificent",
+      "itemType": "word",
+      "phone": "/mæɡˈnɪfɪsnt/",
+      "mnemonic": "magn(大)+ific(做)+ent(形容词后缀)→做得大大的→壮观的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "壮观的",
+            "壮丽的",
+            "宏伟的"
+          ],
+          "examples": [
+            {
+              "en": "We visited the magnificent Great Hall of the People.",
+              "zh": "我们参观了宏伟的人民大会堂。"
+            }
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "grand",
+            "magnificent",
+            "stately",
+            "majestic"
+          ],
+          "intro": "四个词均有“壮丽的”、“庄严的”、“宏伟的”意思，其中：",
+          "items": [
+            {
+              "word": "grand",
+              "explanation": "侧重“规模大的”、“雄伟的”。"
+            },
+            {
+              "word": "magnificent",
+              "explanation": "除表示“宏伟的”外，还带有“豪华的”意思。"
+            },
+            {
+              "word": "stately",
+              "explanation": "指“外表庄严的”或“使人感到庄严的”。"
+            },
+            {
+              "word": "majestic",
+              "explanation": "除有 stately 的意思外，还含有“高贵的”、“宏伟的”、“气势磅礴的”意思。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "maintain",
+      "itemType": "word",
+      "phone": "/meɪnˈteɪn/",
+      "mnemonic": "main(man 停留)+tain(握)→用手来保持→维持",
+      "senses": [
+        {
+          "pos": "vt.",
+          "trans": [
+            "维持",
+            "保持"
+          ],
+          "examples": [
+            {
+              "en": "The two countries have maintained friendly relations for many years.",
+              "zh": "两国多年来一直保持着友好的关系。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "维修",
+            "保养"
+          ],
+          "examples": [
+            {
+              "en": "maintain machinery",
+              "zh": "维修机器"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "赡养",
+            "供给"
+          ],
+          "examples": [
+            {
+              "en": "He has to maintain his wife and two children.",
+              "zh": "他必须养活妻子和两个孩子。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "坚持",
+            "主张"
+          ],
+          "examples": [
+            {
+              "en": "She maintains that the accusation is groundless.",
+              "zh": "她坚持该指控是毫无根据的。"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "preserve",
+          "sense": 1
+        },
+        {
+          "name": "insist",
+          "sense": 4
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "abandon",
+          "pos": "vt.",
+          "trans": [
+            "抛弃",
+            "遗弃",
+            "离弃",
+            "放弃"
+          ]
+        }
+      ],
+      "exams": [
+        {
+          "question": "In order to make the trains run safely, the railway should be ____ constantly.",
+          "options": [
+            "A. kept",
+            "B. kept on",
+            "C. maintained",
+            "D. made"
+          ],
+          "answer": "C",
+          "translation": "为确保火车安全运行，铁路必须不断维修养护。",
+          "analysis": "本题属词意辨析题，看什么词义的词填在空格中使句意流畅、通顺。keep“保留”，接主语补足语，意为保持（某种状态），一直……；keep on doing“继续做某事”；make“制造”；maintain“保养”，此处为被动语态。"
+        }
+      ]
+    },
+    {
+      "name": "In order to make the trains run safely, the railway should be ____ constantly.",
+      "itemType": "exam",
+      "parentWord": "maintain",
+      "question": "In order to make the trains run safely, the railway should be ____ constantly.",
+      "options": [
+        "A. kept",
+        "B. kept on",
+        "C. maintained",
+        "D. made"
+      ],
+      "answer": "C",
+      "translation": "为确保火车安全运行，铁路必须不断维修养护。",
+      "analysis": "本题属词意辨析题，看什么词义的词填在空格中使句意流畅、通顺。keep“保留”，接主语补足语，意为保持（某种状态），一直……；keep on doing“继续做某事”；make“制造”；maintain“保养”，此处为被动语态。",
+      "trans": [
+        "答案 C：maintained（为确保火车安全运行，铁路必须不断维修养护。）"
+      ]
+    },
+    {
+      "name": "maintenance",
+      "itemType": "word",
+      "phone": "/ˈmeɪntənəns/",
+      "mnemonic": "main(停留)+ten(tein 握)+ance(名词后缀)→维持",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "(状态、进程等的)维持",
+            "保持(u)"
+          ],
+          "examples": [
+            {
+              "en": "The organization raised funds for its maintenance.",
+              "zh": "这机构筹集基金来维持自身。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(建筑物、机器、道路等的)维修",
+            "保养(u)"
+          ],
+          "examples": [
+            {
+              "en": "They are responsible for the maintenance of the school building.",
+              "zh": "他们负责教学楼的维修。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(依法应负担的)生活费",
+            "赡养费(u)"
+          ],
+          "examples": [
+            {
+              "en": "She must pay maintenance for her son.",
+              "zh": "她必须付儿子的抚养费。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "major",
+      "itemType": "word",
+      "phone": "/ˈmeɪdʒə(r)/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "(较)大的",
+            "(较)重要的"
+          ],
+          "examples": [
+            {
+              "en": "The car needs major repairs.",
+              "zh": "这辆车需要大修。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "专业",
+            "主修科"
+          ],
+          "examples": [
+            {
+              "en": "Her major is Business English.",
+              "zh": "她的专业科是商务英语。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "专业学生"
+          ],
+          "examples": [
+            {
+              "en": "He is a mathematics major.",
+              "zh": "他是数学专业的学生。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "少校"
+          ],
+          "examples": [
+            {
+              "en": "In the army, a captain is junior to a major.",
+              "zh": "在部队里，上尉比少校的级别低。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "(in)主修",
+            "专攻"
+          ],
+          "examples": [
+            {
+              "en": "I major in English and minor in French.",
+              "zh": "我主修英语，兼修法语。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "majority",
+      "itemType": "word",
+      "phone": "/məˈdʒɒrəti/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "多数",
+            "大多数",
+            "半数以上"
+          ],
+          "examples": [
+            {
+              "en": "The company holds a majority of the stock.",
+              "zh": "该公司拥有半数以上的股票。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "票数差距",
+            "多得的票数"
+          ],
+          "examples": [
+            {
+              "en": "The draft resolution was adopted by a majority of 128.",
+              "zh": "这项提案以超过128票的多数获得通过。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "法定年龄",
+            "成年"
+          ],
+          "examples": [
+            {
+              "en": "She has reached her majority.",
+              "zh": "她已达到法定年龄。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "in the majority",
+          "trans": [
+            "占多数"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "in the majority",
+      "itemType": "phrase",
+      "parentWord": "majority",
+      "trans": [
+        "占多数"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "of"
+      ]
+    },
+    {
+      "name": "make",
+      "itemType": "word",
+      "phone": "/meɪk/",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "做",
+            "制造"
+          ],
+          "examples": [
+            {
+              "en": "I made myself a cup of coffee.",
+              "zh": "我自己泡了一杯咖啡。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "构成",
+            "组成"
+          ],
+          "examples": [
+            {
+              "en": "Three more members will make a quorum.",
+              "zh": "再有3个成员就可以凑足法定人数。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "成为",
+            "使成为"
+          ],
+          "examples": [
+            {
+              "en": "Medical knowledge alone doesn't make a good doctor.",
+              "zh": "单有医学知识并不能成为一个好医生。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "强迫",
+            "迫使"
+          ],
+          "examples": [
+            {
+              "en": "Dad made him clean up the room.",
+              "zh": "爸爸要他把房间清理干净。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "make a deal with",
+          "trans": [
+            "达成协议",
+            "做成交易"
+          ]
+        },
+        {
+          "name": "make for",
+          "trans": [
+            "走向",
+            "驶向",
+            "有助于",
+            "有利于"
+          ]
+        },
+        {
+          "name": "make out",
+          "trans": [
+            "辨认",
+            "理解"
+          ]
+        },
+        {
+          "name": "make up for",
+          "trans": [
+            "弥补"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "make",
+            "manufacture",
+            "produce"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "make",
+              "explanation": "指“做、制造”。普通用语，包括各种手工或机器制造，也包括艺术科学方面的创造。"
+            },
+            {
+              "word": "manufacture",
+              "explanation": "概念较 make 窄，多指由机器进行大规模生产。"
+            },
+            {
+              "word": "produce",
+              "explanation": "概念也较广泛，既指具体物品的生产，也指精神财富的创造，可用于物，也可用于人，但强调的是数量及品种，而不像 manufacture 强调生产的机械化过程。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "make a deal with",
+      "itemType": "phrase",
+      "parentWord": "make",
+      "trans": [
+        "达成协议",
+        "做成交易"
+      ],
+      "mistake": [
+        "do",
+        "take",
+        "to"
+      ]
+    },
+    {
+      "name": "make for",
+      "itemType": "phrase",
+      "parentWord": "make",
+      "trans": [
+        "走向",
+        "驶向",
+        "有助于",
+        "有利于"
+      ],
+      "mistake": [
+        "to",
+        "at",
+        "into"
+      ]
+    },
+    {
+      "name": "make out",
+      "itemType": "phrase",
+      "parentWord": "make",
+      "trans": [
+        "辨认",
+        "理解"
+      ],
+      "mistake": [
+        "up",
+        "off",
+        "of"
+      ]
+    },
+    {
+      "name": "make up for",
+      "itemType": "phrase",
+      "parentWord": "make",
+      "trans": [
+        "弥补"
+      ],
+      "mistake": [
+        "to",
+        "of",
+        "out"
+      ]
+    },
+    {
+      "name": "theme",
+      "itemType": "word",
+      "phone": "/θiːm/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "(演讲、文章或艺术作品等的)主题",
+            "题目",
+            "中心思想(c)"
+          ],
+          "examples": [
+            {
+              "en": "What's the theme of this essay?",
+              "zh": "这篇散文的主题是什么？"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "theory",
+      "itemType": "word",
+      "phone": "/ˈθɪəri/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "理论",
+            "原理(u)"
+          ],
+          "examples": [
+            {
+              "en": "Einstein proposed the theory of relativity.",
+              "zh": "爱因斯坦提出了相对论。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "学说",
+            "见解",
+            "看法(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "She has a theory that drinking milk prevents colds.",
+              "zh": "她有一种说法，认为喝牛奶能防止感冒。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "theorist",
+          "phone": "/ˈθɪərɪst/",
+          "pos": "n.",
+          "trans": [
+            "理论家",
+            "空谈家"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "theoretical",
+      "itemType": "word",
+      "phone": "/θɪəˈretɪkl/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "理论上的",
+            "假设的"
+          ],
+          "examples": [
+            {
+              "en": "Lendl's strength on clay gives him a theoretical advantage.",
+              "zh": "伦德尔在红土场上的实力，给了他理论上的优势。"
+            }
+          ]
+        }
+      ],
+      "antonyms": [
+        {
+          "name": "practical",
+          "pos": "adj.",
+          "trans": [
+            "实际的",
+            "实用的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "therapy",
+      "itemType": "word",
+      "phone": "/ˈθerəpi/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "(治)疗法",
+            "理疗(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "He is having occupational therapy for his sore shoulder.",
+              "zh": "他正在用职业疗法治疗肩膀酸痛。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "therapist",
+          "phone": "/ˈθerəpɪst/",
+          "pos": "n.",
+          "trans": [
+            "(某疗法的)治疗专家"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "qualification",
+      "itemType": "word",
+      "phone": "/ˌkwɒlɪfɪˈkeɪʃn/",
+      "mnemonic": "quali(资格)+fic(make 使)+ation(名词后缀)→资格",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "资格",
+            "合格(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "political and physical qualifications for a pilot",
+              "zh": "一个飞行员应具有的政治上和体质上的条件"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "限定",
+            "限制性条件(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "The contract has several qualifications for both parties.",
+              "zh": "该合同对双方都提出了几个限制性条件。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "合格证"
+          ],
+          "examples": [
+            {
+              "en": "She has a secretarial qualification.",
+              "zh": "她已有担任秘书的资格证书。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "qualify",
+      "itemType": "word",
+      "phone": "/ˈkwɒlɪfaɪ/",
+      "mnemonic": "quali(资格)+fy(动词后缀，使……)→使具有资格",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "使具有资格",
+            "证明合格",
+            "使有权(做某事)"
+          ],
+          "examples": [
+            {
+              "en": "His skills qualify him for the job.",
+              "zh": "他的技艺使他有资格担任这一工作。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "限制",
+            "限定",
+            "修饰"
+          ],
+          "examples": [
+            {
+              "en": "Adjectives qualify nouns and adverbs qualify verbs.",
+              "zh": "形容词修饰名词而副词则修饰动词。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "qualified",
+          "phone": "/ˈkwɒlɪfaɪd/",
+          "pos": "adj.",
+          "trans": [
+            "有资格的",
+            "合格的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quality",
+      "itemType": "word",
+      "phone": "/ˈkwɒləti/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "质量",
+            "品级(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "Quality matters more than quantity.",
+              "zh": "质量比数量更重要。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "性质",
+            "特性(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "One quality of pinewood is that it can be sawn easily.",
+              "zh": "松木的一个特点是容易锯开。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "品德",
+            "品质(c)"
+          ],
+          "examples": [
+            {
+              "en": "He has many good qualities: generosity, diligence, modesty and simplicity.",
+              "zh": "他具有许多优秀品质：慷慨、勤奋、谦虚、纯朴。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "优质",
+            "上乘(u)"
+          ],
+          "examples": [
+            {
+              "en": "contemporary poets of quality",
+              "zh": "当代的优秀诗人"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "excellence",
+          "sense": 4
+        }
+      ]
+    },
+    {
+      "name": "qualitative",
+      "itemType": "word",
+      "phone": "/ˈkwɒlɪtətɪv/",
+      "mnemonic": "qualit(y)(质量)+ative(形容词后缀)→质量的",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "性质上的",
+            "质量的"
+          ],
+          "examples": [
+            {
+              "en": "Every enterprise must give first priority to the qualitative improvements in its products.",
+              "zh": "每个企业都必须把提高产品质量放在首位。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "safeguard",
+      "itemType": "word",
+      "phone": "/ˈseɪfɡɑːd/",
+      "mnemonic": "safe(安全)+guard(保护)→维护，保护",
+      "senses": [
+        {
+          "pos": "vt.",
+          "trans": [
+            "维护",
+            "保护",
+            "捍卫"
+          ],
+          "examples": [
+            {
+              "en": "Their political rights must be safeguarded.",
+              "zh": "他们的政治权利必须得到保护。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "防护措施",
+            "安全措施(c)"
+          ],
+          "examples": [
+            {
+              "en": "We will introduce legal safeguards against fraud.",
+              "zh": "我们将推行防止欺诈的法律条款。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "safety",
+      "itemType": "word",
+      "phone": "/ˈseɪfti/",
+      "mnemonic": "safe(安全)+ty(名词后缀)→安全",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "安全",
+            "保险",
+            "安全性",
+            "安全场所(u)"
+          ],
+          "examples": [
+            {
+              "en": "The safety of the ship is the captain's responsibility.",
+              "zh": "确保船的安全是船长的责任。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "savage",
+      "itemType": "word",
+      "phone": "/ˈsævɪdʒ/",
+      "senses": [
+        {
+          "pos": "adj.",
+          "trans": [
+            "野蛮的",
+            "未开化的"
+          ],
+          "examples": [
+            {
+              "en": "a savage tribe",
+              "zh": "野蛮部落"
+            }
+          ]
+        },
+        {
+          "pos": "adj.",
+          "trans": [
+            "凶恶的",
+            "残暴的"
+          ],
+          "examples": [
+            {
+              "en": "He was attacked by a savage wolf.",
+              "zh": "他被一只恶狼攻击。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "未开化的人",
+            "野蛮人(c)"
+          ],
+          "examples": [
+            {
+              "en": "That's an island inhabited by savages.",
+              "zh": "那是一个野蛮人居住的岛屿。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "猛烈抨击",
+            "激烈批评"
+          ],
+          "examples": [
+            {
+              "en": "Claire's film was savaged by the critics.",
+              "zh": "克莱尔的电影遭到评论家的猛烈抨击。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "(动物等)凶猛地攻击"
+          ],
+          "examples": [
+            {
+              "en": "The hunter was savaged to death by a pack of wolves.",
+              "zh": "猎人遭狼群袭击而丧命。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "savage bad manners",
+          "trans": [
+            "粗暴无礼的举止"
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "savagery",
+          "phone": "/ˈsævɪdʒəri/",
+          "pos": "n.",
+          "trans": [
+            "野蛮或残酷的行为"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "savage bad manners",
+      "itemType": "phrase",
+      "parentWord": "savage",
+      "trans": [
+        "粗暴无礼的举止"
+      ],
+      "mistake": [
+        "rude",
+        "wild",
+        "cruel"
+      ]
+    },
+    {
+      "name": "save",
+      "itemType": "word",
+      "phone": "/seɪv/",
+      "mnemonic": "save(拯救) wave(挥手)求救的落水者",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "救",
+            "拯救"
+          ],
+          "examples": [
+            {
+              "en": "Doctors cure the sickness to save the patient.",
+              "zh": "医生治病救人。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "储蓄",
+            "贮存",
+            "收集",
+            "保存"
+          ],
+          "examples": [
+            {
+              "en": "I am saving to buy the house.",
+              "zh": "为了买下这房子，我在储蓄。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "节省",
+            "节约"
+          ],
+          "examples": [
+            {
+              "en": "We should save unnecessary expenses.",
+              "zh": "我们应该节省不必要的开支。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "save sb. from sth.",
+          "trans": [
+            "拯救",
+            "使免受"
+          ]
+        },
+        {
+          "name": "save for a rainy day",
+          "trans": [
+            "储蓄以备未来之需",
+            "未雨绸缪"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "save sb. from sth.",
+      "itemType": "phrase",
+      "parentWord": "save",
+      "trans": [
+        "拯救",
+        "使免受"
+      ],
+      "mistake": [
+        "of",
+        "for",
+        "out"
+      ]
+    },
+    {
+      "name": "save for a rainy day",
+      "itemType": "phrase",
+      "parentWord": "save",
+      "trans": [
+        "储蓄以备未来之需",
+        "未雨绸缪"
+      ],
+      "mistake": [
+        "to",
+        "in",
+        "on"
+      ]
+    },
+    {
+      "name": "saving",
+      "itemType": "word",
+      "phone": "/ˈseɪvɪŋ/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "节省",
+            "节约",
+            "节俭(c)"
+          ],
+          "examples": [
+            {
+              "en": "It will be a saving to take a short cut.",
+              "zh": "走捷径能节省时间。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(pl.)储蓄金",
+            "存款"
+          ],
+          "examples": [
+            {
+              "en": "Bob took his savings out of the bank to buy a bicycle.",
+              "zh": "鲍勃从银行取走存款去买自行车。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scale",
+      "itemType": "word",
+      "phone": "/skeɪl/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "刻度",
+            "标度(c)"
+          ],
+          "examples": [
+            {
+              "en": "This ruler has only one scale in centimeters.",
+              "zh": "这把尺只有厘米刻度。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(pl.)天平",
+            "磅秤"
+          ],
+          "examples": [
+            {
+              "en": "kitchen scales",
+              "zh": "厨房磅秤"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "比例",
+            "比例尺(c)"
+          ],
+          "examples": [
+            {
+              "en": "The scale of the map is one inch to fifty miles.",
+              "zh": "这张地图的比例是一英寸为50英里。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "规模",
+            "程度",
+            "范围(u)"
+          ],
+          "examples": [
+            {
+              "en": "The company has increased in scale.",
+              "zh": "公司扩大了规模。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "on a large scale",
+          "trans": [
+            "大规模地"
+          ]
+        },
+        {
+          "name": "on a small scale",
+          "trans": [
+            "小规模地"
+          ]
+        },
+        {
+          "name": "in scale",
+          "trans": [
+            "成比例",
+            "相称"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "on a large scale",
+      "itemType": "phrase",
+      "parentWord": "scale",
+      "trans": [
+        "大规模地"
+      ],
+      "mistake": [
+        "in",
+        "at",
+        "by"
+      ]
+    },
+    {
+      "name": "on a small scale",
+      "itemType": "phrase",
+      "parentWord": "scale",
+      "trans": [
+        "小规模地"
+      ],
+      "mistake": [
+        "in",
+        "at",
+        "by"
+      ]
+    },
+    {
+      "name": "in scale",
+      "itemType": "phrase",
+      "parentWord": "scale",
+      "trans": [
+        "成比例",
+        "相称"
+      ],
+      "mistake": [
+        "on",
+        "at",
+        "with"
+      ]
+    },
+    {
+      "name": "scene",
+      "itemType": "word",
+      "phone": "/siːn/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "景色",
+            "景象(c)"
+          ],
+          "examples": [
+            {
+              "en": "Now China has a scene of prosperity.",
+              "zh": "现在中国一派繁荣景象。"
+            },
+            {
+              "en": "a rural scene",
+              "zh": "乡村风光"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "舞台(多用于比喻)",
+            "(戏)一场(c)"
+          ],
+          "examples": [
+            {
+              "en": "The scene in the hospital was very moving.",
+              "zh": "在医院的那一场面十分感人。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "(事件发生的)现场",
+            "地点(c)"
+          ],
+          "examples": [
+            {
+              "en": "the scene of the crime",
+              "zh": "犯罪现场"
+            }
+          ]
+        }
+      ],
+      "examples": [
+        {
+          "en": "The building has housed some of the nation's most significant diplomats and politicians and has been the scene of many historic events.",
+          "zh": "这座大楼安置美国一些最重要的外交家和政治家，成为许多历史事件的发生地。",
+          "source": "2018年考研阅读",
+          "isRealExam": true
+        }
+      ],
+      "phrases": [
+        {
+          "name": "behind the scenes",
+          "trans": [
+            "在后台",
+            "在幕后"
+          ]
+        },
+        {
+          "name": "come on the scene",
+          "trans": [
+            "到场"
+          ]
+        },
+        {
+          "name": "quit the scene",
+          "trans": [
+            "下台",
+            "死去"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "behind the scenes",
+      "itemType": "phrase",
+      "parentWord": "scene",
+      "trans": [
+        "在后台",
+        "在幕后"
+      ],
+      "mistake": [
+        "under",
+        "after",
+        "in"
+      ]
+    },
+    {
+      "name": "come on the scene",
+      "itemType": "phrase",
+      "parentWord": "scene",
+      "trans": [
+        "到场"
+      ],
+      "mistake": [
+        "in",
+        "to",
+        "at"
+      ]
+    },
+    {
+      "name": "quit the scene",
+      "itemType": "phrase",
+      "parentWord": "scene",
+      "trans": [
+        "下台",
+        "死去"
+      ],
+      "mistake": [
+        "leave",
+        "off",
+        "exit"
+      ]
+    },
+    {
+      "name": "scenery",
+      "itemType": "word",
+      "phone": "/ˈsiːnəri/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "风景(u)"
+          ],
+          "examples": [
+            {
+              "en": "The grassland scenery of Tibet is unrivalled.",
+              "zh": "西藏的草原风景是无与伦比的。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "舞台布景(u)"
+          ],
+          "examples": [
+            {
+              "en": "He was attracted by the gorgeous scenery.",
+              "zh": "他被华丽的舞台布景吸引住了。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "take in the scenery",
+          "trans": [
+            "领略风景"
+          ]
+        },
+        {
+          "name": "natural scenery",
+          "trans": [
+            "自然风景"
+          ]
+        }
+      ],
+      "discriminations": [
+        {
+          "words": [
+            "scenery",
+            "scene",
+            "view"
+          ],
+          "intro": "",
+          "items": [
+            {
+              "word": "scenery",
+              "explanation": "意为“景色”、“风景”，指全部景色，不必都眼见，为不可数名词，常指自然景色或画出的风景，如舞台布景。"
+            },
+            {
+              "word": "scene",
+              "explanation": "意为“景色”，为可数名词，指部分景色，为 scenery 的一部分，是眼前的景色，常指动景，常带有美学和戏剧的含义，如道具、布景。scene 多指有人和活动的场面。"
+            },
+            {
+              "word": "view",
+              "explanation": "意为“景色”，是普通字眼，指眼睛视力范围内的景色。"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "take in the scenery",
+      "itemType": "phrase",
+      "parentWord": "scenery",
+      "trans": [
+        "领略风景"
+      ],
+      "mistake": [
+        "on",
+        "up",
+        "at"
+      ]
+    },
+    {
+      "name": "natural scenery",
+      "itemType": "phrase",
+      "parentWord": "scenery",
+      "trans": [
+        "自然风景"
+      ],
+      "mistake": [
+        "nature",
+        "scene",
+        "view"
+      ]
+    },
+    {
+      "name": "pace",
+      "itemType": "word",
+      "phone": "/peɪs/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "步",
+            "步速",
+            "步伐(c/u)"
+          ],
+          "examples": [
+            {
+              "en": "He took three paces forward.",
+              "zh": "他向前跨了三步。"
+            },
+            {
+              "en": "It's hard to keep pace with him as he strode off.",
+              "zh": "当他大步走时，很难跟上。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "速度",
+            "节奏(u)"
+          ],
+          "examples": [
+            {
+              "en": "The work progressed at a slow pace.",
+              "zh": "这项工作进展缓慢。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "踱方步",
+            "踱步于"
+          ],
+          "examples": [
+            {
+              "en": "He paced slowly around the room.",
+              "zh": "他慢悠悠地在房间里踱方步。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "keep pace with sb./sth.",
+          "trans": [
+            "与……齐步前进(并驾齐驱)"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "walk",
+          "sense": 1
+        },
+        {
+          "name": "stride",
+          "sense": 1
+        },
+        {
+          "name": "rate",
+          "sense": 2
+        },
+        {
+          "name": "speed",
+          "sense": 2
+        }
+      ]
+    },
+    {
+      "name": "keep pace with sb./sth.",
+      "itemType": "phrase",
+      "parentWord": "pace",
+      "trans": [
+        "与……齐步前进(并驾齐驱)"
+      ],
+      "mistake": [
+        "to",
+        "for",
+        "up"
+      ]
+    },
+    {
+      "name": "panel",
+      "itemType": "word",
+      "phone": "/ˈpænl/",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "面",
+            "板(c)"
+          ],
+          "examples": [
+            {
+              "en": "The trademark is printed on the front panel.",
+              "zh": "商标印在正面。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "控制板",
+            "仪表盘(c)"
+          ],
+          "examples": [
+            {
+              "en": "The electrician made a mistake in fixing the wires inside the panel.",
+              "zh": "电工把控制板内的线接错了。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "专门小组(c)"
+          ],
+          "examples": [
+            {
+              "en": "The panel are all experts in their various subjects.",
+              "zh": "专门小组成员全是各门学科的专家。"
+            },
+            {
+              "en": "a panel of experts (advisers)",
+              "zh": "专家(顾问)组"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "panorama",
+      "itemType": "word",
+      "phone": "/ˌpænəˈrɑːmə/",
+      "mnemonic": "pan(whole 全部)+orama(see 看)→全部看见→全景",
+      "senses": [
+        {
+          "pos": "n.",
+          "trans": [
+            "全景",
+            "全景画",
+            "全景摄影(c)"
+          ],
+          "examples": [
+            {
+              "en": "From the summit there is a superb panorama of the mountains.",
+              "zh": "从峰巅俯瞰，群山壮丽的景色尽收眼底。"
+            }
+          ]
+        },
+        {
+          "pos": "n.",
+          "trans": [
+            "概论",
+            "概述",
+            "概观(c)"
+          ],
+          "examples": [
+            {
+              "en": "a panorama of American literature",
+              "zh": "对美国文学的综合评述"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "panoramic",
+          "phone": "/ˌpænəˈræmɪk/",
+          "pos": "adj.",
+          "trans": [
+            "全景的"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prove",
+      "itemType": "word",
+      "phone": "/pruːv/",
+      "note": "(proved, proved/proven)",
+      "senses": [
+        {
+          "pos": "v.",
+          "trans": [
+            "证明",
+            "证实"
+          ],
+          "examples": [
+            {
+              "en": "They were not able to prove these suspicions.",
+              "zh": "这些怀疑他们无法证实。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "检验",
+            "考验",
+            "鉴定"
+          ],
+          "examples": [
+            {
+              "en": "They have proved a new tool.",
+              "zh": "他们试验了一件新工具。"
+            },
+            {
+              "en": "prove sb.'s honesty",
+              "zh": "考验某人是否诚实"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "结果是",
+            "表明是"
+          ],
+          "examples": [
+            {
+              "en": "A rumor does not always prove to be a fact.",
+              "zh": "传闻弄到最后不一定是事实。"
+            }
+          ]
+        },
+        {
+          "pos": "v.",
+          "trans": [
+            "展现",
+            "显示(自己的才能)"
+          ],
+          "examples": [
+            {
+              "en": "She has proved herself trustworthy.",
+              "zh": "她的表现说明了自己值得信赖。"
+            }
+          ]
+        }
+      ],
+      "derivatives": [
+        {
+          "name": "proven",
+          "phone": "/pruːvn/",
+          "pos": "adj.",
+          "trans": [
+            "被证实的"
+          ]
+        }
+      ],
+      "extensions": [
+        {
+          "name": "proof",
+          "phone": "/pruːf/",
+          "pos": "n.",
+          "trans": [
+            "证据",
+            "证明"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "provide",
+      "itemType": "word",
+      "phone": "/prəˈvaɪd/",
+      "senses": [
+        {
+          "pos": "vt.",
+          "trans": [
+            "提供",
+            "供给",
+            "给予"
+          ],
+          "examples": [
+            {
+              "en": "She is willing to provide every piece of information.",
+              "zh": "她愿意提供全部信息。"
+            }
+          ]
+        },
+        {
+          "pos": "vt.",
+          "trans": [
+            "[动词(+that 从句)](法律或协议)规定"
+          ],
+          "examples": [
+            {
+              "en": "The law provides that valuable antiques should be preserved by the government.",
+              "zh": "法律规定有价值的文物必须由政府来保护。"
+            }
+          ]
+        }
+      ],
+      "phrases": [
+        {
+          "name": "provide against sth.",
+          "trans": [
+            "预防",
+            "防备"
+          ]
+        },
+        {
+          "name": "provide sth. for sb. / sb. with sth.",
+          "trans": [
+            "给某人提供某物"
+          ]
+        }
+      ],
+      "extensions": [
+        {
+          "name": "provider",
+          "phone": "/prəˈvaɪdə(r)/",
+          "pos": "n.",
+          "trans": [
+            "供应者",
+            "提供者",
+            "供养人"
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "supply",
+          "sense": 1
+        },
+        {
+          "name": "stipulate",
+          "sense": 2
+        }
+      ]
+    },
+    {
+      "name": "provide against sth.",
+      "itemType": "phrase",
+      "parentWord": "provide",
+      "trans": [
+        "预防",
+        "防备"
+      ],
+      "mistake": [
+        "for",
+        "with",
+        "from"
+      ]
+    },
+    {
+      "name": "provide sth. for sb. / sb. with sth.",
+      "itemType": "phrase",
+      "parentWord": "provide",
+      "trans": [
+        "给某人提供某物"
+      ],
+      "mistake": [
+        "to",
+        "of",
+        "by"
+      ]
+    },
+    {
+      "name": "provided",
+      "itemType": "word",
+      "phone": "/prəˈvaɪdɪd/",
+      "senses": [
+        {
+          "pos": "conj.",
+          "trans": [
+            "倘若",
+            "只要",
+            "假如",
+            "在……条件下"
+          ],
+          "examples": [
+            {
+              "en": "We shall go provided the weather is fine.",
+              "zh": "假使天晴，我们就去。"
+            }
+          ]
+        }
+      ],
+      "synonyms": [
+        {
+          "name": "if"
+        }
+      ]
+    }
+  ]
+}

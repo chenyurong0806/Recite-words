@@ -35,11 +35,16 @@ const BOOK_DIFFICULTY_RATINGS = {
   'books/实词/高中300实词.json': { wordDifficulty: 4.5, difficultyLabel: '高中实词' },
   'books/大学/六级词汇.json': { wordDifficulty: 4.5, difficultyLabel: '大学六级' },
   'books/大学/考研高频词组.json': { wordDifficulty: 3.8, difficultyLabel: '考研词组' },
-  'books/大学/考研/考研红宝书.json': { wordDifficulty: 5.0, difficultyLabel: '考研高阶' }
+  'books/大学/考研/考研红宝书.json': { wordDifficulty: 5.0, difficultyLabel: '考研高阶' },
+  'books/大学/考研/红宝书(2027).json': { wordDifficulty: 5.0, difficultyLabel: '考研红宝书' }
 };
 
+function isExamEntry(item) {
+  return Boolean(item && typeof item === 'object' && (item.itemType === 'exam' || (item.question && Array.isArray(item.options) && item.answer)));
+}
+
 function isPhraseEntryForDifficulty(item) {
-  if (!item) return false;
+  if (!item || isExamEntry(item)) return false;
   const rawName = (typeof item === 'string')
     ? item
     : (item.name || item.word || item.headWord || item.key || item.title || item.english || item.vocab || '');
@@ -74,7 +79,9 @@ function extractBookSections(d) {
   if (!d || Array.isArray(d) || typeof d !== 'object') return null;
   if (Array.isArray(d.words) || Array.isArray(d.list)) return null;
   const keys = Object.keys(d).filter(k => Array.isArray(d[k]) && d[k].length > 0);
-  return keys.length >= 2 ? keys : null;
+  if (keys.length >= 2) return keys;
+  if (keys.length === 1 && /^(unit|lesson|section|part|chapter|板块|第)/i.test(keys[0])) return keys;
+  return null;
 }
 
 function scan(dir, cat) {
@@ -90,6 +97,7 @@ function scan(dir, cat) {
       const content = fs.readFileSync(full, 'utf8');
       let count = 0;
       let phraseCount = 0;
+      let examCount = 0;
       let sections = null;
       try {
         const d = JSON.parse(content);
@@ -97,7 +105,8 @@ function scan(dir, cat) {
         const list = extractBookItems(d);
         count = list.length;
         for (const it of list) {
-          if (isPhraseEntryForDifficulty(it)) phraseCount++;
+          if (isExamEntry(it)) examCount++;
+          else if (isPhraseEntryForDifficulty(it)) phraseCount++;
         }
       } catch (e) {}
       const rel = path.relative(rootDir, full).replace(/\\/g, '/');
@@ -114,7 +123,10 @@ function scan(dir, cat) {
         size: stat.size,
         updatedAt: Math.round(stat.mtimeMs)
       };
-      if (sections && sections.length >= 2) {
+      if (examCount > 0) {
+        entry.examCount = examCount;
+      }
+      if (sections && sections.length >= 1) {
         entry.sections = sections;
       }
       if (ratingMeta) {

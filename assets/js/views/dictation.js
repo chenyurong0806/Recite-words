@@ -162,7 +162,9 @@ async function startDictationPractice() {
         const primaryWord = parenMatch ? parenMatch[1].trim() : rawW;
         const altWord = parenMatch ? parenMatch[2].trim() : '';
         const isPhrase = primaryWord.includes(' ') && (!w.senses || w.senses.length === 0);
-        const targetTokens = isPhrase ? extractPhraseTargetWords(rawW) : [primaryWord];
+        const targetTokens = isPhrase
+            ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(rawW) : extractPhraseTargetWords(rawW))
+            : [primaryWord];
         return {
             word: isPhrase ? rawW : primaryWord,
             altWord: altWord,
@@ -425,13 +427,14 @@ function handleDictationHint() {
         const inputs = Array.from(document.querySelectorAll('.dictation-slot-input'));
         for (const input of inputs) {
             const token = input.getAttribute('data-token') || '';
-            if (input.value.trim().toLowerCase() !== token.toLowerCase()) {
-                input.value = token;
+            if (!isPhraseSlotMatch(input.value.trim(), token)) {
+                const revealVal = token.includes('/') ? token.split('/')[0].trim() : token;
+                input.value = revealVal;
                 input.classList.remove('wrong');
                 input.classList.add('correct');
                 autoResizeDictationInput(input);
                 const idx = parseInt(input.getAttribute('data-idx'));
-                showToast(`已揭示第 ${idx + 1} 格词块「${token}」`);
+                showToast(`已揭示第 ${idx + 1} 格词块「${revealVal}」`);
                 input.focus();
                 return;
             }
@@ -462,15 +465,23 @@ function submitDictationAnswer() {
         }
     } else {
         const inputs = Array.from(document.querySelectorAll('.dictation-slot-input'));
+        const placedFull = (q.targetTokens || []).map((tok, i) => {
+            if (isFixedPhraseToken(tok)) return tok;
+            const inp = document.getElementById(`dictation-slot-input-${i}`);
+            return inp ? inp.value.trim() : '';
+        });
+        const wholeMatched = (typeof isPhraseAnswerMatching === 'function')
+            ? isPhraseAnswerMatching(placedFull, q.targetTokens || [], q.word)
+            : false;
         let allOk = true;
         inputs.forEach(inp => {
             const token = inp.getAttribute('data-token') || '';
-            const ok = isPhraseSlotMatch(inp.value.trim(), token, q);
+            const ok = wholeMatched || isPhraseSlotMatch(inp.value.trim(), token, q);
             inp.classList.toggle('correct', ok);
             inp.classList.toggle('wrong', !ok);
             if (!ok) allOk = false;
         });
-        isCorrect = inputs.length > 0 && allOk;
+        isCorrect = inputs.length > 0 && (wholeMatched || allOk);
     }
 
     const feedbackCard = document.getElementById('dictation-feedback-card');

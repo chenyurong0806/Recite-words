@@ -77,13 +77,51 @@ function openActivityModal() {
     const CRISIS_MAX_SCORE = 940;
     const CRISIS_BOARD_ID = 2;
     const CRISIS_CONTRACT_TASKS = [
-        { taskId: 'cc_first_clear', title: '首次突破行动', desc: '在危机合约中成功通关任意 1 次', reqClear: 1, reqScore: 0, coins: 30, itemLabel: '' },
-        { taskId: 'cc_score_100', title: '协议初探 · 100 分', desc: '危机合约通关评分达到 100 分', reqClear: 1, reqScore: 100, coins: 40, itemLabel: '' },
-        { taskId: 'cc_score_340', title: '高危评定 · S 级', desc: '危机合约通关评分达到 340 分', reqClear: 1, reqScore: 340, coins: 60, itemLabel: '' },
-        { taskId: 'cc_score_520', title: '极危封锁 · SS 级', desc: '危机合约通关评分达到 520 分', reqClear: 1, reqScore: 520, coins: 80, itemLabel: '' },
-        { taskId: 'cc_score_700', title: '绝境突破 · SSS 级', desc: '危机合约通关评分达到 700 分', reqClear: 1, reqScore: 700, coins: 120, itemLabel: '' },
-        { taskId: 'cc_score_940', title: '终末满配 · MAX', desc: '危机合约通关评分达到满配 940 分', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
+        { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 40, coins: 30, itemLabel: '' },
+        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 140, coins: 40, itemLabel: '' },
+        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 260, coins: 60, itemLabel: '' },
+        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 400, coins: 80, itemLabel: '' },
+        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 680, coins: 120, itemLabel: '' },
+        { taskId: 'cc_score_940', rankCode: 'φ', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
     ];
+
+    function getCrisisRankByScore(score, maxScore = CRISIS_MAX_SCORE) {
+        const s = Math.max(0, Math.round(Number(score) || 0));
+        const cap = Math.max(100, Math.round(Number(maxScore) || CRISIS_MAX_SCORE));
+        if (s <= 0) return { code: 'F', tier: 'f' };
+        if (s >= cap) return { code: 'φ', tier: 'phi' };
+        if (s >= 680) return { code: 'V', tier: 'v' };
+        if (s >= 400) return { code: 'S', tier: 's' };
+        if (s >= 260) return { code: 'A', tier: 'a' };
+        if (s >= 140) return { code: 'B', tier: 'b' };
+        return { code: 'C', tier: 'c' };
+    }
+
+    function normalizeCrisisRankTier(codeOrTier) {
+        const raw = String(codeOrTier || 'f').trim();
+        const low = raw.toLowerCase();
+        if (raw === 'φ' || low === 'phi' || low === 'max') return 'phi';
+        if (low === 'v' || low === 'sss') return 'v';
+        if (low === 's' || low === 'ss') return 's';
+        if (low === 'a') return 'a';
+        if (low === 'b') return 'b';
+        if (low === 'c') return 'c';
+        return 'f';
+    }
+
+    function renderCrisisRankBadgeHtml(codeOrScore, size = 20, maxScore = CRISIS_MAX_SCORE) {
+        let code = 'F';
+        let tier = 'f';
+        if (typeof codeOrScore === 'number') {
+            const info = getCrisisRankByScore(codeOrScore, maxScore);
+            code = info.code;
+            tier = info.tier;
+        } else {
+            tier = normalizeCrisisRankTier(codeOrScore);
+            code = tier === 'phi' ? 'φ' : tier.toUpperCase();
+        }
+        return `<span class="crisis-dlg-grade-chip" data-rank="${tier}" title="评级 ${safeEscapeHtml(code)}" aria-label="评级 ${safeEscapeHtml(code)}"><svg class="crisis-rank-glyph-svg" width="${size}" height="${size}" aria-hidden="true"><use href="#cc-rank-icon-${tier}"/></svg></span>`;
+    }
     const RELATED_VIDEO_KEYWORD = '词迹';
     const VIDEO_CACHE_TTL_MS = 3 * 60 * 1000; // 3 分钟内复用已拉取视频列表，手动刷新可强制更新
     const VIDEO_RANGE_WINDOW_SEC = 365 * 86400;
@@ -151,6 +189,7 @@ function openActivityModal() {
         _currentUsername: '',
         _claimingKeys: new Set(),
         _isClaimingAll: false,
+        _isClaimingAllCenter: false,
         _cloudClaimsSyncedForUser: '',
         _cloudClaimsSyncPromise: null,
         _legacySyncedUsers: new Set(),
@@ -1642,6 +1681,172 @@ function openActivityModal() {
             }
         },
 
+        async claimAllActivityRewards() {
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法领取奖励');
+                return;
+            }
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再领取！');
+                return;
+            }
+            const u = this.getCurrentUsername();
+            if (!u) return;
+            if (this._isClaimingAllCenter) return;
+
+            this._isClaimingAllCenter = true;
+            this.renderActivitiesView();
+
+            let claimedCount = 0;
+            let totalCoins = 0;
+            let totalItems = 0;
+            let needSyncCoins = false;
+            let needSyncItems = false;
+            let needSyncCrisis = false;
+
+            try {
+                const availActivities = this.getAvailableActivities();
+
+                // 1. 每日任务（词币）
+                if (availActivities.some(a => a.id === 'act_daily_tasks') && typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                    const dSum = CoinManager.getDailyTasksSummary();
+                    if (!dSum.isGuest && Array.isArray(dSum.tasks)) {
+                        for (const t of dSum.tasks) {
+                            if (!t.claimable) continue;
+                            try {
+                                const r = t.isCheckin
+                                    ? await CoinManager.performCheckin()
+                                    : await CoinManager.claimDailyTask(t.id);
+                                if (r && (r.status === 'claimed' || r.status === 'checked_in')) {
+                                    claimedCount++;
+                                    totalCoins += Number(r.coins_rewarded) || Number(t.displayRewardCoins) || 0;
+                                    needSyncCoins = true;
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                }
+
+                // 2. 危机合约里程碑任务
+                if (availActivities.some(a => a.id === 'act_crisis_contract') && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const rec = this._getCrisisContractRecord();
+                    const claimedSet = this._getCrisisClaimedTaskSet();
+                    if (rec && rec.source === 'cloud') {
+                        for (const task of CRISIS_CONTRACT_TASKS) {
+                            if (claimedSet.has(task.taskId)) continue;
+                            if (rec.clearedCount < task.reqClear || rec.bestScore < task.reqScore) continue;
+                            try {
+                                const { data, error } = await sbClient.rpc('claim_crisis_contract_task', {
+                                    p_username: u,
+                                    p_task_id: task.taskId
+                                });
+                                if (!error && data && data.status === 'claimed') {
+                                    claimedCount++;
+                                    totalCoins += Number(data.coins_rewarded) || Number(task.coins) || 0;
+                                    needSyncCoins = true;
+                                    needSyncCrisis = true;
+                                    if (data.item) {
+                                        totalItems++;
+                                        needSyncItems = true;
+                                    }
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                }
+
+                // 3. Toy 平台专属活动（关注作者 + 视频互动）
+                if (this.isToyPlatform()) {
+                    await this.syncClaimsFromCloud({ force: true }).catch(() => { });
+
+                    if (availActivities.some(a => a.id === 'act_bili_follow')) {
+                        const rFollow = this._records.act_bili_follow || {};
+                        if (rFollow.completed && !rFollow.claimed) {
+                            try {
+                                const res = await this._claimRewardViaCloud({
+                                    activityId: 'act_bili_follow',
+                                    taskId: 'task_follow_author',
+                                    bvid: null,
+                                    claimKey: 'act_bili_follow',
+                                    itemType: 'tier_protect',
+                                    durationDays: 30
+                                });
+                                if (res && res.status === 'claimed') {
+                                    claimedCount++;
+                                    totalItems++;
+                                    needSyncItems = true;
+                                }
+                            } catch (e) { }
+                        }
+                    }
+
+                    if (availActivities.some(a => a.id === 'act_bili_video_interaction')) {
+                        for (const v of (this._relatedVideos || [])) {
+                            const cleanBvid = String(v.bvid || '').trim();
+                            if (!cleanBvid) continue;
+                            const vt = this._ensureVideoRecord(cleanBvid);
+                            const actions = [
+                                { actionKey: 'like', ready: Boolean(vt.likeCompleted || vt.isLiked), claimedKey: 'likeClaimed' },
+                                { actionKey: 'fav', ready: Boolean(vt.favCompleted || vt.isFavorited), claimedKey: 'favClaimed' },
+                                { actionKey: 'coin', ready: Boolean(vt.coinCompleted || vt.coinCount > 0), claimedKey: 'coinClaimed' }
+                            ];
+                            for (const a of actions) {
+                                if (!a.ready || vt[a.claimedKey]) continue;
+                                const claimKey = this._makeClaimKey('act_bili_video_interaction', a.actionKey, cleanBvid);
+                                if (!claimKey || this._claimingKeys.has(claimKey)) continue;
+                                this._claimingKeys.add(claimKey);
+                                try {
+                                    const res = await this._claimRewardViaCloud({
+                                        activityId: 'act_bili_video_interaction',
+                                        taskId: a.actionKey,
+                                        bvid: cleanBvid,
+                                        claimKey,
+                                        itemType: 'rank_double',
+                                        durationDays: 30
+                                    });
+                                    if (res && res.status === 'claimed') {
+                                        claimedCount++;
+                                        totalItems++;
+                                        needSyncItems = true;
+                                    }
+                                } catch (e) {
+                                } finally {
+                                    this._claimingKeys.delete(claimKey);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (needSyncCoins && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    await CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                }
+                if (needSyncItems && typeof ItemManager !== 'undefined' && typeof ItemManager.syncItemsFromCloud === 'function') {
+                    await ItemManager.syncItemsFromCloud().catch(() => { });
+                }
+                if (needSyncCrisis) {
+                    await this.syncCrisisContractFromCloud({ force: true }).catch(() => { });
+                }
+
+                if (typeof showToast === 'function') {
+                    if (claimedCount > 0) {
+                        const parts = [];
+                        if (totalCoins > 0) parts.push(`+${totalCoins} 词币`);
+                        if (totalItems > 0) parts.push(`${totalItems} 件道具`);
+                        const detail = parts.length > 0 ? `（${parts.join('、')}）` : '';
+                        showToast(`已领取 ${claimedCount} 项奖励${detail}`, 3800);
+                    } else {
+                        showToast('当前暂无可领取的奖励');
+                    }
+                }
+            } finally {
+                this._isClaimingAllCenter = false;
+                this.saveState();
+                this.renderActivitiesView();
+                this.updateBadge();
+            }
+        },
+
         // 渲染美化后的活动主页面 (#view-activity)
         renderActivitiesView() {
             const listEl = document.getElementById('activity-list-container');
@@ -1695,10 +1900,6 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
                             <span>词币商店</span>
                         </button>
-                        <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
-                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
-                            <span>词币说明</span>
-                        </button>
                     </div>
                 </div>
             `;
@@ -1710,10 +1911,10 @@ function openActivityModal() {
                         <p>词币可兑换排位道具，自动发放至「我的道具」。</p>
                     </div>
                     ${totalClaimable > 0 ? `
-                        <div class="activity-center-banner-pill is-ready">
-                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
-                            <span>${totalClaimable} 项奖励可领</span>
-                        </div>
+                        <button type="button" class="activity-center-banner-pill is-ready is-claim-btn" onclick="ActivityManager.claimAllActivityRewards()" ${this._isClaimingAllCenter ? 'disabled' : ''}>
+                            <span class="material-symbols-rounded ${this._isClaimingAllCenter ? 'activity-spin' : ''}" aria-hidden="true">${this._isClaimingAllCenter ? 'sync' : 'redeem'}</span>
+                            <span>${this._isClaimingAllCenter ? '领取中...' : `领取所有奖励(${totalClaimable})`}</span>
+                        </button>
                     ` : `
                         <div class="activity-center-banner-pill">
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
@@ -1758,7 +1959,7 @@ function openActivityModal() {
                             </svg>
                             <div class="crisis-card-main">
                                 <div class="crisis-card-top">
-                                    <span class="crisis-card-kicker">// CC-01</span>
+                                    <span class="crisis-card-kicker">CONTINGENCY CONTRACT · TRACEBACK</span>
                                     <span class="crisis-card-difficulty-text">${taskSummary.claimableCount > 0 ? `高难挑战活动 · ${taskSummary.claimableCount} 项可领` : '高难挑战活动'}</span>
                                 </div>
                                 <h3 class="activity-item-title crisis-card-title">
@@ -2615,14 +2816,79 @@ function openActivityModal() {
         _crisisDetailOpenSeq: 0,
         _crisisLandscapeTransitioning: false,
 
-        _isMobilePortraitViewport() {
+        _getCrisisActualViewport() {
+            const toyState = (typeof window !== 'undefined' && window.__toyContainerState) ? window.__toyContainerState : null;
+            const toyVp = toyState && toyState.viewport && Number(toyState.viewport.width) > 0 && Number(toyState.viewport.height) > 0
+                ? { width: Math.round(Number(toyState.viewport.width)), height: Math.round(Number(toyState.viewport.height)) }
+                : null;
+            const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+            const winW = Math.round(Number((vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0));
+            const winH = Math.round(Number((vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 0));
+
+            if (toyVp) {
+                // B站 App 原生横屏旋转瞬间，window.innerHeight 或 100dvh 可能短暂滞留竖屏高度；以容器真实 viewport 为准
+                if (toyState.orientation === 'landscape' && toyVp.width > toyVp.height) {
+                    return {
+                        width: Math.max(toyVp.width, winW > winH ? winW : toyVp.width),
+                        height: winW > winH && winH > 0 ? Math.min(toyVp.height, winH) : toyVp.height
+                    };
+                }
+                return toyVp;
+            }
+            return { width: winW, height: winH };
+        },
+
+        _isMobileDeviceViewport() {
+            const toyState = (typeof window !== 'undefined' && window.__toyContainerState) ? window.__toyContainerState : null;
+            if (toyState && toyState.deviceType) {
+                if (toyState.deviceType === 'desktop') return false;
+                if (toyState.deviceType === 'phone') return true;
+            }
             const ua = navigator.userAgent || '';
             const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
             const isMobUa = /Android|iPhone|iPod|Mobile|HarmonyOS|MicroMessenger|BiliApp/i.test(ua);
-            const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-            const isMob = (isCoarse || isMobUa) && minSide > 0 && minSide <= 640;
-            const isPortrait = (window.innerWidth || 0) < (window.innerHeight || 0);
+            const vp = this._getCrisisActualViewport();
+            const minSide = Math.min(vp.width || 0, vp.height || 0);
+            return Boolean((isCoarse || isMobUa) && minSide > 0 && minSide <= 640);
+        },
+
+        _isMobilePortraitViewport() {
+            const vp = this._getCrisisActualViewport();
+            const isMob = this._isMobileDeviceViewport();
+            const isPortrait = vp.width > 0 && vp.height > 0 && vp.width < vp.height;
             return Boolean(isMob && isPortrait);
+        },
+
+        _syncCrisisDetailViewportMetrics() {
+            const root = document.documentElement;
+            if (!this._crisisDetailLandscapeActive) {
+                root.style.removeProperty('--crisis-stage-w');
+                root.style.removeProperty('--crisis-stage-h');
+                root.classList.remove('crisis-detail-mobile-landscape', 'crisis-detail-mobile-portrait', 'crisis-detail-ultra-compact');
+                return;
+            }
+            const vp = this._getCrisisActualViewport();
+            const forceRotated = root.getAttribute('data-crisis-detail-force-landscape') === 'true';
+            if (vp.width > 0 && vp.height > 0) {
+                if (forceRotated) {
+                    root.style.setProperty('--crisis-stage-w', `${vp.height}px`);
+                    root.style.setProperty('--crisis-stage-h', `${vp.width}px`);
+                } else {
+                    root.style.setProperty('--crisis-stage-w', `${vp.width}px`);
+                    root.style.setProperty('--crisis-stage-h', `${vp.height}px`);
+                }
+            }
+            const effW = forceRotated ? vp.height : vp.width;
+            const effH = forceRotated ? vp.width : vp.height;
+            const isMob = this._isMobileDeviceViewport();
+            const isLandscape = effW >= effH;
+            const isCompactLandscape = Boolean(isLandscape && (isMob || (effH > 0 && effH <= 540)));
+            const isUltraCompact = Boolean(isLandscape && effH > 0 && effH <= 385);
+            const isMobilePortrait = Boolean(!forceRotated && !isLandscape && (isMob || (effW > 0 && effW <= 640)));
+
+            root.classList.toggle('crisis-detail-mobile-landscape', isCompactLandscape);
+            root.classList.toggle('crisis-detail-ultra-compact', isUltraCompact);
+            root.classList.toggle('crisis-detail-mobile-portrait', isMobilePortrait);
         },
 
         _syncCrisisDetailForceLandscape() {
@@ -2630,6 +2896,7 @@ function openActivityModal() {
             const tipEl = document.getElementById('crisis-portrait-tip');
             if (!this._crisisDetailLandscapeActive) {
                 root.removeAttribute('data-crisis-detail-force-landscape');
+                this._syncCrisisDetailViewportMetrics();
                 if (tipEl) tipEl.hidden = true;
                 return;
             }
@@ -2656,6 +2923,7 @@ function openActivityModal() {
                     tipEl.hidden = !(isMobPortrait && !this._crisisPortraitDismissed);
                 }
             }
+            this._syncCrisisDetailViewportMetrics();
         },
 
         _waitForLandscapeLayoutSettle() {
@@ -2737,9 +3005,15 @@ function openActivityModal() {
                 const onResize = () => this._syncCrisisDetailForceLandscape();
                 window.addEventListener('resize', onResize, { passive: true });
                 window.addEventListener('orientationchange', () => setTimeout(onResize, 80), { passive: true });
+                window.addEventListener('toy-container-change', onResize, { passive: true });
+                if (window.visualViewport) {
+                    window.visualViewport.addEventListener('resize', onResize, { passive: true });
+                }
             }
 
             if (shouldEnable) {
+                // 立即同步首帧视口指标，避免原生横屏过渡瞬间出现 100dvh 错位拉伸
+                this._syncCrisisDetailViewportMetrics();
                 if (this.isToyPlatform()) {
                     const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
                     const canTryNative = devType !== 'desktop' && (
@@ -2768,6 +3042,7 @@ function openActivityModal() {
             } else {
                 this._crisisLandscapeTransitioning = false;
                 root.removeAttribute('data-crisis-detail-force-landscape');
+                this._syncCrisisDetailViewportMetrics();
                 if (this.isToyPlatform()) {
                     try {
                         const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
@@ -3057,24 +3332,135 @@ function openActivityModal() {
             const myRankEl = document.getElementById('main-cc-lb-my-rank');
             if (!listEl) return;
             const tab = this._crisisLeaderboardTab;
-            listEl.innerHTML = `<div class="crisis-dlg-empty">正在加载${tab === 'official' ? '官方榜（B站）' : '第三方榜单'}...</div>`;
+            listEl.innerHTML = `<div class="crisis-dlg-empty">加载中...</div>`;
             if (myRankEl) myRankEl.hidden = true;
 
             const username = (!this.isGuest() && this.getCurrentUsername()) ? this.getCurrentUsername() : null;
 
             if (tab === 'official') {
-                listEl.innerHTML = `
-                    <div class="crisis-dlg-empty crisis-dlg-official-notice">
-                        <p>官方榜单无法跨 Toy 查看，请先前往游戏页。</p>
-                        <button type="button" class="crisis-dlg-btn is-primary" onclick="const d = document.getElementById('dialog-crisis-leaderboard'); if (d && d.open) d.close(); ActivityManager.launchCrisisContract();">前往游戏页</button>
-                    </div>
-                `;
+                // 官方榜：优先在 Toy 环境通过 SDK 读取，否则经 Supabase 读取 B站官方账号镜像
+                let officialList = null;
+                let myOfficialRank = null;
+                if (typeof window !== 'undefined' && window.toy && typeof window.toy.getRankList === 'function') {
+                    try {
+                        const canList = typeof window.toy.isSupport === 'function'
+                            ? await window.toy.isSupport('getRankList').catch(() => false)
+                            : false;
+                        if (canList) {
+                            const isBiliUser = Boolean(
+                                typeof currentUserProfile !== 'undefined' &&
+                                currentUserProfile &&
+                                currentUserProfile.isLoggedIn &&
+                                currentUserProfile.type === 'bilibili'
+                            );
+                            const [toyList, toyMine] = await Promise.all([
+                                window.toy.getRankList({ board: CRISIS_BOARD_ID, period: 'all', limit: 30 }).catch(() => null),
+                                (isBiliUser && typeof window.toy.getMyRank === 'function')
+                                    ? window.toy.getMyRank({ board: CRISIS_BOARD_ID, period: 'all' }).catch(() => null)
+                                    : Promise.resolve(null)
+                            ]);
+                            if (Array.isArray(toyList)) {
+                                officialList = toyList;
+                                myOfficialRank = toyMine;
+                            }
+                        }
+                    } catch (e) { }
+                }
+
+                if (!Array.isArray(officialList) && typeof sbClient !== 'undefined' && sbClient) {
+                    try {
+                        const [recRes, biliRes] = await Promise.all([
+                            sbClient
+                                .from('crisis_contract_records')
+                                .select('username, best_score, best_at, updated_at')
+                                .gt('best_score', 0)
+                                .order('best_score', { ascending: false })
+                                .limit(100),
+                            sbClient
+                                .from('user_accounts')
+                                .select('username, is_banned, user_data')
+                                .eq('user_data->>account_type', 'bilibili')
+                                .limit(200)
+                        ]);
+                        if (!recRes.error && Array.isArray(recRes.data) && !biliRes.error && Array.isArray(biliRes.data)) {
+                            const biliSet = new Set(
+                                biliRes.data
+                                    .filter(u => u && u.username && !u.is_banned)
+                                    .map(u => String(u.username))
+                            );
+                            const filtered = [];
+                            for (const row of recRes.data) {
+                                const uname = row && row.username ? String(row.username) : '';
+                                if (!uname || !biliSet.has(uname)) continue;
+                                const sc = Math.max(0, Math.round(Number(row.best_score) || 0));
+                                if (sc <= 0) continue;
+                                const r = filtered.length + 1;
+                                if (filtered.length < 30) {
+                                    filtered.push({ rank: r, username: uname, nickname: uname, score: sc });
+                                }
+                                if (username && uname === username) {
+                                    myOfficialRank = { ranked: true, rank: r, score: sc };
+                                }
+                            }
+                            officialList = filtered;
+                        }
+                    } catch (e) { }
+                }
+
+                if (!Array.isArray(officialList)) {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">官方榜暂不可用</div>';
+                    return;
+                }
+
+                if (myRankEl) {
+                    if (myOfficialRank && myOfficialRank.ranked && Number(myOfficialRank.score) > 0) {
+                        const myScore = Math.max(0, Math.round(Number(myOfficialRank.score) || 0));
+                        myRankEl.hidden = false;
+                        myRankEl.innerHTML = `
+                            <div class="crisis-dlg-my-left">
+                                <span class="crisis-dlg-my-pos tabular">#${myOfficialRank.rank}</span>
+                                <span class="crisis-dlg-my-label">我的排名</span>
+                            </div>
+                            <div class="crisis-dlg-my-right">
+                                ${renderCrisisRankBadgeHtml(myScore, 20)}
+                                <strong class="crisis-dlg-my-score tabular">${myScore}<small>/${CRISIS_MAX_SCORE}</small></strong>
+                            </div>
+                        `;
+                    } else {
+                        myRankEl.hidden = true;
+                    }
+                }
+
+                if (officialList.length === 0) {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">暂无记录</div>';
+                    return;
+                }
+
+                listEl.innerHTML = officialList.map((row, idx) => {
+                    const r = Number(row.rank) || (idx + 1);
+                    const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
+                    const displayName = row.nickname || row.username || '匿名指挥官';
+                    const isSelf = Boolean(username && (row.username === username || displayName === username));
+                    const sc = Math.max(0, Math.round(Number(row.score) || 0));
+                    return `
+                        <div class="crisis-dlg-lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
+                            <div class="crisis-dlg-lb-left">
+                                <span class="crisis-dlg-rank tabular">${r}</span>
+                                <span class="crisis-dlg-name">${safeEscapeHtml(displayName)}</span>
+                            </div>
+                            <div class="crisis-dlg-lb-right">
+                                ${renderCrisisRankBadgeHtml(sc, 18)}
+                                <span class="crisis-dlg-score tabular">${sc}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
                 return;
             }
 
             // 第三方全端榜（Supabase）
             if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
-                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式下无法获取实时排行榜。</div>';
+                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式不可用</div>';
                 return;
             }
             try {
@@ -3083,19 +3469,29 @@ function openActivityModal() {
                     p_username: username
                 });
                 if (error || !data || data.status !== 'ok') {
-                    listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜暂不可用，请确认已部署危机合约数据库脚本或检查网络。</div>';
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">榜单加载失败</div>';
                     return;
                 }
                 if (myRankEl) {
                     if (data.myRank && data.myRank.ranked) {
+                        const myScore = Math.max(0, Math.round(Number(data.myRank.score) || 0));
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = `<span>我的排名：<strong>#${data.myRank.rank}</strong></span><strong class="tabular">${data.myRank.score} / ${CRISIS_MAX_SCORE}</strong>`;
+                        myRankEl.innerHTML = `
+                            <div class="crisis-dlg-my-left">
+                                <span class="crisis-dlg-my-pos tabular">#${data.myRank.rank}</span>
+                                <span class="crisis-dlg-my-label">我的排名</span>
+                            </div>
+                            <div class="crisis-dlg-my-right">
+                                ${renderCrisisRankBadgeHtml(myScore, 20)}
+                                <strong class="crisis-dlg-my-score tabular">${myScore}<small>/${CRISIS_MAX_SCORE}</small></strong>
+                            </div>
+                        `;
                     } else if (!username) {
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = '<span>登录词迹云端账号并在危机合约关联即可同步上榜</span>';
+                        myRankEl.innerHTML = '<span class="crisis-dlg-my-hint">登录后同步上榜</span>';
                     } else {
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = '<span>暂未上榜，快去参与活动吧</span>';
+                        myRankEl.innerHTML = '<span class="crisis-dlg-my-hint">暂未上榜</span>';
                     }
                 }
                 const list = Array.isArray(data.list) ? data.list : [];
@@ -3107,20 +3503,22 @@ function openActivityModal() {
                     const r = Number(row.rank) || (idx + 1);
                     const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
                     const isSelf = Boolean(username && row.username === username);
-                    const grade = row.rankCode ? `<span class="crisis-dlg-grade">${safeEscapeHtml(row.rankCode)}</span>` : '';
+                    const sc = Math.max(0, Math.round(Number(row.score) || 0));
                     return `
                         <div class="crisis-dlg-lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
                             <div class="crisis-dlg-lb-left">
-                                <span class="crisis-dlg-rank">${r}</span>
+                                <span class="crisis-dlg-rank tabular">${r}</span>
                                 <span class="crisis-dlg-name">${safeEscapeHtml(row.nickname || row.username || '匿名指挥官')}</span>
-                                ${grade}
                             </div>
-                            <span class="crisis-dlg-score">${Number(row.score) || 0}</span>
+                            <div class="crisis-dlg-lb-right">
+                                ${renderCrisisRankBadgeHtml(sc, 18)}
+                                <span class="crisis-dlg-score tabular">${sc}</span>
+                            </div>
                         </div>
                     `;
                 }).join('');
             } catch (e) {
-                listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜加载失败，请稍后重试。</div>';
+                listEl.innerHTML = '<div class="crisis-dlg-empty">加载失败，请重试</div>';
             }
         },
 
@@ -3155,41 +3553,60 @@ function openActivityModal() {
             const rec = this._getCrisisContractRecord();
             const claimedSet = this._getCrisisClaimedTaskSet();
             const isGuestUser = this.isGuest();
+            const maxCap = Number(rec.maxScoreCap) || CRISIS_MAX_SCORE;
+            const totalCount = CRISIS_CONTRACT_TASKS.length;
+            const claimedPct = Math.round((claimedSet.size / Math.max(1, totalCount)) * 100);
 
             if (sumEl) {
                 sumEl.innerHTML = isGuestUser
-                    ? '<span>当前为游客模式：请先登录账号并在危机合约中关联该账号。</span>'
-                    : `<span>最高记录：<strong>${rec.bestScore}</strong> / ${rec.maxScoreCap || CRISIS_MAX_SCORE}</span><span>已领 ${claimedSet.size} / ${CRISIS_CONTRACT_TASKS.length}</span>`;
+                    ? '<span class="crisis-dlg-my-hint">登录后可领取任务奖励</span>'
+                    : `
+                        <div class="crisis-dlg-sum-row">
+                            <span class="crisis-dlg-sum-item crisis-dlg-sum-grade">
+                                ${renderCrisisRankBadgeHtml(rec.bestScore, 20, maxCap)}
+                                <strong class="tabular">${rec.bestScore}</strong><small class="tabular">/${maxCap}</small>
+                            </span>
+                            <span class="crisis-dlg-sum-item"><strong class="tabular">${claimedSet.size}</strong><small class="tabular">/${totalCount}</small></span>
+                        </div>
+                        <div class="crisis-dlg-sum-bar" aria-hidden="true"><span style="width:${claimedPct}%;"></span></div>
+                    `;
             }
 
             listEl.innerHTML = CRISIS_CONTRACT_TASKS.map(task => {
                 const isCloudVerified = !isGuestUser && rec.source === 'cloud';
                 const reached = (rec.clearedCount >= task.reqClear) && (rec.bestScore >= task.reqScore);
                 const claimed = claimedSet.has(task.taskId);
-                const rewardText = task.itemLabel ? `+${task.coins} 词币 · ${task.itemLabel}` : `+${task.coins} 词币`;
 
                 let actionHtml = '';
                 if (claimed) {
-                    actionHtml = '<span class="crisis-task-status is-claimed">已领取</span>';
+                    actionHtml = '<span class="crisis-task-status is-claimed">已领</span>';
                 } else if (isGuestUser) {
                     actionHtml = '<span class="crisis-task-status is-locked">需登录</span>';
                 } else if (reached && isCloudVerified) {
-                    actionHtml = `<button type="button" class="crisis-task-claim-btn" onclick="ActivityManager.claimCrisisContractTask('${task.taskId}', this)">领取奖励</button>`;
+                    actionHtml = `<button type="button" class="crisis-task-claim-btn" onclick="ActivityManager.claimCrisisContractTask('${task.taskId}', this)">领取</button>`;
                 } else if (reached && !isCloudVerified) {
-                    actionHtml = '<span class="crisis-task-status is-locked">待云端同步</span>';
+                    actionHtml = '<span class="crisis-task-status is-locked">待同步</span>';
                 } else {
                     const progressText = task.reqScore > 0
                         ? `${Math.min(rec.bestScore, task.reqScore)}/${task.reqScore}`
                         : `${Math.min(rec.clearedCount, task.reqClear)}/${task.reqClear}`;
-                    actionHtml = `<span class="crisis-task-status is-pending">${progressText}</span>`;
+                    actionHtml = `<span class="crisis-task-status is-pending tabular">${progressText}</span>`;
                 }
+
+                const rewardBadgesHtml = `
+                    <span class="crisis-task-reward-pill tabular">+${task.coins} 词币</span>
+                    ${task.itemLabel ? `<span class="crisis-task-reward-pill is-item">${safeEscapeHtml(task.itemLabel)}</span>` : ''}
+                `;
+                const scoreThresholdText = task.reqScore >= maxCap ? `${task.reqScore}` : `≥ ${task.reqScore}`;
 
                 return `
                     <div class="crisis-dlg-task-row ${claimed ? 'is-claimed' : (reached && isCloudVerified ? 'is-ready' : '')}">
                         <div class="crisis-dlg-task-info">
-                            <div class="crisis-dlg-task-title">${safeEscapeHtml(task.title)}</div>
-                            <div class="crisis-dlg-task-desc">${safeEscapeHtml(task.desc)}</div>
-                            <div class="crisis-dlg-task-reward">${safeEscapeHtml(rewardText)}</div>
+                            <div class="crisis-dlg-task-head">
+                                ${renderCrisisRankBadgeHtml(task.rankCode, 22, maxCap)}
+                                <span class="crisis-dlg-task-score tabular">${scoreThresholdText}</span>
+                                <div class="crisis-dlg-task-rewards">${rewardBadgesHtml}</div>
+                            </div>
                         </div>
                         <div class="crisis-dlg-task-action">${actionHtml}</div>
                     </div>
@@ -3268,8 +3685,21 @@ function openActivityModal() {
         _isBiliAppHost() {
             try {
                 if (window.__toyContainerState) return true;
+                if (window.__toyCanCloseBrowser === true) return true;
                 const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
                 if (/BiliApp/i.test(ua)) return true;
+            } catch (e) { }
+            return false;
+        },
+
+        _wasLaunchedFromCrisisToy() {
+            try {
+                if (window.__returningFromCrisisActivity) return true;
+                const params = new URLSearchParams(window.location.search || '');
+                if (params.get('from') === 'crisis') return true;
+                const ref = String(document.referrer || '').toLowerCase();
+                const slug = this._getCrisisContractToySlug();
+                if (slug && ref.includes(`/toy/${slug.toLowerCase()}`)) return true;
             } catch (e) { }
             return false;
         },
@@ -3308,6 +3738,10 @@ function openActivityModal() {
                 try {
                     if (window.top && window.top !== window) {
                         try {
+                            window.top.location.replace(destUrl);
+                            return;
+                        } catch (_) { }
+                        try {
                             window.top.location.href = destUrl;
                             return;
                         } catch (_) { }
@@ -3315,9 +3749,13 @@ function openActivityModal() {
                 } catch (_) { }
 
                 try {
-                    window.location.href = destUrl;
+                    window.location.replace(destUrl);
                 } catch (e) {
-                    window.open(destUrl, '_self');
+                    try {
+                        window.location.href = destUrl;
+                    } catch (_) {
+                        window.open(destUrl, '_self');
+                    }
                 }
             };
 
@@ -3331,8 +3769,7 @@ function openActivityModal() {
                 navigateSameTab(targetUrl);
             };
 
-            // 仅在 B 站原生 App 内调用 toy.navigate（Web 端 toy.navigate 会弹出新标签页，改用当前标签页直接跳转）
-            if (toySlug && inToyPlatform && isBiliApp) {
+            const navigateViaBiliAppToy = () => {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
                     try {
                         const navExtra = {
@@ -3351,13 +3788,40 @@ function openActivityModal() {
                                 navigateToyFallback();
                             });
                         }
-                        return;
+                        return true;
                     } catch (e) {
                         console.warn('[ActivityManager] Toy navigate to crisis-contract threw, falling back:', e);
                         navigateToyFallback();
-                        return;
+                        return true;
                     }
                 }
+                return false;
+            };
+
+            // B站 App 内：若当前主站页正是从危机合约直接跳转过来（栈底已是危机合约），直接 closeBrowser() 返回原页不堆叠
+            if (toySlug && inToyPlatform && isBiliApp) {
+                if (
+                    this._wasLaunchedFromCrisisToy() &&
+                    typeof window.toy !== 'undefined' &&
+                    typeof window.toy.closeBrowser === 'function' &&
+                    window.__toyCanCloseBrowser !== false
+                ) {
+                    try {
+                        const closePromise = window.toy.closeBrowser();
+                        if (closePromise && typeof closePromise.then === 'function') {
+                            closePromise.catch((err) => {
+                                console.warn('[ActivityManager] closeBrowser back to crisis-contract rejected, falling back:', err);
+                                window.__toyCanCloseBrowser = false;
+                                if (!navigateViaBiliAppToy()) navigateToyFallback();
+                            });
+                        }
+                        return;
+                    } catch (e) {
+                        console.warn('[ActivityManager] closeBrowser back to crisis-contract threw, falling back:', e);
+                        window.__toyCanCloseBrowser = false;
+                    }
+                }
+                if (navigateViaBiliAppToy()) return;
             }
 
             if (toySlug && (inToyPlatform || isBiliToyUrl)) {
@@ -3384,187 +3848,478 @@ function openActivityModal() {
 
             return `
                 <section class="crisis-ef-stage is-stage-awaiting-landscape" aria-label="危机合约：溯迹行动">
-                    <!-- 终末地风格等轴测战术平台与体积光柱艺术背景 -->
+                    <!-- 终末地风格全幅等轴测战术舞台 × 建筑字标装饰 × 溯迹行动雕塑徽章 -->
                     <div class="crisis-ef-backdrop" aria-hidden="true">
-                        <svg class="crisis-ef-art" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice">
+                        <svg class="crisis-ef-art" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" focusable="false">
                             <defs>
                                 <linearGradient id="efStageVoid" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#090C12"/>
-                                    <stop offset="52%" stop-color="#111622"/>
-                                    <stop offset="100%" stop-color="#1A1B14"/>
+                                    <stop offset="0%" stop-color="#06080E"/>
+                                    <stop offset="46%" stop-color="#0C111C"/>
+                                    <stop offset="100%" stop-color="#171912"/>
                                 </linearGradient>
-                                <radialGradient id="efFloorGold" cx="48%" cy="62%" r="48%">
+                                <radialGradient id="efFloorGoldMain" cx="48%" cy="88%" r="58%">
+                                    <stop offset="0%" stop-color="#F5E027" stop-opacity="0.62"/>
+                                    <stop offset="34%" stop-color="#D4B51A" stop-opacity="0.28"/>
+                                    <stop offset="68%" stop-color="#78630C" stop-opacity="0.10"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </radialGradient>
+                                <radialGradient id="efFloorGoldLeft" cx="15%" cy="84%" r="44%">
                                     <stop offset="0%" stop-color="#F5E027" stop-opacity="0.44"/>
-                                    <stop offset="45%" stop-color="#CA8A04" stop-opacity="0.16"/>
-                                    <stop offset="100%" stop-color="#090C12" stop-opacity="0"/>
+                                    <stop offset="52%" stop-color="#A18711" stop-opacity="0.15"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
                                 </radialGradient>
-                                <radialGradient id="efBlueMist" cx="72%" cy="68%" r="36%">
-                                    <stop offset="0%" stop-color="#2563EB" stop-opacity="0.34"/>
-                                    <stop offset="60%" stop-color="#0EA5E9" stop-opacity="0.1"/>
-                                    <stop offset="100%" stop-color="#090C12" stop-opacity="0"/>
+                                <radialGradient id="efBlueMistCore" cx="76%" cy="70%" r="34%">
+                                    <stop offset="0%" stop-color="#2563EB" stop-opacity="0.46"/>
+                                    <stop offset="48%" stop-color="#1D4ED8" stop-opacity="0.18"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
                                 </radialGradient>
+                                <radialGradient id="efBlueMistBack" cx="46%" cy="44%" r="20%">
+                                    <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.30"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </radialGradient>
+                                <linearGradient id="efDiagonalShaft" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.09"/>
+                                    <stop offset="50%" stop-color="#F5E027" stop-opacity="0.045"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </linearGradient>
                                 <linearGradient id="efBeamCore" x1="0%" y1="0%" x2="0%" y2="100%">
-                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.95"/>
-                                    <stop offset="65%" stop-color="#F5E027" stop-opacity="0.85"/>
+                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.80"/>
+                                    <stop offset="62%" stop-color="#F5E027" stop-opacity="0.92"/>
                                     <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
                                 </linearGradient>
-                                <linearGradient id="efTileGlass" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
-                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0.06"/>
+                                <linearGradient id="efBeamHalo" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#F5E027" stop-opacity="0.12"/>
+                                    <stop offset="52%" stop-color="#F5E027" stop-opacity="0.32"/>
+                                    <stop offset="100%" stop-color="#FEF9C3" stop-opacity="0.60"/>
                                 </linearGradient>
-                                <pattern id="efVertRibs" width="14" height="14" patternUnits="userSpaceOnUse">
-                                    <line x1="0" y1="0" x2="0" y2="14" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+                                <radialGradient id="efPedestalBloom" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.96"/>
+                                    <stop offset="36%" stop-color="#F5E027" stop-opacity="0.54"/>
+                                    <stop offset="72%" stop-color="#EAB308" stop-opacity="0.16"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0"/>
+                                </radialGradient>
+                                <radialGradient id="efEmblemHalo" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#FEF9C3" stop-opacity="0.38"/>
+                                    <stop offset="48%" stop-color="#F5E027" stop-opacity="0.14"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0"/>
+                                </radialGradient>
+                                <linearGradient id="efTileGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+                                    <stop offset="48%" stop-color="#D9E2EC" stop-opacity="0.12"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0.14"/>
+                                </linearGradient>
+                                <linearGradient id="efTileGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.40"/>
+                                    <stop offset="60%" stop-color="#EAB308" stop-opacity="0.20"/>
+                                    <stop offset="100%" stop-color="#713F12" stop-opacity="0.18"/>
+                                </linearGradient>
+                                <linearGradient id="efRockFaceA" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#525B69"/>
+                                    <stop offset="45%" stop-color="#282F3B"/>
+                                    <stop offset="100%" stop-color="#151922"/>
+                                </linearGradient>
+                                <linearGradient id="efRockFaceB" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#78808C" stop-opacity="0.86"/>
+                                    <stop offset="100%" stop-color="#222732" stop-opacity="0.92"/>
+                                </linearGradient>
+                                <linearGradient id="efChassisSide" x1="0%" y1="0%" x2="100%" y2="0%">
+                                    <stop offset="0%" stop-color="#1E242E"/>
+                                    <stop offset="50%" stop-color="#363B32"/>
+                                    <stop offset="100%" stop-color="#141923"/>
+                                </linearGradient>
+                                <linearGradient id="efEmblemMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF"/>
+                                    <stop offset="55%" stop-color="#F3EFE0"/>
+                                    <stop offset="100%" stop-color="#FDE047"/>
+                                </linearGradient>
+                                <linearGradient id="efEmblemRim" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF"/>
+                                    <stop offset="100%" stop-color="#F5E027"/>
+                                </linearGradient>
+                                <pattern id="efVertRibs" width="16" height="16" patternUnits="userSpaceOnUse">
+                                    <line x1="0" y1="0" x2="0" y2="16" stroke="#FFFFFF" stroke-opacity="0.036" stroke-width="1"/>
+                                    <line x1="8" y1="0" x2="8" y2="16" stroke="#000000" stroke-opacity="0.22" stroke-width="1"/>
                                 </pattern>
+                                <pattern id="efTechGrid" width="64" height="64" patternUnits="userSpaceOnUse">
+                                    <path d="M 64 0 L 0 0 0 64" fill="none" stroke="#93C5FD" stroke-opacity="0.045" stroke-width="0.75"/>
+                                    <circle cx="0" cy="0" r="1.1" fill="#EFECE1" fill-opacity="0.09"/>
+                                </pattern>
+                                <pattern id="efChecker" width="12" height="12" patternUnits="userSpaceOnUse">
+                                    <rect x="0" y="0" width="6" height="6" fill="#EFECE1" fill-opacity="0.54"/>
+                                    <rect x="6" y="6" width="6" height="6" fill="#EFECE1" fill-opacity="0.54"/>
+                                </pattern>
+                                <filter id="efSoftGlow" x="-35%" y="-35%" width="170%" height="170%">
+                                    <feGaussianBlur stdDeviation="4.5" result="blur"/>
+                                    <feMerge>
+                                        <feMergeNode in="blur"/>
+                                        <feMergeNode in="SourceGraphic"/>
+                                    </feMerge>
+                                </filter>
                             </defs>
 
-                            <rect width="960" height="540" fill="url(#efStageVoid)"/>
-                            <rect width="960" height="540" fill="url(#efVertRibs)"/>
-                            <rect width="960" height="540" fill="url(#efFloorGold)"/>
-                            <rect width="960" height="540" fill="url(#efBlueMist)"/>
+                            <!-- 暗调竖纹建筑幕墙基底、精密测绘暗格与光场 -->
+                            <rect width="1280" height="720" fill="url(#efStageVoid)"/>
+                            <rect width="1280" height="720" fill="url(#efVertRibs)"/>
+                            <rect width="1280" height="720" fill="url(#efTechGrid)"/>
+                            <polygon points="180,0 520,0 920,720 480,720" fill="url(#efDiagonalShaft)"/>
+                            <rect width="1280" height="720" fill="url(#efFloorGoldMain)"/>
+                            <rect width="1280" height="720" fill="url(#efFloorGoldLeft)"/>
+                            <rect width="1280" height="720" fill="url(#efBlueMistCore)"/>
+                            <rect width="1280" height="720" fill="url(#efBlueMistBack)"/>
 
-                            <!-- 远景孤岩剪影与等轴测网格 -->
-                            <polygon points="120,275 182,148 258,136 306,210 296,295 142,308" fill="#1F2430" opacity="0.72"/>
-                            <polygon points="182,148 258,136 238,215 162,226" fill="#2D3546" opacity="0.52"/>
-
-                            <g stroke="#F5E027" stroke-opacity="0.16" fill="none" stroke-width="1">
-                                <polygon points="105,310 155,288 205,310 155,332"/>
-                                <polygon points="155,332 205,310 255,332 205,354"/>
-                                <polygon points="55,332 105,310 155,332 105,354"/>
+                            <!-- 左上建筑排版装饰：CONTINGENCY CONTRACT _（冷钢蓝方锚 + 米白巨字 + 底线锚条） -->
+                            <g class="crisis-ef-bg-wordmark" transform="translate(86, 74)" opacity="0.24">
+                                <rect x="0" y="0" width="84" height="84" fill="#557183" fill-opacity="0.88"/>
+                                <text x="16" y="72" font-family="'Google Sans', 'Roboto', 'Arial Black', sans-serif" font-weight="900" font-size="72" letter-spacing="-1.5" fill="#EFECE1">CONTINGENCY</text>
+                                <text x="16" y="136" font-family="'Google Sans', 'Roboto', 'Arial Black', sans-serif" font-weight="900" font-size="72" letter-spacing="-1.5" fill="#EFECE1">CONTRACT</text>
+                                <rect x="418" y="114" width="66" height="20" fill="#557183" fill-opacity="0.9"/>
                             </g>
 
-                            <!-- 核心等轴测悬浮矩阵平台 -->
-                            <g transform="translate(24, 18)">
-                                <polygon points="440,224 720,342 440,468 160,342" fill="#0B1018" fill-opacity="0.76" stroke="#F5E027" stroke-opacity="0.32" stroke-width="1.4"/>
-                                <g stroke="#E2E8F0" stroke-opacity="0.28" stroke-width="1.2" fill="url(#efTileGlass)">
-                                    <polygon points="440,242 528,280 440,318 352,280"/>
-                                    <polygon points="344,284 432,322 344,360 256,322"/>
-                                    <polygon points="536,284 624,322 536,360 448,322"/>
-                                    <polygon points="440,326 528,364 440,402 352,364"/>
-                                    <polygon points="632,326 710,360 632,394 554,360"/>
-                                    <polygon points="248,326 336,364 248,402 170,364"/>
-                                    <polygon points="536,368 624,406 536,444 448,406"/>
+                            <!-- 背景精密遥测标尺、十字校准与斜向工程装饰线 -->
+                            <g stroke="#EFECE1" stroke-opacity="0.14" fill="none" stroke-width="1">
+                                <!-- 右中横向工程标尺线 -->
+                                <line x1="948" y1="264" x2="1224" y2="264"/>
+                                <line x1="980" y1="272" x2="1224" y2="272" stroke-dasharray="4 6" stroke-opacity="0.10"/>
+                                <rect x="948" y="258" width="12" height="12" fill="#557183" fill-opacity="0.55" stroke="none"/>
+                                <!-- 左中纵向标尺刻度 -->
+                                <line x1="56" y1="190" x2="56" y2="395" stroke-opacity="0.12"/>
+                                <path d="M50,210 H62 M53,240 H59 M53,270 H59 M50,300 H62 M53,330 H59 M50,360 H62" stroke-opacity="0.18"/>
+                                <!-- 右侧十字校准点 -->
+                                <path d="M1146,340 h14 M1153,333 v14" stroke="#F5E027" stroke-opacity="0.34"/>
+                                <path d="M312,172 h12 M318,166 v12" stroke="#93C5FD" stroke-opacity="0.32"/>
+                                <path d="M982,534 h12 M988,528 v12" stroke="#EFECE1" stroke-opacity="0.22"/>
+                                <!-- 建筑外轨双弧 -->
+                                <circle cx="642" cy="370" r="415" stroke-opacity="0.065" stroke-dasharray="220 42 78 36"/>
+                                <circle cx="642" cy="370" r="520" stroke-opacity="0.055" stroke-dasharray="6 14"/>
+                            </g>
+
+                            <!-- 背景右上角冷钢蓝微装饰条码与编号 -->
+                            <g transform="translate(1038, 282)" opacity="0.26" fill="#EFECE1">
+                                <rect x="0" y="0" width="3" height="12"/>
+                                <rect x="6" y="0" width="1.5" height="12"/>
+                                <rect x="11" y="0" width="5" height="12"/>
+                                <rect x="19" y="0" width="2" height="12"/>
+                                <rect x="24" y="0" width="4" height="12" fill="#F5E027"/>
+                                <rect x="31" y="0" width="1.5" height="12"/>
+                                <text x="42" y="10" font-family="'Google Sans', 'Roboto', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-weight="700" font-size="10" letter-spacing="2.2">CC-01 // TRACEBACK</text>
+                            </g>
+
+                            <!-- 底层金色地面斜向折射与等轴测测绘地格 -->
+                            <polygon points="0,350 470,475 760,720 0,720" fill="#D4BE1E" fill-opacity="0.16"/>
+                            <polygon points="0,415 390,520 560,720 0,720" fill="#F5E027" fill-opacity="0.12"/>
+                            <g stroke="#F5E027" stroke-opacity="0.26" fill="none" stroke-width="1.15">
+                                <line x1="0" y1="248" x2="540" y2="412" stroke-width="2" stroke-opacity="0.48"/>
+                                <line x1="0" y1="264" x2="510" y2="420" stroke-dasharray="10 8" stroke-opacity="0.28"/>
+                                <!-- 左上延伸等轴测菱格阵 -->
+                                <polygon points="150,224 202,240 162,256 110,240"/>
+                                <polygon points="212,243 264,259 224,275 172,259"/>
+                                <polygon points="274,262 326,278 286,294 234,278"/>
+                                <polygon points="104,250 156,266 116,282 64,266"/>
+                                <polygon points="166,269 218,285 178,301 126,285"/>
+                                <polygon points="228,288 280,304 240,320 188,304"/>
+                                <polygon points="290,307 342,323 302,339 250,323"/>
+                                <polygon points="180,310 232,326 192,342 140,326"/>
+                                <polygon points="242,329 294,345 254,361 202,345"/>
+                            </g>
+
+                            <!-- 左侧多面切石孤岩剪影 -->
+                            <g opacity="0.92">
+                                <polygon points="0,122 66,184 94,316 142,468 0,492" fill="#232833"/>
+                                <polygon points="0,122 66,184 52,326 0,348" fill="#3A414E" opacity="0.72"/>
+                                <polygon points="66,184 94,316 74,458 46,326" fill="#141820" opacity="0.88"/>
+                                <!-- 中景孤立巨岩 -->
+                                <polygon points="362,336 392,192 468,162 544,174 584,264 568,356 436,368" fill="url(#efRockFaceA)"/>
+                                <polygon points="392,192 468,162 544,174 510,248 422,256" fill="url(#efRockFaceB)"/>
+                                <polygon points="544,174 584,264 568,356 510,248" fill="#171C26" opacity="0.88"/>
+                                <polygon points="362,336 422,256 494,282 436,368" fill="#202633" opacity="0.82"/>
+                                <polyline points="392,192 468,162 544,174" fill="none" stroke="#FEF08A" stroke-opacity="0.30" stroke-width="1.4"/>
+                            </g>
+
+                            <!-- 左下光晕脉冲草束与漂浮微尘粒子 -->
+                            <g stroke="#F5E027" stroke-linecap="round" opacity="0.50" fill="none">
+                                <path d="M18,680 Q32,575 48,470" stroke-width="2.2"/>
+                                <path d="M36,690 Q54,590 66,492" stroke-width="1.6"/>
+                                <path d="M58,700 Q72,608 88,520" stroke-width="1.4"/>
+                                <path d="M84,705 Q96,622 108,545" stroke-width="1.2"/>
+                                <path d="M112,708 Q128,635 142,566" stroke-width="1.1" stroke-opacity="0.72"/>
+                                <path d="M148,712 Q160,648 176,588" stroke-width="1" stroke-opacity="0.52"/>
+                            </g>
+                            <g opacity="0.75">
+                                <polygon points="296,496 302,502 296,508 290,502" fill="#F5E027" opacity="0.55"/>
+                                <polygon points="972,382 978,388 972,394 966,388" fill="#60A5FA" opacity="0.55"/>
+                                <polygon points="1064,458 1068,462 1064,466 1060,462" fill="#EFECE1" opacity="0.45"/>
+                                <circle cx="486" cy="236" r="2" fill="#FEF08A" opacity="0.65"/>
+                                <circle cx="798" cy="296" r="1.8" fill="#93C5FD" opacity="0.7"/>
+                                <circle cx="574" cy="186" r="1.6" fill="#FFFFFF" opacity="0.55"/>
+                                <circle cx="722" cy="166" r="2.2" fill="#F5E027" opacity="0.5"/>
+                            </g>
+
+                            <!-- 右上全息透视测绘墙（棋盘格 + 4枚协议徽标方阵） -->
+                            <g transform="translate(715, 198) skewY(14)" opacity="0.88">
+                                <line x1="-18" y1="0" x2="188" y2="0" stroke="#EFECE1" stroke-opacity="0.45" stroke-width="1.4"/>
+                                <line x1="0" y1="12" x2="152" y2="12" stroke="#EFECE1" stroke-opacity="0.26" stroke-width="1" stroke-dasharray="6 5"/>
+                                <polygon points="-14,-8 -6,-8 -10,0" fill="#EFECE1" opacity="0.7"/>
+                                <rect x="110" y="16" width="60" height="36" fill="url(#efChecker)" stroke="#EFECE1" stroke-opacity="0.32" stroke-width="0.9"/>
+                                <g stroke="#EFECE1" stroke-opacity="0.62" stroke-width="1.35" fill="rgba(15, 23, 42, 0.36)">
+                                    <rect x="40" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="74" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="108" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="142" y="58" width="28" height="30" rx="2"/>
                                 </g>
-                                <polygon points="440,278 504,306 440,334 376,306" fill="#F5E027" fill-opacity="0.34" stroke="#FEF08A" stroke-width="2"/>
-                                <polygon points="440,290 478,306 440,322 402,306" fill="#FEF9C3" fill-opacity="0.88"/>
-
-                                <ellipse cx="440" cy="306" rx="146" ry="56" fill="none" stroke="#FEF9C3" stroke-opacity="0.82" stroke-width="2.2" stroke-dasharray="160 24 46 20"/>
-                                <ellipse cx="440" cy="306" rx="196" ry="76" fill="none" stroke="#F5E027" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="6 10"/>
-                                <circle cx="585" cy="306" r="4" fill="#FFFFFF"/>
-                                <circle cx="295" cy="306" r="3.5" fill="#FFE11A"/>
+                                <g stroke="#EFECE1" stroke-opacity="0.82" stroke-width="1.2" fill="none">
+                                    <polygon points="54,65 62,73 54,81 46,73"/>
+                                    <path d="M81,68 L95,68 M81,73 L92,73 M81,78 L95,78"/>
+                                    <circle cx="122" cy="73" r="6"/><circle cx="122" cy="73" r="2" fill="#F5E027" stroke="none"/>
+                                    <path d="M150,79 L156,66 L162,79 M152,75 L160,75"/>
+                                </g>
+                                <rect x="180" y="52" width="12" height="44" rx="6" fill="none" stroke="#EFECE1" stroke-opacity="0.45" stroke-width="1.2"/>
+                                <circle cx="186" cy="64" r="2.2" fill="#F5E027"/>
+                                <line x1="186" y1="70" x2="186" y2="88" stroke="#EFECE1" stroke-opacity="0.4" stroke-width="1.2"/>
                             </g>
 
-                            <!-- 垂直通天光柱与悬浮几何徽章 -->
+                            <!-- 核心 3D 等轴测悬浮战术矩阵平台 -->
+                            <g transform="translate(0, 12)">
+                                <polygon points="642,272 1034,426 642,592 250,426" fill="#090D15" fill-opacity="0.84" stroke="#F5E027" stroke-opacity="0.46" stroke-width="1.6"/>
+                                <polygon points="250,426 642,592 642,612 250,444" fill="url(#efChassisSide)" stroke="#F5E027" stroke-opacity="0.30" stroke-width="1"/>
+                                <polygon points="642,592 1034,426 1034,444 642,612" fill="#101521" stroke="#38BDF8" stroke-opacity="0.34" stroke-width="1"/>
+
+                                <!-- 蓝色畸变协议晶簇氛围 -->
+                                <g stroke="#3B82F6" stroke-width="1.5" fill="none" opacity="0.68">
+                                    <path d="M510,334 L504,306 M520,330 L524,300 M534,324 L538,298 M546,320 L554,296"/>
+                                    <path d="M844,480 L852,448 M858,476 L868,442 M872,468 L884,438 M886,464 L896,436" stroke="#60A5FA"/>
+                                    <path d="M1110,552 L1120,518 M1124,548 L1138,512 M1140,544 L1154,508" stroke="#3B82F6" opacity="0.5"/>
+                                </g>
+
+                                <!-- 4×4 透视玻璃阵列格 -->
+                                <g stroke="#E2E8F0" stroke-opacity="0.38" stroke-width="1.25" fill="url(#efTileGlass)">
+                                    <polygon points="642,288 730,324 642,360 554,324"/>
+                                    <polygon points="548,327 636,363 548,399 460,363"/>
+                                    <polygon points="736,327 824,363 736,399 648,363"/>
+                                    <polygon points="454,366 542,402 454,438 366,402"/>
+                                    <polygon points="830,366 918,402 830,438 742,402"/>
+                                    <polygon points="360,405 448,441 360,477 272,441" fill="url(#efTileGold)"/>
+                                    <polygon points="548,405 636,441 548,477 460,441" fill="url(#efTileGold)"/>
+                                    <polygon points="736,405 824,441 736,477 648,441"/>
+                                    <polygon points="924,405 1012,441 924,477 836,441"/>
+                                    <polygon points="454,444 542,480 454,516 366,480" fill="url(#efTileGold)"/>
+                                    <polygon points="642,444 730,480 642,516 554,480" fill="url(#efTileGold)"/>
+                                    <polygon points="830,444 918,480 830,516 742,480"/>
+                                    <polygon points="548,483 636,519 548,555 460,519"/>
+                                    <polygon points="736,483 824,519 736,555 648,519" fill="url(#efTileGold)"/>
+                                    <polygon points="642,522 730,558 642,590 554,558"/>
+                                </g>
+
+                                <!-- 格内微缩全息环与等轴测信号连线 -->
+                                <g fill="none" stroke="#EFECE1" stroke-opacity="0.74" stroke-width="1.6">
+                                    <ellipse cx="454" cy="402" rx="34" ry="13"/>
+                                    <ellipse cx="360" cy="441" rx="30" ry="11.5" stroke="#FEF08A"/>
+                                    <ellipse cx="736" cy="441" rx="34" ry="13"/>
+                                    <ellipse cx="830" cy="402" rx="32" ry="12.5"/>
+                                    <ellipse cx="924" cy="441" rx="28" ry="11" stroke="#93C5FD"/>
+                                    <ellipse cx="642" cy="480" rx="36" ry="14" stroke="#FEF08A"/>
+                                    <polyline points="384,432 454,402 548,441 642,402" stroke="#FEF9C3" stroke-opacity="0.58" stroke-width="1.35"/>
+                                    <polyline points="642,402 736,441 830,402 924,441" stroke="#EFECE1" stroke-opacity="0.58" stroke-width="1.35"/>
+                                    <line x1="642" y1="402" x2="642" y2="480" stroke="#F5E027" stroke-opacity="0.75" stroke-width="1.5"/>
+                                </g>
+
+                                <!-- 平台外缘金色警示折角标 -->
+                                <g fill="#F5E027" opacity="0.88">
+                                    <polygon points="484,536 498,542 486,548"/>
+                                    <polygon points="504,545 518,551 506,557"/>
+                                    <polygon points="790,545 776,551 788,557"/>
+                                </g>
+
+                                <!-- 中央核心高能发光底座与双层校准环 -->
+                                <ellipse cx="642" cy="402" rx="110" ry="44" fill="url(#efPedestalBloom)"/>
+                                <polygon points="642,366 724,400 642,434 560,400" fill="#F5E027" fill-opacity="0.44" stroke="#FEF9C3" stroke-width="2.2"/>
+                                <polygon points="642,378 696,400 642,422 588,400" fill="#FFFBEB" fill-opacity="0.92"/>
+
+                                <!-- 外圈动态轨道校准环 -->
+                                <g class="crisis-ef-orbit-ring">
+                                    <ellipse cx="642" cy="400" rx="176" ry="68" fill="none" stroke="#FFFBEB" stroke-opacity="0.88" stroke-width="2.6" stroke-dasharray="210 30 68 24"/>
+                                    <ellipse cx="642" cy="400" rx="236" ry="92" fill="none" stroke="#F5E027" stroke-opacity="0.34" stroke-width="1.3" stroke-dasharray="8 12"/>
+                                    <circle cx="818" cy="400" r="5" fill="#FFFFFF"/>
+                                    <circle cx="466" cy="400" r="4.5" fill="#FFE11A"/>
+                                    <circle cx="642" cy="332" r="3.5" fill="#FEF08A"/>
+                                </g>
+                            </g>
+
+                            <!-- 垂直通天光柱与全新精绘「溯迹行动」悬浮雕塑活动图标（已移除六芒星） -->
                             <g class="crisis-ef-beam-group">
-                                <line x1="464" y1="0" x2="464" y2="324" stroke="url(#efBeamCore)" stroke-width="3"/>
-                                <line x1="464" y1="0" x2="464" y2="324" stroke="#F5E027" stroke-opacity="0.24" stroke-width="14"/>
-                                <g transform="translate(464, 198)" stroke="#FFFFFF" stroke-width="2.4" fill="rgba(255,255,255,0.14)">
-                                    <polygon points="0,-40 34,0 0,40 -34,0"/>
-                                    <polygon points="0,-24 22,0 0,24 -22,0" fill="#0B0F17" stroke="#FFE11A" stroke-width="2"/>
-                                    <polygon points="0,-9 9,0 0,9 -9,0" fill="#FFE11A" stroke="none"/>
-                                </g>
-                            </g>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="url(#efBeamHalo)" stroke-width="24"/>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="url(#efBeamCore)" stroke-width="3.4"/>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="#FFFFFF" stroke-opacity="0.86" stroke-width="1.2"/>
 
-                            <!-- 右上工业测绘微纹理 -->
-                            <g stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.2" fill="none">
-                                <polyline points="545,142 630,158 630,196"/>
-                                <rect x="572" y="168" width="18" height="22"/>
-                                <rect x="596" y="172" width="18" height="22"/>
-                                <rect x="620" y="176" width="18" height="22"/>
+                                <!-- 居中悬浮：精绘「溯迹行动」双层切面六边形斜斩徽章 -->
+                                <g class="crisis-ef-hero-emblem" transform="translate(642, 246)">
+                                    <!-- 柔和光晕底盘与微米校准弧 -->
+                                    <circle cx="0" cy="0" r="78" fill="url(#efEmblemHalo)"/>
+                                    <circle cx="0" cy="0" r="64" fill="none" stroke="#FEF08A" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="18 10 4 10"/>
+                                    <!-- 上下极简定位锚刻 -->
+                                    <polygon points="0,-78 4,-71 -4,-71" fill="#FEF08A" opacity="0.72"/>
+                                    <polygon points="0,78 4,71 -4,71" fill="#FEF08A" opacity="0.72"/>
+
+                                    <!-- 精绘主体：Sculpted Hexagonal Traceback Crest -->
+                                    <g transform="scale(1.38)" filter="url(#efSoftGlow)">
+                                        <!-- 外层暗透盾芯衬底，增强层次与对比 -->
+                                        <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="#0B101B" fill-opacity="0.76" stroke="url(#efEmblemRim)" stroke-opacity="0.34" stroke-width="1.1"/>
+                                        <!-- 外护盾左上半切框 -->
+                                        <polygon points="-36,-21 0,-42 15,-33.4 11,-28.2 0,-34.6 -30,-17.3 -30,11.5 -36,15.2" fill="url(#efEmblemMetal)"/>
+                                        <!-- 外护盾右下半切框 -->
+                                        <polygon points="22,-29.2 36,-21 36,21 0,42 -19,31 -14.2,26.6 0,34.8 30,17.3 30,-17.3 18.5,-24" fill="url(#efEmblemMetal)"/>
+                                        <!-- 左上精密词库地层四道刻度纹 -->
+                                        <g fill="#EFECE1" opacity="0.78">
+                                            <polygon points="-24.5,-16 -5.5,-16 -8,-13.4 -24.5,-13.4"/>
+                                            <polygon points="-24.5,-10.5 -9.5,-10.5 -12,-7.9 -24.5,-7.9"/>
+                                            <polygon points="-24.5,-5 -13.5,-5 -16,-2.4 -24.5,-2.4"/>
+                                            <polygon points="-24.5,0.5 -17.5,0.5 -20,3.1 -24.5,3.1"/>
+                                        </g>
+                                        <!-- 核心溯迹斜跃 T/Z 几何主锋 -->
+                                        <polygon points="-20,-10 26,-35 23.2,-24.6 -16,-3.4" fill="url(#efEmblemMetal)"/>
+                                        <polygon points="2.5,-19.8 14,-26.4 -9.5,21.5 -22.5,21.5" fill="url(#efEmblemMetal)"/>
+                                        <!-- 锐利高亮斜斩轨迹与残影 -->
+                                        <polygon points="-44,23.5 48,-22.5 44.5,-16.8 -36.5,27.5" fill="#FFFFFF"/>
+                                        <polygon points="-16,22.5 32,-1.5 29.5,3 -13,26" fill="#F5E027" opacity="0.92"/>
+                                        <polygon points="-1,27.2 26.5,13 24.5,16.5 1.5,29.5" fill="#EFECE1" opacity="0.82"/>
+                                        <!-- 右上高能菱形锋点 -->
+                                        <polygon points="34,-21 39,-16 34,-11 29,-16" fill="#F5E027"/>
+                                    </g>
+                                </g>
                             </g>
                         </svg>
                         <div class="crisis-ef-vignette"></div>
                     </div>
 
-                    <!-- 左上角：卡片内嵌返回按钮 -->
-                    <div class="crisis-ef-top-left">
-                        <button type="button" class="crisis-ef-back-btn" onclick="exitActivityDetailView()" aria-label="返回活动中心" title="返回活动中心">
-                            <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
-                            <span>返回</span>
-                        </button>
-                    </div>
+                    <!-- 居中黄金视觉框：PC 端不再贴死四角，与中央等轴测舞台形成紧凑统一构图 -->
+                    <div class="crisis-ef-hud-frame">
+                        <!-- 顶部行：左「返回」按钮 + 右「非对称标题簇」 -->
+                        <div class="crisis-ef-top-bar">
+                            <div class="crisis-ef-top-left">
+                                <button type="button" class="crisis-ef-back-btn" onclick="exitActivityDetailView()" aria-label="返回活动中心" title="返回活动中心">
+                                    <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                                    <span>返回</span>
+                                </button>
+                            </div>
 
-                    <!-- 右上角大胆非对称标题簇 -->
-                    <div class="crisis-ef-title-cluster">
-                        <div class="crisis-ef-title-row">
-                            <h3 class="crisis-ef-main-title">危机合约 <span>溯迹行动</span></h3>
-                            <span class="crisis-ef-title-rule" aria-hidden="true"></span>
-                        </div>
-                        <div class="crisis-ef-warning-line">此活动为高难挑战活动</div>
-                        <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破边界</p>
-                    </div>
+                            <div class="crisis-ef-title-cluster">
+                                <div class="crisis-ef-eyebrow-row">
+                                    <span class="crisis-ef-eyebrow-code">CONTINGENCY CONTRACT</span>
+                                    <span class="crisis-ef-eyebrow-num">#01</span>
+                                    <span class="crisis-ef-eyebrow-red-tick" aria-hidden="true"></span>
+                                    <span class="crisis-ef-eyebrow-op">TRACEBACK</span>
+                                </div>
 
-                    <!-- 底部非对称自由构图：左下「合约任务 / 排行榜」双入口 + 右下真实最高纪录与「前往」按钮 -->
-                    <div class="crisis-ef-bottom-stage">
-                        <div class="crisis-ef-left-cluster">
-                            <button type="button" class="crisis-ef-float-tile is-volt is-clickable" onclick="ActivityManager.openCrisisTasksModal()">
-                                <span class="crisis-ef-tile-icon" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M9 11l3 3L22 4"/>
-                                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                                    </svg>
-                                </span>
-                                <span class="crisis-ef-tile-body">
-                                    <span class="crisis-ef-tile-label">合约任务</span>
-                                    <span class="crisis-ef-tile-val" id="crisis-ef-tasks-val">${tasksValHtml}</span>
-                                </span>
-                                <span id="crisis-ef-tasks-dot" class="crisis-ef-tile-dot" ${showTaskDot ? '' : 'hidden'} aria-hidden="true"></span>
-                            </button>
+                                <div class="crisis-ef-title-row">
+                                    <h3 class="crisis-ef-main-title">危机合约 <span>溯迹行动</span></h3>
+                                    <span class="crisis-ef-title-rule" aria-hidden="true"></span>
+                                </div>
 
-                            <button type="button" class="crisis-ef-float-tile is-light is-clickable" onclick="ActivityManager.openCrisisLeaderboardModal()">
-                                <span class="crisis-ef-tile-icon" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M8 21h8M12 17v4"/>
-                                        <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
-                                        <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
-                                        <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
-                                    </svg>
-                                </span>
-                                <span class="crisis-ef-tile-body">
-                                    <span class="crisis-ef-tile-label">排行榜</span>
-                                    <span class="crisis-ef-tile-val" id="crisis-ef-lb-val">${safeEscapeHtml(lbValText)}</span>
-                                </span>
-                            </button>
+                                <div class="crisis-ef-warning-line">此活动为高难挑战活动</div>
+                                <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破边界</p>
+                            </div>
                         </div>
 
-                        <div class="crisis-ef-right-cluster">
-                            <div class="crisis-ef-record-block">
-                                <span class="crisis-ef-record-tag">最高纪录</span>
-                                <span class="crisis-ef-record-score" id="crisis-ef-live-score">${bestScore}</span>
-                                <span class="crisis-ef-record-max" id="crisis-ef-live-max">/${maxCap}</span>
+                        <!-- 底部行：左下「合约任务 / 排行榜」重绘战术卡 + 右下「最高纪录 / 维度 / 前往」 -->
+                        <div class="crisis-ef-bottom-stage">
+                            <div class="crisis-ef-left-cluster">
+                                <button type="button" class="crisis-ef-float-tile is-volt is-clickable" onclick="ActivityManager.openCrisisTasksModal()">
+                                    <span class="crisis-ef-tile-emblem is-missions-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 48 48" fill="none" focusable="false">
+                                            <!-- 工业斜切合约档案板 + 阶梯协议杠 + 契约菱形印 -->
+                                            <path d="M9 6H31.5L39 13.5V42H9V6Z" stroke="currentColor" stroke-width="2.8" stroke-linejoin="miter"/>
+                                            <path d="M31 6V14H39" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter"/>
+                                            <rect x="14.5" y="15.5" width="13" height="3.2" fill="currentColor"/>
+                                            <rect x="14.5" y="22.5" width="18" height="3.2" fill="currentColor"/>
+                                            <rect x="14.5" y="29.5" width="10" height="3.2" fill="currentColor"/>
+                                            <polygon points="31.5,28 36,32.5 31.5,37 27,32.5" fill="currentColor"/>
+                                        </svg>
+                                    </span>
+                                    <span class="crisis-ef-tile-body">
+                                        <span class="crisis-ef-tile-label">合约任务</span>
+                                        <span class="crisis-ef-tile-val" id="crisis-ef-tasks-val">${tasksValHtml}</span>
+                                    </span>
+                                    <span id="crisis-ef-tasks-dot" class="crisis-ef-tile-dot" ${showTaskDot ? '' : 'hidden'} aria-hidden="true"></span>
+                                </button>
+
+                                <button type="button" class="crisis-ef-float-tile is-light is-clickable" onclick="ActivityManager.openCrisisLeaderboardModal()">
+                                    <span class="crisis-ef-tile-emblem is-rank-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 48 48" fill="none" focusable="false">
+                                            <!-- 几何阶梯领奖台 + 顶端钻石峰标 -->
+                                            <polygon points="24,5 29,10.5 24,14.5 19,10.5" fill="currentColor"/>
+                                            <path d="M18.5 18H29.5V39H18.5V18Z" fill="currentColor"/>
+                                            <path d="M7 27H16V39H7V27Z" fill="currentColor" opacity="0.72"/>
+                                            <path d="M32 23H41V39H32V23Z" fill="currentColor" opacity="0.86"/>
+                                            <rect x="5" y="39" width="38" height="2.8" fill="currentColor"/>
+                                        </svg>
+                                    </span>
+                                    <span class="crisis-ef-tile-body">
+                                        <span class="crisis-ef-tile-label">排行榜</span>
+                                        <span class="crisis-ef-tile-pill" id="crisis-ef-lb-val">${safeEscapeHtml(lbValText)}</span>
+                                    </span>
+                                </button>
                             </div>
 
-                            <div class="crisis-ef-progress-rail" aria-hidden="true">
-                                <div class="crisis-ef-progress-fill" id="crisis-ef-live-fill" style="width:${pct}%;"></div>
-                            </div>
+                            <div class="crisis-ef-right-cluster">
+                                <div class="crisis-ef-record-block">
+                                    <span class="crisis-ef-record-tag">最高纪录</span>
+                                    <span class="crisis-ef-record-score" id="crisis-ef-live-score">${bestScore}</span>
+                                    <span class="crisis-ef-record-max" id="crisis-ef-live-max">/${maxCap}</span>
+                                </div>
 
-                            <div class="crisis-ef-emblems-row" aria-label="核心挑战维度">
-                                <span class="crisis-ef-emblem-chip" title="词典地层">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                                    <span>词典</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip" title="题型改写">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/></svg>
-                                    <span>改写</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip" title="神经封锁">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                                    <span>封锁</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip is-volt" title="双刃协议">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                                    <span>协议</span>
-                                </span>
-                            </div>
+                                <div class="crisis-ef-progress-rail" aria-hidden="true">
+                                    <div class="crisis-ef-progress-fill" id="crisis-ef-live-fill" style="width:${pct}%;"></div>
+                                </div>
 
-                            <button type="button" class="crisis-ef-go-btn" onclick="ActivityManager.launchCrisisContract()">
-                                <span class="crisis-ef-go-track" aria-hidden="true"><i></i></span>
-                                <span class="crisis-ef-go-label">前往</span>
-                                <span class="crisis-ef-go-circle" aria-hidden="true">
-                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M5 10h9M10 6l4 4-4 4"/>
-                                    </svg>
-                                </span>
-                            </button>
+                                <div class="crisis-ef-emblems-row" aria-label="核心挑战维度">
+                                    <span class="crisis-ef-emblem-chip is-cyan" title="词典地层">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <polygon points="12,3 19.5,7 12,11 4.5,7" fill="currentColor" fill-opacity="0.22"/>
+                                                <path d="M4.5 12l7.5 4 7.5-4"/>
+                                                <path d="M4.5 16.5l7.5 4 7.5-4"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">词典</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-violet" title="题型改写">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <path d="M4 8h14l-3.5-3.5"/>
+                                                <path d="M20 16H6l3.5 3.5"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">改写</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-crimson" title="神经封锁">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <rect x="4" y="10" width="16" height="10" rx="2" fill="currentColor" fill-opacity="0.18"/>
+                                                <path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+                                                <circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">封锁</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-volt" title="双刃协议">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <polygon points="13,2.5 5.5,13 11.5,13 10.5,21.5 18.5,11 12.5,11" fill="currentColor" fill-opacity="0.24"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">协议</span>
+                                    </span>
+                                </div>
+
+                                <button type="button" class="crisis-ef-go-btn" onclick="ActivityManager.launchCrisisContract()">
+                                    <span class="crisis-ef-go-track" aria-hidden="true"><i></i></span>
+                                    <span class="crisis-ef-go-label">前往</span>
+                                    <span class="crisis-ef-go-circle" aria-hidden="true">
+                                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                            <path d="M5 10h9M10 6l4 4-4 4"/>
+                                        </svg>
+                                    </span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -3665,6 +4420,15 @@ function openActivityModal() {
             if (detailView && detailView.classList.contains('active') && ActivityManager._activeDetailId) {
                 const actId = ActivityManager._activeDetailId;
                 if (actId === 'act_crisis_contract') {
+                    if (typeof window.refreshToySafeArea === 'function') {
+                        window.refreshToySafeArea().then(() => {
+                            ActivityManager._syncCrisisDetailForceLandscape();
+                        }).catch(() => {
+                            ActivityManager._syncCrisisDetailForceLandscape();
+                        });
+                    } else {
+                        ActivityManager._syncCrisisDetailForceLandscape();
+                    }
                     ActivityManager.syncCrisisContractFromCloud({ force: true }).catch(() => { });
                     ActivityManager.prepareCrisisHandoffToken().catch(() => { });
                     return;

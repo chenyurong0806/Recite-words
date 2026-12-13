@@ -90,7 +90,7 @@ function updateGlobalNetworkBadge(status) {
 
     if (!badge || !badgeText) return;
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || (typeof isOfflineMode === 'function' && isOfflineMode())) {
         currentConnectionQuality = 'disconnected';
         badge.className = 'network-status-badge offline';
         badgeText.innerText = '离线';
@@ -101,11 +101,42 @@ function updateGlobalNetworkBadge(status) {
         return;
     }
 
-    switch (status) {
+    // 融合 XMETA + Supabase 双引擎通道状态
+    const mp = (typeof window !== 'undefined' && window.MultiplayerTransport) ? window.MultiplayerTransport : null;
+    const xmetaReady = Boolean(mp && typeof mp.isXMetaReady === 'function' && mp.isXMetaReady());
+    let effectiveStatus = status;
+    if (mp && typeof mp.getMode === 'function') {
+        const mode = mp.getMode();
+        if (mode === 'dual') effectiveStatus = 'dual';
+        else if (mode === 'xmeta') effectiveStatus = 'xmeta';
+    }
+
+    switch (effectiveStatus) {
+        case 'dual':
+            currentConnectionQuality = 'connected';
+            badge.className = 'network-status-badge online dual';
+            badgeText.innerText = '双通道';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '1';
+            }
+            break;
+
+        case 'xmeta':
+            currentConnectionQuality = 'connected';
+            badge.className = 'network-status-badge online xmeta';
+            badgeText.innerText = 'XMETA专线';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '1';
+            }
+            break;
+
         case 'SUBSCRIBED':
         case 'connected':
         case 'open':
         case 'online':
+        case 'supabase':
             currentConnectionQuality = 'connected';
             badge.className = 'network-status-badge online';
             badgeText.innerText = '在线';
@@ -120,12 +151,22 @@ function updateGlobalNetworkBadge(status) {
         case 'reconnecting':
         case 'TIMED_OUT':
         case 'degraded':
-            currentConnectionQuality = 'degraded';
-            badge.className = 'network-status-badge connecting';
-            badgeText.innerText = '连接中...';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '0.85';
+            if (xmetaReady) {
+                currentConnectionQuality = 'connected';
+                badge.className = 'network-status-badge online xmeta';
+                badgeText.innerText = 'XMETA专线';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '1';
+                }
+            } else {
+                currentConnectionQuality = 'degraded';
+                badge.className = 'network-status-badge connecting';
+                badgeText.innerText = '连接中...';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '0.85';
+                }
             }
             break;
 
@@ -134,12 +175,22 @@ function updateGlobalNetworkBadge(status) {
         case 'disconnected':
         case 'closed':
         default:
-            currentConnectionQuality = 'disconnected';
-            badge.className = 'network-status-badge offline';
-            badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '0.7';
+            if (xmetaReady) {
+                currentConnectionQuality = 'connected';
+                badge.className = 'network-status-badge online xmeta';
+                badgeText.innerText = 'XMETA专线';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '1';
+                }
+            } else {
+                currentConnectionQuality = 'disconnected';
+                badge.className = 'network-status-badge offline';
+                badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '0.7';
+                }
             }
             break;
     }
@@ -158,12 +209,14 @@ if (sbClient && sbClient.realtime) {
         if (typeof sbClient.realtime.onClose === 'function') {
             sbClient.realtime.onClose((e) => {
                 console.warn('[Supabase Realtime] WebSocket 连接关闭', e);
+                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CLOSED');
                 updateGlobalNetworkBadge('CLOSED');
             });
         }
         if (typeof sbClient.realtime.onError === 'function') {
             sbClient.realtime.onError((err) => {
                 console.warn('[Supabase Realtime] WebSocket 连接错误', err);
+                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CHANNEL_ERROR');
                 updateGlobalNetworkBadge('CHANNEL_ERROR');
             });
         }

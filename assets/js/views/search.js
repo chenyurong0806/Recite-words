@@ -235,13 +235,6 @@ async function confirmManualAddWord() {
     });
     const finalMeaning = segStrings.join(' ');
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(`${word} ${finalMeaning}`, 'custom_word', {
-            rejectedMsg: '输入的词汇或释义包含不合规内容，请修改后再添加'
-        });
-        if (!safety.ok) return;
-    }
-
     const currentBook = (window.customBooks || []).find(b => b.id === settingsViewingBookId);
     if (!currentBook) {
         showToast('未找到目标词书！');
@@ -683,12 +676,6 @@ async function saveCurrentBookMeanings() {
     });
 
     const newMeaning = segStrings.join(' ');
-    if (newMeaning && typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
-            rejectedMsg: '释义包含不合规内容，请修改后再保存'
-        });
-        if (!safety.ok) return;
-    }
     const customBook = (window.customBooks || []).find(b => b.id === bookId);
 
     if (customBook) {
@@ -2984,12 +2971,19 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
             (Array.isArray(src.rawWord.examples) && src.rawWord.examples.length > 0) ||
             (Array.isArray(src.rawWord.senses) && src.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
             (Array.isArray(src.rawWord.derivatives) && src.rawWord.derivatives.length > 0) ||
+            (Array.isArray(src.rawWord.extensions) && src.rawWord.extensions.length > 0) ||
             (Array.isArray(src.rawWord.discriminations) && src.rawWord.discriminations.length > 0) ||
             (Array.isArray(src.rawWord.antonyms) && src.rawWord.antonyms.length > 0) ||
+            (Array.isArray(src.rawWord.synonyms) && src.rawWord.synonyms.length > 0) ||
+            (Array.isArray(src.rawWord.phrases) && src.rawWord.phrases.length > 0) ||
+            (Array.isArray(src.rawWord.links) && src.rawWord.links.length > 0) ||
+            (Array.isArray(src.rawWord.exams) && src.rawWord.exams.length > 0) ||
+            Boolean(src.rawWord.mnemonic) ||
             Boolean(src.rawWord.note)
         ))
     );
     const wordNote = (isRichBook && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
+    const wordMnemonic = (isRichBook && src.rawWord && src.rawWord.mnemonic) ? String(src.rawWord.mnemonic).trim() : '';
     const highlightTarget = (src.rawWord && src.rawWord.word) || (currentSearchExplainsData && currentSearchExplainsData.word) || '';
 
     const segmentsHtml = src.segments.map((seg, segIdx) => {
@@ -3092,7 +3086,14 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
         </div>
     ` : '';
 
-    return segmentsHtml + noteHtml;
+    const mnemonicHtml = (!isInlineAddToBookOpen && wordMnemonic) ? `
+        <div class="gaokao-word-note-bar bc-mnemonic-box" style="margin-top:6px;">
+            <span class="material-symbols-rounded" style="font-size:16px; color:#d97706; flex-shrink:0;">lightbulb</span>
+            <span><strong>助记：</strong>${escapeHtml(wordMnemonic)}</span>
+        </div>
+    ` : '';
+
+    return segmentsHtml + noteHtml + mnemonicHtml;
 }
 
 function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
@@ -3105,8 +3106,13 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
             (Array.isArray(gaoKaoSrc.rawWord.examples) && gaoKaoSrc.rawWord.examples.length > 0) ||
             (Array.isArray(gaoKaoSrc.rawWord.senses) && gaoKaoSrc.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
             (Array.isArray(gaoKaoSrc.rawWord.derivatives) && gaoKaoSrc.rawWord.derivatives.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.extensions) && gaoKaoSrc.rawWord.extensions.length > 0) ||
             (Array.isArray(gaoKaoSrc.rawWord.discriminations) && gaoKaoSrc.rawWord.discriminations.length > 0) ||
-            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0)
+            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.synonyms) && gaoKaoSrc.rawWord.synonyms.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.phrases) && gaoKaoSrc.rawWord.phrases.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.links) && gaoKaoSrc.rawWord.links.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.exams) && gaoKaoSrc.rawWord.exams.length > 0)
         )
     );
 
@@ -3140,7 +3146,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
             const key = String(ex.en || ex.zh).trim().toLowerCase();
             if (!seenExampleEn.has(key)) {
                 seenExampleEn.add(key);
-                collectedExamples.push({ pos: '', trans: '', en: ex.en || '', zh: ex.zh || '' });
+                collectedExamples.push({ pos: '', trans: '', en: ex.en || '', zh: ex.zh || '', source: ex.source || '', isRealExam: Boolean(ex.isRealExam) });
             }
         });
     }
@@ -3173,8 +3179,9 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                 <div class="gaokao-extra-list" id="search-gaokao-examples-content">
                     ${collectedExamples.map(ex => `
                         <div class="gaokao-example-card">
-                            ${(ex.pos || ex.trans) ? `
+                            ${(ex.pos || ex.trans || ex.source) ? `
                                 <div class="gaokao-example-head-row">
+                                    ${ex.source ? `<span class="bc-real-exam-badge">${ex.isRealExam ? '真题例句 · ' : ''}${escapeHtml(ex.source)}</span>` : ''}
                                     ${ex.pos ? `<span class="unified-source-badge pos">${escapeHtml(ex.pos)}</span>` : ''}
                                     ${ex.trans ? `<span class="gaokao-example-trans-text">${escapeHtml(ex.trans)}</span>` : ''}
                                 </div>
@@ -3185,6 +3192,74 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                             </div>
                         </div>
                     `).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 1.5 “词组”（phrases词条）
+    const phrasesList = Array.isArray(rawWord.phrases) ? rawWord.phrases.filter(p => p && p.name) : [];
+    if (phrasesList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-phrases-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-phrases-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#7c3aed; font-size:20px;">conversion_path</span>
+                        <span>词组</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-phrases-content">
+                    ${phrasesList.map(p => {
+                        const pTrans = Array.isArray(p.trans) ? p.trans.join('；') : (p.trans || p.meaning || '');
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(p.name)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    <span class="gaokao-word-rel-name">${escapeHtml(p.name)}</span>
+                                    <span class="gaokao-word-rel-trans">${escapeHtml(pTrans)}</span>
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(p.name)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 1.8 “同义”（synonyms词条）
+    const synonymsList = Array.isArray(rawWord.synonyms) ? rawWord.synonyms.filter(s => s && (typeof s === 'string' || s.name || s.word)) : [];
+    if (synonymsList.length > 0) {
+        const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-synonyms-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-synonyms-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#0891b2; font-size:20px;">sync_alt</span>
+                        <span>同义</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-synonyms-content">
+                    ${synonymsList.map(s => {
+                        const sName = typeof s === 'string' ? s : (s.name || s.word || '');
+                        const sTag = (typeof s === 'object' && typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                        const sTrans = (typeof s === 'object' && s.trans) ? (Array.isArray(s.trans) ? s.trans.join('；') : s.trans) : '';
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(sName)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    ${sTag ? `<span class="bc-sense-badge">${escapeHtml(sTag)}</span>` : ''}
+                                    <span class="gaokao-word-rel-name">${escapeHtml(sName)}</span>
+                                    ${sTrans ? `<span class="gaokao-word-rel-trans">${escapeHtml(sTrans)}</span>` : ''}
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(sName)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
                 </div>
             </div>
         `);
@@ -3209,6 +3284,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                             <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(d.name)}', true, true)">
                                 <div class="gaokao-word-rel-main">
                                     <span class="gaokao-word-rel-name">${escapeHtml(d.name)}</span>
+                                    ${d.phone ? `<span class="bc-deriv-phone">${escapeHtml(d.phone)}</span>` : ''}
                                     ${d.pos ? `<span class="unified-source-badge pos">${escapeHtml(d.pos)}</span>` : ''}
                                     <span class="gaokao-word-rel-trans">${escapeHtml(dTrans)}</span>
                                     ${d.antonym ? `
@@ -3216,6 +3292,40 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                                             反义: ${escapeHtml(d.antonym)}
                                         </span>
                                     ` : ''}
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(d.name)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 2.5 “扩展”（extensions词条）
+    const extensionsList = Array.isArray(rawWord.extensions) ? rawWord.extensions.filter(d => d && d.name) : [];
+    if (extensionsList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-extensions-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-extensions-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#0d9488; font-size:20px;">hub</span>
+                        <span>扩展</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-extensions-content">
+                    ${extensionsList.map(d => {
+                        const dTrans = Array.isArray(d.trans) ? d.trans.join('；') : (d.trans || d.meaning || '');
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(d.name)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    <span class="gaokao-word-rel-name">${escapeHtml(d.name)}</span>
+                                    ${d.phone ? `<span class="bc-deriv-phone">${escapeHtml(d.phone)}</span>` : ''}
+                                    ${d.pos ? `<span class="unified-source-badge pos">${escapeHtml(d.pos)}</span>` : ''}
+                                    <span class="gaokao-word-rel-trans">${escapeHtml(dTrans)}</span>
                                 </div>
                                 <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(d.name)}', 2)" title="播放发音">
                                     <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
@@ -3305,6 +3415,80 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                                 <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(a.name)}', 2)" title="播放发音">
                                     <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
                                 </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 5. “链接”（表达...的词 / 同根词汇）
+    const linksList = Array.isArray(rawWord.links) ? rawWord.links.filter(l => l && Array.isArray(l.items) && l.items.length > 0) : [];
+    if (linksList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-links-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-links-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#2563eb; font-size:20px;">link</span>
+                        <span>链接</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-links-content">
+                    ${linksList.map(group => `
+                        <div class="bc-link-group">
+                            <div class="bc-link-group-title">${escapeHtml(group.title || '相关词汇')}</div>
+                            <div class="bc-chips-flow">
+                                ${group.items.map(it => {
+                                    const wName = it.word || it.name || '';
+                                    return `
+                                        <div class="bc-tag-chip link-item" style="cursor:pointer;" onclick="executeHubSearch('${escapeJsStr(wName)}', true, true)">
+                                            <strong>${escapeHtml(wName)}</strong>
+                                            ${it.trans ? `<span>${escapeHtml(it.trans)}</span>` : ''}
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 6. “典型考题”（exams词条）
+    const examsList = Array.isArray(rawWord.exams) ? rawWord.exams.filter(ex => ex && ex.question) : [];
+    if (examsList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-exams-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-exams-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#ea580c; font-size:20px;">quiz</span>
+                        <span>典型考题</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-exams-content">
+                    ${examsList.map(ex => {
+                        const ans = String(ex.answer || '').trim().toUpperCase();
+                        const opts = Array.isArray(ex.options) ? ex.options : [];
+                        return `
+                            <div class="bc-exam-card">
+                                <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
+                                ${opts.length > 0 ? `
+                                    <div class="bc-exam-options">
+                                        ${opts.map(o => {
+                                            const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
+                                            return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                        }).join('')}
+                                    </div>
+                                ` : ''}
+                                <div class="bc-exam-analysis">
+                                    ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
+                                    ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                    ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                                </div>
                             </div>
                         `;
                     }).join('')}
@@ -3657,13 +3841,6 @@ async function confirmInlineAddToBook() {
     const customInput = document.getElementById('search-inline-custom-meaning-input');
     if (customInput) customText = customInput.value.trim();
 
-    if (customText && typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(customText, 'custom_word_meaning', {
-            rejectedMsg: '自定义释义包含不合规内容，请修改后再添加'
-        });
-        if (!safety.ok) return;
-    }
-
     if (customText) {
         const customSegs = parseMeaningPosSegments(customText);
         customSegs.forEach(cs => {
@@ -3751,13 +3928,6 @@ async function confirmEditMeaning() {
     if (!newMeaning) {
         showToast('释义不能为空！');
         return;
-    }
-
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
-            rejectedMsg: '释义包含不合规内容，请修改后再保存'
-        });
-        if (!safety.ok) return;
     }
 
     const { bookId, word } = editingMeaningContext;

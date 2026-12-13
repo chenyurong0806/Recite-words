@@ -785,6 +785,7 @@
     <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
     <script src="./assets/js/core/env.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/xmeta.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/supabase.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -792,6 +793,7 @@
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
     <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/multiplayer-transport.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/book-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/electron-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/tracker.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -880,6 +882,17 @@
     <script>
         if (window.__appBootLoader) window.__appBootLoader.bindDom();
     </script>
+    <!-- XMETA 授权码待兑换确认条（非阻塞单行浮条，位于 .view 之外防止进入 inert DOM） -->
+    <div id="xmeta-code-ready-bar" class="xmeta-code-ready-bar" role="status" aria-live="polite" hidden>
+        <div class="xmeta-code-ready-inner">
+            <span class="material-symbols-rounded xmeta-code-ready-icon" aria-hidden="true">verified_user</span>
+            <span class="xmeta-code-ready-text">已获取 XMETA 授权码，请点击完成联机授权</span>
+            <div class="xmeta-code-ready-actions">
+                <button type="button" id="btn-xmeta-complete-code" class="btn btn-filled btn-sm" onclick="handleXMetaCompleteLoginClick()">完成联机授权</button>
+                <button type="button" class="btn btn-text btn-sm" aria-label="稍后处理" onclick="handleXMetaDismissCodeClick()">关闭</button>
+            </div>
+        </div>
+    </div>
     <!-- Google MD3 左侧导航栏 (桌面端) -->
     <nav id="app-nav-rail" class="md3-nav-rail">
         <div class="md3-nav-rail-menu">
@@ -928,49 +941,7 @@
         </button>
     </nav>
 
-    <!-- 实时对战邀请弹窗 (MD3 规范) -->
-    <div id="modal-match-invite" class="modal-overlay">
-        <div class="modal-card" style="max-width: 420px; text-align: center;">
-            <div id="invite-from-avatar-wrap"
-                style="width: 64px; height: 64px; border-radius: var(--md-shape-full); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-primary); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; overflow: hidden; position: relative; border: 2px solid var(--md-sys-color-primary);">
-                <span class="material-symbols-rounded" id="invite-from-avatar-icon" style="font-size: 34px;">sports_esports</span>
-                <img id="invite-from-avatar-img" src="" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.previousElementSibling.style.display='inline-flex';" style="display:none; width:100%; height:100%; object-fit:cover; border-radius:50%;">
-            </div>
-            <h3 style="font-size: 1.25rem; font-weight: 700; justify-content: center; text-align: center; margin-bottom: 4px; line-height: 1.3;" id="invite-from-name">对决挑战</h3>
-            <div id="invite-room-name-display" style="font-size: 0.88rem; font-weight: 600; color: var(--md-sys-color-primary); margin-bottom: 12px;">房间名称</div>
-            <!-- 对局规则与信息 -->
-            <div style="background:var(--md-sys-color-surface-container); border-radius:var(--md-shape-m); padding:10px 14px; margin-bottom:14px; text-align:left; font-size:0.84rem; line-height:1.7; border:1px solid var(--md-sys-color-outline-variant);">
-                <div style="display:flex; justify-content:space-between;">
-                    <span style="color:var(--md-sys-color-outline);">对战模式:</span>
-                    <span id="invite-rule-match-type" style="font-weight:600; color:var(--md-sys-color-primary);">排位赛</span>
-                </div>
-                <div style="display:flex; justify-content:space-between;" id="invite-rule-row-time">
-                    <span style="color:var(--md-sys-color-outline);">每局限时:</span>
-                    <span id="invite-rule-time" style="font-weight:600; color:var(--md-sys-color-on-surface);">2 分钟</span>
-                </div>
-                <div style="display:flex; justify-content:space-between;" id="invite-rule-row-lead">
-                    <span style="color:var(--md-sys-color-outline);">获胜条件:</span>
-                    <span id="invite-rule-lead" style="font-weight:600; color:var(--md-sys-color-on-surface);">领先 6 题</span>
-                </div>
-                <div style="display:flex; justify-content:space-between;">
-                    <span style="color:var(--md-sys-color-outline);">对决词书:</span>
-                    <span id="invite-rule-book" style="font-weight:600; color:var(--md-sys-color-on-surface); max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">高中考纲</span>
-                </div>
-            </div>
-            <div style="font-size: 0.85rem; color: var(--md-sys-color-error); font-weight: 600; margin-bottom: 16px;">
-                自动拒绝倒计时：<span id="invite-countdown">15</span> 秒
-            </div>
-            <div class="modal-footer" style="padding: 0; justify-content: center; gap: 12px; border-top: none;">
-                <button class="btn btn-outlined btn-touch-large" style="flex: 1;" onclick="declineMatchInvite()">
-                    <span class="btn-label-text">拒绝</span>
-                </button>
-                <button class="btn btn-filled btn-touch-large" style="flex: 1; background: var(--md-sys-color-primary);"
-                    onclick="acceptMatchInvite()">
-                    <span class="btn-label-text">接受</span>
-                </button>
-            </div>
-        </div>
-    </div>
+    <!-- 实时对战邀请通知已迁移至底部 #match-invite-toast (popover="manual") -->
 
     <!-- 编辑专属房间预设弹窗 (MD3 规范) -->
     <div id="modal-room-preset" class="modal-overlay">
@@ -1723,11 +1694,12 @@
                                 人在线</span>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-outlined btn-sm" onclick="syncGlobalPresence()">
-                        <span class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
-                        <span class="btn-label-text">刷新</span>
+                    <button type="button" id="btn-hub-refresh-online" class="btn btn-outlined btn-sm btn-online-presence-refresh" onclick="syncGlobalPresence()" aria-label="刷新在线玩家列表">
+                        <span class="material-symbols-rounded online-refresh-icon" style="font-size: 16px;" aria-hidden="true">refresh</span>
+                        <span class="btn-label-text online-refresh-label">刷新</span>
                     </button>
                 </div>
+                <div id="hub-xmeta-status-bar" class="xmeta-mini-bar" hidden></div>
                 <div id="hub-online-players-list" class="online-players-grid">
                     <div
                         style="grid-column: 1 / -1; text-align: center; padding: 18px; color: var(--md-sys-color-outline); font-size: 0.85rem;">
@@ -1939,32 +1911,104 @@
             </div>
         </div>
 
+        <!-- 危机合约：主站活动详情页评级矢量精灵表（F / C / B / A / S / V / φ） -->
+        <svg class="crisis-rank-sprite" aria-hidden="true" focusable="false">
+            <defs>
+                <linearGradient id="cc-rank-grad-f" x1="15%" y1="0%" x2="85%" y2="100%">
+                    <stop offset="0%" stop-color="#E2E8F0"/>
+                    <stop offset="55%" stop-color="#94A3B8"/>
+                    <stop offset="100%" stop-color="#64748B"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-c" x1="15%" y1="0%" x2="85%" y2="100%">
+                    <stop offset="0%" stop-color="#6EE7B7"/>
+                    <stop offset="50%" stop-color="#22C55E"/>
+                    <stop offset="100%" stop-color="#059669"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-b" x1="15%" y1="0%" x2="85%" y2="100%">
+                    <stop offset="0%" stop-color="#DDD6FE"/>
+                    <stop offset="48%" stop-color="#A855F7"/>
+                    <stop offset="100%" stop-color="#7C3AED"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-a" x1="15%" y1="0%" x2="85%" y2="100%">
+                    <stop offset="0%" stop-color="#FDBA74"/>
+                    <stop offset="50%" stop-color="#FB923C"/>
+                    <stop offset="100%" stop-color="#EA580C"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-s" x1="15%" y1="0%" x2="85%" y2="100%">
+                    <stop offset="0%" stop-color="#FF8590"/>
+                    <stop offset="48%" stop-color="#F43F5E"/>
+                    <stop offset="100%" stop-color="#D92329"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-v" x1="20%" y1="0%" x2="80%" y2="100%">
+                    <stop offset="0%" stop-color="#0073FF"/>
+                    <stop offset="52%" stop-color="#1E88FF"/>
+                    <stop offset="100%" stop-color="#5AA8FF"/>
+                </linearGradient>
+                <linearGradient id="cc-rank-grad-phi" x1="20%" y1="0%" x2="80%" y2="100%">
+                    <stop offset="0%" stop-color="#FFF50D"/>
+                    <stop offset="54%" stop-color="#FFF036"/>
+                    <stop offset="100%" stop-color="#F9EC6C"/>
+                </linearGradient>
+            </defs>
+            <symbol id="cc-rank-icon-f" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-f)" stroke="#475569" stroke-opacity="0.32" stroke-width="1.2" stroke-linejoin="round" d="M37.4 10H86.3Q88 10 88 11.7V21.8Q88 23.5 86.3 23.5H34.3Q32.8 23.5 33.2 22L36 11.4Q36.4 10 37.4 10Z"/>
+                <path fill="url(#cc-rank-grad-f)" stroke="#475569" stroke-opacity="0.32" stroke-width="1.2" stroke-linejoin="round" d="M17 10H27.5Q28.5 10 28.5 11.2V42.8Q28.5 44.5 30.2 44.5H78.3Q80 44.5 80 46.2V56.3Q80 58 78.3 58H30.2Q28.5 58 28.5 59.7V88.3Q28.5 90 26.8 90H16.7Q15 90 15 88.3V12Q15 10 17 10Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-c" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-c)" stroke="#065F46" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M35.4 10H85.3Q87 10 87 11.7V21.8Q87 23.5 85.3 23.5H32.3Q30.8 23.5 31.2 22L34 11.4Q34.4 10 35.4 10Z"/>
+                <path fill="url(#cc-rank-grad-c)" stroke="#065F46" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M26.5 10V74.8Q26.5 76.5 28.2 76.5H85.3Q87 76.5 87 78.2V88.3Q87 90 85.3 90H26.5A13.5 13.5 0 0 1 13 76.5V23.5A13.5 13.5 0 0 1 26.5 10Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-b" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-b)" fill-rule="evenodd" stroke="#4C1D95" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M17.8 10H27.6Q29 10 29 11.4V42Q29 43.5 30.5 43.5H61.5C67.8 43.5 70.5 40 70.5 33.2C70.5 26.5 67.8 23 61.5 23H34.4Q33 23 33.4 21.5L36.2 11.4Q36.6 10 38 10H64.5C77 10 83.5 17.5 83.5 31.5C83.5 40 79.8 45.2 74.2 48.2C81.2 51.2 85.5 57.5 85.5 68C85.5 82.5 78.2 90 65.5 90H17.8Q16 90 16 88.2V11.8Q16 10 17.8 10ZM30.5 55.5H63.2C69.8 55.5 72.5 59.2 72.5 66.2C72.5 73.2 69.8 77 63.2 77H30.5Q29 77 29 75.5V57Q29 55.5 30.5 55.5Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-a" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-a)" stroke="#9A3412" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M42.8 10H57.2Q58.6 10 59.1 11.3L88.8 88.5Q89.3 90 87.7 90H75.5Q74.1 90 73.6 88.7L67.2 71.5H38.6Q37.2 71.5 37.7 70.1L41.9 59.3Q42.4 58 43.8 58H62.1L50 26.2L26.4 88.7Q25.9 90 24.5 90H12.3Q10.7 90 11.2 88.5L40.9 11.3Q41.4 10 42.8 10Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-s" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-s)" stroke="#881337" stroke-opacity="0.38" stroke-width="1.2" stroke-linejoin="round" d="M34.4 9H85.8Q87.5 9 87.5 10.7V21.3Q87.5 23 85.8 23H31.3Q29.8 23 30.2 21.5L33 10.5Q33.3 9 34.4 9Z"/>
+                <path fill="url(#cc-rank-grad-s)" stroke="#881337" stroke-opacity="0.38" stroke-width="1.2" stroke-linejoin="round" d="M25.5 9V40.8Q25.5 42.5 27.2 42.5H74A14 14 0 0 1 88 56.5V78A14 14 0 0 1 74 92H13.7Q12 92 12 90.3V79.7Q12 78 13.7 78H72.3Q74 78 74 76.3V58.2Q74 56.5 72.3 56.5H26A14 14 0 0 1 12 42.5V22.5A13.5 13.5 0 0 1 25.5 9Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-v" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-v)" stroke="#1E40AF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M11.8 10H24.4Q25.8 10 26.3 11.3L47.4 64.2Q47.9 65.5 47.4 66.8L41.7 80.8Q40.3 84.1 38.9 80.8L10.6 11.4Q10.1 10 11.8 10Z"/>
+                <path fill="url(#cc-rank-grad-v)" stroke="#1E40AF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M75.6 10H88.2Q89.9 10 89.4 11.4L58.1 88.6Q57.5 90 56 90H44.6Q43.1 90 43.6 88.6L74.3 11.3Q74.8 10 75.6 10Z"/>
+            </symbol>
+            <symbol id="cc-rank-icon-phi" viewBox="0 0 100 100">
+                <path fill="url(#cc-rank-grad-phi)" stroke="#B48A00" stroke-opacity="0.45" stroke-width="1.2" stroke-linejoin="round" d="M20.5 13.5H31.2Q32.8 13.5 32.3 15.1L20.4 56.5Q20 58 21.6 58H40.3Q41.5 58 41.5 56.8V23A15 15 0 0 1 56.5 8H77.5A15 15 0 0 1 92.5 23V56.5A15 15 0 0 1 77.5 71.5H62.2Q60.8 71.5 61.2 70.1L64.5 59.1Q64.9 58 66.1 58H76.5Q78.5 58 78.5 56V24Q78.5 22 76.5 22H57.5Q55.5 22 55.5 24V90.2Q55.5 92 53.7 92H43.3Q41.5 92 41.5 90.2V73Q41.5 71.5 40 71.5H20.5C8.5 71.5 4.8 65.2 7.6 55.2L18.8 15.1Q19.3 13.5 20.5 13.5Z"/>
+            </symbol>
+        </svg>
+
         <!-- 危机合约：主站活动详情页内置排行榜弹窗（原生 <dialog>） -->
         <dialog id="dialog-crisis-leaderboard" class="crisis-main-dialog" closedby="any" aria-labelledby="dialog-crisis-lb-title">
             <div class="crisis-dlg-head">
                 <div class="crisis-dlg-title-group">
-                    <span class="crisis-dlg-kicker">// RANKING</span>
-                    <h1 id="dialog-crisis-lb-title" class="crisis-dlg-title">危机合约排行榜</h1>
+                    <span class="crisis-dlg-head-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" focusable="false">
+                            <rect x="2.5" y="13" width="5" height="8" rx="1" fill="currentColor" opacity="0.55"/>
+                            <rect x="9.5" y="7.5" width="5" height="13.5" rx="1" fill="currentColor"/>
+                            <rect x="16.5" y="10.5" width="5" height="10.5" rx="1" fill="currentColor" opacity="0.78"/>
+                            <polygon points="12,2.2 14.2,4.8 12,6.4 9.8,4.8" fill="currentColor"/>
+                        </svg>
+                    </span>
+                    <h1 id="dialog-crisis-lb-title" class="crisis-dlg-title">排行榜</h1>
                 </div>
-                <form method="dialog">
-                    <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭排行榜弹窗">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                <div class="crisis-dlg-head-actions">
+                    <button type="button" class="crisis-dlg-icon-btn" onclick="ActivityManager.refreshCrisisLeaderboard(true)" aria-label="刷新榜单" title="刷新">
+                        <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
                     </button>
-                </form>
+                    <form method="dialog">
+                        <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭排行榜弹窗" data-dialog-focus>
+                            <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                        </button>
+                    </form>
+                </div>
             </div>
             <div class="crisis-dlg-body">
-                <div class="crisis-dlg-tabs" role="tablist" aria-label="危机合约排行榜通道">
+                <div class="crisis-dlg-tabs" role="tablist" aria-label="排行榜通道">
                     <button type="button" role="tab" class="crisis-dlg-tab is-active" data-main-cc-lb-tab="third_party" aria-selected="true" onclick="ActivityManager.switchCrisisLeaderboardTab('third_party')">第三方榜</button>
                     <button type="button" role="tab" class="crisis-dlg-tab" data-main-cc-lb-tab="official" aria-selected="false" onclick="ActivityManager.switchCrisisLeaderboardTab('official')">官方榜</button>
                 </div>
                 <div id="main-cc-lb-my-rank" class="crisis-dlg-my-rank" hidden></div>
                 <div id="main-cc-lb-list" class="crisis-dlg-list"></div>
-            </div>
-            <div class="crisis-dlg-foot">
-                <button type="button" class="crisis-dlg-btn is-outline" onclick="ActivityManager.refreshCrisisLeaderboard(true)">刷新榜单</button>
-                <form method="dialog">
-                    <button type="submit" value="close" class="crisis-dlg-btn is-primary" data-dialog-focus>关闭</button>
-                </form>
             </div>
         </dialog>
 
@@ -1972,24 +2016,29 @@
         <dialog id="dialog-crisis-tasks" class="crisis-main-dialog" closedby="any" aria-labelledby="dialog-crisis-tasks-title">
             <div class="crisis-dlg-head">
                 <div class="crisis-dlg-title-group">
-                    <span class="crisis-dlg-kicker">// CONTRACT MISSIONS</span>
+                    <span class="crisis-dlg-head-icon is-volt" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" focusable="false">
+                            <path d="M5 3h10.5L19 6.5V21H5V3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="miter"/>
+                            <path d="M8.5 10h7M8.5 14h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/>
+                            <polygon points="15.5,14.5 17.5,16.5 15.5,18.5 13.5,16.5" fill="currentColor"/>
+                        </svg>
+                    </span>
                     <h1 id="dialog-crisis-tasks-title" class="crisis-dlg-title">合约任务</h1>
                 </div>
-                <form method="dialog">
-                    <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭合约任务弹窗">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                <div class="crisis-dlg-head-actions">
+                    <button type="button" class="crisis-dlg-icon-btn" onclick="ActivityManager.refreshCrisisContractModalData()" aria-label="刷新进度" title="刷新">
+                        <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
                     </button>
-                </form>
+                    <form method="dialog">
+                        <button type="submit" value="close" class="crisis-dlg-close" aria-label="关闭合约任务弹窗" data-dialog-focus>
+                            <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                        </button>
+                    </form>
+                </div>
             </div>
             <div class="crisis-dlg-body">
                 <div id="main-cc-tasks-summary" class="crisis-dlg-summary"></div>
                 <div id="main-cc-tasks-list" class="crisis-dlg-list"></div>
-            </div>
-            <div class="crisis-dlg-foot">
-                <button type="button" class="crisis-dlg-btn is-outline" onclick="ActivityManager.refreshCrisisContractModalData()">刷新进度</button>
-                <form method="dialog">
-                    <button type="submit" value="close" class="crisis-dlg-btn is-primary" data-dialog-focus>关闭</button>
-                </form>
             </div>
         </dialog>
 
@@ -2858,6 +2907,8 @@
 
                 <div class="card" style="width: 100%;">
                 <div id="online-pre-join" style="display: flex; flex-direction: column; gap: 20px;">
+                    <!-- XMETA 国内联机专线状态条（仅 B站 Toy 环境或已授权时显示） -->
+                    <div id="online-xmeta-banner" class="xmeta-channel-banner" hidden></div>
 
 
                     <!-- 仅列出有玩家在线的房间 -->
@@ -2890,9 +2941,9 @@
                                 <h3 style="margin:0; font-size:1.05rem;">在线玩家</h3>
                                 <span class="badge" id="online-lobby-players-count" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-size: 0.76rem;">0 人在线</span>
                             </div>
-                            <button type="button" class="btn btn-outlined btn-sm" onclick="syncGlobalPresence()">
-                                <span class="material-symbols-rounded" style="font-size: 16px;">refresh</span>
-                                <span class="btn-label-text">刷新</span>
+                            <button type="button" id="btn-lobby-refresh-online" class="btn btn-outlined btn-sm btn-online-presence-refresh" onclick="syncGlobalPresence()" aria-label="刷新在线玩家列表">
+                                <span class="material-symbols-rounded online-refresh-icon" style="font-size: 16px;" aria-hidden="true">refresh</span>
+                                <span class="btn-label-text online-refresh-label">刷新</span>
                             </button>
                         </div>
                         <div id="online-lobby-players-list" class="online-players-grid">
@@ -3207,10 +3258,14 @@
                     </div>
 
                     <div class="arena-center-gauge" id="arena-center-gauge">
+                        <div id="arena-reconnect-banner" class="arena-reconnect-banner" role="alert" aria-live="assertive" hidden>
+                            <span class="material-symbols-rounded" aria-hidden="true">wifi_off</span>
+                            <span id="arena-reconnect-text">对手网络波动，等待重连中 (15s)...</span>
+                        </div>
                         <div id="arena-gauge-tug-wrap" class="local-duel-gauge" style="display: flex; width: 100%; max-width: 100%; margin: 0;">
                             <div style="display:flex; justify-content:space-between; align-items:center; width:100%; margin-bottom: 6px;">
                                 <span style="color:var(--md-sys-color-outline); font-size:0.82rem; font-weight:600;" id="arena-tug-rule-summary">领先 6 题胜出</span>
-                                <span id="arena-tug-timer" style="font-family:'Roboto Mono',monospace; font-size:0.92rem; font-weight:700; color:var(--md-sys-color-on-surface-variant);">01:00</span>
+                                <span id="arena-tug-timer" style="font-family:var(--font-tabular, 'Google Sans', 'Roboto', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif); font-variant-numeric:tabular-nums; font-size:0.92rem; font-weight:700; color:var(--md-sys-color-on-surface-variant);">01:00</span>
                             </div>
                             <div class="local-tug-track" style="margin: 0; height: 18px; width: 100%; max-width: 100%;">
                                 <div class="local-tug-fill-p1" id="arena-tug-p1" style="width: 50%;"></div>
@@ -3386,7 +3441,7 @@
                         style="font-size:1.6rem; font-weight:800; color:var(--md-sys-color-primary); letter-spacing:2px;">
                     </div>
                     <div id="riddle-result-phone"
-                        style="font-size:0.85rem; color:var(--md-sys-color-outline); font-family:monospace; margin-bottom:6px;">
+                        style="font-size:0.85rem; color:var(--md-sys-color-outline); font-family:var(--font-phonetic, 'Segoe UI', 'Lucida Sans Unicode', 'DejaVu Sans', sans-serif); margin-bottom:6px;">
                     </div>
                     <div id="riddle-result-meaning"
                         style="font-size:0.92rem; color:var(--md-sys-color-on-surface); line-height:1.4;"></div>
@@ -4365,6 +4420,7 @@
                                 <button type="button" class="settings-cat-tab active" data-type="all" onclick="setBookContentTypeFilter('all')" role="tab" aria-selected="true">全部</button>
                                 <button type="button" class="settings-cat-tab" data-type="word" onclick="setBookContentTypeFilter('word')" role="tab" aria-selected="false">单词</button>
                                 <button type="button" class="settings-cat-tab" data-type="phrase" onclick="setBookContentTypeFilter('phrase')" role="tab" aria-selected="false">词组</button>
+                                <button type="button" class="settings-cat-tab" data-type="exam" id="bc-toolbar-type-tab-exam" onclick="setBookContentTypeFilter('exam')" role="tab" aria-selected="false" style="display:none;">考题</button>
                             </div>
                             <div class="settings-category-tabs bc-type-tabs" id="bc-display-mode-tabs" role="tablist" aria-label="收起时展示内容">
                                 <button type="button" class="settings-cat-tab active" data-mode="en" onclick="setBookContentDisplayMode('en')" role="tab" aria-selected="true">展示英文</button>
@@ -4710,24 +4766,104 @@
         </div>
     </div>
 
-    <!-- 版本更新提示 Toast（采用 popover="manual"，点击跳转更新日志页查看详情） -->
-    <div class="update-toast-region" role="region" aria-label="版本更新通知">
+    <!-- 系统通知区域（采用 popover="manual"，含版本更新提示与实时对战邀请通知） -->
+    <div class="update-toast-region" role="region" aria-label="系统通知">
         <p class="visually-hidden">屏幕阅读器通知</p>
         <div id="update-toast-live-region" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
         <div id="version-update-toast" class="version-update-toast" popover="manual">
-            <button type="button" class="version-update-toast-main" id="btn-version-update-toast-open" onclick="openChangelogFromUpdateToast()">
-                <span class="version-update-toast-icon" aria-hidden="true">
-                    <span class="material-symbols-rounded" style="font-size:20px;">auto_awesome</span>
+            <div class="version-update-toast-row">
+                <button type="button" class="version-update-toast-main" id="btn-version-update-toast-open" onclick="openChangelogFromUpdateToast()">
+                    <span class="version-update-toast-icon" aria-hidden="true">
+                        <span class="material-symbols-rounded" style="font-size:20px;">auto_awesome</span>
+                    </span>
+                    <span class="version-update-toast-text">
+                        <span class="version-update-toast-title" id="version-update-toast-title">已更新至新版本</span>
+                        <span class="version-update-toast-desc" id="version-update-toast-desc">点击查看更新日志</span>
+                    </span>
+                    <span class="material-symbols-rounded version-update-toast-arrow" aria-hidden="true">arrow_forward</span>
+                </button>
+                <button type="button" class="version-update-toast-close" id="btn-version-update-toast-close" popovertarget="version-update-toast" popovertargetaction="hide" onclick="closeWelcomeUpdateToast(event)" aria-label="关闭更新提示" title="关闭">
+                    <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <span class="mobile-toast-swipe-handle" aria-hidden="true"></span>
+        </div>
+
+        <div id="match-invite-toast" class="match-invite-toast" popover="manual" aria-label="对战邀请通知">
+            <div class="match-invite-toast-top">
+                <button type="button" class="match-invite-toast-summary" id="btn-match-invite-expand" onclick="toggleMatchInviteDetails(event)" aria-expanded="false" aria-controls="match-invite-details-panel">
+                    <div id="invite-from-avatar-wrap" class="match-invite-avatar">
+                        <span class="material-symbols-rounded" id="invite-from-avatar-icon" style="font-size: 22px;" aria-hidden="true">sports_esports</span>
+                        <img id="invite-from-avatar-img" src="" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'; this.previousElementSibling.style.display='inline-flex';">
+                    </div>
+                    <div class="match-invite-meta">
+                        <div class="match-invite-title-row">
+                            <span id="invite-from-name" class="match-invite-title">对决挑战</span>
+                        </div>
+                        <div class="match-invite-sub-row">
+                            <span id="invite-room-name-display" class="match-invite-room">房间名称</span>
+                            <span class="match-invite-expand-hint" aria-hidden="true">
+                                <span id="invite-expand-hint-text">展开详情</span>
+                                <span class="material-symbols-rounded match-invite-expand-chevron">expand_more</span>
+                            </span>
+                        </div>
+                    </div>
+                </button>
+                <button type="button" class="match-invite-dnd-btn match-invite-dnd-desktop" onclick="enableDndFromInviteToast(event)" title="开启免打扰：拒收邀请并隐藏在线状态" aria-label="一键开启免打扰">
+                    <span class="material-symbols-rounded" style="font-size: 16px;" aria-hidden="true">dark_mode</span>
+                    <span>免打扰</span>
+                </button>
+                <div class="match-invite-mobile-actions">
+                    <button type="button" class="match-invite-symbol-btn is-decline" onclick="declineMatchInvite(false, { event: event })" aria-label="拒绝邀请" title="拒绝">✕</button>
+                    <button type="button" class="match-invite-symbol-btn is-accept" onclick="acceptMatchInvite(event)" aria-label="接受邀请" title="接受">✓</button>
+                </div>
+            </div>
+
+            <div id="match-invite-details-panel" class="match-invite-details-panel">
+                <div class="match-invite-details-inner">
+                    <div class="match-invite-rules-box">
+                        <div class="match-invite-rule-item">
+                            <span class="match-invite-rule-label">对战模式</span>
+                            <span id="invite-rule-match-type" class="match-invite-rule-val is-primary">排位赛</span>
+                        </div>
+                        <div class="match-invite-rule-item" id="invite-rule-row-time">
+                            <span class="match-invite-rule-label">每局限时</span>
+                            <span id="invite-rule-time" class="match-invite-rule-val">2 分钟</span>
+                        </div>
+                        <div class="match-invite-rule-item" id="invite-rule-row-lead">
+                            <span class="match-invite-rule-label">获胜条件</span>
+                            <span id="invite-rule-lead" class="match-invite-rule-val">领先 6 题</span>
+                        </div>
+                        <div class="match-invite-rule-item">
+                            <span class="match-invite-rule-label">对决词书</span>
+                            <span id="invite-rule-book" class="match-invite-rule-val is-ellipsis">高中考纲</span>
+                        </div>
+                    </div>
+                    <div class="match-invite-mobile-footer">
+                        <span class="match-invite-countdown-chip">
+                            <span id="invite-countdown-mobile">15</span>s 后自动拒绝 · 上滑拒绝
+                        </span>
+                        <button type="button" class="match-invite-dnd-btn match-invite-dnd-mobile" onclick="enableDndFromInviteToast(event)" aria-label="一键开启免打扰">
+                            <span class="material-symbols-rounded" style="font-size: 15px;" aria-hidden="true">dark_mode</span>
+                            <span>一键免打扰</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="match-invite-desktop-actions">
+                <span class="match-invite-countdown-text">
+                    <span id="invite-countdown">15</span>s 后自动拒绝
                 </span>
-                <span class="version-update-toast-text">
-                    <span class="version-update-toast-title" id="version-update-toast-title">已更新至新版本</span>
-                    <span class="version-update-toast-desc" id="version-update-toast-desc">点击查看更新日志</span>
-                </span>
-                <span class="material-symbols-rounded version-update-toast-arrow" aria-hidden="true">arrow_forward</span>
-            </button>
-            <button type="button" class="version-update-toast-close" id="btn-version-update-toast-close" popovertarget="version-update-toast" popovertargetaction="hide" onclick="closeWelcomeUpdateToast(event)" aria-label="关闭更新提示" title="关闭">
-                <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">close</span>
-            </button>
+                <div class="match-invite-desktop-btns">
+                    <button type="button" class="btn btn-outlined btn-sm match-invite-action-btn" onclick="declineMatchInvite(false, { event: event })">拒绝</button>
+                    <button type="button" class="btn btn-filled btn-sm match-invite-action-btn" onclick="acceptMatchInvite(event)">接受</button>
+                </div>
+            </div>
+
+            <div class="match-invite-progress-track" aria-hidden="true">
+                <div id="match-invite-progress-fill" class="match-invite-progress-fill"></div>
+            </div>
         </div>
     </div>
 

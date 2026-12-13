@@ -1225,13 +1225,6 @@ async function createLocalCategoryPath(pathName) {
     const clean = (pathName || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim();
     if (!clean) return;
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(clean, 'book_folder_name', {
-            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
-
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.createCategory(clean);
         if (res) {
@@ -1256,13 +1249,6 @@ async function createLocalCategoryPath(pathName) {
 
 async function renameLocalCategoryPath(oldPath, newPath) {
     if (!oldPath || !newPath || oldPath === newPath) return;
-
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newPath, 'book_folder_rename', {
-            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
 
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.renameCategory(oldPath, newPath);
@@ -1820,7 +1806,9 @@ function doesBookSupportFileSections(book) {
         ? BookManager.isSingleLetterSectionList(arr)
         : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
 
-    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && !isSingleLetterList(book.sections)) {
+    const isNamedUnitList = (arr) => Array.isArray(arr) && arr.length === 1 && /^(unit|lesson|section|part|chapter|板块|第)/i.test(String(arr[0] || '').trim());
+
+    if (typeof book === 'object' && Array.isArray(book.sections) && (book.sections.length >= 2 || isNamedUnitList(book.sections)) && !isSingleLetterList(book.sections)) {
         return true;
     }
 
@@ -1828,11 +1816,11 @@ function doesBookSupportFileSections(book) {
         if (typeof BookManager.getBookFileSections === 'function') {
             const words = (typeof book === 'object' && Array.isArray(book.words) && book.words.length > 0) ? book.words : null;
             const fileSecs = BookManager.getBookFileSections(bookId, words);
-            if (fileSecs && fileSecs.length >= 2) return true;
+            if (fileSecs && (fileSecs.length >= 2 || isNamedUnitList(fileSecs))) return true;
         }
         if (typeof BookManager.getBookMeta === 'function') {
             const meta = BookManager.getBookMeta(bookId);
-            if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && !isSingleLetterList(meta.sections)) {
+            if (meta && Array.isArray(meta.sections) && (meta.sections.length >= 2 || isNamedUnitList(meta.sections)) && !isSingleLetterList(meta.sections)) {
                 return true;
             }
         }
@@ -1883,6 +1871,27 @@ function doesBookSupportSections(book) {
  * @param {object|string} book - 词书元数据对象或词书ID
  * @returns {boolean}
  */
+function doesBookSupportExams(book, words = null) {
+    if (!book) return false;
+    const bookId = typeof book === 'string' ? book : (book.id || '');
+    const list = Array.isArray(words) && words.length > 0
+        ? words
+        : ((typeof BookManager !== 'undefined' && BookManager.bookCache && Array.isArray(BookManager.bookCache[bookId]))
+            ? BookManager.bookCache[bookId]
+            : (typeof book === 'object' && Array.isArray(book.words) ? book.words : null));
+    if (list && list.length > 0) {
+        return list.some(w => w && w.itemType === 'exam');
+    }
+    if (typeof book === 'object' && typeof book.examCount === 'number' && book.examCount > 0) {
+        return true;
+    }
+    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookMeta === 'function') {
+        const meta = BookManager.getBookMeta(bookId);
+        if (meta && typeof meta.examCount === 'number' && meta.examCount > 0) return true;
+    }
+    return false;
+}
+
 function doesBookSupportTypes(book) {
     if (!book) return false;
     const bookId = typeof book === 'string' ? book : (book.id || '');
@@ -1893,20 +1902,18 @@ function doesBookSupportTypes(book) {
         return false;
     }
 
-    if (bookId.includes('高中考纲') || bookName.includes('高中考纲')) {
+    if (bookId.includes('高中考纲') || bookName.includes('高中考纲') || doesBookSupportExams(book)) {
         return true;
     }
 
     if (typeof BookManager !== 'undefined' && BookManager.bookCache) {
         const words = BookManager.bookCache[bookId] || (typeof book === 'object' && Array.isArray(book.words) ? book.words : null);
         if (words && words.length > 0) {
-            let hasWord = false;
-            let hasPhrase = false;
+            const types = new Set();
             for (let i = 0; i < words.length; i++) {
                 const t = words[i] && words[i].itemType;
-                if (t === 'word') hasWord = true;
-                else if (t === 'phrase') hasPhrase = true;
-                if (hasWord && hasPhrase) return true;
+                if (t) types.add(t);
+                if (types.size >= 2) return true;
             }
             return false;
         }
@@ -1962,14 +1969,23 @@ function getBookSectionFilterSummaryText(bookId) {
  * @param {string} bookId 
  * @returns {string}
  */
+function formatBookTypeLabel(t) {
+    if (t === 'phrase') return '词组';
+    if (t === 'exam') return '考题';
+    return '单词';
+}
+
 function getBookTypeFilterSummaryText(bookId) {
     if (!bookId || typeof BookManager === 'undefined') return '类型';
     const filter = BookManager.getBookStudyFilter(bookId);
-    if (!filter || filter.isAll || !Array.isArray(filter.types) || filter.types.length === 0 || filter.types.length === 2) {
+    const totalTypes = Math.max(2, (typeof BookManager.getBookAvailableTypes === 'function' ? BookManager.getBookAvailableTypes(bookId).length : 2) || 2);
+    if (!filter || filter.isAll || !Array.isArray(filter.types) || filter.types.length === 0 || filter.types.length >= totalTypes) {
         return '类型';
     }
-    if (filter.types[0] === 'phrase') return '仅词组';
-    return '仅单词';
+    if (filter.types.length === 1) {
+        return '仅' + formatBookTypeLabel(filter.types[0]);
+    }
+    return filter.types.map(formatBookTypeLabel).join('+');
 }
 
 function getBookFilterSummaryText(bookId) {
@@ -1999,7 +2015,10 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
     const hasActiveLetterFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.letters) && studyFilter.letters.length > 0);
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
-    const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
+    const totalBookTypes = (typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(b.id).length || 2)
+        : 2;
+    const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length > 0 && studyFilter.types.length < totalBookTypes);
     const letterSummary = hasInitialLetters ? getBookLetterFilterSummaryText(b.id) : '';
     const secSummary = hasFileSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
@@ -2717,14 +2736,19 @@ function detectBookContentArchetype(bookMeta, words) {
         };
     }
 
-    // 3. 详尽词典 (高中考纲等，深度例句、衍生词、辨析、易混项)
+    // 3. 详尽词典 (高中考纲、红宝书(2027)等，深度例句、助记、派生、同义、反义、链接、辨析、考题)
     const hasRichDetails = words && words.some(w => {
         if (!w) return false;
         const hasEx = (Array.isArray(w.examples) && w.examples.length > 0) ||
             (Array.isArray(w.senses) && w.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0));
         const hasDeriv = Array.isArray(w.derivatives) && w.derivatives.length > 0;
         const hasDisc = Array.isArray(w.discriminations) && w.discriminations.length > 0;
-        return hasEx || hasDeriv || hasDisc;
+        const hasExtra = Boolean(w.mnemonic) ||
+            (Array.isArray(w.synonyms) && w.synonyms.length > 0) ||
+            (Array.isArray(w.links) && w.links.length > 0) ||
+            (Array.isArray(w.exams) && w.exams.length > 0) ||
+            w.itemType === 'exam';
+        return hasEx || hasDeriv || hasDisc || hasExtra;
     });
 
     const isKaogang = bookId.includes('考纲') || bookName.includes('考纲') || bookId.includes('rich_dict');
@@ -2856,8 +2880,9 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     const secWrap = document.getElementById('bc-toolbar-section-wrap');
     const secLabel = document.getElementById('bc-toolbar-section-label');
     const secMenu = document.getElementById('bc-toolbar-section-menu');
+    const isNamedUnitSec = fileSections.length === 1 && /^(unit|lesson|section|part|chapter|板块|第)/i.test(String(fileSections[0] || '').trim());
     if (secWrap && secMenu) {
-        if (fileSections.length > 1) {
+        if (fileSections.length > 1 || isNamedUnitSec) {
             const sortedSecs = sortBookSections(fileSections);
             if (secLabel) secLabel.textContent = '全部分类';
             secMenu.innerHTML = `
@@ -2887,6 +2912,11 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     if (typeTabsEl) {
         const showTypeTabs = !isShiCiContent && doesBookSupportTypes(bookMeta || bookId);
         typeTabsEl.style.display = showTypeTabs ? '' : 'none';
+        const examTabBtn = document.getElementById('bc-toolbar-type-tab-exam');
+        if (examTabBtn) {
+            const hasExams = doesBookSupportExams(bookMeta || bookId, words);
+            examTabBtn.style.display = (showTypeTabs && hasExams) ? '' : 'none';
+        }
     }
     const searchWrapEl = document.getElementById('bc-expandable-search-wrap');
     if (searchWrapEl) searchWrapEl.classList.remove('expanded');
@@ -3056,11 +3086,15 @@ function applyBookContentFilters() {
     const filtered = rawWords.filter(w => {
         if (!w || !w.word) return false;
 
-        // 类型筛选：单词 / 词组
-        if (bookContentState.activeType === 'word') {
+        // 类型筛选：单词 / 词组 / 考题
+        if (bookContentState.activeType === 'exam') {
+            if (w.itemType !== 'exam') return false;
+        } else if (bookContentState.activeType === 'word') {
+            if (w.itemType === 'exam') return false;
             const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
             if (isPh) return false;
         } else if (bookContentState.activeType === 'phrase') {
+            if (w.itemType === 'exam') return false;
             const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
             if (!isPh) return false;
         }
@@ -3101,10 +3135,15 @@ function applyBookContentFilters() {
             ? w.examples.map(e => (e && ((e.en || e.sentence || '') + ' ' + (e.zh || e.source || ''))) || '').join(' ')
             : '';
         const derivString = Array.isArray(w.derivatives) ? w.derivatives.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
+        const extString = Array.isArray(w.extensions) ? w.extensions.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
+        const synString = Array.isArray(w.synonyms) ? w.synonyms.map(s => typeof s === 'string' ? s : (s.name || s.word || '')).join(' ') : '';
+        const mnemonicString = String(w.mnemonic || '');
+        const linkString = Array.isArray(w.links) ? w.links.map(l => (l.title || '') + ' ' + (Array.isArray(l.items) ? l.items.map(it => (it.word || '') + ' ' + (it.trans || '')).join(' ') : '')).join(' ') : '';
+        const examString = `${w.question || ''} ${Array.isArray(w.options) ? w.options.join(' ') : ''} ${w.translation || ''} ${w.analysis || ''} ${w.parentWord || ''}`;
         const noteString = String(w.note || '');
         const secString = String(w.section || '');
 
-        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${noteString} ${secString}`.toLowerCase();
+        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${extString} ${synString} ${mnemonicString} ${linkString} ${examString} ${noteString} ${secString}`.toLowerCase();
         return fullHaystack.includes(q);
     });
 
@@ -3188,21 +3227,163 @@ function formatDiscriminationsHtml(discriminations) {
 }
 
 /**
- * 衍生词汇排版助手：图7优化配色
+ * 衍生词汇排版助手：图7优化配色（支持音标与词性）
  */
-function formatDerivativesHtml(derivatives) {
+function formatDerivativesHtml(derivatives, title = '衍生词汇', icon = 'account_tree') {
     if (!Array.isArray(derivatives) || derivatives.length === 0) return '';
     return `
         <div class="bc-drawer-section">
-            <div class="bc-drawer-title"><span class="material-symbols-rounded">account_tree</span>衍生词汇</div>
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">${icon}</span>${escapeHtml(title)}</div>
             <div class="bc-chips-flow">
                 ${derivatives.map(d => {
                     const name = d.name || d.word || '';
+                    const phone = d.phone ? formatPhonetic(d.phone) : '';
+                    const pos = d.pos || '';
                     const trans = Array.isArray(d.trans) ? d.trans.join('； ') : (d.trans || d.meaning || '');
                     return `
                         <div class="bc-tag-chip derivative">
                             <strong class="bc-deriv-name">${escapeHtml(name)}</strong>
+                            ${phone ? `<span class="bc-deriv-phone">${escapeHtml(phone)}</span>` : ''}
+                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
                             <span class="bc-deriv-trans">${escapeHtml(trans)}</span>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 助记排版助手
+ */
+function formatMnemonicHtml(mnemonic) {
+    if (!mnemonic || !String(mnemonic).trim()) return '';
+    return `
+        <div class="bc-mnemonic-box">
+            <span class="material-symbols-rounded" style="font-size:16px; flex-shrink:0;">lightbulb</span>
+            <span><strong>助记：</strong>${escapeHtml(String(mnemonic).trim())}</span>
+        </div>
+    `;
+}
+
+/**
+ * 词组搭配排版助手
+ */
+function formatPhrasesHtml(phrases) {
+    if (!Array.isArray(phrases) || phrases.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">conversion_path</span>词组</div>
+            <div class="bc-chips-flow">
+                ${phrases.map(p => {
+                    if (!p) return '';
+                    const name = p.name || p.word || '';
+                    const trans = Array.isArray(p.trans) ? p.trans.join('； ') : (p.trans || p.meaning || '');
+                    return `
+                        <div class="bc-tag-chip phrase">
+                            <strong class="bc-phrase-name">${escapeHtml(name)}</strong>
+                            ${trans ? `<span class="bc-phrase-trans">${escapeHtml(trans)}</span>` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 同义词排版助手
+ */
+function formatSynonymsHtml(synonyms) {
+    if (!Array.isArray(synonyms) || synonyms.length === 0) return '';
+    const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">sync_alt</span>同义</div>
+            <div class="bc-chips-flow">
+                ${synonyms.map(s => {
+                    if (!s) return '';
+                    if (typeof s === 'string') {
+                        return `<div class="bc-tag-chip synonym"><strong>${escapeHtml(s)}</strong></div>`;
+                    }
+                    const name = s.name || s.word || '';
+                    const senseTag = (typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                    const trans = Array.isArray(s.trans) ? s.trans.join('； ') : (s.trans || s.meaning || '');
+                    return `
+                        <div class="bc-tag-chip synonym">
+                            ${senseTag ? `<span class="bc-sense-badge">${escapeHtml(senseTag)}</span>` : ''}
+                            <strong>${escapeHtml(name)}</strong>
+                            ${trans ? `<span class="bc-synonym-trans">${escapeHtml(trans)}</span>` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 链接（表达...的词 / 同根词汇）排版助手
+ */
+function formatLinksHtml(links) {
+    if (!Array.isArray(links) || links.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">link</span>链接</div>
+            <div class="bc-links-wrap">
+                ${links.map(group => {
+                    if (!group) return '';
+                    const title = group.title || '相关词汇';
+                    const items = Array.isArray(group.items) ? group.items : [];
+                    return `
+                        <div class="bc-link-group">
+                            <div class="bc-link-group-title">${escapeHtml(title)}</div>
+                            <div class="bc-chips-flow">
+                                ${items.map(it => `
+                                    <div class="bc-tag-chip link-item">
+                                        <strong>${escapeHtml(it.word || it.name || '')}</strong>
+                                        ${it.trans ? `<span>${escapeHtml(it.trans)}</span>` : ''}
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 典型考题排版助手
+ */
+function formatExamsHtml(exams) {
+    if (!Array.isArray(exams) || exams.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">quiz</span>典型考题</div>
+            <div class="bc-exams-list">
+                ${exams.map(ex => {
+                    if (!ex || !ex.question) return '';
+                    const opts = Array.isArray(ex.options) ? ex.options : [];
+                    const ans = String(ex.answer || '').trim().toUpperCase();
+                    return `
+                        <div class="bc-exam-card">
+                            <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
+                            ${opts.length > 0 ? `
+                                <div class="bc-exam-options">
+                                    ${opts.map(o => {
+                                        const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
+                                        return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                    }).join('')}
+                                </div>
+                            ` : ''}
+                            <div class="bc-exam-analysis">
+                                ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
+                                ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                            </div>
                         </div>
                     `;
                 }).join('')}
@@ -3226,10 +3407,12 @@ function formatAntonymsHtml(antonyms) {
                         return `<div class="bc-tag-chip antonym"><strong class="bc-antonym-name">${escapeHtml(a)}</strong></div>`;
                     }
                     const name = a.name || a.word || a.hwd || a.antonym || '';
+                    const pos = a.pos || '';
                     const trans = Array.isArray(a.trans) ? a.trans.join('； ') : (a.trans || a.meaning || a.tran || '');
                     return `
                         <div class="bc-tag-chip antonym">
                             <strong class="bc-antonym-name">${escapeHtml(name)}</strong>
+                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
                             ${trans ? `<span class="bc-antonym-trans">${escapeHtml(trans)}</span>` : ''}
                         </div>
                     `;
@@ -3324,9 +3507,10 @@ function formatExamplesHtml(examplesList, targetWord = '') {
         <div class="bc-drawer-section">
             <div class="bc-drawer-title"><span class="material-symbols-rounded">notes</span>典型例句</div>
             <div class="bc-examples-list">
-                ${examplesList.slice(0, 4).map(ex => `
+                ${examplesList.slice(0, 8).map(ex => `
                     <div class="bc-example-item" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                         <div class="bc-example-main">
+                            ${ex.source ? `<div class="bc-real-exam-badge">${ex.isRealExam ? '真题例句 · ' : ''}${escapeHtml(ex.source)}</div>` : ''}
                             <div class="bc-ex-en">${highlightTargetWordInSentence(ex.en, targetWord)}</div>
                             <div class="bc-ex-zh">${escapeHtml(ex.zh)}</div>
                         </div>
@@ -3432,7 +3616,7 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
     if (Array.isArray(w.examples)) {
         w.examples.forEach(ex => {
             if (ex && (ex.en || ex.zh || ex.sentence)) {
-                examplesList.push({ pos: '', trans: '', en: ex.en || ex.sentence || '', zh: ex.zh || ex.source || '' });
+                examplesList.push({ pos: '', trans: '', en: ex.en || ex.sentence || '', zh: ex.zh || ex.source || '', source: ex.source || '', isRealExam: Boolean(ex.isRealExam) });
             }
         });
     }
@@ -3549,8 +3733,13 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
         topZhHeaderHtml = `<span class="bc-top-sense-seg">${escapeHtml(rawM)}</span>`;
     }
 
+    const mnemonicHtml = formatMnemonicHtml(w.mnemonic);
     const examplesHtml = formatExamplesHtml(examplesList, word);
-    const derivativesHtml = formatDerivativesHtml(w.derivatives);
+    const phrasesHtml = formatPhrasesHtml(w.phrases);
+    const synonymsHtml = formatSynonymsHtml(w.synonyms);
+    const derivativesHtml = formatDerivativesHtml(w.derivatives, '派生', 'account_tree');
+    const extensionsHtml = formatDerivativesHtml(w.extensions, '扩展', 'hub');
+    const linksHtml = formatLinksHtml(w.links);
     const discriminationsHtml = (Array.isArray(w.discriminations) && w.discriminations.length > 0)
         ? `<div class="bc-drawer-section">
                <div class="bc-drawer-title"><span class="material-symbols-rounded">psychology</span>考点与词义辨析</div>
@@ -3558,6 +3747,9 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
            </div>`
         : '';
     const antonymsHtml = formatAntonymsHtml(w.antonyms);
+    const examsHtml = (w.itemType === 'exam' && w.question)
+        ? formatExamsHtml([{ question: w.question, options: w.options, answer: w.answer, translation: w.translation, analysis: w.analysis }])
+        : formatExamsHtml(w.exams);
     const noteHtml = w.note
         ? `<div class="bc-word-note"><span class="material-symbols-rounded" style="font-size:14px; margin-right:4px;">info</span><span>${escapeHtml(w.note)}</span></div>`
         : '';
@@ -3569,11 +3761,17 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
         flatMeaning,
         topZhHeaderHtml,
         noteHtml,
+        mnemonicHtml,
         examplesHtml,
+        phrasesHtml,
+        synonymsHtml,
         derivativesHtml,
+        extensionsHtml,
+        linksHtml,
         discriminationsHtml,
         antonymsHtml,
-        extraDrawerHtml: `${noteHtml}${examplesHtml}${derivativesHtml}${discriminationsHtml}${antonymsHtml}`
+        examsHtml,
+        extraDrawerHtml: `${noteHtml}${mnemonicHtml}${examplesHtml}${phrasesHtml}${synonymsHtml}${antonymsHtml}${derivativesHtml}${extensionsHtml}${linksHtml}${discriminationsHtml}${examsHtml}`
     };
 }
 
@@ -3594,6 +3792,37 @@ function renderBookContentUnifiedCard(w, idx, isCustomLocal, isShiCi) {
     const { phoneDisplay, meaningsHtml, flatMeaning, topZhHeaderHtml, extraDrawerHtml } = detail;
 
     const isZhMode = (bookContentState.collapsedDisplayMode === 'zh');
+
+    // 考题条目专属排版：顶部展示【考题】徽标 + 关联词 + 题干，展开查看选项/答案/译文/试题分析
+    if (w.itemType === 'exam') {
+        const examTitleHtml = `
+            <span class="bc-exam-type-pill">考题</span>
+            ${w.parentWord ? `<span class="bc-exam-parent-pill">${escapeHtml(w.parentWord)}</span>` : ''}
+            <span class="bc-headword bc-headword-exam" title="${escapeHtml(w.question || word)}">${escapeHtml(w.question || word)}</span>
+        `;
+        return `
+            <div class="bc-unified-item bc-exam-item ${isExp ? 'expanded' : ''}" id="bc-card-${safeKey}" onclick="toggleBookContentItemDetail('${safeKey}', event)">
+                <div class="bc-item-header">
+                    <div class="bc-item-title-meta">
+                        ${examTitleHtml}
+                    </div>
+                    <div class="bc-item-actions" onclick="event.stopPropagation()">
+                        ${w.parentWord ? `
+                            <button type="button" class="btn-circle-icon-action" data-word="${escapeHtml(w.parentWord)}" onclick="jumpToSearch(this.dataset.word)" title="查词 ${escapeHtml(w.parentWord)}" aria-label="查词">
+                                <span class="material-symbols-rounded">search</span>
+                            </button>
+                        ` : ''}
+                        <button type="button" class="btn-circle-icon-action bc-mastered-btn ${isMastered ? 'mastered' : ''}" data-word="${escapeHtml(word)}" onclick="toggleBookContentMastered(this.dataset.word, false, this)" title="${isMastered ? '已掌握（点击取消）' : '标为已掌握'}" aria-label="已掌握">
+                            <span class="material-symbols-rounded">${isMastered ? 'check_circle' : 'check_circle_outline'}</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="bc-item-drawer" style="display:${isExp ? 'block' : 'none'};">
+                    ${detail.examsHtml || ''}
+                </div>
+            </div>
+        `;
+    }
 
     // 顶部标题栏：展示英文模式显示“单词 + 音标”；展示释义模式显示“词性 + 释义”（不含 | 和音标）
     const headerTitleHtml = isZhMode
@@ -4004,8 +4233,11 @@ function getBookScopeSummaryText(bookId) {
     if (Array.isArray(filter.sections) && filter.sections.length > 0) {
         parts.push(filter.sections.length <= 2 ? filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ') : `${filter.sections.length}个分类`);
     }
-    if (Array.isArray(filter.types) && filter.types.length === 1) {
-        parts.push(filter.types[0] === 'phrase' ? '仅词组' : '仅单词');
+    const totalScopeTypes = (typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(bookId).length || 2)
+        : 2;
+    if (Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < totalScopeTypes) {
+        parts.push(filter.types.length === 1 ? ('仅' + formatBookTypeLabel(filter.types[0])) : filter.types.map(formatBookTypeLabel).join('+'));
     }
     return parts.length > 0 ? parts.join(' · ') : '全部范围';
 }
@@ -4854,7 +5086,10 @@ function applyBookSectionDropdown() {
     }
     const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
-    const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
+    const availTypesCount = (typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(bookId).length || 2)
+        : 2;
+    const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length >= availTypesCount;
     curFilter.isAll = isAllLetters && isAllSections && isAllTypes;
 
     if (typeof BookManager !== 'undefined') {
@@ -4917,9 +5152,12 @@ async function toggleBookTypeDropdown(event, bookId) {
 
     const savedFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(bookId) : null;
 
-    const isAllSelected = !savedFilter || !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length === 2;
+    const hasExamType = doesBookSupportExams(bookId, currentDropdownTypeWords);
+    const totalTypeOpts = hasExamType ? 3 : 2;
+    const isAllSelected = !savedFilter || !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length >= totalTypeOpts;
     const isWordSelected = isAllSelected || (savedFilter.types && savedFilter.types.includes('word'));
     const isPhraseSelected = isAllSelected || (savedFilter.types && savedFilter.types.includes('phrase'));
+    const isExamSelected = hasExamType && (isAllSelected || (savedFilter.types && savedFilter.types.includes('exam')));
 
     const listEl = document.getElementById('sf-dropdown-types-list');
     if (listEl) {
@@ -4936,6 +5174,12 @@ async function toggleBookTypeDropdown(event, bookId) {
                 <input type="checkbox" id="sf-type-opt-phrase" ${isPhraseSelected ? 'checked' : ''} onchange="handleTypeDropdownRowChange()" class="book-dd-checkbox">
                 <span class="book-dd-row-name">词组</span>
             </label>
+            ${hasExamType ? `
+            <label class="book-dd-check-row ${isExamSelected ? 'active' : ''}">
+                <input type="checkbox" id="sf-type-opt-exam" ${isExamSelected ? 'checked' : ''} onchange="handleTypeDropdownRowChange()" class="book-dd-checkbox">
+                <span class="book-dd-row-name">考题</span>
+            </label>
+            ` : ''}
         `;
     }
 
@@ -4962,27 +5206,33 @@ function closeBookTypeDropdown() {
 function handleTypeDropdownRowChange() {
     const wordCb = document.getElementById('sf-type-opt-word');
     const phraseCb = document.getElementById('sf-type-opt-phrase');
+    const examCb = document.getElementById('sf-type-opt-exam');
     if (!wordCb || !phraseCb) return;
 
     let allowWord = wordCb.checked;
     let allowPhrase = phraseCb.checked;
+    let allowExam = examCb ? examCb.checked : false;
 
-    if (!allowWord && !allowPhrase) {
+    if (!allowWord && !allowPhrase && !allowExam) {
         wordCb.checked = true;
         allowWord = true;
     }
 
     const wordRow = wordCb.closest('.book-dd-check-row');
     const phraseRow = phraseCb.closest('.book-dd-check-row');
+    const examRow = examCb ? examCb.closest('.book-dd-check-row') : null;
     if (wordRow) wordRow.classList.toggle('active', allowWord);
     if (phraseRow) phraseRow.classList.toggle('active', allowPhrase);
+    if (examRow) examRow.classList.toggle('active', allowExam);
 
     // 实时保存并刷新卡片（若重绘替换了触发按钮，自动回绑新节点再重新锚定位置）
     const bookId = currentDropdownTypeBookId;
     if (bookId) {
         const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
-        const isAllTypes = (allowWord && allowPhrase);
-        curFilter.types = isAllTypes ? null : [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null].filter(Boolean);
+        const totalTypeOpts = examCb ? 3 : 2;
+        const selectedTypes = [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null, (examCb && allowExam) ? 'exam' : null].filter(Boolean);
+        const isAllTypes = selectedTypes.length >= totalTypeOpts;
+        curFilter.types = isAllTypes ? null : selectedTypes;
         const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
         const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
         curFilter.isAll = isAllTypes && isAllLetters && isAllSections;
@@ -4998,7 +5248,9 @@ function handleTypeDropdownRowChange() {
         if (activeTypeTriggerBtn) {
             const textSpan = activeTypeTriggerBtn.querySelector('.book-card-filter-text');
             if (textSpan) {
-                textSpan.textContent = isAllTypes ? '类型' : (allowWord ? '单词' : '词组');
+                textSpan.textContent = isAllTypes
+                    ? '类型'
+                    : (selectedTypes.length === 1 ? ('仅' + formatBookTypeLabel(selectedTypes[0])) : selectedTypes.map(formatBookTypeLabel).join('+'));
             }
             activeTypeTriggerBtn.classList.toggle('has-filter', !isAllTypes);
             if (menuEl && menuEl.style.display !== 'none') {

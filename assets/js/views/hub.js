@@ -658,6 +658,9 @@ function switchView(viewId, options = {}) {
             } else if (typeof initGlobalPresence === 'function') {
                 initGlobalPresence();
             }
+            if (typeof renderXMetaAuthBanner === 'function') {
+                renderXMetaAuthBanner();
+            }
         });
 
         if (isBackIntent) {
@@ -710,6 +713,8 @@ function checkNetworkStatus(explicitState) {
     if (typeof updateGlobalNetworkBadge === 'function') {
         if (!isNetworkOnline) {
             updateGlobalNetworkBadge('CLOSED');
+        } else if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.getMode === 'function') {
+            updateGlobalNetworkBadge(MultiplayerTransport.getMode());
         } else if (typeof currentConnectionQuality !== 'undefined' && (currentConnectionQuality === 'connected' || currentConnectionQuality === 'connecting' || currentConnectionQuality === 'degraded')) {
             updateGlobalNetworkBadge(currentConnectionQuality);
         } else {

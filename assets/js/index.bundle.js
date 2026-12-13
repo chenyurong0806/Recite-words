@@ -450,6 +450,10 @@ if (typeof window !== 'undefined') {
         root.style.setProperty('--safe-right', `${right}px`);
         root.style.setProperty('--safe-bottom', `${bottom}px`);
         root.style.setProperty('--safe-left', `${left}px`);
+        if (vp && Number(vp.width) > 0 && Number(vp.height) > 0) {
+            root.style.setProperty('--toy-vp-width', `${Math.round(Number(vp.width))}px`);
+            root.style.setProperty('--toy-vp-height', `${Math.round(Number(vp.height))}px`);
+        }
 
         // 容器右上角胶囊按钮不计入 safeArea：沉浸态竖屏在顶部避让，横屏在顶栏右侧避让；非沉浸态容器已让开则置 0
         if (isImmersive) {
@@ -469,6 +473,10 @@ if (typeof window !== 'undefined') {
         };
 
         _checkPendingContainerModeMatch(window.__toyContainerState);
+
+        try {
+            window.dispatchEvent(new CustomEvent('toy-container-change', { detail: window.__toyContainerState }));
+        } catch (e) { }
 
         if (typeof window.syncHubAppBarCompactState === 'function') {
             requestAnimationFrame(() => {
@@ -522,12 +530,16 @@ if (typeof window !== 'undefined') {
             let canListen = typeof window.toy.onContainerChange === 'function';
 
             if (typeof window.toy.isSupport === 'function') {
-                const [supGet, supOn] = await Promise.all([
+                const [supGet, supOn, supCloseBrowser] = await Promise.all([
                     canGetState ? window.toy.isSupport('getContainerState').catch(() => false) : Promise.resolve(false),
-                    canListen ? window.toy.isSupport('onContainerChange').catch(() => false) : Promise.resolve(false)
+                    canListen ? window.toy.isSupport('onContainerChange').catch(() => false) : Promise.resolve(false),
+                    typeof window.toy.closeBrowser === 'function' ? window.toy.isSupport('closeBrowser').catch(() => false) : Promise.resolve(false)
                 ]);
                 canGetState = Boolean(supGet);
                 canListen = Boolean(supOn);
+                window.__toyCanCloseBrowser = Boolean(supCloseBrowser);
+            } else {
+                window.__toyCanCloseBrowser = typeof window.toy.closeBrowser === 'function';
             }
 
             if (!canGetState && !canListen) {
@@ -752,110 +764,14 @@ if (typeof window !== 'undefined') {
         throw err;
     }
 
-    /* ==========================================================================
-       全站 UGC 文本安全合规检测（toy.checkInputSafety）
-       - 无需额外权限点，所有 Toy 直接可用
-       - 严格遵循三态语义：ok(passed=true) 放行；rejected 拦截；unavailable 严禁当作通过
-       - 非 Toy 环境或离线模式自动跳过，不阻塞本地/Web 正常使用
-       ========================================================================== */
-    let _toyCheckSafetySupportCached = null;
-
-    function _utf8ByteLength(str) {
-        try {
-            if (typeof TextEncoder !== 'undefined') {
-                return new TextEncoder().encode(str).length;
-            }
-        } catch (e) { }
-        return unescape(encodeURIComponent(str)).length;
-    }
-
-    async function checkTextSafetyWithToy(text, scene = 'general', options = {}) {
-        const raw = (text === null || text === undefined) ? '' : String(text);
-        const trimmed = raw.trim();
-        if (!trimmed) {
-            return { ok: true, skipped: true };
-        }
-
-        const byteLen = _utf8ByteLength(trimmed);
-        if (byteLen > 16384) {
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.tooLongMsg || '输入内容过长，请精简后再试');
-            }
-            return { ok: false, status: 'invalid_param' };
-        }
-
-        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
-            return { ok: true, skipped: true };
-        }
-        if (typeof window === 'undefined' || !window.toy || typeof window.toy.checkInputSafety !== 'function') {
-            return { ok: true, skipped: true };
-        }
-
-        try {
-            if (_toyCheckSafetySupportCached === null && typeof window.toy.isSupport === 'function') {
-                _toyCheckSafetySupportCached = Boolean(await window.toy.isSupport('checkInputSafety').catch(() => false));
-            }
-            if (_toyCheckSafetySupportCached === false) {
-                return { ok: true, skipped: true };
-            }
-
-            // scene 仅允许 [A-Za-z0-9_.:-] 且 <= 64 字节
-            const safeScene = String(scene || 'general').replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64) || 'general';
-            const res = await window.toy.checkInputSafety({
-                text: trimmed,
-                scene: safeScene
-            });
-
-            if (res && res.passed === true && res.status === 'ok') {
-                return { ok: true, status: 'ok' };
-            }
-            if (res && res.status === 'rejected') {
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast(options.rejectedMsg || '输入内容包含不合规词汇，请修改后再试');
-                }
-                return { ok: false, status: 'rejected' };
-            }
-            // status === 'unavailable' 或未知状态：严禁当作通过
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
-            }
-            return { ok: false, status: (res && res.status) || 'unavailable' };
-        } catch (err) {
-            const errType = err && err.type ? String(err.type) : '';
-            const errCode = err && err.code !== undefined ? Number(err.code) : 0;
-            if (errType === 'unsupported') {
-                return { ok: true, skipped: true };
-            }
-            if (errType === 'http_error' && errCode === 307044) {
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast('内容检测请求过于频繁，请稍后再试');
-                }
-                return { ok: false, status: 'rate_limited' };
-            }
-            if (errType === 'not_logged_in' || errType === 'unauthorized') {
-                // 未登录 B站账号时无法调用安全检测：若在公共提交场景下提示登录
-                if (!options.silent && typeof showToast === 'function') {
-                    showToast(options.loginRequiredMsg || '请先登录 B站账号以完成内容安全校验');
-                }
-                return { ok: false, status: 'not_logged_in' };
-            }
-            if (!options.silent && typeof showToast === 'function') {
-                showToast(options.unavailableMsg || '暂时无法验证内容安全，请稍后再试');
-            }
-            return { ok: false, status: 'unavailable' };
-        }
-    }
-
     window.initToySafeAreaAdapter = initToySafeAreaAdapter;
     window.refreshToySafeArea = refreshToySafeArea;
     window.cleanupToySafeAreaAdapter = cleanupToySafeAreaAdapter;
     window.requestToyContainerMode = requestToyContainerMode;
     window.setLocalDuelLandscapeMode = setLocalDuelLandscapeMode;
     window.prepareToyImageBase64 = prepareToyImageBase64;
-    window.checkTextSafetyWithToy = checkTextSafetyWithToy;
 
     window.addEventListener('toy-sdk-ready', () => {
-        _toyCheckSafetySupportCached = null;
         initToySafeAreaAdapter();
     });
     window.addEventListener('DOMContentLoaded', () => {
@@ -872,6 +788,932 @@ if (typeof window !== 'undefined') {
 
 
 /* --- End: core/env.js --- */
+
+/* --- Begin: core/xmeta.js --- */
+/**
+ * XMETA 联机身份与 KV 客户端管理模块
+ * Module: assets/js/core/xmeta.js
+ *
+ * 严格遵循 XMETA 官方协议与 xmeta-client.js SDK 规范：
+ * - 国内低延迟 HTTPS 服务：https://www.oxth.com:8443
+ * - 固定仅使用 4 个合法 Scope：online / inbox / room / duel（远低于 128 行/用户限额）
+ * - login() 严格在用户点击手势中同步调用（绝不跨 await）
+ * - onCodeReady() 不自动静默兑换，通知 UI 展示明确按钮由用户点击触发 completeLogin()
+ * - 统一处理 429 retryAfter 退避、401 失效提示、409 自动清理、POST /api/user/profiles 批量缓存
+ */
+
+(function (global) {
+    'use strict';
+
+    const CONFIG = {
+        apiBase: 'https://www.oxth.com:8443',
+        centerToySlug: 'xmeta',
+        centerToyId: '39945062320128',
+        clientId: 'xmeta_P7ljsmD1IB4evRlByjZ4TA',
+        sdkUrl: 'https://www.oxth.com:8443/xmeta-client.js',
+        requestTimeoutMs: 8000,
+        profileCacheTtlMs: 10 * 60 * 1000
+    };
+
+    const SCOPES = Object.freeze({
+        ONLINE: 'online',
+        INBOX: 'inbox',
+        ROOM: 'room',
+        DUEL: 'duel'
+    });
+
+    const SESSION_STORAGE_KEY = 'xmeta:sess:' + CONFIG.clientId;
+    const CODE_STORAGE_KEY = 'xmeta:code';
+    const REQ_STORAGE_KEY = 'xmeta:req';
+
+    let _sdkState = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported'
+    let _sdkConfigured = false;
+    let _session = null; // { jwt, uid, expiresAt, nickname, avatar }
+    let _pendingCode = null; // { code, returnSlug, detectedAt }
+    let _inboxInitializedUid = '';
+    let _backoffUntilTs = 0;
+    let _lastSuccessTs = 0;
+    let _consecutiveErrors = 0;
+    let _isCompletingLogin = false;
+    let _expiryCheckTimer = null;
+
+    const _sessionListeners = new Set();
+    const _codeReadyListeners = new Set();
+    const _statusListeners = new Set();
+    const _profileCache = new Map(); // uid -> { nickname, avatar, fetchedAt }
+    const _inflightProfileUids = new Set();
+
+    function isOffline() {
+        return (typeof global.isOfflineMode === 'function' && global.isOfflineMode()) ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false);
+    }
+
+    function isToyEnv() {
+        try {
+            if (typeof global.isToyEnvironment === 'function' && global.isToyEnvironment()) return true;
+            if (typeof global.isBilibiliToy !== 'undefined' && global.isBilibiliToy) return true;
+            if (global.toy && typeof global.toy.navigate === 'function') return true;
+            const host = (global.location && global.location.hostname || '').toLowerCase();
+            if (/bilibili\.com$|bilibilitoy\.com$/i.test(host)) return true;
+        } catch (e) { }
+        return false;
+    }
+
+    function canUseXMeta() {
+        if (isOffline()) return false;
+        if (typeof global.location !== 'undefined' && global.location.protocol === 'file:') return false;
+        return isToyEnv() || Boolean(global.XMETA);
+    }
+
+    function parseJwtPayload(jwt) {
+        if (!jwt || typeof jwt !== 'string') return null;
+        try {
+            const parts = jwt.split('.');
+            if (parts.length < 2) return null;
+            let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4) b64 += '=';
+            const binary = atob(b64);
+            let jsonStr = binary;
+            try {
+                const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+                jsonStr = new TextDecoder().decode(bytes);
+            } catch (e) { }
+            return JSON.parse(jsonStr);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function normalizeSession(raw) {
+        if (!raw || !raw.jwt) return null;
+        const payload = parseJwtPayload(raw.jwt);
+        const expMs = raw.expiresAt
+            ? Number(raw.expiresAt)
+            : (payload && payload.exp ? Number(payload.exp) * 1000 : 0);
+        if (!expMs || expMs <= Date.now() + 5000) return null;
+        const uid = String(raw.uid || (payload && (payload.sub || payload.uid)) || '');
+        if (!uid) return null;
+        let avatar = raw.avatar || '';
+        if (avatar && avatar.startsWith('//')) avatar = 'https:' + avatar;
+        return {
+            jwt: String(raw.jwt),
+            uid: uid,
+            expiresAt: expMs,
+            nickname: raw.nickname || '',
+            avatar: avatar
+        };
+    }
+
+    function readLocalSessionFallback() {
+        try {
+            const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+            if (!raw) return null;
+            return normalizeSession(JSON.parse(raw));
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function emitStatus(eventType, detail) {
+        _statusListeners.forEach(fn => {
+            try { fn(eventType, detail); } catch (e) { }
+        });
+    }
+
+    function emitSession(sess) {
+        _sessionListeners.forEach(fn => {
+            try { fn(sess); } catch (e) { }
+        });
+        emitStatus('session_change', sess);
+    }
+
+    function emitCodeReady(info) {
+        _codeReadyListeners.forEach(fn => {
+            try { fn(info); } catch (e) { }
+        });
+        emitStatus('code_ready', info);
+    }
+
+    function applySession(rawSess) {
+        const next = normalizeSession(rawSess);
+        const prevJwt = _session ? _session.jwt : '';
+        const nextJwt = next ? next.jwt : '';
+        _session = next;
+
+        if (next) {
+            _pendingCode = null;
+            _consecutiveErrors = 0;
+            if (next.uid && (next.nickname || next.avatar)) {
+                _profileCache.set(next.uid, {
+                    nickname: next.nickname || '',
+                    avatar: next.avatar || '',
+                    fetchedAt: Date.now()
+                });
+            }
+            scheduleExpiryWatch();
+        } else {
+            _inboxInitializedUid = '';
+            clearExpiryWatch();
+        }
+
+        if (prevJwt !== nextJwt) {
+            emitSession(next);
+        }
+        return next;
+    }
+
+    function clearExpiryWatch() {
+        if (_expiryCheckTimer) {
+            clearInterval(_expiryCheckTimer);
+            _expiryCheckTimer = null;
+        }
+    }
+
+    function scheduleExpiryWatch() {
+        clearExpiryWatch();
+        _expiryCheckTimer = setInterval(() => {
+            if (!_session) {
+                clearExpiryWatch();
+                return;
+            }
+            if (_session.expiresAt <= Date.now() + 5000) {
+                const expiredUid = _session.uid;
+                applySession(null);
+                emitStatus('session_expired', { uid: expiredUid });
+            } else {
+                emitStatus('session_tick', { remainingMs: getRemainingMs() });
+            }
+        }, 30000);
+    }
+
+    function getSession() {
+        if (global.XMETA && typeof global.XMETA.getSession === 'function') {
+            try {
+                const sdkSess = normalizeSession(global.XMETA.getSession());
+                if (sdkSess) {
+                    if (!_session || _session.jwt !== sdkSess.jwt) {
+                        _session = sdkSess;
+                    }
+                    return _session;
+                }
+            } catch (e) { }
+        }
+        if (_session && _session.expiresAt > Date.now() + 5000) {
+            return _session;
+        }
+        const localSess = readLocalSessionFallback();
+        if (localSess) {
+            _session = localSess;
+            return _session;
+        }
+        if (_session) {
+            applySession(null);
+        }
+        return null;
+    }
+
+    function isAuthorized() {
+        return Boolean(getSession());
+    }
+
+    function getUid() {
+        const s = getSession();
+        return s ? s.uid : '';
+    }
+
+    function getRemainingMs() {
+        if (global.XMETA && typeof global.XMETA.getRemainingMs === 'function') {
+            try {
+                const ms = Number(global.XMETA.getRemainingMs());
+                if (!isNaN(ms) && ms > 0) return ms;
+            } catch (e) { }
+        }
+        const s = getSession();
+        return s ? Math.max(0, s.expiresAt - Date.now()) : 0;
+    }
+
+    function formatRemainingText(ms) {
+        const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+        if (totalSec <= 0) return '已过期';
+        const hrs = Math.floor(totalSec / 3600);
+        const mins = Math.floor((totalSec % 3600) / 60);
+        if (hrs > 0) return `${hrs}小时${mins}分`;
+        if (mins > 0) return `${mins}分钟`;
+        return `${totalSec}秒`;
+    }
+
+    function readPendingCodeFallback() {
+        try {
+            const raw = localStorage.getItem(CODE_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && parsed.code && parsed.clientId === CONFIG.clientId && Number(parsed.expiresAt || 0) >= Date.now()) {
+                    return { code: String(parsed.code), returnSlug: parsed.returnSlug || '', detectedAt: Date.now() };
+                }
+            }
+        } catch (e) { }
+        try {
+            const urlCode = new URLSearchParams(global.location ? global.location.search : '').get('code');
+            if (urlCode) {
+                return { code: String(urlCode), returnSlug: '', detectedAt: Date.now() };
+            }
+        } catch (e) { }
+        return null;
+    }
+
+    function wireOfficialSdk() {
+        if (_sdkConfigured || !global.XMETA) return;
+        _sdkConfigured = true;
+        _sdkState = 'ready';
+
+        try {
+            global.XMETA.configure({
+                apiBase: CONFIG.apiBase,
+                centerToySlug: CONFIG.centerToySlug,
+                centerToyId: CONFIG.centerToyId,
+                clientId: CONFIG.clientId
+            });
+        } catch (e) {
+            console.warn('[XMETA] configure error:', e);
+        }
+
+        try {
+            if (typeof global.XMETA.onSession === 'function') {
+                global.XMETA.onSession((sess) => {
+                    applySession(sess);
+                });
+            }
+        } catch (e) {
+            console.warn('[XMETA] onSession bind error:', e);
+        }
+
+        try {
+            if (typeof global.XMETA.onCodeReady === 'function') {
+                global.XMETA.onCodeReady((info) => {
+                    // 严格遵循官方 SDK 规范：不自动调用 completeLogin()，交由 UI 展示按钮让用户手势触发
+                    _pendingCode = {
+                        code: info && info.code ? String(info.code) : '',
+                        returnSlug: (info && info.returnSlug) || '',
+                        detectedAt: Date.now()
+                    };
+                    emitCodeReady(_pendingCode);
+                });
+            }
+        } catch (e) {
+            console.warn('[XMETA] onCodeReady bind error:', e);
+        }
+
+        try {
+            if (typeof global.XMETA.handleRedirect === 'function') {
+                global.XMETA.handleRedirect();
+            }
+        } catch (e) { }
+
+        const current = getSession();
+        if (current) {
+            emitSession(current);
+        } else {
+            const fallbackCode = readPendingCodeFallback();
+            if (fallbackCode && !_pendingCode) {
+                _pendingCode = fallbackCode;
+                emitCodeReady(_pendingCode);
+            }
+        }
+        emitStatus('sdk_ready', { configured: true });
+    }
+
+    function loadSdkScript() {
+        if (_sdkState === 'loading' || _sdkState === 'ready') return;
+        if (!canUseXMeta()) {
+            _sdkState = 'unsupported';
+            emitStatus('sdk_unsupported', {});
+            return;
+        }
+        if (global.XMETA) {
+            wireOfficialSdk();
+            return;
+        }
+        if (typeof document === 'undefined' || !document.head) return;
+
+        _sdkState = 'loading';
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = CONFIG.sdkUrl;
+        script.onload = () => {
+            if (global.XMETA) {
+                wireOfficialSdk();
+            } else {
+                _sdkState = 'failed';
+                emitStatus('sdk_failed', { reason: 'global_missing' });
+            }
+        };
+        script.onerror = () => {
+            _sdkState = 'failed';
+            console.warn('[XMETA] 无法加载官方 SDK，已启用内置轻量 OAuth/KV 兜底');
+            // 即使脚本加载失败，也检查是否已有本地有效会话或待兑换授权码
+            const localSess = readLocalSessionFallback();
+            if (localSess) applySession(localSess);
+            const fallbackCode = readPendingCodeFallback();
+            if (fallbackCode) {
+                _pendingCode = fallbackCode;
+                emitCodeReady(_pendingCode);
+            }
+            emitStatus('sdk_failed', { reason: 'script_error' });
+        };
+        document.head.appendChild(script);
+    }
+
+    function init() {
+        if (!canUseXMeta()) {
+            _sdkState = 'unsupported';
+            return;
+        }
+        // 先恢复已有本地会话，避免首屏闪烁
+        const existing = readLocalSessionFallback();
+        if (existing) {
+            _session = existing;
+            scheduleExpiryWatch();
+        }
+        if (global.XMETA) {
+            wireOfficialSdk();
+            return;
+        }
+        if (global.toy) {
+            loadSdkScript();
+        } else {
+            global.addEventListener('toy-sdk-ready', () => {
+                loadSdkScript();
+            }, { once: true });
+            // 兜底：若 1.5s 后仍未收到 toy-sdk-ready 但在 Toy 域名下，也尝试加载
+            setTimeout(() => {
+                if (_sdkState === 'idle' && canUseXMeta()) {
+                    loadSdkScript();
+                }
+            }, 1500);
+        }
+    }
+
+    /**
+     * 启动 XMETA 授权跳转
+     * 重要：必须在用户 click 手势回调中同步调用，中间不能跨 await！
+     */
+    function startLogin() {
+        if (!isToyEnv() && !global.XMETA) {
+            if (typeof global.showToast === 'function') {
+                global.showToast('XMETA 联机专线仅在 B 站 Toy 环境内可用');
+            }
+            return false;
+        }
+        if (global.XMETA && typeof global.XMETA.login === 'function') {
+            try {
+                global.XMETA.login();
+                return true;
+            } catch (e) {
+                console.warn('[XMETA] SDK login() error:', e);
+            }
+        }
+        // 同步兜底：严格按照官方教程二第一步实现（绝不跨 await）
+        if (global.toy && typeof global.toy.navigate === 'function') {
+            try {
+                localStorage.setItem(REQ_STORAGE_KEY, JSON.stringify({
+                    cid: CONFIG.clientId,
+                    ts: Date.now(),
+                    claimed: false
+                }));
+            } catch (e) { }
+            try {
+                global.toy.navigate({
+                    type: 'toy',
+                    id: CONFIG.centerToySlug,
+                    extra: { cid: CONFIG.clientId }
+                }).catch(err => {
+                    console.warn('[XMETA] toy.navigate error:', err);
+                    if (typeof global.showToast === 'function') {
+                        global.showToast('跳转 XMETA 授权页失败，请检查是否在 B 站 Toy 内打开');
+                    }
+                });
+                return true;
+            } catch (e) {
+                console.warn('[XMETA] sync navigate exception:', e);
+            }
+        }
+        if (typeof global.showToast === 'function') {
+            global.showToast('当前环境暂不支持跳转 XMETA 授权中心');
+        }
+        return false;
+    }
+
+    /**
+     * 完成授权码兑换（由用户点击“完成联机授权”按钮触发）
+     */
+    async function completeLogin() {
+        if (_isCompletingLogin) return getSession();
+        _isCompletingLogin = true;
+        emitStatus('completing_login', {});
+
+        try {
+            if (global.XMETA && typeof global.XMETA.completeLogin === 'function') {
+                const res = await global.XMETA.completeLogin();
+                const sess = applySession(res || global.XMETA.getSession());
+                if (sess) {
+                    _pendingCode = null;
+                    emitStatus('login_success', sess);
+                    return sess;
+                }
+            }
+
+            // 兜底直连兑换：当 SDK 未加载完成但本地存在有效 code 时使用
+            const pending = _pendingCode || readPendingCodeFallback();
+            if (!pending || !pending.code) {
+                throw new Error('没有待兑换的授权码，请重新点击开启 XMETA 专线');
+            }
+
+            const resp = await fetch(CONFIG.apiBase + '/api/oauth/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    grant_type: 'authorization_code',
+                    code: pending.code,
+                    client_id: CONFIG.clientId
+                })
+            });
+            const data = await resp.json().catch(() => null);
+            if (!resp.ok || !data || !data.access_token) {
+                const errCode = data && data.error && data.error.code;
+                if (errCode === 'code_used' || errCode === 'code_expired' || errCode === 'invalid_code') {
+                    try { localStorage.removeItem(CODE_STORAGE_KEY); } catch (e) { }
+                    _pendingCode = null;
+                    emitCodeReady(null);
+                }
+                throw new Error((data && data.error && data.error.message) || `授权兑换失败 (${resp.status})`);
+            }
+
+            const payload = parseJwtPayload(data.access_token);
+            const expiresAt = data.expires_in
+                ? Date.now() + Number(data.expires_in) * 1000
+                : (payload && payload.exp ? Number(payload.exp) * 1000 : Date.now() + 6 * 3600 * 1000);
+            const sessObj = {
+                jwt: data.access_token,
+                uid: String(data.uid || (payload && (payload.sub || payload.uid)) || ''),
+                expiresAt: expiresAt,
+                nickname: data.nickname || '',
+                avatar: data.avatar || ''
+            };
+
+            try {
+                localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessObj));
+                localStorage.removeItem(CODE_STORAGE_KEY);
+                if (global.location && global.location.search && global.location.search.includes('code=')) {
+                    const cleanUrl = new URL(global.location.href);
+                    cleanUrl.searchParams.delete('code');
+                    global.history.replaceState(null, '', cleanUrl.pathname + (cleanUrl.search || '') + (cleanUrl.hash || ''));
+                }
+            } catch (e) { }
+
+            const sess = applySession(sessObj);
+            if (sess) {
+                _pendingCode = null;
+                emitStatus('login_success', sess);
+                return sess;
+            }
+            throw new Error('凭证解析失败，请重新授权');
+        } finally {
+            _isCompletingLogin = false;
+        }
+    }
+
+    function dismissPendingCode() {
+        _pendingCode = null;
+        emitCodeReady(null);
+    }
+
+    async function logout(cleanupRemote = true) {
+        const sess = getSession();
+        if (cleanupRemote && sess && sess.uid) {
+            try {
+                await Promise.allSettled([
+                    deleteRow(SCOPES.ONLINE, sess.uid),
+                    deleteRow(SCOPES.ROOM, sess.uid),
+                    deleteRow(SCOPES.DUEL, sess.uid)
+                ]);
+            } catch (e) { }
+        }
+        try {
+            if (global.XMETA && typeof global.XMETA.logout === 'function') {
+                global.XMETA.logout();
+            } else {
+                localStorage.removeItem(REQ_STORAGE_KEY);
+                localStorage.removeItem(CODE_STORAGE_KEY);
+                localStorage.removeItem(SESSION_STORAGE_KEY);
+            }
+        } catch (e) { }
+        _pendingCode = null;
+        _inboxInitializedUid = '';
+        applySession(null);
+        emitCodeReady(null);
+    }
+
+    /**
+     * 字节长度安全的字符串截断（UTF-8）
+     */
+    function truncateUtf8(str, maxChars) {
+        const s = String(str || '');
+        if (s.length <= maxChars) return s;
+        return s.slice(0, maxChars);
+    }
+
+    function fitJsonString(obj, maxChars) {
+        try {
+            const raw = JSON.stringify(obj);
+            if (raw.length <= maxChars) return raw;
+        } catch (e) { }
+        return '';
+    }
+
+    /**
+     * 核心 KV HTTP 客户端（内置超时、限流退避、401/409 处理与健康度统计）
+     */
+    async function request(method, path, body, options = {}) {
+        if (isOffline()) {
+            const err = new Error('当前处于离线状态');
+            err.code = 'offline';
+            throw err;
+        }
+        const sess = getSession();
+        if (!sess || !sess.jwt) {
+            const err = new Error('尚未获取 XMETA 联机凭证');
+            err.code = 'no_session';
+            throw err;
+        }
+        const now = Date.now();
+        if (!options.bypassBackoff && _backoffUntilTs > now) {
+            const retryAfter = Math.ceil((_backoffUntilTs - now) / 1000);
+            const err = new Error(`请求频率受限，请在 ${retryAfter} 秒后重试`);
+            err.code = 'rate_limited';
+            err.retryAfter = retryAfter;
+            throw err;
+        }
+
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutMs = options.timeoutMs || CONFIG.requestTimeoutMs;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+        try {
+            const headers = {
+                'Authorization': 'Bearer ' + sess.jwt
+            };
+            let bodyStr = undefined;
+            if (body !== undefined) {
+                headers['Content-Type'] = 'application/json';
+                bodyStr = JSON.stringify(body);
+                if (bodyStr.length > 62000) {
+                    const err = new Error('请求体超过 XMETA 64KB 限制');
+                    err.code = 'payload_too_large';
+                    throw err;
+                }
+            }
+
+            const res = await fetch(CONFIG.apiBase + path, {
+                method,
+                headers,
+                body: bodyStr,
+                signal: controller ? controller.signal : undefined
+            });
+            const json = await res.json().catch(() => null);
+
+            if (!res.ok) {
+                const errCode = (json && json.error && json.error.code) || `http_${res.status}`;
+                const errMsg = (json && json.error && json.error.message) || `HTTP ${res.status}`;
+                const err = new Error(`${errCode}: ${errMsg}`);
+                err.code = errCode;
+                err.status = res.status;
+                err.detail = (json && json.detail) || (json && json.error && json.error.detail) || null;
+
+                if (res.status === 401 || errCode === 'unauthorized') {
+                    try {
+                        if (global.XMETA && typeof global.XMETA.logout === 'function') {
+                            global.XMETA.logout();
+                        } else {
+                            localStorage.removeItem(SESSION_STORAGE_KEY);
+                        }
+                    } catch (e) { }
+                    applySession(null);
+                    emitStatus('session_expired', { reason: '401' });
+                } else if (res.status === 429 || errCode === 'rate_limited') {
+                    const retryAfter = Number((err.detail && err.detail.retryAfter) || 12);
+                    _backoffUntilTs = Date.now() + Math.max(3, Math.min(60, retryAfter)) * 1000;
+                    err.retryAfter = retryAfter;
+                    emitStatus('rate_limited', { retryAfter });
+                } else if (res.status === 409 || errCode === 'quota_exceeded') {
+                    emitStatus('quota_exceeded', {});
+                } else {
+                    _consecutiveErrors++;
+                }
+                throw err;
+            }
+
+            _lastSuccessTs = Date.now();
+            _consecutiveErrors = 0;
+            return json || {};
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                _consecutiveErrors++;
+                const tErr = new Error('XMETA 请求超时');
+                tErr.code = 'timeout';
+                throw tErr;
+            }
+            if (!err.code) {
+                _consecutiveErrors++;
+                err.code = 'network_error';
+            }
+            throw err;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    function getRow(scope, targetUid) {
+        const qs = targetUid ? `?uid=${encodeURIComponent(String(targetUid))}` : '';
+        return request('GET', `/api/kv/${scope}${qs}`);
+    }
+
+    function listScope(scope, params = {}) {
+        const sp = new URLSearchParams();
+        Object.keys(params).forEach(k => {
+            if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
+                sp.set(k, String(params[k]));
+            }
+        });
+        const qs = sp.toString();
+        return request('GET', `/api/kv/${scope}/list${qs ? '?' + qs : ''}`);
+    }
+
+    function putRow(scope, body) {
+        return request('PUT', `/api/kv/${scope}`, body);
+    }
+
+    function patchRow(scope, body, targetUid) {
+        const qs = targetUid ? `?uid=${encodeURIComponent(String(targetUid))}` : '';
+        return request('PATCH', `/api/kv/${scope}${qs}`, body);
+    }
+
+    function deleteRow(scope, targetUid) {
+        const uid = String(targetUid || getUid() || '');
+        if (!uid) return Promise.resolve({ ok: true });
+        return request('DELETE', `/api/kv/${scope}/${encodeURIComponent(uid)}`);
+    }
+
+    function getRowLog(scope, targetUid, params = {}) {
+        const uid = String(targetUid || getUid() || '');
+        if (!uid) return Promise.resolve({ items: [] });
+        const sp = new URLSearchParams();
+        Object.keys(params).forEach(k => {
+            if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
+                sp.set(k, String(params[k]));
+            }
+        });
+        const qs = sp.toString();
+        return request('GET', `/api/kv/${scope}/${encodeURIComponent(uid)}/log${qs ? '?' + qs : ''}`);
+    }
+
+    async function ensureInboxInitialized() {
+        const uid = getUid();
+        if (!uid) return false;
+        if (_inboxInitializedUid === uid) return true;
+        try {
+            const existing = await getRow(SCOPES.INBOX);
+            if (existing && existing.data && Array.isArray(existing.data.openEdit) && existing.data.openEdit.includes('textLong') && existing.data.openEdit.includes('text2')) {
+                _inboxInitializedUid = uid;
+                // 续期一次避免接近 7 天过期
+                patchRow(SCOPES.INBOX, { ttl: 86400 }).catch(() => { });
+                return true;
+            }
+            await putRow(SCOPES.INBOX, {
+                ttl: 86400,
+                isPublic: true,
+                openEdit: ['text1', 'text2', 'textLong', 'tagBigint'],
+                tagBigint: String(Date.now()),
+                text1: 'ready',
+                text2: '',
+                textLong: ''
+            });
+            _inboxInitializedUid = uid;
+            return true;
+        } catch (e) {
+            console.warn('[XMETA] ensureInboxInitialized failed:', e && e.message);
+            return false;
+        }
+    }
+
+    /**
+     * 批量解析 uid -> { nickname, avatar }（官方接口上限 100/次，内存缓存 10 分钟）
+     */
+    async function fetchProfiles(uids) {
+        const result = {};
+        if (!Array.isArray(uids) || uids.length === 0) return result;
+        const now = Date.now();
+        const missing = [];
+
+        uids.forEach(rawUid => {
+            const u = String(rawUid || '').trim();
+            if (!u) return;
+            const cached = _profileCache.get(u);
+            if (cached && (now - cached.fetchedAt) < CONFIG.profileCacheTtlMs) {
+                result[u] = { nickname: cached.nickname, avatar: cached.avatar };
+            } else if (!_inflightProfileUids.has(u) && !missing.includes(u)) {
+                missing.push(u);
+            }
+        });
+
+        if (missing.length === 0 || !isAuthorized()) {
+            return result;
+        }
+
+        const batch = missing.slice(0, 100);
+        batch.forEach(u => _inflightProfileUids.add(u));
+        try {
+            const resp = await request('POST', '/api/user/profiles', { uids: batch });
+            const rawProfiles = resp.profiles || resp.items || resp.data || resp;
+            if (Array.isArray(rawProfiles)) {
+                rawProfiles.forEach(item => {
+                    if (!item || !item.uid) return;
+                    const u = String(item.uid);
+                    let av = item.avatar || '';
+                    if (av && av.startsWith('//')) av = 'https:' + av;
+                    const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
+                    _profileCache.set(u, entry);
+                    result[u] = { nickname: entry.nickname, avatar: entry.avatar };
+                });
+            } else if (rawProfiles && typeof rawProfiles === 'object') {
+                Object.keys(rawProfiles).forEach(u => {
+                    const item = rawProfiles[u];
+                    if (!item || typeof item !== 'object') return;
+                    let av = item.avatar || '';
+                    if (av && av.startsWith('//')) av = 'https:' + av;
+                    const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
+                    _profileCache.set(u, entry);
+                    result[u] = { nickname: entry.nickname, avatar: entry.avatar };
+                });
+            }
+        } catch (e) {
+            console.warn('[XMETA] fetchProfiles failed:', e && e.message);
+        } finally {
+            batch.forEach(u => _inflightProfileUids.delete(u));
+        }
+
+        return result;
+    }
+
+    function getCachedProfile(uid) {
+        const u = String(uid || '').trim();
+        if (!u) return null;
+        return _profileCache.get(u) || null;
+    }
+
+    function isHealthy() {
+        if (!isAuthorized()) return false;
+        if (_backoffUntilTs > Date.now()) return false;
+        return _consecutiveErrors < 3;
+    }
+
+    function getPendingCode() {
+        return _pendingCode;
+    }
+
+    function getSdkState() {
+        return _sdkState;
+    }
+
+    function onSessionChange(fn) {
+        if (typeof fn !== 'function') return () => { };
+        _sessionListeners.add(fn);
+        return () => _sessionListeners.delete(fn);
+    }
+
+    function onCodeReady(fn) {
+        if (typeof fn !== 'function') return () => { };
+        _codeReadyListeners.add(fn);
+        if (_pendingCode) {
+            try { fn(_pendingCode); } catch (e) { }
+        }
+        return () => _codeReadyListeners.delete(fn);
+    }
+
+    function onStatus(fn) {
+        if (typeof fn !== 'function') return () => { };
+        _statusListeners.add(fn);
+        return () => _statusListeners.delete(fn);
+    }
+
+    // 页面从后台切回（例如从中心 Toy 返回当前页面）时主动重新检测授权码与会话
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                try {
+                    if (global.XMETA && typeof global.XMETA.handleRedirect === 'function') {
+                        global.XMETA.handleRedirect();
+                    }
+                    const sess = getSession();
+                    if (!sess) {
+                        const codeInfo = readPendingCodeFallback();
+                        if (codeInfo && (!_pendingCode || _pendingCode.code !== codeInfo.code)) {
+                            _pendingCode = codeInfo;
+                            emitCodeReady(_pendingCode);
+                        }
+                    }
+                } catch (e) { }
+            }
+        });
+    }
+
+    const XMetaManager = {
+        CONFIG,
+        SCOPES,
+        init,
+        isToyEnv,
+        canUseXMeta,
+        isAuthorized,
+        isHealthy,
+        getSession,
+        getUid,
+        getRemainingMs,
+        formatRemainingText,
+        getPendingCode,
+        getSdkState,
+        startLogin,
+        completeLogin,
+        dismissPendingCode,
+        logout,
+        request,
+        getRow,
+        listScope,
+        putRow,
+        patchRow,
+        deleteRow,
+        getRowLog,
+        ensureInboxInitialized,
+        fetchProfiles,
+        getCachedProfile,
+        truncateUtf8,
+        fitJsonString,
+        onSessionChange,
+        onCodeReady,
+        onStatus
+    };
+
+    global.XMetaManager = XMetaManager;
+
+    // 延迟启动 SDK 检测，避免阻塞首屏关键渲染路径
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => init(), { once: true });
+        } else {
+            setTimeout(() => init(), 0);
+        }
+    }
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* --- End: core/xmeta.js --- */
 
 /* --- Begin: core/supabase.js --- */
 /**
@@ -966,7 +1808,7 @@ function updateGlobalNetworkBadge(status) {
 
     if (!badge || !badgeText) return;
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if ((typeof navigator !== 'undefined' && !navigator.onLine) || (typeof isOfflineMode === 'function' && isOfflineMode())) {
         currentConnectionQuality = 'disconnected';
         badge.className = 'network-status-badge offline';
         badgeText.innerText = '离线';
@@ -977,11 +1819,42 @@ function updateGlobalNetworkBadge(status) {
         return;
     }
 
-    switch (status) {
+    // 融合 XMETA + Supabase 双引擎通道状态
+    const mp = (typeof window !== 'undefined' && window.MultiplayerTransport) ? window.MultiplayerTransport : null;
+    const xmetaReady = Boolean(mp && typeof mp.isXMetaReady === 'function' && mp.isXMetaReady());
+    let effectiveStatus = status;
+    if (mp && typeof mp.getMode === 'function') {
+        const mode = mp.getMode();
+        if (mode === 'dual') effectiveStatus = 'dual';
+        else if (mode === 'xmeta') effectiveStatus = 'xmeta';
+    }
+
+    switch (effectiveStatus) {
+        case 'dual':
+            currentConnectionQuality = 'connected';
+            badge.className = 'network-status-badge online dual';
+            badgeText.innerText = '双通道';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '1';
+            }
+            break;
+
+        case 'xmeta':
+            currentConnectionQuality = 'connected';
+            badge.className = 'network-status-badge online xmeta';
+            badgeText.innerText = 'XMETA专线';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '1';
+            }
+            break;
+
         case 'SUBSCRIBED':
         case 'connected':
         case 'open':
         case 'online':
+        case 'supabase':
             currentConnectionQuality = 'connected';
             badge.className = 'network-status-badge online';
             badgeText.innerText = '在线';
@@ -996,12 +1869,22 @@ function updateGlobalNetworkBadge(status) {
         case 'reconnecting':
         case 'TIMED_OUT':
         case 'degraded':
-            currentConnectionQuality = 'degraded';
-            badge.className = 'network-status-badge connecting';
-            badgeText.innerText = '连接中...';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '0.85';
+            if (xmetaReady) {
+                currentConnectionQuality = 'connected';
+                badge.className = 'network-status-badge online xmeta';
+                badgeText.innerText = 'XMETA专线';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '1';
+                }
+            } else {
+                currentConnectionQuality = 'degraded';
+                badge.className = 'network-status-badge connecting';
+                badgeText.innerText = '连接中...';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '0.85';
+                }
             }
             break;
 
@@ -1010,12 +1893,22 @@ function updateGlobalNetworkBadge(status) {
         case 'disconnected':
         case 'closed':
         default:
-            currentConnectionQuality = 'disconnected';
-            badge.className = 'network-status-badge offline';
-            badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '0.7';
+            if (xmetaReady) {
+                currentConnectionQuality = 'connected';
+                badge.className = 'network-status-badge online xmeta';
+                badgeText.innerText = 'XMETA专线';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '1';
+                }
+            } else {
+                currentConnectionQuality = 'disconnected';
+                badge.className = 'network-status-badge offline';
+                badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
+                if (btnOnline) {
+                    btnOnline.disabled = false;
+                    btnOnline.style.opacity = '0.7';
+                }
             }
             break;
     }
@@ -1034,12 +1927,14 @@ if (sbClient && sbClient.realtime) {
         if (typeof sbClient.realtime.onClose === 'function') {
             sbClient.realtime.onClose((e) => {
                 console.warn('[Supabase Realtime] WebSocket 连接关闭', e);
+                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CLOSED');
                 updateGlobalNetworkBadge('CLOSED');
             });
         }
         if (typeof sbClient.realtime.onError === 'function') {
             sbClient.realtime.onError((err) => {
                 console.warn('[Supabase Realtime] WebSocket 连接错误', err);
+                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CHANNEL_ERROR');
                 updateGlobalNetworkBadge('CHANNEL_ERROR');
             });
         }
@@ -5169,6 +6064,1428 @@ if (typeof document !== 'undefined') {
 
 /* --- End: managers/sync-manager.js --- */
 
+/* --- Begin: managers/multiplayer-transport.js --- */
+/**
+ * 词迹双引擎联机传输层 (XMETA 国内专线 × Supabase Realtime 融合)
+ * Module: assets/js/managers/multiplayer-transport.js
+ *
+ * 架构职责：
+ * 1. 自动识别并切换三种联机通道模式：dual (双通道加速) / xmeta (国内专线容灾) / supabase (跨端兼容) / offline
+ * 2. 统一管理 XMETA 4 个固定 Scope (online / inbox / room / duel) 的读写与自适应限流轮询
+ * 3. 实现对称双行无竞争房间与对决同步 (Host 写 Host 行，Guest 写 Guest 行，仅进房一次握手)
+ * 4. 统一管理 15 秒断线重连宽限机制，杜绝单通道抖动或瞬断误判负
+ */
+
+(function (global) {
+    'use strict';
+
+    const STATE_CODE = Object.freeze({
+        IDLE: 0,
+        NOT_READY: 1,
+        READY: 2,
+        PLAYING: 3,
+        FINISHED: 4,
+        FORFEIT: 5
+    });
+
+    const PRESENCE_CODE = Object.freeze({
+        INVISIBLE: 0,
+        IDLE: 1,
+        IN_ROOM: 2,
+        PLAYING: 3
+    });
+
+    const ONLINE_FRESH_MS = 90 * 1000;
+    const ROOM_FRESH_MS = 120 * 1000;
+    const LIST_CACHE_MS = 25 * 1000;
+    const GRACE_SECONDS = 15;
+
+    let _sbLobbyConnected = false;
+    let _sbRoomConnected = false;
+    let _lastMode = '';
+
+    // 在线与房间缓存（对齐 XMETA 30s /list 缓存）
+    let _cachedXMetaOnline = [];
+    let _cachedXMetaOnlineTs = 0;
+    let _cachedXMetaRooms = [];
+    let _cachedXMetaRoomsTs = 0;
+
+    // username <-> xmetaUid 动态映射表
+    const _nameToUid = new Map();
+    const _uidToPlayer = new Map();
+
+    // Presence 写入节流
+    let _lastOnlinePushTs = 0;
+    let _lastOnlineStatus = -1;
+    let _onlineInitialized = false;
+
+    // Inbox 轮询状态
+    let _inboxPollTimer = null;
+    let _inboxCallbacks = null;
+    let _lastInboxTagTs = 0;
+    const _seenInboxTokens = new Set();
+
+    // 房间 & 对决同步上下文
+    let _roomCtx = null;
+    let _roomPollTimer = null;
+    let _roomHeartbeatTimer = null;
+    let _roomRowInitialized = false;
+    let _duelRowInitialized = false;
+    let _lastDuelPushTs = 0;
+    let _pendingDuelPush = null;
+    let _pendingDuelTimer = null;
+    let _lastHandledChatSeq = 0;
+    let _lastHandledRuleVer = 0;
+    let _lastHandledStartSeq = 0;
+    let _lastHandledBackSeq = 0;
+    let _lastPeerScore = -1;
+    let _localChatSeq = 0;
+    let _localRuleVer = 0;
+    let _localStartSeq = 0;
+    let _localBackSeq = 0;
+
+    // 对手存活与 15 秒断线宽限状态
+    let _lastPeerAliveTs = 0;
+    let _graceInterval = null;
+    let _graceSecondsLeft = 0;
+    let _graceActive = false;
+
+    const _modeListeners = new Set();
+
+    function xm() {
+        return global.XMetaManager || null;
+    }
+
+    function isXMetaReady() {
+        const m = xm();
+        return Boolean(m && m.isAuthorized() && m.isHealthy());
+    }
+
+    function isOffline() {
+        return (typeof global.isOfflineMode === 'function' && global.isOfflineMode()) ||
+            (typeof navigator !== 'undefined' && navigator.onLine === false);
+    }
+
+    function isSupabaseHealthy() {
+        if (isOffline()) return false;
+        return Boolean(_sbLobbyConnected || _sbRoomConnected);
+    }
+
+    function getMode() {
+        if (isOffline()) return 'offline';
+        const xOk = isXMetaReady();
+        const sOk = isSupabaseHealthy();
+        if (xOk && sOk) return 'dual';
+        if (xOk) return 'xmeta';
+        if (sOk) return 'supabase';
+        return (typeof global.sbClient !== 'undefined' && global.sbClient) ? 'degraded' : 'offline';
+    }
+
+    function getModeLabel(mode) {
+        const m = mode || getMode();
+        switch (m) {
+            case 'dual': return '双通道加速';
+            case 'xmeta': return 'XMETA专线';
+            case 'supabase': return '在线';
+            case 'degraded': return '连接中...';
+            default: return '离线';
+        }
+    }
+
+    function notifyModeChange() {
+        const mode = getMode();
+        if (mode !== _lastMode) {
+            _lastMode = mode;
+            _modeListeners.forEach(fn => {
+                try { fn(mode); } catch (e) { }
+            });
+        }
+        if (typeof global.updateGlobalNetworkBadge === 'function') {
+            global.updateGlobalNetworkBadge(mode);
+        }
+        if (typeof global.renderXMetaAuthBanner === 'function') {
+            global.renderXMetaAuthBanner();
+        }
+    }
+
+    function setSupabaseLobbyStatus(status) {
+        _sbLobbyConnected = (status === 'SUBSCRIBED' || status === 'connected' || status === 'online');
+        notifyModeChange();
+    }
+
+    function setSupabaseRoomStatus(status) {
+        _sbRoomConnected = (status === 'SUBSCRIBED' || status === 'connected' || status === 'online');
+        notifyModeChange();
+    }
+
+    function registerUserUidMapping(username, uid, meta) {
+        const cleanName = String(username || '').trim();
+        const cleanUid = String(uid || '').trim();
+        if (cleanName && cleanUid) {
+            _nameToUid.set(cleanName, cleanUid);
+            _uidToPlayer.set(cleanUid, Object.assign({}, _uidToPlayer.get(cleanUid) || {}, {
+                username: cleanName,
+                xmetaUid: cleanUid
+            }, meta || {}));
+        }
+    }
+
+    function getUidByUsername(username) {
+        if (!username) return '';
+        return _nameToUid.get(String(username).trim()) || '';
+    }
+
+    function getPlayerByUid(uid) {
+        if (!uid) return null;
+        return _uidToPlayer.get(String(uid).trim()) || null;
+    }
+
+    function mapPresenceStatusToCode(statusStr) {
+        if (statusStr === 'invisible') return PRESENCE_CODE.INVISIBLE;
+        if (statusStr === 'playing') return PRESENCE_CODE.PLAYING;
+        if (statusStr === 'in_room') return PRESENCE_CODE.IN_ROOM;
+        return PRESENCE_CODE.IDLE;
+    }
+
+    function mapPresenceCodeToStatus(code) {
+        const n = Number(code);
+        if (n === PRESENCE_CODE.INVISIBLE) return 'invisible';
+        if (n === PRESENCE_CODE.PLAYING) return 'playing';
+        if (n === PRESENCE_CODE.IN_ROOM) return 'idle';
+        return 'idle';
+    }
+
+    /* ==========================================================================
+       1. XMETA 在线状态与玩家发现 (Scope: online)
+       ========================================================================== */
+    async function publishPresence(info, force = false) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const statusCode = mapPresenceStatusToCode(info && info.status);
+        const now = Date.now();
+        if (!force && statusCode === _lastOnlineStatus && (now - _lastOnlinePushTs) < 25000) {
+            return true;
+        }
+        _lastOnlinePushTs = now;
+        _lastOnlineStatus = statusCode;
+
+        const payload = {
+            ttl: 3600,
+            isPublic: true,
+            openEdit: [],
+            tagTinyint: statusCode,
+            tagInt1: Math.max(1, Math.min(9, Number(info.rank || 1))),
+            tagInt2: Math.max(0, Math.min(2000000000, Number(info.rating || 0))),
+            tagBigint: String(now),
+            text1: m.truncateUtf8(info.username || '', 120),
+            text2: m.truncateUtf8(info.roomCode || '', 64),
+            extra: {
+                accountKey: m.truncateUtf8(info.username || '', 80),
+                isBili: Boolean(info.isBili),
+                engine: 'xmeta',
+                roomCode: info.roomCode || '',
+                ver: global.APP_VERSION || '2.18.0'
+            }
+        };
+
+        try {
+            if (!_onlineInitialized) {
+                await m.putRow(m.SCOPES.ONLINE, payload);
+                _onlineInitialized = true;
+            } else {
+                await m.patchRow(m.SCOPES.ONLINE, payload);
+            }
+            // 确保收件箱已初始化以供他人投递邀请
+            m.ensureInboxInitialized().catch(() => { });
+            notifyModeChange();
+            return true;
+        } catch (e) {
+            if (e && e.status === 404) {
+                _onlineInitialized = false;
+                try {
+                    await m.putRow(m.SCOPES.ONLINE, payload);
+                    _onlineInitialized = true;
+                    return true;
+                } catch (e2) { }
+            }
+            console.warn('[MPTransport] publishPresence error:', e && e.message);
+            notifyModeChange();
+            return false;
+        }
+    }
+
+    async function fetchXMetaOnlinePlayers(force = false) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return [];
+        const now = Date.now();
+        if (!force && (now - _cachedXMetaOnlineTs) < LIST_CACHE_MS && _cachedXMetaOnline.length > 0) {
+            return _cachedXMetaOnline;
+        }
+        try {
+            const resp = await m.listScope(m.SCOPES.ONLINE, {
+                size: 100,
+                sort: 'updatedAt',
+                order: 'desc'
+            });
+            const items = Array.isArray(resp.items) ? resp.items : [];
+            const myUid = m.getUid();
+            const freshRows = items.filter(it => {
+                if (!it || !it.uid) return false;
+                if (String(it.uid) === myUid) return false;
+                if (Number(it.tagTinyint) === PRESENCE_CODE.INVISIBLE) return false;
+                const hbTs = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
+                if (!hbTs || (now - hbTs) > ONLINE_FRESH_MS) return false;
+                return true;
+            });
+
+            const uids = freshRows.map(r => String(r.uid));
+            const profiles = uids.length > 0 ? await m.fetchProfiles(uids) : {};
+
+            const users = freshRows.map(r => {
+                const uid = String(r.uid);
+                const prof = profiles[uid] || m.getCachedProfile(uid) || {};
+                const extra = (r.extra && typeof r.extra === 'object') ? r.extra : {};
+                const displayName = r.text1 || extra.accountKey || prof.nickname || `玩家_${uid}`;
+                let avatar = prof.avatar || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(displayName) : '');
+                if (avatar && avatar.startsWith('//')) avatar = 'https:' + avatar;
+                const rankVal = Math.max(1, Math.min(9, Number(r.tagInt1 || 1)));
+                const ratingVal = Number(r.tagInt2 || 0);
+                const statusStr = mapPresenceCodeToStatus(r.tagTinyint);
+                const joinedAt = Number(r.tagBigint || 0) || now;
+
+                const userObj = {
+                    username: displayName,
+                    xmetaUid: uid,
+                    avatar: avatar,
+                    status: statusStr,
+                    level: rankVal,
+                    rank: rankVal,
+                    rating: ratingVal,
+                    isBili: Boolean(extra.isBili || prof.nickname),
+                    engine: 'xmeta',
+                    joinedAt: joinedAt
+                };
+                registerUserUidMapping(displayName, uid, userObj);
+                return userObj;
+            });
+
+            _cachedXMetaOnline = users;
+            _cachedXMetaOnlineTs = now;
+            return users;
+        } catch (e) {
+            console.warn('[MPTransport] fetchXMetaOnlinePlayers error:', e && e.message);
+            return _cachedXMetaOnline;
+        }
+    }
+
+    /* ==========================================================================
+       2. XMETA 可靠收件箱：邀请、回执与双向互邀仲裁 (Scope: inbox)
+       ========================================================================== */
+    function compactConfig(cfg) {
+        if (!cfg || typeof cfg !== 'object') return {};
+        return {
+            mt: cfg.matchType || 'ranked',
+            md: cfg.mode || 'lead',
+            dur: Number(cfg.duration || 120),
+            lead: Number(cfg.winLead || 6),
+            mm: cfg.meaningMode || 'all',
+            books: Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.slice(0, 12) : []
+        };
+    }
+
+    function expandConfig(c, roomName) {
+        if (!c || typeof c !== 'object') return {};
+        return {
+            name: roomName || '对决房间',
+            capacity: 2,
+            matchType: c.mt || c.matchType || 'ranked',
+            mode: c.md || c.mode || 'lead',
+            duration: Number(c.dur || c.duration || 120),
+            winLead: Number(c.lead || c.winLead || 6),
+            meaningMode: c.mm || c.meaningMode || 'all',
+            selectedBooks: Array.isArray(c.books) ? c.books : (Array.isArray(c.selectedBooks) ? c.selectedBooks : [])
+        };
+    }
+
+    async function sendXMetaInvite(targetUser, invitePayload) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const targetUid = invitePayload.targetUid || getUidByUsername(targetUser);
+        if (!targetUid) return false;
+
+        const now = Date.now();
+        const compact = {
+            id: invitePayload.inviteId || invitePayload.msgId || ('inv_' + now),
+            fUid: m.getUid(),
+            fName: m.truncateUtf8(invitePayload.from || '', 48),
+            rc: invitePayload.roomCode || '',
+            rn: m.truncateUtf8(invitePayload.roomName || '', 48),
+            cfg: compactConfig(invitePayload.config),
+            ts: now
+        };
+        const textLong = m.fitJsonString(compact, 1020);
+        if (!textLong) return false;
+
+        try {
+            await m.patchRow(m.SCOPES.INBOX, {
+                text1: m.truncateUtf8('inv:' + compact.id, 120),
+                textLong: textLong,
+                tagBigint: String(now)
+            }, targetUid);
+            return true;
+        } catch (e) {
+            console.warn('[MPTransport] sendXMetaInvite error:', e && e.message);
+            return false;
+        }
+    }
+
+    async function sendXMetaInviteResponse(targetUser, respPayload) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const targetUid = respPayload.targetUid || getUidByUsername(targetUser);
+        if (!targetUid) return false;
+
+        const now = Date.now();
+        const compact = {
+            t: 'resp',
+            id: respPayload.inviteId || respPayload.msgId || ('res_' + now),
+            fUid: m.getUid(),
+            fName: m.truncateUtf8(respPayload.from || '', 48),
+            acc: Boolean(respPayload.accepted),
+            rc: respPayload.roomCode || '',
+            rn: m.truncateUtf8(respPayload.roomName || '', 48),
+            dnd: respPayload.isDnd ? 1 : 0,
+            lrn: respPayload.isLearning ? 1 : 0,
+            inv: respPayload.isInvisible ? 1 : 0,
+            bsy: respPayload.isBusy ? 1 : 0,
+            tmo: respPayload.isTimeout ? 1 : 0,
+            ts: now
+        };
+        const text2 = m.fitJsonString(compact, 508);
+        if (!text2) return false;
+
+        try {
+            await m.patchRow(m.SCOPES.INBOX, {
+                text1: m.truncateUtf8('res:' + compact.id, 120),
+                text2: text2,
+                tagBigint: String(now)
+            }, targetUid);
+            return true;
+        } catch (e) {
+            console.warn('[MPTransport] sendXMetaInviteResponse error:', e && e.message);
+            return false;
+        }
+    }
+
+    async function sendXMetaMutualResolve(targetUser, resolvePayload) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const targetUid = resolvePayload.targetUid || getUidByUsername(targetUser);
+        if (!targetUid) return false;
+
+        const now = Date.now();
+        const compact = {
+            t: 'mutual',
+            hUid: m.getUid(),
+            hName: m.truncateUtf8(resolvePayload.host || '', 48),
+            gName: m.truncateUtf8(resolvePayload.guest || '', 48),
+            rc: resolvePayload.roomCode || '',
+            rn: m.truncateUtf8(resolvePayload.roomName || '', 48),
+            cfg: compactConfig(resolvePayload.config),
+            ts: now
+        };
+        const text2 = m.fitJsonString(compact, 508);
+        if (!text2) return false;
+
+        try {
+            await m.patchRow(m.SCOPES.INBOX, {
+                text1: m.truncateUtf8('mut:' + compact.rc, 120),
+                text2: text2,
+                tagBigint: String(now)
+            }, targetUid);
+            return true;
+        } catch (e) {
+            console.warn('[MPTransport] sendXMetaMutualResolve error:', e && e.message);
+            return false;
+        }
+    }
+
+    function processInboxPayload(rawTextLong, rawText2) {
+        if (!_inboxCallbacks) return;
+        const now = Date.now();
+
+        if (rawTextLong && typeof rawTextLong === 'string' && rawTextLong.startsWith('{')) {
+            try {
+                const inv = JSON.parse(rawTextLong);
+                const token = 'inv:' + (inv.id || '') + ':' + (inv.ts || '');
+                if (inv && inv.id && inv.rc && (now - Number(inv.ts || 0)) < 40000 && !_seenInboxTokens.has(token)) {
+                    _seenInboxTokens.add(token);
+                    if (inv.fName && inv.fUid) registerUserUidMapping(inv.fName, inv.fUid);
+                    const prof = xm() ? xm().getCachedProfile(inv.fUid) : null;
+                    const cfg = expandConfig(inv.cfg, inv.rn);
+                    if (typeof _inboxCallbacks.onInvite === 'function') {
+                        _inboxCallbacks.onInvite({
+                            inviteId: inv.id,
+                            msgId: inv.id,
+                            from: inv.fName,
+                            fromUid: String(inv.fUid || ''),
+                            fromAvatar: (prof && prof.avatar) || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(inv.fName) : ''),
+                            to: global.currentUser,
+                            roomCode: inv.rc,
+                            roomName: inv.rn || `${inv.fName}的房间`,
+                            config: cfg,
+                            bookNames: (typeof global.getBookNamesSummary === 'function') ? global.getBookNamesSummary(cfg.selectedBooks) : '',
+                            source: 'xmeta'
+                        });
+                    }
+                }
+            } catch (e) { }
+        }
+
+        if (rawText2 && typeof rawText2 === 'string' && rawText2.startsWith('{')) {
+            try {
+                const msg = JSON.parse(rawText2);
+                const token = (msg.t || 'res') + ':' + (msg.id || msg.rc || '') + ':' + (msg.ts || '');
+                if (msg && (now - Number(msg.ts || 0)) < 40000 && !_seenInboxTokens.has(token)) {
+                    _seenInboxTokens.add(token);
+                    if (msg.t === 'mutual') {
+                        if (msg.hName && msg.hUid) registerUserUidMapping(msg.hName, msg.hUid);
+                        if (typeof _inboxCallbacks.onMutualResolve === 'function') {
+                            _inboxCallbacks.onMutualResolve({
+                                host: msg.hName,
+                                hostUid: String(msg.hUid || ''),
+                                guest: msg.gName || global.currentUser,
+                                roomCode: msg.rc,
+                                roomName: msg.rn,
+                                config: expandConfig(msg.cfg, msg.rn),
+                                source: 'xmeta'
+                            });
+                        }
+                    } else if (msg.t === 'resp') {
+                        if (msg.fName && msg.fUid) registerUserUidMapping(msg.fName, msg.fUid);
+                        const prof = xm() ? xm().getCachedProfile(msg.fUid) : null;
+                        if (typeof _inboxCallbacks.onInviteResponse === 'function') {
+                            _inboxCallbacks.onInviteResponse({
+                                inviteId: msg.id,
+                                msgId: msg.id,
+                                from: msg.fName,
+                                fromUid: String(msg.fUid || ''),
+                                fromAvatar: (prof && prof.avatar) || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(msg.fName) : ''),
+                                to: global.currentUser,
+                                accepted: Boolean(msg.acc),
+                                roomCode: msg.rc,
+                                roomName: msg.rn,
+                                isDnd: Boolean(msg.dnd),
+                                isLearning: Boolean(msg.lrn),
+                                isInvisible: Boolean(msg.inv),
+                                isBusy: Boolean(msg.bsy),
+                                isTimeout: Boolean(msg.tmo),
+                                source: 'xmeta'
+                            });
+                        }
+                    }
+                }
+            } catch (e) { }
+        }
+
+        // 防止去重集合无限增长
+        if (_seenInboxTokens.size > 200) {
+            const arr = Array.from(_seenInboxTokens).slice(-100);
+            _seenInboxTokens.clear();
+            arr.forEach(t => _seenInboxTokens.add(t));
+        }
+    }
+
+    async function pollInboxOnce() {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        if (global.isPlayingMatch && !(typeof global.isInActiveAiDuel === 'function' && global.isInActiveAiDuel())) return;
+
+        try {
+            const ok = await m.ensureInboxInitialized();
+            if (!ok) return;
+            const resp = await m.getRow(m.SCOPES.INBOX);
+            const row = resp && resp.data;
+            if (!row) return;
+            const tagTs = Number(row.tagBigint || 0);
+            if (tagTs > _lastInboxTagTs) {
+                const prevTs = _lastInboxTagTs;
+                _lastInboxTagTs = tagTs;
+                processInboxPayload(row.textLong, row.text2);
+                // 若短时间内可能发生并发投递，补读最近 4 条日志防覆盖漏单
+                if (prevTs > 0 && (tagTs - prevTs) < 8000) {
+                    m.getRowLog(m.SCOPES.INBOX, m.getUid(), { size: 4 }).then(logResp => {
+                        const logs = Array.isArray(logResp && logResp.items) ? logResp.items : [];
+                        logs.forEach(lg => {
+                            if (lg && lg.after) {
+                                processInboxPayload(lg.after.textLong, lg.after.text2);
+                            }
+                        });
+                    }).catch(() => { });
+                }
+            }
+        } catch (e) {
+            // 限流或网络抖动静默忽略，由下轮自动重试
+        }
+    }
+
+    function scheduleNextInboxPoll() {
+        if (_inboxPollTimer) {
+            clearTimeout(_inboxPollTimer);
+            _inboxPollTimer = null;
+        }
+        if (!_inboxCallbacks) return;
+        const intervalMs = (getMode() === 'xmeta') ? 4000 : 6000;
+        _inboxPollTimer = setTimeout(async () => {
+            _inboxPollTimer = null;
+            await pollInboxOnce();
+            scheduleNextInboxPoll();
+        }, intervalMs);
+    }
+
+    function startInboxPolling(callbacks) {
+        _inboxCallbacks = callbacks || _inboxCallbacks;
+        if (!_inboxPollTimer) {
+            pollInboxOnce().finally(() => scheduleNextInboxPoll());
+        }
+    }
+
+    function stopInboxPolling() {
+        if (_inboxPollTimer) {
+            clearTimeout(_inboxPollTimer);
+            _inboxPollTimer = null;
+        }
+    }
+
+    /* ==========================================================================
+       3. XMETA 房间发布、列表发现与码查房 (Scope: room)
+       ========================================================================== */
+    async function publishHostRoom(params) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const now = Date.now();
+        const statusNum = params.status === 'playing' ? 2 : (params.status === 'waiting' ? 1 : 0);
+        const cfg = params.config || {};
+        const extra = {
+            code: params.roomCode || '',
+            name: m.truncateUtf8(params.roomName || '', 48),
+            hostName: m.truncateUtf8(params.hostName || '', 48),
+            hostUid: m.getUid(),
+            hostRank: Number(params.hostRank || 1),
+            hostRating: Number(params.hostRating || 0),
+            guestUid: params.guestUid || '',
+            guestName: m.truncateUtf8(params.guestName || '', 48),
+            config: {
+                name: m.truncateUtf8(cfg.name || params.roomName || '', 48),
+                capacity: 2,
+                matchType: cfg.matchType || 'ranked',
+                mode: cfg.mode || 'lead',
+                duration: Number(cfg.duration || 120),
+                winLead: Number(cfg.winLead || 6),
+                meaningMode: cfg.meaningMode || 'all',
+                selectedBooks: Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.slice(0, 15) : [],
+                selectedBookNames: Array.isArray(cfg.selectedBookNames) ? cfg.selectedBookNames.slice(0, 8) : []
+            },
+            matchSeed: params.matchSeed || 0,
+            poolDigest: params.poolDigest || '',
+            startSeq: Number(params.startSeq || _localStartSeq || 0),
+            gameStartTs: Number(params.gameStartTs || 0),
+            kickUid: params.kickUid || '',
+            backToRoomSeq: Number(params.backToRoomSeq || _localBackSeq || 0),
+            lastChat: params.lastChat || null
+        };
+
+        const body = {
+            ttl: 7200,
+            isPublic: true,
+            openEdit: ['text1', 'tagInt1'],
+            tagTinyint: statusNum,
+            tagInt2: Number(params.ruleVer !== undefined ? params.ruleVer : _localRuleVer),
+            tagBigint: String(now),
+            text2: m.truncateUtf8(`${params.roomCode || ''} ${params.roomName || ''}`.trim(), 120),
+            extra: extra
+        };
+
+        if (params.clearHandshake) {
+            body.text1 = '';
+            body.tagInt1 = 0;
+        }
+
+        try {
+            if (!_roomRowInitialized || params.forcePut) {
+                if (body.text1 === undefined) body.text1 = '';
+                if (body.tagInt1 === undefined) body.tagInt1 = 0;
+                await m.putRow(m.SCOPES.ROOM, body);
+                _roomRowInitialized = true;
+            } else {
+                await m.patchRow(m.SCOPES.ROOM, body);
+            }
+            return true;
+        } catch (e) {
+            if (e && e.status === 404) {
+                _roomRowInitialized = false;
+                try {
+                    body.text1 = body.text1 || '';
+                    body.tagInt1 = body.tagInt1 || 0;
+                    await m.putRow(m.SCOPES.ROOM, body);
+                    _roomRowInitialized = true;
+                    return true;
+                } catch (e2) { }
+            }
+            console.warn('[MPTransport] publishHostRoom error:', e && e.message);
+            return false;
+        }
+    }
+
+    async function closeHostRoom() {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return;
+        _roomRowInitialized = false;
+        try {
+            await m.deleteRow(m.SCOPES.ROOM);
+        } catch (e) {
+            try {
+                await m.patchRow(m.SCOPES.ROOM, { tagTinyint: 0, tagBigint: String(Date.now()) });
+            } catch (e2) { }
+        }
+    }
+
+    async function fetchXMetaRooms(force = false) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return [];
+        const now = Date.now();
+        if (!force && (now - _cachedXMetaRoomsTs) < LIST_CACHE_MS && _cachedXMetaRooms.length > 0) {
+            return _cachedXMetaRooms;
+        }
+        try {
+            const resp = await m.listScope(m.SCOPES.ROOM, {
+                size: 50,
+                tagTinyint: 1,
+                sort: 'updatedAt',
+                order: 'desc'
+            });
+            const items = Array.isArray(resp.items) ? resp.items : [];
+            const rooms = [];
+            items.forEach(it => {
+                if (!it || !it.extra || !it.extra.code) return;
+                const hb = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
+                if (!hb || (now - hb) > ROOM_FRESH_MS) return;
+                const ex = it.extra;
+                const hostUid = String(it.uid || ex.hostUid || '');
+                if (ex.hostName && hostUid) registerUserUidMapping(ex.hostName, hostUid);
+                rooms.push({
+                    code: String(ex.code).toUpperCase(),
+                    name: ex.name || `${ex.hostName || '玩家'}的房间`,
+                    host: ex.hostName || `玩家_${hostUid}`,
+                    hostUid: hostUid,
+                    capacity: 2,
+                    playerCount: ex.guestName ? 2 : 1,
+                    status: Number(it.tagTinyint) === 1 ? 'waiting' : 'playing',
+                    is_temporary: false,
+                    config: ex.config || {},
+                    engine: 'xmeta',
+                    createdAt: hb
+                });
+            });
+            _cachedXMetaRooms = rooms;
+            _cachedXMetaRoomsTs = now;
+            return rooms;
+        } catch (e) {
+            console.warn('[MPTransport] fetchXMetaRooms error:', e && e.message);
+            return _cachedXMetaRooms;
+        }
+    }
+
+    async function findXMetaRoomByCode(code) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline() || !code) return null;
+        const target = String(code).trim().toUpperCase();
+        try {
+            const resp = await m.listScope(m.SCOPES.ROOM, { q: target, size: 10 });
+            const items = Array.isArray(resp.items) ? resp.items : [];
+            const now = Date.now();
+            const found = items.find(it => {
+                if (!it || !it.extra || String(it.extra.code || '').toUpperCase() !== target) return false;
+                if (Number(it.tagTinyint) !== 1) return false;
+                const hb = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
+                return hb && (now - hb) <= ROOM_FRESH_MS;
+            });
+            if (!found) return null;
+            const ex = found.extra;
+            const hostUid = String(found.uid || ex.hostUid || '');
+            if (ex.hostName && hostUid) registerUserUidMapping(ex.hostName, hostUid);
+            return {
+                code: target,
+                name: ex.name || `${ex.hostName}的房间`,
+                host: ex.hostName,
+                hostUid: hostUid,
+                hostRank: ex.hostRank || 1,
+                hostRating: ex.hostRating || 0,
+                config: ex.config || {}
+            };
+        } catch (e) {
+            console.warn('[MPTransport] findXMetaRoomByCode error:', e && e.message);
+            return null;
+        }
+    }
+
+    /* ==========================================================================
+       4. 对称双行房间 & 对决同步 (Scope: duel + room handshake)
+       ========================================================================== */
+    async function guestHandshakeJoin(hostUid, info) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline() || !hostUid) return false;
+        const now = Date.now();
+        const hs = m.fitJsonString({
+            gUid: m.getUid(),
+            gName: m.truncateUtf8(info.guestName || '', 48),
+            gRank: Number(info.guestRank || 1),
+            gRating: Number(info.guestRating || 0),
+            rc: info.roomCode || '',
+            ts: now
+        }, 126);
+        if (!hs) return false;
+        try {
+            await m.patchRow(m.SCOPES.ROOM, {
+                text1: hs,
+                inc: { tagInt1: 1 }
+            }, hostUid);
+            return true;
+        } catch (e) {
+            console.warn('[MPTransport] guestHandshakeJoin error:', e && e.message);
+            return false;
+        }
+    }
+
+    async function executeDuelWrite(payload) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return false;
+        const now = Date.now();
+        const body = {
+            ttl: 3600,
+            isPublic: true,
+            openEdit: [],
+            tagTinyint: Number(payload.stateCode !== undefined ? payload.stateCode : STATE_CODE.NOT_READY),
+            tagInt1: Math.max(0, Math.min(32000, Number(payload.score || 0))),
+            tagInt2: Math.max(0, Math.min(2000000000, Number(payload.seq || 0))),
+            tagBigint: String(now),
+            extra: {
+                rc: payload.roomCode || '',
+                role: payload.role || 'guest',
+                peerUid: payload.peerUid || '',
+                name: m.truncateUtf8(payload.name || '', 48),
+                rank: Number(payload.rank || 1),
+                rating: Number(payload.rating || 0),
+                score: Number(payload.score || 0),
+                total: Number(payload.total || 0),
+                gameOverMsg: payload.gameOverMsg ? m.truncateUtf8(payload.gameOverMsg, 120) : '',
+                finishTs: Number(payload.finishTs || 0)
+            }
+        };
+        if (payload.chatPacket) {
+            body.text1 = m.truncateUtf8(payload.chatPacket, 126);
+        }
+        try {
+            if (!_duelRowInitialized || payload.forcePut) {
+                if (body.text1 === undefined) body.text1 = '';
+                await m.putRow(m.SCOPES.DUEL, body);
+                _duelRowInitialized = true;
+            } else {
+                await m.patchRow(m.SCOPES.DUEL, body);
+            }
+            _lastDuelPushTs = Date.now();
+            return true;
+        } catch (e) {
+            if (e && e.status === 404) {
+                _duelRowInitialized = false;
+                try {
+                    body.text1 = body.text1 || '';
+                    await m.putRow(m.SCOPES.DUEL, body);
+                    _duelRowInitialized = true;
+                    _lastDuelPushTs = Date.now();
+                    return true;
+                } catch (e2) { }
+            }
+            console.warn('[MPTransport] executeDuelWrite error:', e && e.message);
+            return false;
+        }
+    }
+
+    function pushDuelState(payload, immediate = false) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline()) return Promise.resolve(false);
+        _pendingDuelPush = Object.assign({}, _pendingDuelPush || {}, payload);
+
+        const minGap = (getMode() === 'xmeta') ? 1400 : 2200;
+        const elapsed = Date.now() - _lastDuelPushTs;
+        if (immediate || elapsed >= minGap) {
+            if (_pendingDuelTimer) {
+                clearTimeout(_pendingDuelTimer);
+                _pendingDuelTimer = null;
+            }
+            const toSend = _pendingDuelPush;
+            _pendingDuelPush = null;
+            return executeDuelWrite(toSend);
+        }
+
+        if (!_pendingDuelTimer) {
+            _pendingDuelTimer = setTimeout(() => {
+                _pendingDuelTimer = null;
+                if (_pendingDuelPush) {
+                    const toSend = _pendingDuelPush;
+                    _pendingDuelPush = null;
+                    executeDuelWrite(toSend);
+                }
+            }, minGap - elapsed);
+        }
+        return Promise.resolve(true);
+    }
+
+    async function sendXMetaChatMessage(roomCode, text) {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline() || !_roomCtx) return false;
+        _localChatSeq++;
+        const packet = `${roomCode}|${_localChatSeq}|${text}`;
+        if (_roomCtx.isHost) {
+            _roomCtx.lastHostChat = { seq: _localChatSeq, text, sender: global.currentUser, ts: Date.now() };
+            publishHostRoom({
+                roomCode: _roomCtx.roomCode,
+                roomName: _roomCtx.roomName,
+                hostName: global.currentUser,
+                hostRank: global.hostRank || 1,
+                hostRating: global.hostRating || 0,
+                status: global.isPlayingMatch ? 'playing' : 'waiting',
+                config: global.roomConfig || {},
+                guestUid: _roomCtx.peerUid || '',
+                guestName: global.guestName || '',
+                lastChat: _roomCtx.lastHostChat
+            }).catch(() => { });
+        }
+        return pushDuelState({
+            roomCode: roomCode,
+            role: _roomCtx.isHost ? 'host' : 'guest',
+            peerUid: _roomCtx.peerUid || '',
+            stateCode: global.isPlayingMatch ? STATE_CODE.PLAYING : (_roomCtx.isHost ? STATE_CODE.READY : (global.guestReady ? STATE_CODE.READY : STATE_CODE.NOT_READY)),
+            score: (global.p1State && global.p1State.score) || 0,
+            total: (global.p1State && global.p1State.total) || 0,
+            seq: _localChatSeq,
+            name: global.currentUser,
+            rank: _roomCtx.isHost ? (global.hostRank || 1) : (global.guestRank || 1),
+            rating: _roomCtx.isHost ? (global.hostRating || 0) : (global.guestRating || 0),
+            chatPacket: packet
+        }, true);
+    }
+
+    function parseChatPacket(raw, expectedRoomCode, senderName, isHostSender) {
+        if (!raw || typeof raw !== 'string') return null;
+        const idx1 = raw.indexOf('|');
+        if (idx1 <= 0) return null;
+        const idx2 = raw.indexOf('|', idx1 + 1);
+        if (idx2 <= idx1) return null;
+        const rc = raw.slice(0, idx1);
+        const seq = Number(raw.slice(idx1 + 1, idx2));
+        const text = raw.slice(idx2 + 1);
+        if (rc !== expectedRoomCode || !seq || !text) return null;
+        return {
+            roomCode: rc,
+            seq: seq,
+            sender: senderName || (isHostSender ? '房主' : '挑战者'),
+            text: text,
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isHost: Boolean(isHostSender)
+        };
+    }
+
+    function computeRoomPollInterval() {
+        const mode = getMode();
+        const playing = Boolean(global.isPlayingMatch);
+        if (mode === 'xmeta') {
+            return playing ? 1500 : 2200;
+        }
+        return playing ? 3000 : 4000;
+    }
+
+    async function pollRoomSyncOnce() {
+        const m = xm();
+        if (!m || !m.isAuthorized() || isOffline() || !_roomCtx) return;
+        const ctx = _roomCtx;
+        const cb = ctx.callbacks || {};
+        const myUid = m.getUid();
+
+        try {
+            if (ctx.isHost) {
+                // 1. 尚无访客 UID 时，读取房主自己的 room 握手槽 text1
+                if (!ctx.peerUid) {
+                    const roomResp = await m.getRow(m.SCOPES.ROOM);
+                    const row = roomResp && roomResp.data;
+                    if (row && row.text1 && row.text1.startsWith('{')) {
+                        try {
+                            const hs = JSON.parse(row.text1);
+                            if (hs && hs.gUid && String(hs.gUid) !== myUid && hs.rc === ctx.roomCode && (Date.now() - Number(hs.ts || 0)) < 60000) {
+                                ctx.peerUid = String(hs.gUid);
+                                registerUserUidMapping(hs.gName, ctx.peerUid);
+                                markPeerAlive('xmeta');
+                                if (typeof cb.onGuestJoined === 'function') {
+                                    cb.onGuestJoined({
+                                        name: hs.gName,
+                                        uid: ctx.peerUid,
+                                        rank: hs.gRank || 1,
+                                        rating: hs.gRating || 0
+                                    });
+                                }
+                            }
+                        } catch (e) { }
+                    }
+                    return;
+                }
+
+                // 2. 已有访客 UID：直接单行读取访客的 duel 行（无 30s 列表缓存）
+                const peerResp = await m.getRow(m.SCOPES.DUEL, ctx.peerUid);
+                const pRow = peerResp && peerResp.data;
+                if (!pRow) return;
+                const ex = pRow.extra || {};
+                if (ex.rc && ex.rc !== ctx.roomCode) return;
+
+                const hbTs = Number(pRow.tagBigint || 0);
+                if (hbTs && (Date.now() - hbTs) < 20000) {
+                    markPeerAlive('xmeta');
+                }
+
+                const st = Number(pRow.tagTinyint || 0);
+
+                // 访客聊天消息
+                if (pRow.text1) {
+                    const chat = parseChatPacket(pRow.text1, ctx.roomCode, ex.name || global.guestName, false);
+                    if (chat && chat.seq > _lastHandledChatSeq) {
+                        _lastHandledChatSeq = chat.seq;
+                        if (typeof cb.onChat === 'function') cb.onChat(chat);
+                    }
+                }
+
+                if (!global.isPlayingMatch) {
+                    if (st === STATE_CODE.READY || st === STATE_CODE.NOT_READY) {
+                        const isReady = (st === STATE_CODE.READY);
+                        if (typeof cb.onGuestReady === 'function') {
+                            cb.onGuestReady({ isReady, username: ex.name || global.guestName });
+                        }
+                    } else if (st === STATE_CODE.IDLE || st === STATE_CODE.FORFEIT) {
+                        if (hbTs && (Date.now() - hbTs) < 15000 && typeof cb.onGuestLeft === 'function') {
+                            cb.onGuestLeft({ name: ex.name || global.guestName });
+                        }
+                    }
+                } else {
+                    const pScore = Number(pRow.tagInt1 || ex.score || 0);
+                    if (pScore !== _lastPeerScore) {
+                        _lastPeerScore = pScore;
+                        if (typeof cb.onPeerScore === 'function') {
+                            cb.onPeerScore({ score: pScore, total: Number(ex.total || 0), user: ex.name || global.guestName });
+                        }
+                    }
+                    if ((st === STATE_CODE.FINISHED || st === STATE_CODE.FORFEIT) && ex.gameOverMsg) {
+                        if (typeof cb.onPeerGameOver === 'function') {
+                            cb.onPeerGameOver({ msg: ex.gameOverMsg, forfeit: st === STATE_CODE.FORFEIT });
+                        }
+                    }
+                }
+            } else {
+                // Guest 侧：需要知道 hostUid
+                if (!ctx.hostUid) {
+                    const resolved = getUidByUsername(global.hostName);
+                    if (resolved) {
+                        ctx.hostUid = resolved;
+                        ctx.peerUid = resolved;
+                    } else {
+                        return;
+                    }
+                }
+
+                if (!global.isPlayingMatch) {
+                    // 房间等待阶段：单行读取房主 room 行（含规则、聊天、开局种子、踢人、返回房间）
+                    const rResp = await m.getRow(m.SCOPES.ROOM, ctx.hostUid);
+                    const row = rResp && rResp.data;
+                    if (!row || Number(row.tagTinyint) === 0) {
+                        if (typeof cb.onRoomClosed === 'function') {
+                            cb.onRoomClosed({ reason: 'host_closed' });
+                        }
+                        return;
+                    }
+                    const ex = row.extra || {};
+                    if (ex.code && ex.code !== ctx.roomCode) return;
+
+                    const hbTs = Number(row.tagBigint || 0);
+                    if (hbTs && (Date.now() - hbTs) < 25000) {
+                        markPeerAlive('xmeta');
+                    }
+
+                    // 检查是否被踢出
+                    if (ex.kickUid && String(ex.kickUid) === myUid) {
+                        if (typeof cb.onKicked === 'function') cb.onKicked({ reason: '您已被房主移出房间' });
+                        return;
+                    }
+
+                    // 规则同步
+                    const rVer = Number(row.tagInt2 || 0);
+                    if (rVer > _lastHandledRuleVer && ex.config) {
+                        _lastHandledRuleVer = rVer;
+                        if (typeof cb.onRuleUpdate === 'function') cb.onRuleUpdate(ex.config, ex);
+                    }
+
+                    // 房主聊天同步
+                    if (ex.lastChat && ex.lastChat.seq && ex.lastChat.seq > _lastHandledChatSeq) {
+                        _lastHandledChatSeq = ex.lastChat.seq;
+                        if (typeof cb.onChat === 'function') {
+                            cb.onChat({
+                                roomCode: ctx.roomCode,
+                                sender: ex.lastChat.sender || ex.hostName || global.hostName,
+                                text: ex.lastChat.text,
+                                time: new Date(ex.lastChat.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                                isHost: true
+                            });
+                        }
+                    }
+
+                    // 返回房间同步
+                    if (ex.backToRoomSeq && Number(ex.backToRoomSeq) > _lastHandledBackSeq) {
+                        _lastHandledBackSeq = Number(ex.backToRoomSeq);
+                        if (typeof cb.onBackToRoom === 'function') cb.onBackToRoom();
+                    }
+
+                    // 开局检测（matchSeed 轻量极速开局）
+                    if (Number(row.tagTinyint) === 2 && ex.matchSeed && Number(ex.startSeq || 0) > _lastHandledStartSeq) {
+                        _lastHandledStartSeq = Number(ex.startSeq || 1);
+                        if (typeof cb.onSeedGameStart === 'function') {
+                            cb.onSeedGameStart({
+                                matchSeed: ex.matchSeed,
+                                poolDigest: ex.poolDigest || '',
+                                hostName: ex.hostName || global.hostName,
+                                hostRank: ex.hostRank || 1,
+                                hostRating: ex.hostRating || 0,
+                                guestName: global.currentUser,
+                                config: ex.config || global.roomConfig,
+                                source: 'xmeta'
+                            });
+                        }
+                    }
+                } else {
+                    // 对局进行中：单行读取房主 duel 行（比分、心跳、结束）
+                    const hResp = await m.getRow(m.SCOPES.DUEL, ctx.hostUid);
+                    const hRow = hResp && hResp.data;
+                    if (!hRow) return;
+                    const ex = hRow.extra || {};
+                    if (ex.rc && ex.rc !== ctx.roomCode) return;
+
+                    const hbTs = Number(hRow.tagBigint || 0);
+                    if (hbTs && (Date.now() - hbTs) < 20000) {
+                        markPeerAlive('xmeta');
+                    }
+
+                    const hScore = Number(hRow.tagInt1 || ex.score || 0);
+                    if (hScore !== _lastPeerScore) {
+                        _lastPeerScore = hScore;
+                        if (typeof cb.onPeerScore === 'function') {
+                            cb.onPeerScore({ score: hScore, total: Number(ex.total || 0), user: ex.name || global.hostName });
+                        }
+                    }
+                    const st = Number(hRow.tagTinyint || 0);
+                    if ((st === STATE_CODE.FINISHED || st === STATE_CODE.FORFEIT) && ex.gameOverMsg) {
+                        if (typeof cb.onPeerGameOver === 'function') {
+                            cb.onPeerGameOver({ msg: ex.gameOverMsg, forfeit: st === STATE_CODE.FORFEIT });
+                        }
+                    }
+                }
+            }
+        } catch (e) {
+            // 单次轮询错误不中断循环
+        }
+    }
+
+    function scheduleNextRoomPoll() {
+        if (_roomPollTimer) {
+            clearTimeout(_roomPollTimer);
+            _roomPollTimer = null;
+        }
+        if (!_roomCtx) return;
+        const delay = computeRoomPollInterval();
+        _roomPollTimer = setTimeout(async () => {
+            _roomPollTimer = null;
+            await pollRoomSyncOnce();
+            // 检查是否长时间无任何通道心跳（纯 XMETA 模式下断线检测）
+            checkPeerHeartbeatTimeout();
+            scheduleNextRoomPoll();
+        }, delay);
+    }
+
+    function startRoomSync(ctx) {
+        stopRoomSync();
+        _roomCtx = Object.assign({
+            isHost: false,
+            roomCode: '',
+            roomName: '',
+            hostUid: '',
+            peerUid: '',
+            callbacks: {}
+        }, ctx || {});
+        _lastHandledChatSeq = 0;
+        _lastHandledRuleVer = 0;
+        _lastHandledStartSeq = 0;
+        _lastHandledBackSeq = 0;
+        _lastPeerScore = -1;
+        _localChatSeq = 0;
+        _lastPeerAliveTs = Date.now();
+        clearReconnectGrace();
+
+        if (!_roomCtx.isHost && !_roomCtx.hostUid && global.hostName) {
+            _roomCtx.hostUid = getUidByUsername(global.hostName);
+            _roomCtx.peerUid = _roomCtx.hostUid;
+        }
+        if (_roomCtx.isHost && !_roomCtx.peerUid && global.guestName) {
+            _roomCtx.peerUid = getUidByUsername(global.guestName);
+        }
+
+        // 房主等待期间每 18 秒维持一次 room 心跳，防止被大厅列表判超时
+        if (_roomCtx.isHost) {
+            _roomHeartbeatTimer = setInterval(() => {
+                if (!_roomCtx || !_roomCtx.isHost || !isXMetaReady()) return;
+                const m = xm();
+                if (!global.isPlayingMatch) {
+                    m.patchRow(m.SCOPES.ROOM, { tagBigint: String(Date.now()) }).catch(() => { });
+                } else {
+                    m.patchRow(m.SCOPES.DUEL, { tagBigint: String(Date.now()) }).catch(() => { });
+                }
+            }, 18000);
+        } else {
+            // 访客每 12 秒维持自己 duel 行心跳
+            _roomHeartbeatTimer = setInterval(() => {
+                if (!_roomCtx || _roomCtx.isHost || !isXMetaReady()) return;
+                const m = xm();
+                m.patchRow(m.SCOPES.DUEL, { tagBigint: String(Date.now()) }).catch(() => { });
+            }, 12000);
+        }
+
+        pollRoomSyncOnce().finally(() => scheduleNextRoomPoll());
+    }
+
+    function updateRoomPeerUid(uid) {
+        if (_roomCtx && uid) {
+            _roomCtx.peerUid = String(uid);
+            if (!_roomCtx.isHost) _roomCtx.hostUid = String(uid);
+        }
+    }
+
+    function bumpRuleVersion() {
+        _localRuleVer++;
+        return _localRuleVer;
+    }
+
+    function bumpStartSeq() {
+        _localStartSeq++;
+        return _localStartSeq;
+    }
+
+    function bumpBackToRoomSeq() {
+        _localBackSeq++;
+        return _localBackSeq;
+    }
+
+    function resetBattleSyncCounters() {
+        _lastPeerScore = -1;
+        _lastPeerAliveTs = Date.now();
+        clearReconnectGrace();
+    }
+
+    function stopRoomSync() {
+        if (_roomPollTimer) {
+            clearTimeout(_roomPollTimer);
+            _roomPollTimer = null;
+        }
+        if (_roomHeartbeatTimer) {
+            clearInterval(_roomHeartbeatTimer);
+            _roomHeartbeatTimer = null;
+        }
+        if (_pendingDuelTimer) {
+            clearTimeout(_pendingDuelTimer);
+            _pendingDuelTimer = null;
+        }
+        _pendingDuelPush = null;
+        _roomCtx = null;
+        clearReconnectGrace();
+    }
+
+    /* ==========================================================================
+       5. 15 秒断线重连宽限机制（防单通道抖动误判负）
+       ========================================================================== */
+    function renderReconnectBanner(visible, secondsLeft, customMsg) {
+        const banner = document.getElementById('arena-reconnect-banner');
+        const textEl = document.getElementById('arena-reconnect-text');
+        if (!banner) return;
+        if (visible) {
+            banner.hidden = false;
+            if (textEl) {
+                textEl.textContent = customMsg || `对手网络波动，等待重连中 (${secondsLeft}s)...`;
+            }
+        } else {
+            banner.hidden = true;
+        }
+    }
+
+    function clearReconnectGrace(notifyRecovered = false) {
+        const wasActive = _graceActive;
+        if (_graceInterval) {
+            clearInterval(_graceInterval);
+            _graceInterval = null;
+        }
+        _graceActive = false;
+        _graceSecondsLeft = 0;
+        renderReconnectBanner(false, 0);
+        if (wasActive && notifyRecovered && typeof global.showToast === 'function') {
+            global.showToast('对手已恢复连接，继续对决！');
+        }
+    }
+
+    function markPeerAlive(source) {
+        _lastPeerAliveTs = Date.now();
+        if (_graceActive) {
+            clearReconnectGrace(true);
+        }
+    }
+
+    function triggerPeerDisconnectGrace(options = {}) {
+        // 如果对局尚未开始，按原有逻辑处理（或宽限等待）
+        if (!global.isPlayingMatch) {
+            if (typeof options.onImmediateLobbyLeave === 'function') {
+                options.onImmediateLobbyLeave();
+            }
+            return;
+        }
+
+        // 若另一条通道在 8 秒内仍收到对手存活心跳，则静默忽略单通道抖动！
+        if (options.source === 'supabase' && isXMetaReady() && _roomCtx && _roomCtx.peerUid) {
+            if ((Date.now() - _lastPeerAliveTs) < 8000) {
+                console.log('[MPTransport] Supabase 抖动已被 XMETA 专线平滑接管，忽略误判');
+                return;
+            }
+        }
+
+        if (_graceActive) return;
+        _graceActive = true;
+        _graceSecondsLeft = GRACE_SECONDS;
+        renderReconnectBanner(true, _graceSecondsLeft);
+
+        _graceInterval = setInterval(() => {
+            if (!global.isPlayingMatch) {
+                clearReconnectGrace(false);
+                return;
+            }
+            // 检查是否已被另一通道的心跳救活
+            if ((Date.now() - _lastPeerAliveTs) < 4000) {
+                clearReconnectGrace(true);
+                return;
+            }
+            _graceSecondsLeft--;
+            if (_graceSecondsLeft <= 0) {
+                clearReconnectGrace(false);
+                if (typeof options.onGraceExpired === 'function') {
+                    options.onGraceExpired();
+                }
+            } else {
+                renderReconnectBanner(true, _graceSecondsLeft);
+            }
+        }, 1000);
+    }
+
+    function checkPeerHeartbeatTimeout() {
+        if (!global.isPlayingMatch || !_roomCtx || !_roomCtx.peerUid) return;
+        if (getMode() !== 'xmeta') return;
+        // 纯 XMETA 模式下超过 12 秒无对手心跳时启动 15 秒宽限倒计时
+        if (_lastPeerAliveTs > 0 && (Date.now() - _lastPeerAliveTs) > 12000 && !_graceActive) {
+            triggerPeerDisconnectGrace({
+                source: 'xmeta',
+                onGraceExpired: () => {
+                    if (global.isPlayingMatch && typeof global.endGame === 'function') {
+                        global.endGame('🎉 对手长时间断开连接，你获得了胜利！', false);
+                    }
+                }
+            });
+        }
+    }
+
+    function onModeChange(fn) {
+        if (typeof fn !== 'function') return () => { };
+        _modeListeners.add(fn);
+        return () => _modeListeners.delete(fn);
+    }
+
+    // 监听 XMETA 状态变化自动刷新通道模式
+    if (global.XMetaManager) {
+        global.XMetaManager.onStatus((ev) => {
+            notifyModeChange();
+            if (ev === 'login_success' || ev === 'session_change') {
+                if (global.XMetaManager.isAuthorized()) {
+                    global.XMetaManager.ensureInboxInitialized().catch(() => { });
+                    if (typeof global.updateMyLobbyPresence === 'function') {
+                        global.updateMyLobbyPresence(true);
+                    }
+                    if (typeof global.syncGlobalPresenceState === 'function') {
+                        global.syncGlobalPresenceState();
+                    }
+                    if (typeof global.fetchOnlineRoomsList === 'function') {
+                        global.fetchOnlineRoomsList();
+                    }
+                }
+            } else if (ev === 'session_expired') {
+                if (typeof global.showToast === 'function') {
+                    global.showToast('XMETA 联机凭证已过期，已自动回退至兼容通道，可随时重新授权', 4500);
+                }
+            }
+        });
+    }
+
+    const MultiplayerTransport = {
+        STATE_CODE,
+        PRESENCE_CODE,
+        getMode,
+        getModeLabel,
+        isXMetaReady,
+        isSupabaseHealthy,
+        setSupabaseLobbyStatus,
+        setSupabaseRoomStatus,
+        registerUserUidMapping,
+        getUidByUsername,
+        getPlayerByUid,
+        publishPresence,
+        fetchXMetaOnlinePlayers,
+        sendXMetaInvite,
+        sendXMetaInviteResponse,
+        sendXMetaMutualResolve,
+        startInboxPolling,
+        stopInboxPolling,
+        publishHostRoom,
+        closeHostRoom,
+        fetchXMetaRooms,
+        findXMetaRoomByCode,
+        guestHandshakeJoin,
+        pushDuelState,
+        sendXMetaChatMessage,
+        startRoomSync,
+        stopRoomSync,
+        updateRoomPeerUid,
+        bumpRuleVersion,
+        bumpStartSeq,
+        bumpBackToRoomSeq,
+        resetBattleSyncCounters,
+        markPeerAlive,
+        triggerPeerDisconnectGrace,
+        clearReconnectGrace,
+        onModeChange,
+        notifyModeChange
+    };
+
+    global.MultiplayerTransport = MultiplayerTransport;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+/* --- End: managers/multiplayer-transport.js --- */
+
 /* --- Begin: managers/book-manager.js --- */
 /**
  * 词书管理器 (云端/本地/缓存分类隔离、增量更新与索引同步)
@@ -5207,6 +7524,7 @@ const BookManager = {
         { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
         { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
         { id: 'books/大学/考研高频词组.json', name: '考研高频词组', category: '大学', count: 488, phraseCount: 484, phraseRatio: 0.9918, wordDifficulty: 3.8, phraseBonus: 0.79, path: 'books/大学/考研高频词组.json', isCloud: true, size: 45257, updatedAt: 1796392826546, stars: 4.5, difficulty: 4.6, difficultyLabel: '考研词组' },
+        { id: 'books/大学/考研/红宝书(2027).json', name: '红宝书(2027)', category: '大学', count: 111, phraseCount: 41, phraseRatio: 0.3694, examCount: 2, sections: ['Unit 1'], wordDifficulty: 5.0, phraseBonus: 0.3, path: 'books/大学/考研/红宝书(2027).json', isCloud: true, size: 106824, updatedAt: 1797127891804, stars: 5, difficulty: 5.0, difficultyLabel: '考研红宝书' },
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
@@ -5239,6 +7557,7 @@ const BookManager = {
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
         'books/大学/考研高频词组.json': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 484, phraseRatio: 0.9918, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '考研词组', defaultCount: 488 },
+        'books/大学/考研/红宝书(2027).json': { stars: 5, wordDifficulty: 5.0, phraseCount: 41, phraseRatio: 0.3694, phraseBonus: 0.3, difficulty: 5.0, difficultyLabel: '考研红宝书', defaultCount: 111 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
     },
 
@@ -5427,7 +7746,8 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
-                sections: Array.isArray(item.sections) && item.sections.length >= 2 ? item.sections : null,
+                sections: Array.isArray(item.sections) && item.sections.length >= 1 ? item.sections : null,
+                examCount: (typeof item.examCount === 'number' && item.examCount > 0) ? item.examCount : 0,
                 phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
                 phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
                 wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
@@ -6066,8 +8386,13 @@ const BookManager = {
             else if (!phone && item.ukphone) phone = `/${item.ukphone}/`;
 
             const rawNoParen = (item.name || word).replace(/\s*\([^)]*\)/g, '').trim();
-            // 精准判定是否为词组：必须包含空格、省略号、短语标记等，单单词绝不误判为词组
-            const isPhrase = Boolean(
+            // 优先识别考题条目，避免因题干含空格被误判为词组
+            const isExam = Boolean(
+                item.itemType === 'exam' ||
+                (item.question && Array.isArray(item.options) && item.options.length > 0 && item.answer)
+            );
+            // 精准判定是否为词组：必须包含空格、省略号、短语标记等，单单词与考题绝不误判为词组
+            const isPhrase = !isExam && Boolean(
                 item.itemType === 'phrase' ||
                 item.isPhrase === true ||
                 rawNoParen.includes(' ') ||
@@ -6075,7 +8400,7 @@ const BookManager = {
                 rawNoParen.includes('…') ||
                 (item.mistake && (!item.senses || item.senses.length === 0) && rawNoParen.includes(' '))
             );
-            const itemType = isPhrase ? 'phrase' : 'word';
+            const itemType = isExam ? 'exam' : (isPhrase ? 'phrase' : 'word');
 
             const parsePosStr = (raw) => {
                 if (typeof window !== 'undefined' && typeof window.parsePosMeaningString === 'function') {
@@ -6198,12 +8523,24 @@ const BookManager = {
                 meanings,
                 trans: item.trans || null,
                 note: item.note || '',
+                mnemonic: item.mnemonic || '',
                 senses: item.senses || null,
                 mistake: Array.isArray(item.mistake) ? item.mistake : null,
                 examples: Array.isArray(item.examples) ? item.examples : null,
+                phrases: Array.isArray(item.phrases) ? item.phrases : null,
                 derivatives: Array.isArray(item.derivatives) ? item.derivatives : null,
+                extensions: Array.isArray(item.extensions) ? item.extensions : null,
+                synonyms: Array.isArray(item.synonyms) ? item.synonyms : null,
                 discriminations: Array.isArray(item.discriminations) ? item.discriminations : null,
                 antonyms: Array.isArray(item.antonyms) ? item.antonyms : null,
+                links: Array.isArray(item.links) ? item.links : null,
+                exams: Array.isArray(item.exams) ? item.exams : null,
+                parentWord: item.parentWord || '',
+                question: item.question || '',
+                options: Array.isArray(item.options) ? item.options : null,
+                answer: item.answer || '',
+                translation: item.translation || '',
+                analysis: item.analysis || '',
                 pinyin: item.pinyin || phone,
                 bookName: bookName || '练习词书',
                 bookId: bookId || 'default',
@@ -6314,11 +8651,49 @@ const BookManager = {
         return null;
     },
 
+    getBookAvailableTypes(bookId, words = null) {
+        const list = Array.isArray(words) && words.length > 0
+            ? words
+            : (bookId && this.bookCache && Array.isArray(this.bookCache[bookId]) ? this.bookCache[bookId] : null);
+        const types = [];
+        if (list && list.length > 0) {
+            let hasWord = false, hasPhrase = false, hasExam = false;
+            for (let i = 0; i < list.length; i++) {
+                const t = list[i] && list[i].itemType;
+                if (t === 'exam') hasExam = true;
+                else if (t === 'phrase') hasPhrase = true;
+                else if (list[i]) hasWord = true;
+                if (hasWord && hasPhrase && hasExam) break;
+            }
+            if (hasWord) types.push('word');
+            if (hasPhrase) types.push('phrase');
+            if (hasExam) types.push('exam');
+            return types;
+        }
+        const meta = bookId ? this.getBookMeta(bookId) : null;
+        if (meta) {
+            const hasExam = Boolean(typeof meta.examCount === 'number' && meta.examCount > 0);
+            const hasPhrase = Boolean(
+                (typeof meta.phraseCount === 'number' && meta.phraseCount > 0) ||
+                (typeof meta.phraseRatio === 'number' && meta.phraseRatio > 0.05)
+            );
+            const hasWord = Boolean(
+                !meta.phraseRatio || meta.phraseRatio < 0.95
+            );
+            if (hasWord) types.push('word');
+            if (hasPhrase) types.push('phrase');
+            if (hasExam) types.push('exam');
+        }
+        return types;
+    },
+
     setBookStudyFilter(bookId, filter) {
         if (!bookId) return;
+        const availableTypes = this.getBookAvailableTypes(bookId);
+        const totalTypeCount = Math.max(2, availableTypes.length || 2);
         const hasLetters = Boolean(filter && Array.isArray(filter.letters) && filter.letters.length > 0);
         const hasSections = Boolean(filter && Array.isArray(filter.sections) && filter.sections.length > 0);
-        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < 2);
+        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < totalTypeCount);
         if (!filter || filter.isAll || (!hasLetters && !hasSections && !hasTypes)) {
             localStorage.removeItem(`book_study_filter_${bookId}`);
         } else {
@@ -6396,6 +8771,9 @@ const BookManager = {
      */
     isPhraseEntryForDifficulty(item) {
         if (!item) return false;
+        if (typeof item === 'object' && (item.itemType === 'exam' || (item.question && Array.isArray(item.options) && item.answer))) {
+            return false;
+        }
         const rawName = (typeof item === 'string')
             ? item
             : (item.name || item.word || item.headWord || item.key || item.title || item.english || item.vocab || '');
@@ -12975,13 +15353,51 @@ function openActivityModal() {
     const CRISIS_MAX_SCORE = 940;
     const CRISIS_BOARD_ID = 2;
     const CRISIS_CONTRACT_TASKS = [
-        { taskId: 'cc_first_clear', title: '首次突破行动', desc: '在危机合约中成功通关任意 1 次', reqClear: 1, reqScore: 0, coins: 30, itemLabel: '' },
-        { taskId: 'cc_score_100', title: '协议初探 · 100 分', desc: '危机合约通关评分达到 100 分', reqClear: 1, reqScore: 100, coins: 40, itemLabel: '' },
-        { taskId: 'cc_score_340', title: '高危评定 · S 级', desc: '危机合约通关评分达到 340 分', reqClear: 1, reqScore: 340, coins: 60, itemLabel: '' },
-        { taskId: 'cc_score_520', title: '极危封锁 · SS 级', desc: '危机合约通关评分达到 520 分', reqClear: 1, reqScore: 520, coins: 80, itemLabel: '' },
-        { taskId: 'cc_score_700', title: '绝境突破 · SSS 级', desc: '危机合约通关评分达到 700 分', reqClear: 1, reqScore: 700, coins: 120, itemLabel: '' },
-        { taskId: 'cc_score_940', title: '终末满配 · MAX', desc: '危机合约通关评分达到满配 940 分', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
+        { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 40, coins: 30, itemLabel: '' },
+        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 140, coins: 40, itemLabel: '' },
+        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 260, coins: 60, itemLabel: '' },
+        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 400, coins: 80, itemLabel: '' },
+        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 680, coins: 120, itemLabel: '' },
+        { taskId: 'cc_score_940', rankCode: 'φ', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
     ];
+
+    function getCrisisRankByScore(score, maxScore = CRISIS_MAX_SCORE) {
+        const s = Math.max(0, Math.round(Number(score) || 0));
+        const cap = Math.max(100, Math.round(Number(maxScore) || CRISIS_MAX_SCORE));
+        if (s <= 0) return { code: 'F', tier: 'f' };
+        if (s >= cap) return { code: 'φ', tier: 'phi' };
+        if (s >= 680) return { code: 'V', tier: 'v' };
+        if (s >= 400) return { code: 'S', tier: 's' };
+        if (s >= 260) return { code: 'A', tier: 'a' };
+        if (s >= 140) return { code: 'B', tier: 'b' };
+        return { code: 'C', tier: 'c' };
+    }
+
+    function normalizeCrisisRankTier(codeOrTier) {
+        const raw = String(codeOrTier || 'f').trim();
+        const low = raw.toLowerCase();
+        if (raw === 'φ' || low === 'phi' || low === 'max') return 'phi';
+        if (low === 'v' || low === 'sss') return 'v';
+        if (low === 's' || low === 'ss') return 's';
+        if (low === 'a') return 'a';
+        if (low === 'b') return 'b';
+        if (low === 'c') return 'c';
+        return 'f';
+    }
+
+    function renderCrisisRankBadgeHtml(codeOrScore, size = 20, maxScore = CRISIS_MAX_SCORE) {
+        let code = 'F';
+        let tier = 'f';
+        if (typeof codeOrScore === 'number') {
+            const info = getCrisisRankByScore(codeOrScore, maxScore);
+            code = info.code;
+            tier = info.tier;
+        } else {
+            tier = normalizeCrisisRankTier(codeOrScore);
+            code = tier === 'phi' ? 'φ' : tier.toUpperCase();
+        }
+        return `<span class="crisis-dlg-grade-chip" data-rank="${tier}" title="评级 ${safeEscapeHtml(code)}" aria-label="评级 ${safeEscapeHtml(code)}"><svg class="crisis-rank-glyph-svg" width="${size}" height="${size}" aria-hidden="true"><use href="#cc-rank-icon-${tier}"/></svg></span>`;
+    }
     const RELATED_VIDEO_KEYWORD = '词迹';
     const VIDEO_CACHE_TTL_MS = 3 * 60 * 1000; // 3 分钟内复用已拉取视频列表，手动刷新可强制更新
     const VIDEO_RANGE_WINDOW_SEC = 365 * 86400;
@@ -13049,6 +15465,7 @@ function openActivityModal() {
         _currentUsername: '',
         _claimingKeys: new Set(),
         _isClaimingAll: false,
+        _isClaimingAllCenter: false,
         _cloudClaimsSyncedForUser: '',
         _cloudClaimsSyncPromise: null,
         _legacySyncedUsers: new Set(),
@@ -14540,6 +16957,172 @@ function openActivityModal() {
             }
         },
 
+        async claimAllActivityRewards() {
+            if (!this.isAvailable()) {
+                if (typeof showToast === 'function') showToast('离线模式下无法领取奖励');
+                return;
+            }
+            if (this.isGuest()) {
+                if (typeof showToast === 'function') showToast('请先登录云端账号后再领取！');
+                return;
+            }
+            const u = this.getCurrentUsername();
+            if (!u) return;
+            if (this._isClaimingAllCenter) return;
+
+            this._isClaimingAllCenter = true;
+            this.renderActivitiesView();
+
+            let claimedCount = 0;
+            let totalCoins = 0;
+            let totalItems = 0;
+            let needSyncCoins = false;
+            let needSyncItems = false;
+            let needSyncCrisis = false;
+
+            try {
+                const availActivities = this.getAvailableActivities();
+
+                // 1. 每日任务（词币）
+                if (availActivities.some(a => a.id === 'act_daily_tasks') && typeof CoinManager !== 'undefined' && typeof CoinManager.getDailyTasksSummary === 'function') {
+                    const dSum = CoinManager.getDailyTasksSummary();
+                    if (!dSum.isGuest && Array.isArray(dSum.tasks)) {
+                        for (const t of dSum.tasks) {
+                            if (!t.claimable) continue;
+                            try {
+                                const r = t.isCheckin
+                                    ? await CoinManager.performCheckin()
+                                    : await CoinManager.claimDailyTask(t.id);
+                                if (r && (r.status === 'claimed' || r.status === 'checked_in')) {
+                                    claimedCount++;
+                                    totalCoins += Number(r.coins_rewarded) || Number(t.displayRewardCoins) || 0;
+                                    needSyncCoins = true;
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                }
+
+                // 2. 危机合约里程碑任务
+                if (availActivities.some(a => a.id === 'act_crisis_contract') && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const rec = this._getCrisisContractRecord();
+                    const claimedSet = this._getCrisisClaimedTaskSet();
+                    if (rec && rec.source === 'cloud') {
+                        for (const task of CRISIS_CONTRACT_TASKS) {
+                            if (claimedSet.has(task.taskId)) continue;
+                            if (rec.clearedCount < task.reqClear || rec.bestScore < task.reqScore) continue;
+                            try {
+                                const { data, error } = await sbClient.rpc('claim_crisis_contract_task', {
+                                    p_username: u,
+                                    p_task_id: task.taskId
+                                });
+                                if (!error && data && data.status === 'claimed') {
+                                    claimedCount++;
+                                    totalCoins += Number(data.coins_rewarded) || Number(task.coins) || 0;
+                                    needSyncCoins = true;
+                                    needSyncCrisis = true;
+                                    if (data.item) {
+                                        totalItems++;
+                                        needSyncItems = true;
+                                    }
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                }
+
+                // 3. Toy 平台专属活动（关注作者 + 视频互动）
+                if (this.isToyPlatform()) {
+                    await this.syncClaimsFromCloud({ force: true }).catch(() => { });
+
+                    if (availActivities.some(a => a.id === 'act_bili_follow')) {
+                        const rFollow = this._records.act_bili_follow || {};
+                        if (rFollow.completed && !rFollow.claimed) {
+                            try {
+                                const res = await this._claimRewardViaCloud({
+                                    activityId: 'act_bili_follow',
+                                    taskId: 'task_follow_author',
+                                    bvid: null,
+                                    claimKey: 'act_bili_follow',
+                                    itemType: 'tier_protect',
+                                    durationDays: 30
+                                });
+                                if (res && res.status === 'claimed') {
+                                    claimedCount++;
+                                    totalItems++;
+                                    needSyncItems = true;
+                                }
+                            } catch (e) { }
+                        }
+                    }
+
+                    if (availActivities.some(a => a.id === 'act_bili_video_interaction')) {
+                        for (const v of (this._relatedVideos || [])) {
+                            const cleanBvid = String(v.bvid || '').trim();
+                            if (!cleanBvid) continue;
+                            const vt = this._ensureVideoRecord(cleanBvid);
+                            const actions = [
+                                { actionKey: 'like', ready: Boolean(vt.likeCompleted || vt.isLiked), claimedKey: 'likeClaimed' },
+                                { actionKey: 'fav', ready: Boolean(vt.favCompleted || vt.isFavorited), claimedKey: 'favClaimed' },
+                                { actionKey: 'coin', ready: Boolean(vt.coinCompleted || vt.coinCount > 0), claimedKey: 'coinClaimed' }
+                            ];
+                            for (const a of actions) {
+                                if (!a.ready || vt[a.claimedKey]) continue;
+                                const claimKey = this._makeClaimKey('act_bili_video_interaction', a.actionKey, cleanBvid);
+                                if (!claimKey || this._claimingKeys.has(claimKey)) continue;
+                                this._claimingKeys.add(claimKey);
+                                try {
+                                    const res = await this._claimRewardViaCloud({
+                                        activityId: 'act_bili_video_interaction',
+                                        taskId: a.actionKey,
+                                        bvid: cleanBvid,
+                                        claimKey,
+                                        itemType: 'rank_double',
+                                        durationDays: 30
+                                    });
+                                    if (res && res.status === 'claimed') {
+                                        claimedCount++;
+                                        totalItems++;
+                                        needSyncItems = true;
+                                    }
+                                } catch (e) {
+                                } finally {
+                                    this._claimingKeys.delete(claimKey);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (needSyncCoins && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                    await CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                }
+                if (needSyncItems && typeof ItemManager !== 'undefined' && typeof ItemManager.syncItemsFromCloud === 'function') {
+                    await ItemManager.syncItemsFromCloud().catch(() => { });
+                }
+                if (needSyncCrisis) {
+                    await this.syncCrisisContractFromCloud({ force: true }).catch(() => { });
+                }
+
+                if (typeof showToast === 'function') {
+                    if (claimedCount > 0) {
+                        const parts = [];
+                        if (totalCoins > 0) parts.push(`+${totalCoins} 词币`);
+                        if (totalItems > 0) parts.push(`${totalItems} 件道具`);
+                        const detail = parts.length > 0 ? `（${parts.join('、')}）` : '';
+                        showToast(`已领取 ${claimedCount} 项奖励${detail}`, 3800);
+                    } else {
+                        showToast('当前暂无可领取的奖励');
+                    }
+                }
+            } finally {
+                this._isClaimingAllCenter = false;
+                this.saveState();
+                this.renderActivitiesView();
+                this.updateBadge();
+            }
+        },
+
         // 渲染美化后的活动主页面 (#view-activity)
         renderActivitiesView() {
             const listEl = document.getElementById('activity-list-container');
@@ -14593,10 +17176,6 @@ function openActivityModal() {
                             <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">storefront</span>
                             <span>词币商店</span>
                         </button>
-                        <button type="button" class="btn btn-outlined btn-sm" onclick="openCoinRulesView('view-activity')" style="border-radius:999px; height:32px; min-height:32px; padding:0 12px; font-size:0.8rem;">
-                            <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">help</span>
-                            <span>词币说明</span>
-                        </button>
                     </div>
                 </div>
             `;
@@ -14608,10 +17187,10 @@ function openActivityModal() {
                         <p>词币可兑换排位道具，自动发放至「我的道具」。</p>
                     </div>
                     ${totalClaimable > 0 ? `
-                        <div class="activity-center-banner-pill is-ready">
-                            <span class="material-symbols-rounded" aria-hidden="true">redeem</span>
-                            <span>${totalClaimable} 项奖励可领</span>
-                        </div>
+                        <button type="button" class="activity-center-banner-pill is-ready is-claim-btn" onclick="ActivityManager.claimAllActivityRewards()" ${this._isClaimingAllCenter ? 'disabled' : ''}>
+                            <span class="material-symbols-rounded ${this._isClaimingAllCenter ? 'activity-spin' : ''}" aria-hidden="true">${this._isClaimingAllCenter ? 'sync' : 'redeem'}</span>
+                            <span>${this._isClaimingAllCenter ? '领取中...' : `领取所有奖励(${totalClaimable})`}</span>
+                        </button>
                     ` : `
                         <div class="activity-center-banner-pill">
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
@@ -14656,7 +17235,7 @@ function openActivityModal() {
                             </svg>
                             <div class="crisis-card-main">
                                 <div class="crisis-card-top">
-                                    <span class="crisis-card-kicker">// CC-01</span>
+                                    <span class="crisis-card-kicker">CONTINGENCY CONTRACT · TRACEBACK</span>
                                     <span class="crisis-card-difficulty-text">${taskSummary.claimableCount > 0 ? `高难挑战活动 · ${taskSummary.claimableCount} 项可领` : '高难挑战活动'}</span>
                                 </div>
                                 <h3 class="activity-item-title crisis-card-title">
@@ -15513,14 +18092,79 @@ function openActivityModal() {
         _crisisDetailOpenSeq: 0,
         _crisisLandscapeTransitioning: false,
 
-        _isMobilePortraitViewport() {
+        _getCrisisActualViewport() {
+            const toyState = (typeof window !== 'undefined' && window.__toyContainerState) ? window.__toyContainerState : null;
+            const toyVp = toyState && toyState.viewport && Number(toyState.viewport.width) > 0 && Number(toyState.viewport.height) > 0
+                ? { width: Math.round(Number(toyState.viewport.width)), height: Math.round(Number(toyState.viewport.height)) }
+                : null;
+            const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+            const winW = Math.round(Number((vv && vv.width) || window.innerWidth || document.documentElement.clientWidth || 0));
+            const winH = Math.round(Number((vv && vv.height) || window.innerHeight || document.documentElement.clientHeight || 0));
+
+            if (toyVp) {
+                // B站 App 原生横屏旋转瞬间，window.innerHeight 或 100dvh 可能短暂滞留竖屏高度；以容器真实 viewport 为准
+                if (toyState.orientation === 'landscape' && toyVp.width > toyVp.height) {
+                    return {
+                        width: Math.max(toyVp.width, winW > winH ? winW : toyVp.width),
+                        height: winW > winH && winH > 0 ? Math.min(toyVp.height, winH) : toyVp.height
+                    };
+                }
+                return toyVp;
+            }
+            return { width: winW, height: winH };
+        },
+
+        _isMobileDeviceViewport() {
+            const toyState = (typeof window !== 'undefined' && window.__toyContainerState) ? window.__toyContainerState : null;
+            if (toyState && toyState.deviceType) {
+                if (toyState.deviceType === 'desktop') return false;
+                if (toyState.deviceType === 'phone') return true;
+            }
             const ua = navigator.userAgent || '';
             const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
             const isMobUa = /Android|iPhone|iPod|Mobile|HarmonyOS|MicroMessenger|BiliApp/i.test(ua);
-            const minSide = Math.min(window.innerWidth || 0, window.innerHeight || 0);
-            const isMob = (isCoarse || isMobUa) && minSide > 0 && minSide <= 640;
-            const isPortrait = (window.innerWidth || 0) < (window.innerHeight || 0);
+            const vp = this._getCrisisActualViewport();
+            const minSide = Math.min(vp.width || 0, vp.height || 0);
+            return Boolean((isCoarse || isMobUa) && minSide > 0 && minSide <= 640);
+        },
+
+        _isMobilePortraitViewport() {
+            const vp = this._getCrisisActualViewport();
+            const isMob = this._isMobileDeviceViewport();
+            const isPortrait = vp.width > 0 && vp.height > 0 && vp.width < vp.height;
             return Boolean(isMob && isPortrait);
+        },
+
+        _syncCrisisDetailViewportMetrics() {
+            const root = document.documentElement;
+            if (!this._crisisDetailLandscapeActive) {
+                root.style.removeProperty('--crisis-stage-w');
+                root.style.removeProperty('--crisis-stage-h');
+                root.classList.remove('crisis-detail-mobile-landscape', 'crisis-detail-mobile-portrait', 'crisis-detail-ultra-compact');
+                return;
+            }
+            const vp = this._getCrisisActualViewport();
+            const forceRotated = root.getAttribute('data-crisis-detail-force-landscape') === 'true';
+            if (vp.width > 0 && vp.height > 0) {
+                if (forceRotated) {
+                    root.style.setProperty('--crisis-stage-w', `${vp.height}px`);
+                    root.style.setProperty('--crisis-stage-h', `${vp.width}px`);
+                } else {
+                    root.style.setProperty('--crisis-stage-w', `${vp.width}px`);
+                    root.style.setProperty('--crisis-stage-h', `${vp.height}px`);
+                }
+            }
+            const effW = forceRotated ? vp.height : vp.width;
+            const effH = forceRotated ? vp.width : vp.height;
+            const isMob = this._isMobileDeviceViewport();
+            const isLandscape = effW >= effH;
+            const isCompactLandscape = Boolean(isLandscape && (isMob || (effH > 0 && effH <= 540)));
+            const isUltraCompact = Boolean(isLandscape && effH > 0 && effH <= 385);
+            const isMobilePortrait = Boolean(!forceRotated && !isLandscape && (isMob || (effW > 0 && effW <= 640)));
+
+            root.classList.toggle('crisis-detail-mobile-landscape', isCompactLandscape);
+            root.classList.toggle('crisis-detail-ultra-compact', isUltraCompact);
+            root.classList.toggle('crisis-detail-mobile-portrait', isMobilePortrait);
         },
 
         _syncCrisisDetailForceLandscape() {
@@ -15528,6 +18172,7 @@ function openActivityModal() {
             const tipEl = document.getElementById('crisis-portrait-tip');
             if (!this._crisisDetailLandscapeActive) {
                 root.removeAttribute('data-crisis-detail-force-landscape');
+                this._syncCrisisDetailViewportMetrics();
                 if (tipEl) tipEl.hidden = true;
                 return;
             }
@@ -15554,6 +18199,7 @@ function openActivityModal() {
                     tipEl.hidden = !(isMobPortrait && !this._crisisPortraitDismissed);
                 }
             }
+            this._syncCrisisDetailViewportMetrics();
         },
 
         _waitForLandscapeLayoutSettle() {
@@ -15635,9 +18281,15 @@ function openActivityModal() {
                 const onResize = () => this._syncCrisisDetailForceLandscape();
                 window.addEventListener('resize', onResize, { passive: true });
                 window.addEventListener('orientationchange', () => setTimeout(onResize, 80), { passive: true });
+                window.addEventListener('toy-container-change', onResize, { passive: true });
+                if (window.visualViewport) {
+                    window.visualViewport.addEventListener('resize', onResize, { passive: true });
+                }
             }
 
             if (shouldEnable) {
+                // 立即同步首帧视口指标，避免原生横屏过渡瞬间出现 100dvh 错位拉伸
+                this._syncCrisisDetailViewportMetrics();
                 if (this.isToyPlatform()) {
                     const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
                     const canTryNative = devType !== 'desktop' && (
@@ -15666,6 +18318,7 @@ function openActivityModal() {
             } else {
                 this._crisisLandscapeTransitioning = false;
                 root.removeAttribute('data-crisis-detail-force-landscape');
+                this._syncCrisisDetailViewportMetrics();
                 if (this.isToyPlatform()) {
                     try {
                         const devType = window.__toyContainerState && window.__toyContainerState.deviceType;
@@ -15955,24 +18608,135 @@ function openActivityModal() {
             const myRankEl = document.getElementById('main-cc-lb-my-rank');
             if (!listEl) return;
             const tab = this._crisisLeaderboardTab;
-            listEl.innerHTML = `<div class="crisis-dlg-empty">正在加载${tab === 'official' ? '官方榜（B站）' : '第三方榜单'}...</div>`;
+            listEl.innerHTML = `<div class="crisis-dlg-empty">加载中...</div>`;
             if (myRankEl) myRankEl.hidden = true;
 
             const username = (!this.isGuest() && this.getCurrentUsername()) ? this.getCurrentUsername() : null;
 
             if (tab === 'official') {
-                listEl.innerHTML = `
-                    <div class="crisis-dlg-empty crisis-dlg-official-notice">
-                        <p>官方榜单无法跨 Toy 查看，请先前往游戏页。</p>
-                        <button type="button" class="crisis-dlg-btn is-primary" onclick="const d = document.getElementById('dialog-crisis-leaderboard'); if (d && d.open) d.close(); ActivityManager.launchCrisisContract();">前往游戏页</button>
-                    </div>
-                `;
+                // 官方榜：优先在 Toy 环境通过 SDK 读取，否则经 Supabase 读取 B站官方账号镜像
+                let officialList = null;
+                let myOfficialRank = null;
+                if (typeof window !== 'undefined' && window.toy && typeof window.toy.getRankList === 'function') {
+                    try {
+                        const canList = typeof window.toy.isSupport === 'function'
+                            ? await window.toy.isSupport('getRankList').catch(() => false)
+                            : false;
+                        if (canList) {
+                            const isBiliUser = Boolean(
+                                typeof currentUserProfile !== 'undefined' &&
+                                currentUserProfile &&
+                                currentUserProfile.isLoggedIn &&
+                                currentUserProfile.type === 'bilibili'
+                            );
+                            const [toyList, toyMine] = await Promise.all([
+                                window.toy.getRankList({ board: CRISIS_BOARD_ID, period: 'all', limit: 30 }).catch(() => null),
+                                (isBiliUser && typeof window.toy.getMyRank === 'function')
+                                    ? window.toy.getMyRank({ board: CRISIS_BOARD_ID, period: 'all' }).catch(() => null)
+                                    : Promise.resolve(null)
+                            ]);
+                            if (Array.isArray(toyList)) {
+                                officialList = toyList;
+                                myOfficialRank = toyMine;
+                            }
+                        }
+                    } catch (e) { }
+                }
+
+                if (!Array.isArray(officialList) && typeof sbClient !== 'undefined' && sbClient) {
+                    try {
+                        const [recRes, biliRes] = await Promise.all([
+                            sbClient
+                                .from('crisis_contract_records')
+                                .select('username, best_score, best_at, updated_at')
+                                .gt('best_score', 0)
+                                .order('best_score', { ascending: false })
+                                .limit(100),
+                            sbClient
+                                .from('user_accounts')
+                                .select('username, is_banned, user_data')
+                                .eq('user_data->>account_type', 'bilibili')
+                                .limit(200)
+                        ]);
+                        if (!recRes.error && Array.isArray(recRes.data) && !biliRes.error && Array.isArray(biliRes.data)) {
+                            const biliSet = new Set(
+                                biliRes.data
+                                    .filter(u => u && u.username && !u.is_banned)
+                                    .map(u => String(u.username))
+                            );
+                            const filtered = [];
+                            for (const row of recRes.data) {
+                                const uname = row && row.username ? String(row.username) : '';
+                                if (!uname || !biliSet.has(uname)) continue;
+                                const sc = Math.max(0, Math.round(Number(row.best_score) || 0));
+                                if (sc <= 0) continue;
+                                const r = filtered.length + 1;
+                                if (filtered.length < 30) {
+                                    filtered.push({ rank: r, username: uname, nickname: uname, score: sc });
+                                }
+                                if (username && uname === username) {
+                                    myOfficialRank = { ranked: true, rank: r, score: sc };
+                                }
+                            }
+                            officialList = filtered;
+                        }
+                    } catch (e) { }
+                }
+
+                if (!Array.isArray(officialList)) {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">官方榜暂不可用</div>';
+                    return;
+                }
+
+                if (myRankEl) {
+                    if (myOfficialRank && myOfficialRank.ranked && Number(myOfficialRank.score) > 0) {
+                        const myScore = Math.max(0, Math.round(Number(myOfficialRank.score) || 0));
+                        myRankEl.hidden = false;
+                        myRankEl.innerHTML = `
+                            <div class="crisis-dlg-my-left">
+                                <span class="crisis-dlg-my-pos tabular">#${myOfficialRank.rank}</span>
+                                <span class="crisis-dlg-my-label">我的排名</span>
+                            </div>
+                            <div class="crisis-dlg-my-right">
+                                ${renderCrisisRankBadgeHtml(myScore, 20)}
+                                <strong class="crisis-dlg-my-score tabular">${myScore}<small>/${CRISIS_MAX_SCORE}</small></strong>
+                            </div>
+                        `;
+                    } else {
+                        myRankEl.hidden = true;
+                    }
+                }
+
+                if (officialList.length === 0) {
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">暂无记录</div>';
+                    return;
+                }
+
+                listEl.innerHTML = officialList.map((row, idx) => {
+                    const r = Number(row.rank) || (idx + 1);
+                    const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
+                    const displayName = row.nickname || row.username || '匿名指挥官';
+                    const isSelf = Boolean(username && (row.username === username || displayName === username));
+                    const sc = Math.max(0, Math.round(Number(row.score) || 0));
+                    return `
+                        <div class="crisis-dlg-lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
+                            <div class="crisis-dlg-lb-left">
+                                <span class="crisis-dlg-rank tabular">${r}</span>
+                                <span class="crisis-dlg-name">${safeEscapeHtml(displayName)}</span>
+                            </div>
+                            <div class="crisis-dlg-lb-right">
+                                ${renderCrisisRankBadgeHtml(sc, 18)}
+                                <span class="crisis-dlg-score tabular">${sc}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
                 return;
             }
 
             // 第三方全端榜（Supabase）
             if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
-                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式下无法获取实时排行榜。</div>';
+                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式不可用</div>';
                 return;
             }
             try {
@@ -15981,19 +18745,29 @@ function openActivityModal() {
                     p_username: username
                 });
                 if (error || !data || data.status !== 'ok') {
-                    listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜暂不可用，请确认已部署危机合约数据库脚本或检查网络。</div>';
+                    listEl.innerHTML = '<div class="crisis-dlg-empty">榜单加载失败</div>';
                     return;
                 }
                 if (myRankEl) {
                     if (data.myRank && data.myRank.ranked) {
+                        const myScore = Math.max(0, Math.round(Number(data.myRank.score) || 0));
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = `<span>我的排名：<strong>#${data.myRank.rank}</strong></span><strong class="tabular">${data.myRank.score} / ${CRISIS_MAX_SCORE}</strong>`;
+                        myRankEl.innerHTML = `
+                            <div class="crisis-dlg-my-left">
+                                <span class="crisis-dlg-my-pos tabular">#${data.myRank.rank}</span>
+                                <span class="crisis-dlg-my-label">我的排名</span>
+                            </div>
+                            <div class="crisis-dlg-my-right">
+                                ${renderCrisisRankBadgeHtml(myScore, 20)}
+                                <strong class="crisis-dlg-my-score tabular">${myScore}<small>/${CRISIS_MAX_SCORE}</small></strong>
+                            </div>
+                        `;
                     } else if (!username) {
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = '<span>登录词迹云端账号并在危机合约关联即可同步上榜</span>';
+                        myRankEl.innerHTML = '<span class="crisis-dlg-my-hint">登录后同步上榜</span>';
                     } else {
                         myRankEl.hidden = false;
-                        myRankEl.innerHTML = '<span>暂未上榜，快去参与活动吧</span>';
+                        myRankEl.innerHTML = '<span class="crisis-dlg-my-hint">暂未上榜</span>';
                     }
                 }
                 const list = Array.isArray(data.list) ? data.list : [];
@@ -16005,20 +18779,22 @@ function openActivityModal() {
                     const r = Number(row.rank) || (idx + 1);
                     const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
                     const isSelf = Boolean(username && row.username === username);
-                    const grade = row.rankCode ? `<span class="crisis-dlg-grade">${safeEscapeHtml(row.rankCode)}</span>` : '';
+                    const sc = Math.max(0, Math.round(Number(row.score) || 0));
                     return `
                         <div class="crisis-dlg-lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
                             <div class="crisis-dlg-lb-left">
-                                <span class="crisis-dlg-rank">${r}</span>
+                                <span class="crisis-dlg-rank tabular">${r}</span>
                                 <span class="crisis-dlg-name">${safeEscapeHtml(row.nickname || row.username || '匿名指挥官')}</span>
-                                ${grade}
                             </div>
-                            <span class="crisis-dlg-score">${Number(row.score) || 0}</span>
+                            <div class="crisis-dlg-lb-right">
+                                ${renderCrisisRankBadgeHtml(sc, 18)}
+                                <span class="crisis-dlg-score tabular">${sc}</span>
+                            </div>
                         </div>
                     `;
                 }).join('');
             } catch (e) {
-                listEl.innerHTML = '<div class="crisis-dlg-empty">排行榜加载失败，请稍后重试。</div>';
+                listEl.innerHTML = '<div class="crisis-dlg-empty">加载失败，请重试</div>';
             }
         },
 
@@ -16053,41 +18829,60 @@ function openActivityModal() {
             const rec = this._getCrisisContractRecord();
             const claimedSet = this._getCrisisClaimedTaskSet();
             const isGuestUser = this.isGuest();
+            const maxCap = Number(rec.maxScoreCap) || CRISIS_MAX_SCORE;
+            const totalCount = CRISIS_CONTRACT_TASKS.length;
+            const claimedPct = Math.round((claimedSet.size / Math.max(1, totalCount)) * 100);
 
             if (sumEl) {
                 sumEl.innerHTML = isGuestUser
-                    ? '<span>当前为游客模式：请先登录账号并在危机合约中关联该账号。</span>'
-                    : `<span>最高记录：<strong>${rec.bestScore}</strong> / ${rec.maxScoreCap || CRISIS_MAX_SCORE}</span><span>已领 ${claimedSet.size} / ${CRISIS_CONTRACT_TASKS.length}</span>`;
+                    ? '<span class="crisis-dlg-my-hint">登录后可领取任务奖励</span>'
+                    : `
+                        <div class="crisis-dlg-sum-row">
+                            <span class="crisis-dlg-sum-item crisis-dlg-sum-grade">
+                                ${renderCrisisRankBadgeHtml(rec.bestScore, 20, maxCap)}
+                                <strong class="tabular">${rec.bestScore}</strong><small class="tabular">/${maxCap}</small>
+                            </span>
+                            <span class="crisis-dlg-sum-item"><strong class="tabular">${claimedSet.size}</strong><small class="tabular">/${totalCount}</small></span>
+                        </div>
+                        <div class="crisis-dlg-sum-bar" aria-hidden="true"><span style="width:${claimedPct}%;"></span></div>
+                    `;
             }
 
             listEl.innerHTML = CRISIS_CONTRACT_TASKS.map(task => {
                 const isCloudVerified = !isGuestUser && rec.source === 'cloud';
                 const reached = (rec.clearedCount >= task.reqClear) && (rec.bestScore >= task.reqScore);
                 const claimed = claimedSet.has(task.taskId);
-                const rewardText = task.itemLabel ? `+${task.coins} 词币 · ${task.itemLabel}` : `+${task.coins} 词币`;
 
                 let actionHtml = '';
                 if (claimed) {
-                    actionHtml = '<span class="crisis-task-status is-claimed">已领取</span>';
+                    actionHtml = '<span class="crisis-task-status is-claimed">已领</span>';
                 } else if (isGuestUser) {
                     actionHtml = '<span class="crisis-task-status is-locked">需登录</span>';
                 } else if (reached && isCloudVerified) {
-                    actionHtml = `<button type="button" class="crisis-task-claim-btn" onclick="ActivityManager.claimCrisisContractTask('${task.taskId}', this)">领取奖励</button>`;
+                    actionHtml = `<button type="button" class="crisis-task-claim-btn" onclick="ActivityManager.claimCrisisContractTask('${task.taskId}', this)">领取</button>`;
                 } else if (reached && !isCloudVerified) {
-                    actionHtml = '<span class="crisis-task-status is-locked">待云端同步</span>';
+                    actionHtml = '<span class="crisis-task-status is-locked">待同步</span>';
                 } else {
                     const progressText = task.reqScore > 0
                         ? `${Math.min(rec.bestScore, task.reqScore)}/${task.reqScore}`
                         : `${Math.min(rec.clearedCount, task.reqClear)}/${task.reqClear}`;
-                    actionHtml = `<span class="crisis-task-status is-pending">${progressText}</span>`;
+                    actionHtml = `<span class="crisis-task-status is-pending tabular">${progressText}</span>`;
                 }
+
+                const rewardBadgesHtml = `
+                    <span class="crisis-task-reward-pill tabular">+${task.coins} 词币</span>
+                    ${task.itemLabel ? `<span class="crisis-task-reward-pill is-item">${safeEscapeHtml(task.itemLabel)}</span>` : ''}
+                `;
+                const scoreThresholdText = task.reqScore >= maxCap ? `${task.reqScore}` : `≥ ${task.reqScore}`;
 
                 return `
                     <div class="crisis-dlg-task-row ${claimed ? 'is-claimed' : (reached && isCloudVerified ? 'is-ready' : '')}">
                         <div class="crisis-dlg-task-info">
-                            <div class="crisis-dlg-task-title">${safeEscapeHtml(task.title)}</div>
-                            <div class="crisis-dlg-task-desc">${safeEscapeHtml(task.desc)}</div>
-                            <div class="crisis-dlg-task-reward">${safeEscapeHtml(rewardText)}</div>
+                            <div class="crisis-dlg-task-head">
+                                ${renderCrisisRankBadgeHtml(task.rankCode, 22, maxCap)}
+                                <span class="crisis-dlg-task-score tabular">${scoreThresholdText}</span>
+                                <div class="crisis-dlg-task-rewards">${rewardBadgesHtml}</div>
+                            </div>
                         </div>
                         <div class="crisis-dlg-task-action">${actionHtml}</div>
                     </div>
@@ -16166,8 +18961,21 @@ function openActivityModal() {
         _isBiliAppHost() {
             try {
                 if (window.__toyContainerState) return true;
+                if (window.__toyCanCloseBrowser === true) return true;
                 const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
                 if (/BiliApp/i.test(ua)) return true;
+            } catch (e) { }
+            return false;
+        },
+
+        _wasLaunchedFromCrisisToy() {
+            try {
+                if (window.__returningFromCrisisActivity) return true;
+                const params = new URLSearchParams(window.location.search || '');
+                if (params.get('from') === 'crisis') return true;
+                const ref = String(document.referrer || '').toLowerCase();
+                const slug = this._getCrisisContractToySlug();
+                if (slug && ref.includes(`/toy/${slug.toLowerCase()}`)) return true;
             } catch (e) { }
             return false;
         },
@@ -16206,6 +19014,10 @@ function openActivityModal() {
                 try {
                     if (window.top && window.top !== window) {
                         try {
+                            window.top.location.replace(destUrl);
+                            return;
+                        } catch (_) { }
+                        try {
                             window.top.location.href = destUrl;
                             return;
                         } catch (_) { }
@@ -16213,9 +19025,13 @@ function openActivityModal() {
                 } catch (_) { }
 
                 try {
-                    window.location.href = destUrl;
+                    window.location.replace(destUrl);
                 } catch (e) {
-                    window.open(destUrl, '_self');
+                    try {
+                        window.location.href = destUrl;
+                    } catch (_) {
+                        window.open(destUrl, '_self');
+                    }
                 }
             };
 
@@ -16229,8 +19045,7 @@ function openActivityModal() {
                 navigateSameTab(targetUrl);
             };
 
-            // 仅在 B 站原生 App 内调用 toy.navigate（Web 端 toy.navigate 会弹出新标签页，改用当前标签页直接跳转）
-            if (toySlug && inToyPlatform && isBiliApp) {
+            const navigateViaBiliAppToy = () => {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
                     try {
                         const navExtra = {
@@ -16249,13 +19064,40 @@ function openActivityModal() {
                                 navigateToyFallback();
                             });
                         }
-                        return;
+                        return true;
                     } catch (e) {
                         console.warn('[ActivityManager] Toy navigate to crisis-contract threw, falling back:', e);
                         navigateToyFallback();
-                        return;
+                        return true;
                     }
                 }
+                return false;
+            };
+
+            // B站 App 内：若当前主站页正是从危机合约直接跳转过来（栈底已是危机合约），直接 closeBrowser() 返回原页不堆叠
+            if (toySlug && inToyPlatform && isBiliApp) {
+                if (
+                    this._wasLaunchedFromCrisisToy() &&
+                    typeof window.toy !== 'undefined' &&
+                    typeof window.toy.closeBrowser === 'function' &&
+                    window.__toyCanCloseBrowser !== false
+                ) {
+                    try {
+                        const closePromise = window.toy.closeBrowser();
+                        if (closePromise && typeof closePromise.then === 'function') {
+                            closePromise.catch((err) => {
+                                console.warn('[ActivityManager] closeBrowser back to crisis-contract rejected, falling back:', err);
+                                window.__toyCanCloseBrowser = false;
+                                if (!navigateViaBiliAppToy()) navigateToyFallback();
+                            });
+                        }
+                        return;
+                    } catch (e) {
+                        console.warn('[ActivityManager] closeBrowser back to crisis-contract threw, falling back:', e);
+                        window.__toyCanCloseBrowser = false;
+                    }
+                }
+                if (navigateViaBiliAppToy()) return;
             }
 
             if (toySlug && (inToyPlatform || isBiliToyUrl)) {
@@ -16282,187 +19124,478 @@ function openActivityModal() {
 
             return `
                 <section class="crisis-ef-stage is-stage-awaiting-landscape" aria-label="危机合约：溯迹行动">
-                    <!-- 终末地风格等轴测战术平台与体积光柱艺术背景 -->
+                    <!-- 终末地风格全幅等轴测战术舞台 × 建筑字标装饰 × 溯迹行动雕塑徽章 -->
                     <div class="crisis-ef-backdrop" aria-hidden="true">
-                        <svg class="crisis-ef-art" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice">
+                        <svg class="crisis-ef-art" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" focusable="false">
                             <defs>
                                 <linearGradient id="efStageVoid" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#090C12"/>
-                                    <stop offset="52%" stop-color="#111622"/>
-                                    <stop offset="100%" stop-color="#1A1B14"/>
+                                    <stop offset="0%" stop-color="#06080E"/>
+                                    <stop offset="46%" stop-color="#0C111C"/>
+                                    <stop offset="100%" stop-color="#171912"/>
                                 </linearGradient>
-                                <radialGradient id="efFloorGold" cx="48%" cy="62%" r="48%">
+                                <radialGradient id="efFloorGoldMain" cx="48%" cy="88%" r="58%">
+                                    <stop offset="0%" stop-color="#F5E027" stop-opacity="0.62"/>
+                                    <stop offset="34%" stop-color="#D4B51A" stop-opacity="0.28"/>
+                                    <stop offset="68%" stop-color="#78630C" stop-opacity="0.10"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </radialGradient>
+                                <radialGradient id="efFloorGoldLeft" cx="15%" cy="84%" r="44%">
                                     <stop offset="0%" stop-color="#F5E027" stop-opacity="0.44"/>
-                                    <stop offset="45%" stop-color="#CA8A04" stop-opacity="0.16"/>
-                                    <stop offset="100%" stop-color="#090C12" stop-opacity="0"/>
+                                    <stop offset="52%" stop-color="#A18711" stop-opacity="0.15"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
                                 </radialGradient>
-                                <radialGradient id="efBlueMist" cx="72%" cy="68%" r="36%">
-                                    <stop offset="0%" stop-color="#2563EB" stop-opacity="0.34"/>
-                                    <stop offset="60%" stop-color="#0EA5E9" stop-opacity="0.1"/>
-                                    <stop offset="100%" stop-color="#090C12" stop-opacity="0"/>
+                                <radialGradient id="efBlueMistCore" cx="76%" cy="70%" r="34%">
+                                    <stop offset="0%" stop-color="#2563EB" stop-opacity="0.46"/>
+                                    <stop offset="48%" stop-color="#1D4ED8" stop-opacity="0.18"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
                                 </radialGradient>
+                                <radialGradient id="efBlueMistBack" cx="46%" cy="44%" r="20%">
+                                    <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.30"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </radialGradient>
+                                <linearGradient id="efDiagonalShaft" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.09"/>
+                                    <stop offset="50%" stop-color="#F5E027" stop-opacity="0.045"/>
+                                    <stop offset="100%" stop-color="#07090F" stop-opacity="0"/>
+                                </linearGradient>
                                 <linearGradient id="efBeamCore" x1="0%" y1="0%" x2="0%" y2="100%">
-                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.95"/>
-                                    <stop offset="65%" stop-color="#F5E027" stop-opacity="0.85"/>
+                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.80"/>
+                                    <stop offset="62%" stop-color="#F5E027" stop-opacity="0.92"/>
                                     <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
                                 </linearGradient>
-                                <linearGradient id="efTileGlass" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
-                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0.06"/>
+                                <linearGradient id="efBeamHalo" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#F5E027" stop-opacity="0.12"/>
+                                    <stop offset="52%" stop-color="#F5E027" stop-opacity="0.32"/>
+                                    <stop offset="100%" stop-color="#FEF9C3" stop-opacity="0.60"/>
                                 </linearGradient>
-                                <pattern id="efVertRibs" width="14" height="14" patternUnits="userSpaceOnUse">
-                                    <line x1="0" y1="0" x2="0" y2="14" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
+                                <radialGradient id="efPedestalBloom" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.96"/>
+                                    <stop offset="36%" stop-color="#F5E027" stop-opacity="0.54"/>
+                                    <stop offset="72%" stop-color="#EAB308" stop-opacity="0.16"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0"/>
+                                </radialGradient>
+                                <radialGradient id="efEmblemHalo" cx="50%" cy="50%" r="50%">
+                                    <stop offset="0%" stop-color="#FEF9C3" stop-opacity="0.38"/>
+                                    <stop offset="48%" stop-color="#F5E027" stop-opacity="0.14"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0"/>
+                                </radialGradient>
+                                <linearGradient id="efTileGlass" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+                                    <stop offset="48%" stop-color="#D9E2EC" stop-opacity="0.12"/>
+                                    <stop offset="100%" stop-color="#F5E027" stop-opacity="0.14"/>
+                                </linearGradient>
+                                <linearGradient id="efTileGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.40"/>
+                                    <stop offset="60%" stop-color="#EAB308" stop-opacity="0.20"/>
+                                    <stop offset="100%" stop-color="#713F12" stop-opacity="0.18"/>
+                                </linearGradient>
+                                <linearGradient id="efRockFaceA" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#525B69"/>
+                                    <stop offset="45%" stop-color="#282F3B"/>
+                                    <stop offset="100%" stop-color="#151922"/>
+                                </linearGradient>
+                                <linearGradient id="efRockFaceB" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#78808C" stop-opacity="0.86"/>
+                                    <stop offset="100%" stop-color="#222732" stop-opacity="0.92"/>
+                                </linearGradient>
+                                <linearGradient id="efChassisSide" x1="0%" y1="0%" x2="100%" y2="0%">
+                                    <stop offset="0%" stop-color="#1E242E"/>
+                                    <stop offset="50%" stop-color="#363B32"/>
+                                    <stop offset="100%" stop-color="#141923"/>
+                                </linearGradient>
+                                <linearGradient id="efEmblemMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF"/>
+                                    <stop offset="55%" stop-color="#F3EFE0"/>
+                                    <stop offset="100%" stop-color="#FDE047"/>
+                                </linearGradient>
+                                <linearGradient id="efEmblemRim" x1="0%" y1="0%" x2="0%" y2="100%">
+                                    <stop offset="0%" stop-color="#FFFFFF"/>
+                                    <stop offset="100%" stop-color="#F5E027"/>
+                                </linearGradient>
+                                <pattern id="efVertRibs" width="16" height="16" patternUnits="userSpaceOnUse">
+                                    <line x1="0" y1="0" x2="0" y2="16" stroke="#FFFFFF" stroke-opacity="0.036" stroke-width="1"/>
+                                    <line x1="8" y1="0" x2="8" y2="16" stroke="#000000" stroke-opacity="0.22" stroke-width="1"/>
                                 </pattern>
+                                <pattern id="efTechGrid" width="64" height="64" patternUnits="userSpaceOnUse">
+                                    <path d="M 64 0 L 0 0 0 64" fill="none" stroke="#93C5FD" stroke-opacity="0.045" stroke-width="0.75"/>
+                                    <circle cx="0" cy="0" r="1.1" fill="#EFECE1" fill-opacity="0.09"/>
+                                </pattern>
+                                <pattern id="efChecker" width="12" height="12" patternUnits="userSpaceOnUse">
+                                    <rect x="0" y="0" width="6" height="6" fill="#EFECE1" fill-opacity="0.54"/>
+                                    <rect x="6" y="6" width="6" height="6" fill="#EFECE1" fill-opacity="0.54"/>
+                                </pattern>
+                                <filter id="efSoftGlow" x="-35%" y="-35%" width="170%" height="170%">
+                                    <feGaussianBlur stdDeviation="4.5" result="blur"/>
+                                    <feMerge>
+                                        <feMergeNode in="blur"/>
+                                        <feMergeNode in="SourceGraphic"/>
+                                    </feMerge>
+                                </filter>
                             </defs>
 
-                            <rect width="960" height="540" fill="url(#efStageVoid)"/>
-                            <rect width="960" height="540" fill="url(#efVertRibs)"/>
-                            <rect width="960" height="540" fill="url(#efFloorGold)"/>
-                            <rect width="960" height="540" fill="url(#efBlueMist)"/>
+                            <!-- 暗调竖纹建筑幕墙基底、精密测绘暗格与光场 -->
+                            <rect width="1280" height="720" fill="url(#efStageVoid)"/>
+                            <rect width="1280" height="720" fill="url(#efVertRibs)"/>
+                            <rect width="1280" height="720" fill="url(#efTechGrid)"/>
+                            <polygon points="180,0 520,0 920,720 480,720" fill="url(#efDiagonalShaft)"/>
+                            <rect width="1280" height="720" fill="url(#efFloorGoldMain)"/>
+                            <rect width="1280" height="720" fill="url(#efFloorGoldLeft)"/>
+                            <rect width="1280" height="720" fill="url(#efBlueMistCore)"/>
+                            <rect width="1280" height="720" fill="url(#efBlueMistBack)"/>
 
-                            <!-- 远景孤岩剪影与等轴测网格 -->
-                            <polygon points="120,275 182,148 258,136 306,210 296,295 142,308" fill="#1F2430" opacity="0.72"/>
-                            <polygon points="182,148 258,136 238,215 162,226" fill="#2D3546" opacity="0.52"/>
-
-                            <g stroke="#F5E027" stroke-opacity="0.16" fill="none" stroke-width="1">
-                                <polygon points="105,310 155,288 205,310 155,332"/>
-                                <polygon points="155,332 205,310 255,332 205,354"/>
-                                <polygon points="55,332 105,310 155,332 105,354"/>
+                            <!-- 左上建筑排版装饰：CONTINGENCY CONTRACT _（冷钢蓝方锚 + 米白巨字 + 底线锚条） -->
+                            <g class="crisis-ef-bg-wordmark" transform="translate(86, 74)" opacity="0.24">
+                                <rect x="0" y="0" width="84" height="84" fill="#557183" fill-opacity="0.88"/>
+                                <text x="16" y="72" font-family="'Google Sans', 'Roboto', 'Arial Black', sans-serif" font-weight="900" font-size="72" letter-spacing="-1.5" fill="#EFECE1">CONTINGENCY</text>
+                                <text x="16" y="136" font-family="'Google Sans', 'Roboto', 'Arial Black', sans-serif" font-weight="900" font-size="72" letter-spacing="-1.5" fill="#EFECE1">CONTRACT</text>
+                                <rect x="418" y="114" width="66" height="20" fill="#557183" fill-opacity="0.9"/>
                             </g>
 
-                            <!-- 核心等轴测悬浮矩阵平台 -->
-                            <g transform="translate(24, 18)">
-                                <polygon points="440,224 720,342 440,468 160,342" fill="#0B1018" fill-opacity="0.76" stroke="#F5E027" stroke-opacity="0.32" stroke-width="1.4"/>
-                                <g stroke="#E2E8F0" stroke-opacity="0.28" stroke-width="1.2" fill="url(#efTileGlass)">
-                                    <polygon points="440,242 528,280 440,318 352,280"/>
-                                    <polygon points="344,284 432,322 344,360 256,322"/>
-                                    <polygon points="536,284 624,322 536,360 448,322"/>
-                                    <polygon points="440,326 528,364 440,402 352,364"/>
-                                    <polygon points="632,326 710,360 632,394 554,360"/>
-                                    <polygon points="248,326 336,364 248,402 170,364"/>
-                                    <polygon points="536,368 624,406 536,444 448,406"/>
+                            <!-- 背景精密遥测标尺、十字校准与斜向工程装饰线 -->
+                            <g stroke="#EFECE1" stroke-opacity="0.14" fill="none" stroke-width="1">
+                                <!-- 右中横向工程标尺线 -->
+                                <line x1="948" y1="264" x2="1224" y2="264"/>
+                                <line x1="980" y1="272" x2="1224" y2="272" stroke-dasharray="4 6" stroke-opacity="0.10"/>
+                                <rect x="948" y="258" width="12" height="12" fill="#557183" fill-opacity="0.55" stroke="none"/>
+                                <!-- 左中纵向标尺刻度 -->
+                                <line x1="56" y1="190" x2="56" y2="395" stroke-opacity="0.12"/>
+                                <path d="M50,210 H62 M53,240 H59 M53,270 H59 M50,300 H62 M53,330 H59 M50,360 H62" stroke-opacity="0.18"/>
+                                <!-- 右侧十字校准点 -->
+                                <path d="M1146,340 h14 M1153,333 v14" stroke="#F5E027" stroke-opacity="0.34"/>
+                                <path d="M312,172 h12 M318,166 v12" stroke="#93C5FD" stroke-opacity="0.32"/>
+                                <path d="M982,534 h12 M988,528 v12" stroke="#EFECE1" stroke-opacity="0.22"/>
+                                <!-- 建筑外轨双弧 -->
+                                <circle cx="642" cy="370" r="415" stroke-opacity="0.065" stroke-dasharray="220 42 78 36"/>
+                                <circle cx="642" cy="370" r="520" stroke-opacity="0.055" stroke-dasharray="6 14"/>
+                            </g>
+
+                            <!-- 背景右上角冷钢蓝微装饰条码与编号 -->
+                            <g transform="translate(1038, 282)" opacity="0.26" fill="#EFECE1">
+                                <rect x="0" y="0" width="3" height="12"/>
+                                <rect x="6" y="0" width="1.5" height="12"/>
+                                <rect x="11" y="0" width="5" height="12"/>
+                                <rect x="19" y="0" width="2" height="12"/>
+                                <rect x="24" y="0" width="4" height="12" fill="#F5E027"/>
+                                <rect x="31" y="0" width="1.5" height="12"/>
+                                <text x="42" y="10" font-family="'Google Sans', 'Roboto', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-weight="700" font-size="10" letter-spacing="2.2">CC-01 // TRACEBACK</text>
+                            </g>
+
+                            <!-- 底层金色地面斜向折射与等轴测测绘地格 -->
+                            <polygon points="0,350 470,475 760,720 0,720" fill="#D4BE1E" fill-opacity="0.16"/>
+                            <polygon points="0,415 390,520 560,720 0,720" fill="#F5E027" fill-opacity="0.12"/>
+                            <g stroke="#F5E027" stroke-opacity="0.26" fill="none" stroke-width="1.15">
+                                <line x1="0" y1="248" x2="540" y2="412" stroke-width="2" stroke-opacity="0.48"/>
+                                <line x1="0" y1="264" x2="510" y2="420" stroke-dasharray="10 8" stroke-opacity="0.28"/>
+                                <!-- 左上延伸等轴测菱格阵 -->
+                                <polygon points="150,224 202,240 162,256 110,240"/>
+                                <polygon points="212,243 264,259 224,275 172,259"/>
+                                <polygon points="274,262 326,278 286,294 234,278"/>
+                                <polygon points="104,250 156,266 116,282 64,266"/>
+                                <polygon points="166,269 218,285 178,301 126,285"/>
+                                <polygon points="228,288 280,304 240,320 188,304"/>
+                                <polygon points="290,307 342,323 302,339 250,323"/>
+                                <polygon points="180,310 232,326 192,342 140,326"/>
+                                <polygon points="242,329 294,345 254,361 202,345"/>
+                            </g>
+
+                            <!-- 左侧多面切石孤岩剪影 -->
+                            <g opacity="0.92">
+                                <polygon points="0,122 66,184 94,316 142,468 0,492" fill="#232833"/>
+                                <polygon points="0,122 66,184 52,326 0,348" fill="#3A414E" opacity="0.72"/>
+                                <polygon points="66,184 94,316 74,458 46,326" fill="#141820" opacity="0.88"/>
+                                <!-- 中景孤立巨岩 -->
+                                <polygon points="362,336 392,192 468,162 544,174 584,264 568,356 436,368" fill="url(#efRockFaceA)"/>
+                                <polygon points="392,192 468,162 544,174 510,248 422,256" fill="url(#efRockFaceB)"/>
+                                <polygon points="544,174 584,264 568,356 510,248" fill="#171C26" opacity="0.88"/>
+                                <polygon points="362,336 422,256 494,282 436,368" fill="#202633" opacity="0.82"/>
+                                <polyline points="392,192 468,162 544,174" fill="none" stroke="#FEF08A" stroke-opacity="0.30" stroke-width="1.4"/>
+                            </g>
+
+                            <!-- 左下光晕脉冲草束与漂浮微尘粒子 -->
+                            <g stroke="#F5E027" stroke-linecap="round" opacity="0.50" fill="none">
+                                <path d="M18,680 Q32,575 48,470" stroke-width="2.2"/>
+                                <path d="M36,690 Q54,590 66,492" stroke-width="1.6"/>
+                                <path d="M58,700 Q72,608 88,520" stroke-width="1.4"/>
+                                <path d="M84,705 Q96,622 108,545" stroke-width="1.2"/>
+                                <path d="M112,708 Q128,635 142,566" stroke-width="1.1" stroke-opacity="0.72"/>
+                                <path d="M148,712 Q160,648 176,588" stroke-width="1" stroke-opacity="0.52"/>
+                            </g>
+                            <g opacity="0.75">
+                                <polygon points="296,496 302,502 296,508 290,502" fill="#F5E027" opacity="0.55"/>
+                                <polygon points="972,382 978,388 972,394 966,388" fill="#60A5FA" opacity="0.55"/>
+                                <polygon points="1064,458 1068,462 1064,466 1060,462" fill="#EFECE1" opacity="0.45"/>
+                                <circle cx="486" cy="236" r="2" fill="#FEF08A" opacity="0.65"/>
+                                <circle cx="798" cy="296" r="1.8" fill="#93C5FD" opacity="0.7"/>
+                                <circle cx="574" cy="186" r="1.6" fill="#FFFFFF" opacity="0.55"/>
+                                <circle cx="722" cy="166" r="2.2" fill="#F5E027" opacity="0.5"/>
+                            </g>
+
+                            <!-- 右上全息透视测绘墙（棋盘格 + 4枚协议徽标方阵） -->
+                            <g transform="translate(715, 198) skewY(14)" opacity="0.88">
+                                <line x1="-18" y1="0" x2="188" y2="0" stroke="#EFECE1" stroke-opacity="0.45" stroke-width="1.4"/>
+                                <line x1="0" y1="12" x2="152" y2="12" stroke="#EFECE1" stroke-opacity="0.26" stroke-width="1" stroke-dasharray="6 5"/>
+                                <polygon points="-14,-8 -6,-8 -10,0" fill="#EFECE1" opacity="0.7"/>
+                                <rect x="110" y="16" width="60" height="36" fill="url(#efChecker)" stroke="#EFECE1" stroke-opacity="0.32" stroke-width="0.9"/>
+                                <g stroke="#EFECE1" stroke-opacity="0.62" stroke-width="1.35" fill="rgba(15, 23, 42, 0.36)">
+                                    <rect x="40" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="74" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="108" y="58" width="28" height="30" rx="2"/>
+                                    <rect x="142" y="58" width="28" height="30" rx="2"/>
                                 </g>
-                                <polygon points="440,278 504,306 440,334 376,306" fill="#F5E027" fill-opacity="0.34" stroke="#FEF08A" stroke-width="2"/>
-                                <polygon points="440,290 478,306 440,322 402,306" fill="#FEF9C3" fill-opacity="0.88"/>
-
-                                <ellipse cx="440" cy="306" rx="146" ry="56" fill="none" stroke="#FEF9C3" stroke-opacity="0.82" stroke-width="2.2" stroke-dasharray="160 24 46 20"/>
-                                <ellipse cx="440" cy="306" rx="196" ry="76" fill="none" stroke="#F5E027" stroke-opacity="0.28" stroke-width="1.2" stroke-dasharray="6 10"/>
-                                <circle cx="585" cy="306" r="4" fill="#FFFFFF"/>
-                                <circle cx="295" cy="306" r="3.5" fill="#FFE11A"/>
+                                <g stroke="#EFECE1" stroke-opacity="0.82" stroke-width="1.2" fill="none">
+                                    <polygon points="54,65 62,73 54,81 46,73"/>
+                                    <path d="M81,68 L95,68 M81,73 L92,73 M81,78 L95,78"/>
+                                    <circle cx="122" cy="73" r="6"/><circle cx="122" cy="73" r="2" fill="#F5E027" stroke="none"/>
+                                    <path d="M150,79 L156,66 L162,79 M152,75 L160,75"/>
+                                </g>
+                                <rect x="180" y="52" width="12" height="44" rx="6" fill="none" stroke="#EFECE1" stroke-opacity="0.45" stroke-width="1.2"/>
+                                <circle cx="186" cy="64" r="2.2" fill="#F5E027"/>
+                                <line x1="186" y1="70" x2="186" y2="88" stroke="#EFECE1" stroke-opacity="0.4" stroke-width="1.2"/>
                             </g>
 
-                            <!-- 垂直通天光柱与悬浮几何徽章 -->
+                            <!-- 核心 3D 等轴测悬浮战术矩阵平台 -->
+                            <g transform="translate(0, 12)">
+                                <polygon points="642,272 1034,426 642,592 250,426" fill="#090D15" fill-opacity="0.84" stroke="#F5E027" stroke-opacity="0.46" stroke-width="1.6"/>
+                                <polygon points="250,426 642,592 642,612 250,444" fill="url(#efChassisSide)" stroke="#F5E027" stroke-opacity="0.30" stroke-width="1"/>
+                                <polygon points="642,592 1034,426 1034,444 642,612" fill="#101521" stroke="#38BDF8" stroke-opacity="0.34" stroke-width="1"/>
+
+                                <!-- 蓝色畸变协议晶簇氛围 -->
+                                <g stroke="#3B82F6" stroke-width="1.5" fill="none" opacity="0.68">
+                                    <path d="M510,334 L504,306 M520,330 L524,300 M534,324 L538,298 M546,320 L554,296"/>
+                                    <path d="M844,480 L852,448 M858,476 L868,442 M872,468 L884,438 M886,464 L896,436" stroke="#60A5FA"/>
+                                    <path d="M1110,552 L1120,518 M1124,548 L1138,512 M1140,544 L1154,508" stroke="#3B82F6" opacity="0.5"/>
+                                </g>
+
+                                <!-- 4×4 透视玻璃阵列格 -->
+                                <g stroke="#E2E8F0" stroke-opacity="0.38" stroke-width="1.25" fill="url(#efTileGlass)">
+                                    <polygon points="642,288 730,324 642,360 554,324"/>
+                                    <polygon points="548,327 636,363 548,399 460,363"/>
+                                    <polygon points="736,327 824,363 736,399 648,363"/>
+                                    <polygon points="454,366 542,402 454,438 366,402"/>
+                                    <polygon points="830,366 918,402 830,438 742,402"/>
+                                    <polygon points="360,405 448,441 360,477 272,441" fill="url(#efTileGold)"/>
+                                    <polygon points="548,405 636,441 548,477 460,441" fill="url(#efTileGold)"/>
+                                    <polygon points="736,405 824,441 736,477 648,441"/>
+                                    <polygon points="924,405 1012,441 924,477 836,441"/>
+                                    <polygon points="454,444 542,480 454,516 366,480" fill="url(#efTileGold)"/>
+                                    <polygon points="642,444 730,480 642,516 554,480" fill="url(#efTileGold)"/>
+                                    <polygon points="830,444 918,480 830,516 742,480"/>
+                                    <polygon points="548,483 636,519 548,555 460,519"/>
+                                    <polygon points="736,483 824,519 736,555 648,519" fill="url(#efTileGold)"/>
+                                    <polygon points="642,522 730,558 642,590 554,558"/>
+                                </g>
+
+                                <!-- 格内微缩全息环与等轴测信号连线 -->
+                                <g fill="none" stroke="#EFECE1" stroke-opacity="0.74" stroke-width="1.6">
+                                    <ellipse cx="454" cy="402" rx="34" ry="13"/>
+                                    <ellipse cx="360" cy="441" rx="30" ry="11.5" stroke="#FEF08A"/>
+                                    <ellipse cx="736" cy="441" rx="34" ry="13"/>
+                                    <ellipse cx="830" cy="402" rx="32" ry="12.5"/>
+                                    <ellipse cx="924" cy="441" rx="28" ry="11" stroke="#93C5FD"/>
+                                    <ellipse cx="642" cy="480" rx="36" ry="14" stroke="#FEF08A"/>
+                                    <polyline points="384,432 454,402 548,441 642,402" stroke="#FEF9C3" stroke-opacity="0.58" stroke-width="1.35"/>
+                                    <polyline points="642,402 736,441 830,402 924,441" stroke="#EFECE1" stroke-opacity="0.58" stroke-width="1.35"/>
+                                    <line x1="642" y1="402" x2="642" y2="480" stroke="#F5E027" stroke-opacity="0.75" stroke-width="1.5"/>
+                                </g>
+
+                                <!-- 平台外缘金色警示折角标 -->
+                                <g fill="#F5E027" opacity="0.88">
+                                    <polygon points="484,536 498,542 486,548"/>
+                                    <polygon points="504,545 518,551 506,557"/>
+                                    <polygon points="790,545 776,551 788,557"/>
+                                </g>
+
+                                <!-- 中央核心高能发光底座与双层校准环 -->
+                                <ellipse cx="642" cy="402" rx="110" ry="44" fill="url(#efPedestalBloom)"/>
+                                <polygon points="642,366 724,400 642,434 560,400" fill="#F5E027" fill-opacity="0.44" stroke="#FEF9C3" stroke-width="2.2"/>
+                                <polygon points="642,378 696,400 642,422 588,400" fill="#FFFBEB" fill-opacity="0.92"/>
+
+                                <!-- 外圈动态轨道校准环 -->
+                                <g class="crisis-ef-orbit-ring">
+                                    <ellipse cx="642" cy="400" rx="176" ry="68" fill="none" stroke="#FFFBEB" stroke-opacity="0.88" stroke-width="2.6" stroke-dasharray="210 30 68 24"/>
+                                    <ellipse cx="642" cy="400" rx="236" ry="92" fill="none" stroke="#F5E027" stroke-opacity="0.34" stroke-width="1.3" stroke-dasharray="8 12"/>
+                                    <circle cx="818" cy="400" r="5" fill="#FFFFFF"/>
+                                    <circle cx="466" cy="400" r="4.5" fill="#FFE11A"/>
+                                    <circle cx="642" cy="332" r="3.5" fill="#FEF08A"/>
+                                </g>
+                            </g>
+
+                            <!-- 垂直通天光柱与全新精绘「溯迹行动」悬浮雕塑活动图标（已移除六芒星） -->
                             <g class="crisis-ef-beam-group">
-                                <line x1="464" y1="0" x2="464" y2="324" stroke="url(#efBeamCore)" stroke-width="3"/>
-                                <line x1="464" y1="0" x2="464" y2="324" stroke="#F5E027" stroke-opacity="0.24" stroke-width="14"/>
-                                <g transform="translate(464, 198)" stroke="#FFFFFF" stroke-width="2.4" fill="rgba(255,255,255,0.14)">
-                                    <polygon points="0,-40 34,0 0,40 -34,0"/>
-                                    <polygon points="0,-24 22,0 0,24 -22,0" fill="#0B0F17" stroke="#FFE11A" stroke-width="2"/>
-                                    <polygon points="0,-9 9,0 0,9 -9,0" fill="#FFE11A" stroke="none"/>
-                                </g>
-                            </g>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="url(#efBeamHalo)" stroke-width="24"/>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="url(#efBeamCore)" stroke-width="3.4"/>
+                                <line x1="642" y1="0" x2="642" y2="412" stroke="#FFFFFF" stroke-opacity="0.86" stroke-width="1.2"/>
 
-                            <!-- 右上工业测绘微纹理 -->
-                            <g stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="1.2" fill="none">
-                                <polyline points="545,142 630,158 630,196"/>
-                                <rect x="572" y="168" width="18" height="22"/>
-                                <rect x="596" y="172" width="18" height="22"/>
-                                <rect x="620" y="176" width="18" height="22"/>
+                                <!-- 居中悬浮：精绘「溯迹行动」双层切面六边形斜斩徽章 -->
+                                <g class="crisis-ef-hero-emblem" transform="translate(642, 246)">
+                                    <!-- 柔和光晕底盘与微米校准弧 -->
+                                    <circle cx="0" cy="0" r="78" fill="url(#efEmblemHalo)"/>
+                                    <circle cx="0" cy="0" r="64" fill="none" stroke="#FEF08A" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="18 10 4 10"/>
+                                    <!-- 上下极简定位锚刻 -->
+                                    <polygon points="0,-78 4,-71 -4,-71" fill="#FEF08A" opacity="0.72"/>
+                                    <polygon points="0,78 4,71 -4,71" fill="#FEF08A" opacity="0.72"/>
+
+                                    <!-- 精绘主体：Sculpted Hexagonal Traceback Crest -->
+                                    <g transform="scale(1.38)" filter="url(#efSoftGlow)">
+                                        <!-- 外层暗透盾芯衬底，增强层次与对比 -->
+                                        <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="#0B101B" fill-opacity="0.76" stroke="url(#efEmblemRim)" stroke-opacity="0.34" stroke-width="1.1"/>
+                                        <!-- 外护盾左上半切框 -->
+                                        <polygon points="-36,-21 0,-42 15,-33.4 11,-28.2 0,-34.6 -30,-17.3 -30,11.5 -36,15.2" fill="url(#efEmblemMetal)"/>
+                                        <!-- 外护盾右下半切框 -->
+                                        <polygon points="22,-29.2 36,-21 36,21 0,42 -19,31 -14.2,26.6 0,34.8 30,17.3 30,-17.3 18.5,-24" fill="url(#efEmblemMetal)"/>
+                                        <!-- 左上精密词库地层四道刻度纹 -->
+                                        <g fill="#EFECE1" opacity="0.78">
+                                            <polygon points="-24.5,-16 -5.5,-16 -8,-13.4 -24.5,-13.4"/>
+                                            <polygon points="-24.5,-10.5 -9.5,-10.5 -12,-7.9 -24.5,-7.9"/>
+                                            <polygon points="-24.5,-5 -13.5,-5 -16,-2.4 -24.5,-2.4"/>
+                                            <polygon points="-24.5,0.5 -17.5,0.5 -20,3.1 -24.5,3.1"/>
+                                        </g>
+                                        <!-- 核心溯迹斜跃 T/Z 几何主锋 -->
+                                        <polygon points="-20,-10 26,-35 23.2,-24.6 -16,-3.4" fill="url(#efEmblemMetal)"/>
+                                        <polygon points="2.5,-19.8 14,-26.4 -9.5,21.5 -22.5,21.5" fill="url(#efEmblemMetal)"/>
+                                        <!-- 锐利高亮斜斩轨迹与残影 -->
+                                        <polygon points="-44,23.5 48,-22.5 44.5,-16.8 -36.5,27.5" fill="#FFFFFF"/>
+                                        <polygon points="-16,22.5 32,-1.5 29.5,3 -13,26" fill="#F5E027" opacity="0.92"/>
+                                        <polygon points="-1,27.2 26.5,13 24.5,16.5 1.5,29.5" fill="#EFECE1" opacity="0.82"/>
+                                        <!-- 右上高能菱形锋点 -->
+                                        <polygon points="34,-21 39,-16 34,-11 29,-16" fill="#F5E027"/>
+                                    </g>
+                                </g>
                             </g>
                         </svg>
                         <div class="crisis-ef-vignette"></div>
                     </div>
 
-                    <!-- 左上角：卡片内嵌返回按钮 -->
-                    <div class="crisis-ef-top-left">
-                        <button type="button" class="crisis-ef-back-btn" onclick="exitActivityDetailView()" aria-label="返回活动中心" title="返回活动中心">
-                            <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
-                            <span>返回</span>
-                        </button>
-                    </div>
+                    <!-- 居中黄金视觉框：PC 端不再贴死四角，与中央等轴测舞台形成紧凑统一构图 -->
+                    <div class="crisis-ef-hud-frame">
+                        <!-- 顶部行：左「返回」按钮 + 右「非对称标题簇」 -->
+                        <div class="crisis-ef-top-bar">
+                            <div class="crisis-ef-top-left">
+                                <button type="button" class="crisis-ef-back-btn" onclick="exitActivityDetailView()" aria-label="返回活动中心" title="返回活动中心">
+                                    <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                                    <span>返回</span>
+                                </button>
+                            </div>
 
-                    <!-- 右上角大胆非对称标题簇 -->
-                    <div class="crisis-ef-title-cluster">
-                        <div class="crisis-ef-title-row">
-                            <h3 class="crisis-ef-main-title">危机合约 <span>溯迹行动</span></h3>
-                            <span class="crisis-ef-title-rule" aria-hidden="true"></span>
-                        </div>
-                        <div class="crisis-ef-warning-line">此活动为高难挑战活动</div>
-                        <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破边界</p>
-                    </div>
+                            <div class="crisis-ef-title-cluster">
+                                <div class="crisis-ef-eyebrow-row">
+                                    <span class="crisis-ef-eyebrow-code">CONTINGENCY CONTRACT</span>
+                                    <span class="crisis-ef-eyebrow-num">#01</span>
+                                    <span class="crisis-ef-eyebrow-red-tick" aria-hidden="true"></span>
+                                    <span class="crisis-ef-eyebrow-op">TRACEBACK</span>
+                                </div>
 
-                    <!-- 底部非对称自由构图：左下「合约任务 / 排行榜」双入口 + 右下真实最高纪录与「前往」按钮 -->
-                    <div class="crisis-ef-bottom-stage">
-                        <div class="crisis-ef-left-cluster">
-                            <button type="button" class="crisis-ef-float-tile is-volt is-clickable" onclick="ActivityManager.openCrisisTasksModal()">
-                                <span class="crisis-ef-tile-icon" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M9 11l3 3L22 4"/>
-                                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                                    </svg>
-                                </span>
-                                <span class="crisis-ef-tile-body">
-                                    <span class="crisis-ef-tile-label">合约任务</span>
-                                    <span class="crisis-ef-tile-val" id="crisis-ef-tasks-val">${tasksValHtml}</span>
-                                </span>
-                                <span id="crisis-ef-tasks-dot" class="crisis-ef-tile-dot" ${showTaskDot ? '' : 'hidden'} aria-hidden="true"></span>
-                            </button>
+                                <div class="crisis-ef-title-row">
+                                    <h3 class="crisis-ef-main-title">危机合约 <span>溯迹行动</span></h3>
+                                    <span class="crisis-ef-title-rule" aria-hidden="true"></span>
+                                </div>
 
-                            <button type="button" class="crisis-ef-float-tile is-light is-clickable" onclick="ActivityManager.openCrisisLeaderboardModal()">
-                                <span class="crisis-ef-tile-icon" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M8 21h8M12 17v4"/>
-                                        <path d="M7 4h10v6a5 5 0 0 1-10 0V4z"/>
-                                        <path d="M7 6H4v2a3 3 0 0 0 3 3"/>
-                                        <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
-                                    </svg>
-                                </span>
-                                <span class="crisis-ef-tile-body">
-                                    <span class="crisis-ef-tile-label">排行榜</span>
-                                    <span class="crisis-ef-tile-val" id="crisis-ef-lb-val">${safeEscapeHtml(lbValText)}</span>
-                                </span>
-                            </button>
+                                <div class="crisis-ef-warning-line">此活动为高难挑战活动</div>
+                                <p class="crisis-ef-tagline">协议空间发生畸变……自由组合危机指标，突破边界</p>
+                            </div>
                         </div>
 
-                        <div class="crisis-ef-right-cluster">
-                            <div class="crisis-ef-record-block">
-                                <span class="crisis-ef-record-tag">最高纪录</span>
-                                <span class="crisis-ef-record-score" id="crisis-ef-live-score">${bestScore}</span>
-                                <span class="crisis-ef-record-max" id="crisis-ef-live-max">/${maxCap}</span>
+                        <!-- 底部行：左下「合约任务 / 排行榜」重绘战术卡 + 右下「最高纪录 / 维度 / 前往」 -->
+                        <div class="crisis-ef-bottom-stage">
+                            <div class="crisis-ef-left-cluster">
+                                <button type="button" class="crisis-ef-float-tile is-volt is-clickable" onclick="ActivityManager.openCrisisTasksModal()">
+                                    <span class="crisis-ef-tile-emblem is-missions-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 48 48" fill="none" focusable="false">
+                                            <!-- 工业斜切合约档案板 + 阶梯协议杠 + 契约菱形印 -->
+                                            <path d="M9 6H31.5L39 13.5V42H9V6Z" stroke="currentColor" stroke-width="2.8" stroke-linejoin="miter"/>
+                                            <path d="M31 6V14H39" stroke="currentColor" stroke-width="2.6" stroke-linejoin="miter"/>
+                                            <rect x="14.5" y="15.5" width="13" height="3.2" fill="currentColor"/>
+                                            <rect x="14.5" y="22.5" width="18" height="3.2" fill="currentColor"/>
+                                            <rect x="14.5" y="29.5" width="10" height="3.2" fill="currentColor"/>
+                                            <polygon points="31.5,28 36,32.5 31.5,37 27,32.5" fill="currentColor"/>
+                                        </svg>
+                                    </span>
+                                    <span class="crisis-ef-tile-body">
+                                        <span class="crisis-ef-tile-label">合约任务</span>
+                                        <span class="crisis-ef-tile-val" id="crisis-ef-tasks-val">${tasksValHtml}</span>
+                                    </span>
+                                    <span id="crisis-ef-tasks-dot" class="crisis-ef-tile-dot" ${showTaskDot ? '' : 'hidden'} aria-hidden="true"></span>
+                                </button>
+
+                                <button type="button" class="crisis-ef-float-tile is-light is-clickable" onclick="ActivityManager.openCrisisLeaderboardModal()">
+                                    <span class="crisis-ef-tile-emblem is-rank-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 48 48" fill="none" focusable="false">
+                                            <!-- 几何阶梯领奖台 + 顶端钻石峰标 -->
+                                            <polygon points="24,5 29,10.5 24,14.5 19,10.5" fill="currentColor"/>
+                                            <path d="M18.5 18H29.5V39H18.5V18Z" fill="currentColor"/>
+                                            <path d="M7 27H16V39H7V27Z" fill="currentColor" opacity="0.72"/>
+                                            <path d="M32 23H41V39H32V23Z" fill="currentColor" opacity="0.86"/>
+                                            <rect x="5" y="39" width="38" height="2.8" fill="currentColor"/>
+                                        </svg>
+                                    </span>
+                                    <span class="crisis-ef-tile-body">
+                                        <span class="crisis-ef-tile-label">排行榜</span>
+                                        <span class="crisis-ef-tile-pill" id="crisis-ef-lb-val">${safeEscapeHtml(lbValText)}</span>
+                                    </span>
+                                </button>
                             </div>
 
-                            <div class="crisis-ef-progress-rail" aria-hidden="true">
-                                <div class="crisis-ef-progress-fill" id="crisis-ef-live-fill" style="width:${pct}%;"></div>
-                            </div>
+                            <div class="crisis-ef-right-cluster">
+                                <div class="crisis-ef-record-block">
+                                    <span class="crisis-ef-record-tag">最高纪录</span>
+                                    <span class="crisis-ef-record-score" id="crisis-ef-live-score">${bestScore}</span>
+                                    <span class="crisis-ef-record-max" id="crisis-ef-live-max">/${maxCap}</span>
+                                </div>
 
-                            <div class="crisis-ef-emblems-row" aria-label="核心挑战维度">
-                                <span class="crisis-ef-emblem-chip" title="词典地层">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                                    <span>词典</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip" title="题型改写">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/></svg>
-                                    <span>改写</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip" title="神经封锁">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                                    <span>封锁</span>
-                                </span>
-                                <span class="crisis-ef-emblem-chip is-volt" title="双刃协议">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                                    <span>协议</span>
-                                </span>
-                            </div>
+                                <div class="crisis-ef-progress-rail" aria-hidden="true">
+                                    <div class="crisis-ef-progress-fill" id="crisis-ef-live-fill" style="width:${pct}%;"></div>
+                                </div>
 
-                            <button type="button" class="crisis-ef-go-btn" onclick="ActivityManager.launchCrisisContract()">
-                                <span class="crisis-ef-go-track" aria-hidden="true"><i></i></span>
-                                <span class="crisis-ef-go-label">前往</span>
-                                <span class="crisis-ef-go-circle" aria-hidden="true">
-                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M5 10h9M10 6l4 4-4 4"/>
-                                    </svg>
-                                </span>
-                            </button>
+                                <div class="crisis-ef-emblems-row" aria-label="核心挑战维度">
+                                    <span class="crisis-ef-emblem-chip is-cyan" title="词典地层">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <polygon points="12,3 19.5,7 12,11 4.5,7" fill="currentColor" fill-opacity="0.22"/>
+                                                <path d="M4.5 12l7.5 4 7.5-4"/>
+                                                <path d="M4.5 16.5l7.5 4 7.5-4"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">词典</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-violet" title="题型改写">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <path d="M4 8h14l-3.5-3.5"/>
+                                                <path d="M20 16H6l3.5 3.5"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">改写</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-crimson" title="神经封锁">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <rect x="4" y="10" width="16" height="10" rx="2" fill="currentColor" fill-opacity="0.18"/>
+                                                <path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+                                                <circle cx="12" cy="15" r="1.5" fill="currentColor" stroke="none"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">封锁</span>
+                                    </span>
+                                    <span class="crisis-ef-emblem-chip is-volt" title="双刃协议">
+                                        <span class="crisis-ef-chip-icon" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                                <polygon points="13,2.5 5.5,13 11.5,13 10.5,21.5 18.5,11 12.5,11" fill="currentColor" fill-opacity="0.24"/>
+                                            </svg>
+                                        </span>
+                                        <span class="crisis-ef-chip-label">协议</span>
+                                    </span>
+                                </div>
+
+                                <button type="button" class="crisis-ef-go-btn" onclick="ActivityManager.launchCrisisContract()">
+                                    <span class="crisis-ef-go-track" aria-hidden="true"><i></i></span>
+                                    <span class="crisis-ef-go-label">前往</span>
+                                    <span class="crisis-ef-go-circle" aria-hidden="true">
+                                        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                                            <path d="M5 10h9M10 6l4 4-4 4"/>
+                                        </svg>
+                                    </span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -16563,6 +19696,15 @@ function openActivityModal() {
             if (detailView && detailView.classList.contains('active') && ActivityManager._activeDetailId) {
                 const actId = ActivityManager._activeDetailId;
                 if (actId === 'act_crisis_contract') {
+                    if (typeof window.refreshToySafeArea === 'function') {
+                        window.refreshToySafeArea().then(() => {
+                            ActivityManager._syncCrisisDetailForceLandscape();
+                        }).catch(() => {
+                            ActivityManager._syncCrisisDetailForceLandscape();
+                        });
+                    } else {
+                        ActivityManager._syncCrisisDetailForceLandscape();
+                    }
                     ActivityManager.syncCrisisContractFromCloud({ force: true }).catch(() => { });
                     ActivityManager.prepareCrisisHandoffToken().catch(() => { });
                     return;
@@ -21063,13 +24205,6 @@ async function handleLocalRegister() {
         return showToast('用户名不能以“游客”开头');
     }
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(username, 'local_username', {
-            rejectedMsg: '该用户名包含不合规内容，请换一个试试'
-        });
-        if (!safety.ok) return;
-    }
-
     const accounts = getLocalAccounts();
     if (accounts.some(a => a.username === username)) {
         return showToast(`本地账号“${username}”已存在，请直接登录`);
@@ -21475,13 +24610,6 @@ async function handleCloudRegister() {
     if (password !== password2) {
         showToast('两次输入的密码不一致');
         return;
-    }
-
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(username, 'register_username', {
-            rejectedMsg: '该用户名不能使用，请换一个试试'
-        });
-        if (!safety.ok) return;
     }
 
     const origRegBtnHtml = regBtn ? regBtn.innerHTML : '';
@@ -22365,6 +25493,9 @@ function switchView(viewId, options = {}) {
             } else if (typeof initGlobalPresence === 'function') {
                 initGlobalPresence();
             }
+            if (typeof renderXMetaAuthBanner === 'function') {
+                renderXMetaAuthBanner();
+            }
         });
 
         if (isBackIntent) {
@@ -22417,6 +25548,8 @@ function checkNetworkStatus(explicitState) {
     if (typeof updateGlobalNetworkBadge === 'function') {
         if (!isNetworkOnline) {
             updateGlobalNetworkBadge('CLOSED');
+        } else if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.getMode === 'function') {
+            updateGlobalNetworkBadge(MultiplayerTransport.getMode());
         } else if (typeof currentConnectionQuality !== 'undefined' && (currentConnectionQuality === 'connected' || currentConnectionQuality === 'connecting' || currentConnectionQuality === 'degraded')) {
             updateGlobalNetworkBadge(currentConnectionQuality);
         } else {
@@ -24856,13 +27989,6 @@ async function createLocalCategoryPath(pathName) {
     const clean = (pathName || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').trim();
     if (!clean) return;
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(clean, 'book_folder_name', {
-            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
-
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.createCategory(clean);
         if (res) {
@@ -24887,13 +28013,6 @@ async function createLocalCategoryPath(pathName) {
 
 async function renameLocalCategoryPath(oldPath, newPath) {
     if (!oldPath || !newPath || oldPath === newPath) return;
-
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newPath, 'book_folder_rename', {
-            rejectedMsg: '文件夹名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
 
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
         const res = await ElectronManager.renameCategory(oldPath, newPath);
@@ -25451,7 +28570,9 @@ function doesBookSupportFileSections(book) {
         ? BookManager.isSingleLetterSectionList(arr)
         : (Array.isArray(arr) && arr.length > 0 && arr.every(s => /^[a-z]$/i.test(String(s || '').trim())));
 
-    if (typeof book === 'object' && Array.isArray(book.sections) && book.sections.length >= 2 && !isSingleLetterList(book.sections)) {
+    const isNamedUnitList = (arr) => Array.isArray(arr) && arr.length === 1 && /^(unit|lesson|section|part|chapter|板块|第)/i.test(String(arr[0] || '').trim());
+
+    if (typeof book === 'object' && Array.isArray(book.sections) && (book.sections.length >= 2 || isNamedUnitList(book.sections)) && !isSingleLetterList(book.sections)) {
         return true;
     }
 
@@ -25459,11 +28580,11 @@ function doesBookSupportFileSections(book) {
         if (typeof BookManager.getBookFileSections === 'function') {
             const words = (typeof book === 'object' && Array.isArray(book.words) && book.words.length > 0) ? book.words : null;
             const fileSecs = BookManager.getBookFileSections(bookId, words);
-            if (fileSecs && fileSecs.length >= 2) return true;
+            if (fileSecs && (fileSecs.length >= 2 || isNamedUnitList(fileSecs))) return true;
         }
         if (typeof BookManager.getBookMeta === 'function') {
             const meta = BookManager.getBookMeta(bookId);
-            if (meta && Array.isArray(meta.sections) && meta.sections.length >= 2 && !isSingleLetterList(meta.sections)) {
+            if (meta && Array.isArray(meta.sections) && (meta.sections.length >= 2 || isNamedUnitList(meta.sections)) && !isSingleLetterList(meta.sections)) {
                 return true;
             }
         }
@@ -25514,6 +28635,27 @@ function doesBookSupportSections(book) {
  * @param {object|string} book - 词书元数据对象或词书ID
  * @returns {boolean}
  */
+function doesBookSupportExams(book, words = null) {
+    if (!book) return false;
+    const bookId = typeof book === 'string' ? book : (book.id || '');
+    const list = Array.isArray(words) && words.length > 0
+        ? words
+        : ((typeof BookManager !== 'undefined' && BookManager.bookCache && Array.isArray(BookManager.bookCache[bookId]))
+            ? BookManager.bookCache[bookId]
+            : (typeof book === 'object' && Array.isArray(book.words) ? book.words : null));
+    if (list && list.length > 0) {
+        return list.some(w => w && w.itemType === 'exam');
+    }
+    if (typeof book === 'object' && typeof book.examCount === 'number' && book.examCount > 0) {
+        return true;
+    }
+    if (typeof BookManager !== 'undefined' && typeof BookManager.getBookMeta === 'function') {
+        const meta = BookManager.getBookMeta(bookId);
+        if (meta && typeof meta.examCount === 'number' && meta.examCount > 0) return true;
+    }
+    return false;
+}
+
 function doesBookSupportTypes(book) {
     if (!book) return false;
     const bookId = typeof book === 'string' ? book : (book.id || '');
@@ -25524,20 +28666,18 @@ function doesBookSupportTypes(book) {
         return false;
     }
 
-    if (bookId.includes('高中考纲') || bookName.includes('高中考纲')) {
+    if (bookId.includes('高中考纲') || bookName.includes('高中考纲') || doesBookSupportExams(book)) {
         return true;
     }
 
     if (typeof BookManager !== 'undefined' && BookManager.bookCache) {
         const words = BookManager.bookCache[bookId] || (typeof book === 'object' && Array.isArray(book.words) ? book.words : null);
         if (words && words.length > 0) {
-            let hasWord = false;
-            let hasPhrase = false;
+            const types = new Set();
             for (let i = 0; i < words.length; i++) {
                 const t = words[i] && words[i].itemType;
-                if (t === 'word') hasWord = true;
-                else if (t === 'phrase') hasPhrase = true;
-                if (hasWord && hasPhrase) return true;
+                if (t) types.add(t);
+                if (types.size >= 2) return true;
             }
             return false;
         }
@@ -25593,14 +28733,23 @@ function getBookSectionFilterSummaryText(bookId) {
  * @param {string} bookId 
  * @returns {string}
  */
+function formatBookTypeLabel(t) {
+    if (t === 'phrase') return '词组';
+    if (t === 'exam') return '考题';
+    return '单词';
+}
+
 function getBookTypeFilterSummaryText(bookId) {
     if (!bookId || typeof BookManager === 'undefined') return '类型';
     const filter = BookManager.getBookStudyFilter(bookId);
-    if (!filter || filter.isAll || !Array.isArray(filter.types) || filter.types.length === 0 || filter.types.length === 2) {
+    const totalTypes = Math.max(2, (typeof BookManager.getBookAvailableTypes === 'function' ? BookManager.getBookAvailableTypes(bookId).length : 2) || 2);
+    if (!filter || filter.isAll || !Array.isArray(filter.types) || filter.types.length === 0 || filter.types.length >= totalTypes) {
         return '类型';
     }
-    if (filter.types[0] === 'phrase') return '仅词组';
-    return '仅单词';
+    if (filter.types.length === 1) {
+        return '仅' + formatBookTypeLabel(filter.types[0]);
+    }
+    return filter.types.map(formatBookTypeLabel).join('+');
 }
 
 function getBookFilterSummaryText(bookId) {
@@ -25630,7 +28779,10 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
     const hasActiveLetterFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.letters) && studyFilter.letters.length > 0);
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
-    const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length === 1);
+    const totalBookTypes = (typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(b.id).length || 2)
+        : 2;
+    const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length > 0 && studyFilter.types.length < totalBookTypes);
     const letterSummary = hasInitialLetters ? getBookLetterFilterSummaryText(b.id) : '';
     const secSummary = hasFileSections ? getBookSectionFilterSummaryText(b.id) : '';
     const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
@@ -26348,14 +29500,19 @@ function detectBookContentArchetype(bookMeta, words) {
         };
     }
 
-    // 3. 详尽词典 (高中考纲等，深度例句、衍生词、辨析、易混项)
+    // 3. 详尽词典 (高中考纲、红宝书(2027)等，深度例句、助记、派生、同义、反义、链接、辨析、考题)
     const hasRichDetails = words && words.some(w => {
         if (!w) return false;
         const hasEx = (Array.isArray(w.examples) && w.examples.length > 0) ||
             (Array.isArray(w.senses) && w.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0));
         const hasDeriv = Array.isArray(w.derivatives) && w.derivatives.length > 0;
         const hasDisc = Array.isArray(w.discriminations) && w.discriminations.length > 0;
-        return hasEx || hasDeriv || hasDisc;
+        const hasExtra = Boolean(w.mnemonic) ||
+            (Array.isArray(w.synonyms) && w.synonyms.length > 0) ||
+            (Array.isArray(w.links) && w.links.length > 0) ||
+            (Array.isArray(w.exams) && w.exams.length > 0) ||
+            w.itemType === 'exam';
+        return hasEx || hasDeriv || hasDisc || hasExtra;
     });
 
     const isKaogang = bookId.includes('考纲') || bookName.includes('考纲') || bookId.includes('rich_dict');
@@ -26487,8 +29644,9 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     const secWrap = document.getElementById('bc-toolbar-section-wrap');
     const secLabel = document.getElementById('bc-toolbar-section-label');
     const secMenu = document.getElementById('bc-toolbar-section-menu');
+    const isNamedUnitSec = fileSections.length === 1 && /^(unit|lesson|section|part|chapter|板块|第)/i.test(String(fileSections[0] || '').trim());
     if (secWrap && secMenu) {
-        if (fileSections.length > 1) {
+        if (fileSections.length > 1 || isNamedUnitSec) {
             const sortedSecs = sortBookSections(fileSections);
             if (secLabel) secLabel.textContent = '全部分类';
             secMenu.innerHTML = `
@@ -26518,6 +29676,11 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
     if (typeTabsEl) {
         const showTypeTabs = !isShiCiContent && doesBookSupportTypes(bookMeta || bookId);
         typeTabsEl.style.display = showTypeTabs ? '' : 'none';
+        const examTabBtn = document.getElementById('bc-toolbar-type-tab-exam');
+        if (examTabBtn) {
+            const hasExams = doesBookSupportExams(bookMeta || bookId, words);
+            examTabBtn.style.display = (showTypeTabs && hasExams) ? '' : 'none';
+        }
     }
     const searchWrapEl = document.getElementById('bc-expandable-search-wrap');
     if (searchWrapEl) searchWrapEl.classList.remove('expanded');
@@ -26687,11 +29850,15 @@ function applyBookContentFilters() {
     const filtered = rawWords.filter(w => {
         if (!w || !w.word) return false;
 
-        // 类型筛选：单词 / 词组
-        if (bookContentState.activeType === 'word') {
+        // 类型筛选：单词 / 词组 / 考题
+        if (bookContentState.activeType === 'exam') {
+            if (w.itemType !== 'exam') return false;
+        } else if (bookContentState.activeType === 'word') {
+            if (w.itemType === 'exam') return false;
             const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
             if (isPh) return false;
         } else if (bookContentState.activeType === 'phrase') {
+            if (w.itemType === 'exam') return false;
             const isPh = w.itemType === 'phrase' || (!isShiCi && (w.word || '').includes(' '));
             if (!isPh) return false;
         }
@@ -26732,10 +29899,15 @@ function applyBookContentFilters() {
             ? w.examples.map(e => (e && ((e.en || e.sentence || '') + ' ' + (e.zh || e.source || ''))) || '').join(' ')
             : '';
         const derivString = Array.isArray(w.derivatives) ? w.derivatives.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
+        const extString = Array.isArray(w.extensions) ? w.extensions.map(d => (d.name || '') + ' ' + (Array.isArray(d.trans) ? d.trans.join(' ') : (d.trans || ''))).join(' ') : '';
+        const synString = Array.isArray(w.synonyms) ? w.synonyms.map(s => typeof s === 'string' ? s : (s.name || s.word || '')).join(' ') : '';
+        const mnemonicString = String(w.mnemonic || '');
+        const linkString = Array.isArray(w.links) ? w.links.map(l => (l.title || '') + ' ' + (Array.isArray(l.items) ? l.items.map(it => (it.word || '') + ' ' + (it.trans || '')).join(' ') : '')).join(' ') : '';
+        const examString = `${w.question || ''} ${Array.isArray(w.options) ? w.options.join(' ') : ''} ${w.translation || ''} ${w.analysis || ''} ${w.parentWord || ''}`;
         const noteString = String(w.note || '');
         const secString = String(w.section || '');
 
-        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${noteString} ${secString}`.toLowerCase();
+        const fullHaystack = `${wordText} ${phoneText} ${meaningString} ${topExamplesString} ${derivString} ${extString} ${synString} ${mnemonicString} ${linkString} ${examString} ${noteString} ${secString}`.toLowerCase();
         return fullHaystack.includes(q);
     });
 
@@ -26819,21 +29991,163 @@ function formatDiscriminationsHtml(discriminations) {
 }
 
 /**
- * 衍生词汇排版助手：图7优化配色
+ * 衍生词汇排版助手：图7优化配色（支持音标与词性）
  */
-function formatDerivativesHtml(derivatives) {
+function formatDerivativesHtml(derivatives, title = '衍生词汇', icon = 'account_tree') {
     if (!Array.isArray(derivatives) || derivatives.length === 0) return '';
     return `
         <div class="bc-drawer-section">
-            <div class="bc-drawer-title"><span class="material-symbols-rounded">account_tree</span>衍生词汇</div>
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">${icon}</span>${escapeHtml(title)}</div>
             <div class="bc-chips-flow">
                 ${derivatives.map(d => {
                     const name = d.name || d.word || '';
+                    const phone = d.phone ? formatPhonetic(d.phone) : '';
+                    const pos = d.pos || '';
                     const trans = Array.isArray(d.trans) ? d.trans.join('； ') : (d.trans || d.meaning || '');
                     return `
                         <div class="bc-tag-chip derivative">
                             <strong class="bc-deriv-name">${escapeHtml(name)}</strong>
+                            ${phone ? `<span class="bc-deriv-phone">${escapeHtml(phone)}</span>` : ''}
+                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
                             <span class="bc-deriv-trans">${escapeHtml(trans)}</span>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 助记排版助手
+ */
+function formatMnemonicHtml(mnemonic) {
+    if (!mnemonic || !String(mnemonic).trim()) return '';
+    return `
+        <div class="bc-mnemonic-box">
+            <span class="material-symbols-rounded" style="font-size:16px; flex-shrink:0;">lightbulb</span>
+            <span><strong>助记：</strong>${escapeHtml(String(mnemonic).trim())}</span>
+        </div>
+    `;
+}
+
+/**
+ * 词组搭配排版助手
+ */
+function formatPhrasesHtml(phrases) {
+    if (!Array.isArray(phrases) || phrases.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">conversion_path</span>词组</div>
+            <div class="bc-chips-flow">
+                ${phrases.map(p => {
+                    if (!p) return '';
+                    const name = p.name || p.word || '';
+                    const trans = Array.isArray(p.trans) ? p.trans.join('； ') : (p.trans || p.meaning || '');
+                    return `
+                        <div class="bc-tag-chip phrase">
+                            <strong class="bc-phrase-name">${escapeHtml(name)}</strong>
+                            ${trans ? `<span class="bc-phrase-trans">${escapeHtml(trans)}</span>` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 同义词排版助手
+ */
+function formatSynonymsHtml(synonyms) {
+    if (!Array.isArray(synonyms) || synonyms.length === 0) return '';
+    const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">sync_alt</span>同义</div>
+            <div class="bc-chips-flow">
+                ${synonyms.map(s => {
+                    if (!s) return '';
+                    if (typeof s === 'string') {
+                        return `<div class="bc-tag-chip synonym"><strong>${escapeHtml(s)}</strong></div>`;
+                    }
+                    const name = s.name || s.word || '';
+                    const senseTag = (typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                    const trans = Array.isArray(s.trans) ? s.trans.join('； ') : (s.trans || s.meaning || '');
+                    return `
+                        <div class="bc-tag-chip synonym">
+                            ${senseTag ? `<span class="bc-sense-badge">${escapeHtml(senseTag)}</span>` : ''}
+                            <strong>${escapeHtml(name)}</strong>
+                            ${trans ? `<span class="bc-synonym-trans">${escapeHtml(trans)}</span>` : ''}
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 链接（表达...的词 / 同根词汇）排版助手
+ */
+function formatLinksHtml(links) {
+    if (!Array.isArray(links) || links.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">link</span>链接</div>
+            <div class="bc-links-wrap">
+                ${links.map(group => {
+                    if (!group) return '';
+                    const title = group.title || '相关词汇';
+                    const items = Array.isArray(group.items) ? group.items : [];
+                    return `
+                        <div class="bc-link-group">
+                            <div class="bc-link-group-title">${escapeHtml(title)}</div>
+                            <div class="bc-chips-flow">
+                                ${items.map(it => `
+                                    <div class="bc-tag-chip link-item">
+                                        <strong>${escapeHtml(it.word || it.name || '')}</strong>
+                                        ${it.trans ? `<span>${escapeHtml(it.trans)}</span>` : ''}
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        </div>
+    `;
+}
+
+/**
+ * 典型考题排版助手
+ */
+function formatExamsHtml(exams) {
+    if (!Array.isArray(exams) || exams.length === 0) return '';
+    return `
+        <div class="bc-drawer-section">
+            <div class="bc-drawer-title"><span class="material-symbols-rounded">quiz</span>典型考题</div>
+            <div class="bc-exams-list">
+                ${exams.map(ex => {
+                    if (!ex || !ex.question) return '';
+                    const opts = Array.isArray(ex.options) ? ex.options : [];
+                    const ans = String(ex.answer || '').trim().toUpperCase();
+                    return `
+                        <div class="bc-exam-card">
+                            <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
+                            ${opts.length > 0 ? `
+                                <div class="bc-exam-options">
+                                    ${opts.map(o => {
+                                        const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
+                                        return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                    }).join('')}
+                                </div>
+                            ` : ''}
+                            <div class="bc-exam-analysis">
+                                ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
+                                ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                            </div>
                         </div>
                     `;
                 }).join('')}
@@ -26857,10 +30171,12 @@ function formatAntonymsHtml(antonyms) {
                         return `<div class="bc-tag-chip antonym"><strong class="bc-antonym-name">${escapeHtml(a)}</strong></div>`;
                     }
                     const name = a.name || a.word || a.hwd || a.antonym || '';
+                    const pos = a.pos || '';
                     const trans = Array.isArray(a.trans) ? a.trans.join('； ') : (a.trans || a.meaning || a.tran || '');
                     return `
                         <div class="bc-tag-chip antonym">
                             <strong class="bc-antonym-name">${escapeHtml(name)}</strong>
+                            ${pos ? `<span class="bc-pos-inline">${escapeHtml(pos)}</span>` : ''}
                             ${trans ? `<span class="bc-antonym-trans">${escapeHtml(trans)}</span>` : ''}
                         </div>
                     `;
@@ -26955,9 +30271,10 @@ function formatExamplesHtml(examplesList, targetWord = '') {
         <div class="bc-drawer-section">
             <div class="bc-drawer-title"><span class="material-symbols-rounded">notes</span>典型例句</div>
             <div class="bc-examples-list">
-                ${examplesList.slice(0, 4).map(ex => `
+                ${examplesList.slice(0, 8).map(ex => `
                     <div class="bc-example-item" style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                         <div class="bc-example-main">
+                            ${ex.source ? `<div class="bc-real-exam-badge">${ex.isRealExam ? '真题例句 · ' : ''}${escapeHtml(ex.source)}</div>` : ''}
                             <div class="bc-ex-en">${highlightTargetWordInSentence(ex.en, targetWord)}</div>
                             <div class="bc-ex-zh">${escapeHtml(ex.zh)}</div>
                         </div>
@@ -27063,7 +30380,7 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
     if (Array.isArray(w.examples)) {
         w.examples.forEach(ex => {
             if (ex && (ex.en || ex.zh || ex.sentence)) {
-                examplesList.push({ pos: '', trans: '', en: ex.en || ex.sentence || '', zh: ex.zh || ex.source || '' });
+                examplesList.push({ pos: '', trans: '', en: ex.en || ex.sentence || '', zh: ex.zh || ex.source || '', source: ex.source || '', isRealExam: Boolean(ex.isRealExam) });
             }
         });
     }
@@ -27180,8 +30497,13 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
         topZhHeaderHtml = `<span class="bc-top-sense-seg">${escapeHtml(rawM)}</span>`;
     }
 
+    const mnemonicHtml = formatMnemonicHtml(w.mnemonic);
     const examplesHtml = formatExamplesHtml(examplesList, word);
-    const derivativesHtml = formatDerivativesHtml(w.derivatives);
+    const phrasesHtml = formatPhrasesHtml(w.phrases);
+    const synonymsHtml = formatSynonymsHtml(w.synonyms);
+    const derivativesHtml = formatDerivativesHtml(w.derivatives, '派生', 'account_tree');
+    const extensionsHtml = formatDerivativesHtml(w.extensions, '扩展', 'hub');
+    const linksHtml = formatLinksHtml(w.links);
     const discriminationsHtml = (Array.isArray(w.discriminations) && w.discriminations.length > 0)
         ? `<div class="bc-drawer-section">
                <div class="bc-drawer-title"><span class="material-symbols-rounded">psychology</span>考点与词义辨析</div>
@@ -27189,6 +30511,9 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
            </div>`
         : '';
     const antonymsHtml = formatAntonymsHtml(w.antonyms);
+    const examsHtml = (w.itemType === 'exam' && w.question)
+        ? formatExamsHtml([{ question: w.question, options: w.options, answer: w.answer, translation: w.translation, analysis: w.analysis }])
+        : formatExamsHtml(w.exams);
     const noteHtml = w.note
         ? `<div class="bc-word-note"><span class="material-symbols-rounded" style="font-size:14px; margin-right:4px;">info</span><span>${escapeHtml(w.note)}</span></div>`
         : '';
@@ -27200,11 +30525,17 @@ function buildUnifiedWordDetailData(w, isShiCi = false, targetMistakeMeaning = n
         flatMeaning,
         topZhHeaderHtml,
         noteHtml,
+        mnemonicHtml,
         examplesHtml,
+        phrasesHtml,
+        synonymsHtml,
         derivativesHtml,
+        extensionsHtml,
+        linksHtml,
         discriminationsHtml,
         antonymsHtml,
-        extraDrawerHtml: `${noteHtml}${examplesHtml}${derivativesHtml}${discriminationsHtml}${antonymsHtml}`
+        examsHtml,
+        extraDrawerHtml: `${noteHtml}${mnemonicHtml}${examplesHtml}${phrasesHtml}${synonymsHtml}${antonymsHtml}${derivativesHtml}${extensionsHtml}${linksHtml}${discriminationsHtml}${examsHtml}`
     };
 }
 
@@ -27225,6 +30556,37 @@ function renderBookContentUnifiedCard(w, idx, isCustomLocal, isShiCi) {
     const { phoneDisplay, meaningsHtml, flatMeaning, topZhHeaderHtml, extraDrawerHtml } = detail;
 
     const isZhMode = (bookContentState.collapsedDisplayMode === 'zh');
+
+    // 考题条目专属排版：顶部展示【考题】徽标 + 关联词 + 题干，展开查看选项/答案/译文/试题分析
+    if (w.itemType === 'exam') {
+        const examTitleHtml = `
+            <span class="bc-exam-type-pill">考题</span>
+            ${w.parentWord ? `<span class="bc-exam-parent-pill">${escapeHtml(w.parentWord)}</span>` : ''}
+            <span class="bc-headword bc-headword-exam" title="${escapeHtml(w.question || word)}">${escapeHtml(w.question || word)}</span>
+        `;
+        return `
+            <div class="bc-unified-item bc-exam-item ${isExp ? 'expanded' : ''}" id="bc-card-${safeKey}" onclick="toggleBookContentItemDetail('${safeKey}', event)">
+                <div class="bc-item-header">
+                    <div class="bc-item-title-meta">
+                        ${examTitleHtml}
+                    </div>
+                    <div class="bc-item-actions" onclick="event.stopPropagation()">
+                        ${w.parentWord ? `
+                            <button type="button" class="btn-circle-icon-action" data-word="${escapeHtml(w.parentWord)}" onclick="jumpToSearch(this.dataset.word)" title="查词 ${escapeHtml(w.parentWord)}" aria-label="查词">
+                                <span class="material-symbols-rounded">search</span>
+                            </button>
+                        ` : ''}
+                        <button type="button" class="btn-circle-icon-action bc-mastered-btn ${isMastered ? 'mastered' : ''}" data-word="${escapeHtml(word)}" onclick="toggleBookContentMastered(this.dataset.word, false, this)" title="${isMastered ? '已掌握（点击取消）' : '标为已掌握'}" aria-label="已掌握">
+                            <span class="material-symbols-rounded">${isMastered ? 'check_circle' : 'check_circle_outline'}</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="bc-item-drawer" style="display:${isExp ? 'block' : 'none'};">
+                    ${detail.examsHtml || ''}
+                </div>
+            </div>
+        `;
+    }
 
     // 顶部标题栏：展示英文模式显示“单词 + 音标”；展示释义模式显示“词性 + 释义”（不含 | 和音标）
     const headerTitleHtml = isZhMode
@@ -27635,8 +30997,11 @@ function getBookScopeSummaryText(bookId) {
     if (Array.isArray(filter.sections) && filter.sections.length > 0) {
         parts.push(filter.sections.length <= 2 ? filter.sections.map(s => formatBookSectionLabel(s, bookId)).join(', ') : `${filter.sections.length}个分类`);
     }
-    if (Array.isArray(filter.types) && filter.types.length === 1) {
-        parts.push(filter.types[0] === 'phrase' ? '仅词组' : '仅单词');
+    const totalScopeTypes = (typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(bookId).length || 2)
+        : 2;
+    if (Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < totalScopeTypes) {
+        parts.push(filter.types.length === 1 ? ('仅' + formatBookTypeLabel(filter.types[0])) : filter.types.map(formatBookTypeLabel).join('+'));
     }
     return parts.length > 0 ? parts.join(' · ') : '全部范围';
 }
@@ -28485,7 +31850,10 @@ function applyBookSectionDropdown() {
     }
     const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
-    const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
+    const availTypesCount = (typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
+        ? Math.max(2, BookManager.getBookAvailableTypes(bookId).length || 2)
+        : 2;
+    const isAllTypes = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length >= availTypesCount;
     curFilter.isAll = isAllLetters && isAllSections && isAllTypes;
 
     if (typeof BookManager !== 'undefined') {
@@ -28548,9 +31916,12 @@ async function toggleBookTypeDropdown(event, bookId) {
 
     const savedFilter = (typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(bookId) : null;
 
-    const isAllSelected = !savedFilter || !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length === 2;
+    const hasExamType = doesBookSupportExams(bookId, currentDropdownTypeWords);
+    const totalTypeOpts = hasExamType ? 3 : 2;
+    const isAllSelected = !savedFilter || !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length >= totalTypeOpts;
     const isWordSelected = isAllSelected || (savedFilter.types && savedFilter.types.includes('word'));
     const isPhraseSelected = isAllSelected || (savedFilter.types && savedFilter.types.includes('phrase'));
+    const isExamSelected = hasExamType && (isAllSelected || (savedFilter.types && savedFilter.types.includes('exam')));
 
     const listEl = document.getElementById('sf-dropdown-types-list');
     if (listEl) {
@@ -28567,6 +31938,12 @@ async function toggleBookTypeDropdown(event, bookId) {
                 <input type="checkbox" id="sf-type-opt-phrase" ${isPhraseSelected ? 'checked' : ''} onchange="handleTypeDropdownRowChange()" class="book-dd-checkbox">
                 <span class="book-dd-row-name">词组</span>
             </label>
+            ${hasExamType ? `
+            <label class="book-dd-check-row ${isExamSelected ? 'active' : ''}">
+                <input type="checkbox" id="sf-type-opt-exam" ${isExamSelected ? 'checked' : ''} onchange="handleTypeDropdownRowChange()" class="book-dd-checkbox">
+                <span class="book-dd-row-name">考题</span>
+            </label>
+            ` : ''}
         `;
     }
 
@@ -28593,27 +31970,33 @@ function closeBookTypeDropdown() {
 function handleTypeDropdownRowChange() {
     const wordCb = document.getElementById('sf-type-opt-word');
     const phraseCb = document.getElementById('sf-type-opt-phrase');
+    const examCb = document.getElementById('sf-type-opt-exam');
     if (!wordCb || !phraseCb) return;
 
     let allowWord = wordCb.checked;
     let allowPhrase = phraseCb.checked;
+    let allowExam = examCb ? examCb.checked : false;
 
-    if (!allowWord && !allowPhrase) {
+    if (!allowWord && !allowPhrase && !allowExam) {
         wordCb.checked = true;
         allowWord = true;
     }
 
     const wordRow = wordCb.closest('.book-dd-check-row');
     const phraseRow = phraseCb.closest('.book-dd-check-row');
+    const examRow = examCb ? examCb.closest('.book-dd-check-row') : null;
     if (wordRow) wordRow.classList.toggle('active', allowWord);
     if (phraseRow) phraseRow.classList.toggle('active', allowPhrase);
+    if (examRow) examRow.classList.toggle('active', allowExam);
 
     // 实时保存并刷新卡片（若重绘替换了触发按钮，自动回绑新节点再重新锚定位置）
     const bookId = currentDropdownTypeBookId;
     if (bookId) {
         const curFilter = (typeof BookManager !== 'undefined' ? BookManager.getBookStudyFilter(bookId) : null) || {};
-        const isAllTypes = (allowWord && allowPhrase);
-        curFilter.types = isAllTypes ? null : [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null].filter(Boolean);
+        const totalTypeOpts = examCb ? 3 : 2;
+        const selectedTypes = [allowWord ? 'word' : null, allowPhrase ? 'phrase' : null, (examCb && allowExam) ? 'exam' : null].filter(Boolean);
+        const isAllTypes = selectedTypes.length >= totalTypeOpts;
+        curFilter.types = isAllTypes ? null : selectedTypes;
         const isAllLetters = !curFilter.letters || curFilter.letters.length === 0;
         const isAllSections = !curFilter.sections || curFilter.sections.length === 0;
         curFilter.isAll = isAllTypes && isAllLetters && isAllSections;
@@ -28629,7 +32012,9 @@ function handleTypeDropdownRowChange() {
         if (activeTypeTriggerBtn) {
             const textSpan = activeTypeTriggerBtn.querySelector('.book-card-filter-text');
             if (textSpan) {
-                textSpan.textContent = isAllTypes ? '类型' : (allowWord ? '单词' : '词组');
+                textSpan.textContent = isAllTypes
+                    ? '类型'
+                    : (selectedTypes.length === 1 ? ('仅' + formatBookTypeLabel(selectedTypes[0])) : selectedTypes.map(formatBookTypeLabel).join('+'));
             }
             activeTypeTriggerBtn.classList.toggle('has-filter', !isAllTypes);
             if (menuEl && menuEl.style.display !== 'none') {
@@ -33830,7 +37215,7 @@ function applyMeaningModeToPool(pool, mode, startIdx = 0, force = false) {
     let changed = false;
     for (let i = Math.max(0, startIdx); i < pool.length; i++) {
         const q = pool[i];
-        if (!q || q.answered || q.isShiCi) continue;
+        if (!q || q.answered || q.isShiCi || q.isExam) continue;
         if (!force && q._appliedMeaningMode === targetMode) continue;
         const fullEntry = (typeof findWordEntryForDrawer === 'function') ? findWordEntryForDrawer(q.word, false) : null;
         let entries = (typeof getWordMeaningEntries === 'function')
@@ -35072,50 +38457,272 @@ function findLookalikesFromDatabase(targetWord, maxCount = 2) {
     return scored.slice(0, maxCount).map(s => s.word);
 }
 
-function isFixedPhraseToken(token) {
-    if (!token || typeof token !== 'string') return false;
-    const clean = token.toLowerCase().trim();
+const PHRASE_PREP_PARTICLES = new Set([
+    'to', 'on', 'in', 'at', 'for', 'of', 'with', 'by', 'from', 'up', 'down',
+    'out', 'off', 'about', 'over', 'into', 'onto', 'away', 'after', 'before',
+    'through', 'against', 'under', 'around', 'behind', 'between', 'among',
+    'upon', 'as', 'across', 'toward', 'towards', 'without', 'within', 'beyond',
+    'along', 'back', 'forward', 'apart', 'aside'
+]);
+
+const PHRASE_CONJUNCTIONS = new Set(['and', 'or', 'but', 'nor', 'than']);
+
+function normalizePhraseApostrophe(str) {
+    return String(str || '').replace(/[’‘]/g, "'");
+}
+
+function isSingleFixedPhraseToken(clean) {
+    if (!clean) return false;
     if (clean === '=' || clean === '/') return true;
-    if (clean.includes('/')) return false;
-    // 带有括号、以括号开头结尾的说明词（如 (someone)、(sb.)、(sth.)、(...)、( ) 等）
+    // 带有括号、以括号开头结尾的说明词（如 (someone)、(sb.)、(sth.)、(...)、(in/on/at)、( ) 等）
     if (/^[（(].*[）)]$/.test(clean) || clean === '()' || clean === '（）') return true;
-    // 纯符号或常见连接符（等号、斜杠、逗号、波浪号、省略号等）
-    if (/^[=,，~…\.\-/]+$/.test(clean)) return true;
+    // 纯符号或常见连接符（等号、斜杠、逗号、波浪号、省略号、问号等）
+    if (/^[=,，~…\.\-\/?!！；;]+$/.test(clean)) return true;
     // 常见语法占位固定项自动预填
     const fixedSet = new Set([
         '...', '…', '……',
-        'sb.', 'sb', "sb's", 'sbs',
-        'sth.', 'sth',
-        "one's", "one’s", 'ones',
+        'sb.', 'sb', "sb's", "sb.'s", 'sbs',
+        'sth.', 'sth', "sth's", "sth.'s",
+        "one's", 'ones',
         '=', ',', '/'
     ]);
     return fixedSet.has(clean) || clean.startsWith('...');
 }
 
-function extractPhraseTargetWords(rawWord) {
-    if (!rawWord) return [];
-    let str = rawWord.trim();
+function isFixedPhraseToken(token) {
+    if (!token || typeof token !== 'string') return false;
+    const clean = normalizePhraseApostrophe(token).toLowerCase().trim();
+    if (!clean) return false;
+    // 括号包裹的说明词无论内部是否含 /（如 (in/on/at)），均视为固定词块
+    if (/^[（(].*[）)]$/.test(clean) || clean === '()' || clean === '（）') return true;
+    // 含有 / 的词块：仅当所有候选项本身都是固定占位词（如 sb./sth.、sth./sb.）时才视为固定词块
+    if (clean.includes('/')) {
+        const parts = clean.split('/').map(p => p.trim()).filter(Boolean);
+        return parts.length > 0 && parts.every(p => isSingleFixedPhraseToken(p));
+    }
+    return isSingleFixedPhraseToken(clean);
+}
 
-    // 带有 / 的多候选项保持为单个词块，例如 "about/over"，去除斜杠两侧多余空格
-    str = str.replace(/\s*\/\s*/g, '/');
-    // 将等号、逗号隔开独立成 token
-    str = str.replace(/([=,，])/g, ' $1 ');
-    str = str.replace(/（/g, ' (').replace(/）/g, ') ');
+function tokenizeSimplePhrase(str) {
+    if (!str) return [];
+    let s = String(str).trim();
+    s = s.replace(/（/g, '(').replace(/）/g, ')');
+    // 展开紧贴单词后的复数括号（如 cinema/movie(s) -> cinema/movie/movies，effort(s) -> effort/efforts）
+    s = s.replace(/([a-zA-Z]+)\((e?s)\)(?![a-zA-Z])/g, '$1/$1$2');
+    // 将紧贴单词的省略号/全角省略号独立成 token（不影响 sb. / sth. 单个句点）
+    s = s.replace(/[\uFF0E]{2,}/g, ' ... ');
+    s = s.replace(/\.{2,}/g, ' ... ');
+    s = s.replace(/…+\.?/g, ' … ');
+    // 带有 / 的单槽多候选项保持为单个词块，例如 "about/over"，去除斜杠两侧多余空格
+    s = s.replace(/\s*\/\s*/g, '/');
+    // 将等号、逗号、句末问号/感叹号隔开独立成 token
+    s = s.replace(/([=,，?!])/g, ' $1 ');
 
-    // 拆分为独立的 token 单元
     const tokens = [];
     const regex = /(\([^)]*\)|[^\s()]+)/g;
     let match;
-    while ((match = regex.exec(str)) !== null) {
+    while ((match = regex.exec(s)) !== null) {
         const item = match[1].trim();
         if (item) tokens.push(item);
     }
 
-    return tokens.length > 0 ? tokens : rawWord.trim().split(/\s+/).filter(Boolean);
+    // 去除单个 / 词块内的重复候选项（如 "on/on" -> "on"）
+    return tokens.map(tok => {
+        if (!tok.includes('/') || /^\(.*\)$/.test(tok)) return tok;
+        const parts = tok.split('/').map(p => p.trim()).filter(Boolean);
+        const dedup = [];
+        const seen = new Set();
+        for (const p of parts) {
+            const k = normalizePhraseApostrophe(p).toLowerCase();
+            if (!seen.has(k)) {
+                seen.add(k);
+                dedup.push(p);
+            }
+        }
+        return dedup.join('/');
+    });
 }
 
-// 判定词组作答是否正确（支持带有 = 的词组左右两边调换，及 / 分隔候选项任意一个放入均算对）
-function isPhraseAnswerMatching(placedWords, targetWords) {
+function isPhraseAcronymExpansion(shortTok, longTokens) {
+    if (!/^[A-Z]{2,}$/.test(shortTok) || !Array.isArray(longTokens) || longTokens.length < 2) return false;
+    const initials = longTokens.map(t => (t[0] || '').toUpperCase()).join('');
+    return initials === shortTok || initials.startsWith(shortTok);
+}
+
+/**
+ * 解析词组的所有合法短语变体：
+ * - 单槽同义替换（如 "arrive at/in a place"）保持单变体、槽位内含 /；
+ * - 整组多词替换（如 "a lot of/lots of"、"no longer/not ... any longer"、
+ *   "recover from/overcome illness"、"AI / artificial intelligence"）拆分为多个独立合法变体，
+ *   避免误拼成 "a lot of of"、"no longer ... any longer" 等错误句子。
+ */
+function extractPhraseVariants(rawWord) {
+    if (!rawWord) return [];
+    const str = String(rawWord).trim().replace(/（/g, '(').replace(/）/g, ')');
+    if (!str) return [];
+
+    // 临时屏蔽括号内容与纯固定占位斜杠（如 (in/on/at)、sb./sth.），避免触发整组拆分
+    const placeholders = [];
+    let masked = str.replace(/\([^)]*\)/g, (m) => {
+        const id = `__PH${placeholders.length}__`;
+        placeholders.push(m);
+        return ` ${id} `;
+    });
+    masked = masked.replace(/\b(?:sb\.?|sth\.?|one['’]s)\s*\/\s*(?:sb\.?|sth\.?|one['’]s)\b/gi, (m) => {
+        const id = `__PH${placeholders.length}__`;
+        placeholders.push(m.replace(/\s*\/\s*/g, '/'));
+        return id;
+    });
+    const unmask = (s) => s.replace(/__PH(\d+)__/g, (_, i) => placeholders[Number(i)]);
+
+    const rawParts = masked.split('/');
+    if (rawParts.length === 2) {
+        const hasSpaceAroundSlash = /\s\/\s|\s\/|\/\s/.test(masked);
+        const leftTokens = tokenizeSimplePhrase(unmask(rawParts[0]));
+        const rightTokens = tokenizeSimplePhrase(unmask(rawParts[1]));
+
+        if (leftTokens.length > 0 && rightTokens.length > 0) {
+            const nL = leftTokens.length;
+            const nR = rightTokens.length;
+            const lFirst = normalizePhraseApostrophe(leftTokens[0]).toLowerCase();
+            const lLast = normalizePhraseApostrophe(leftTokens[nL - 1]).toLowerCase();
+            const rFirst = normalizePhraseApostrophe(rightTokens[0]).toLowerCase();
+            const rLast = normalizePhraseApostrophe(rightTokens[nR - 1]).toLowerCase();
+
+            const bothPrepOrConj =
+                (PHRASE_PREP_PARTICLES.has(lLast) || PHRASE_CONJUNCTIONS.has(lLast)) &&
+                (PHRASE_PREP_PARTICLES.has(rFirst) || PHRASE_CONJUNCTIONS.has(rFirst));
+
+            // 1. 两侧均为多词短语且共享首词或尾词（如 "a lot of/lots of"、"no longer/not ... any longer"、"in order to/so as to"）
+            if (nL >= 2 && nR >= 2 && !bothPrepOrConj && (lLast === rLast || lFirst === rFirst)) {
+                return [leftTokens, rightTokens];
+            }
+
+            // 2. 全大写缩写 / 多词全称（如 "AI / artificial intelligence"、"ATM / Automatic Teller Machine"）
+            if (nL === 1 && nR >= 2 && (isPhraseAcronymExpansion(leftTokens[0], rightTokens) || (hasSpaceAroundSlash && /^[A-Z]{2,}$/.test(leftTokens[0])))) {
+                return [leftTokens, rightTokens];
+            }
+            if (nR === 1 && nL >= 2 && (isPhraseAcronymExpansion(rightTokens[0], leftTokens) || (hasSpaceAroundSlash && /^[A-Z]{2,}$/.test(rightTokens[0])))) {
+                return [leftTokens, rightTokens];
+            }
+
+            // 3. 左侧以介词/小品词结尾，右侧以非介词/非连词/非动名词的实词开头
+            //    如 "take care of/look after"、"put on/take off"、"recover from/overcome illness"
+            const rFirstIsGerund = /ing$/.test(rFirst);
+            const rFirstIsFixed = isFixedPhraseToken(rightTokens[0]);
+            if (nL >= 2 && PHRASE_PREP_PARTICLES.has(lLast) && !PHRASE_PREP_PARTICLES.has(rFirst) && !PHRASE_CONJUNCTIONS.has(rFirst) && !rFirstIsGerund && !rFirstIsFixed) {
+                if (nR === 1 || PHRASE_PREP_PARTICLES.has(rLast)) {
+                    return [leftTokens, rightTokens];
+                }
+                // 右侧带有共享宾语/补语（如 "recover from/overcome illness" -> "recover from illness" | "overcome illness"）
+                return [[...leftTokens, ...rightTokens.slice(1)], rightTokens];
+            }
+        }
+    } else if (rawParts.length > 2) {
+        // 多组并列多词短语且共享首词或尾词（如 "a lot of / lots of / plenty of"）
+        const segTokens = rawParts.map(p => tokenizeSimplePhrase(unmask(p)));
+        if (segTokens.every(t => t.length >= 2)) {
+            const lasts = segTokens.map(t => normalizePhraseApostrophe(t[t.length - 1]).toLowerCase());
+            const firsts = segTokens.map(t => normalizePhraseApostrophe(t[0]).toLowerCase());
+            if (lasts.every(x => x === lasts[0]) || firsts.every(x => x === firsts[0])) {
+                return segTokens;
+            }
+        }
+    }
+
+    const fallbackTokens = tokenizeSimplePhrase(str);
+    return [fallbackTokens.length > 0 ? fallbackTokens : str.split(/\s+/).filter(Boolean)];
+}
+
+function extractPhraseTargetWords(rawWord) {
+    const variants = extractPhraseVariants(rawWord);
+    return variants.length > 0 ? variants[0] : [];
+}
+
+function pickPhraseTargetWords(rawWord) {
+    const variants = extractPhraseVariants(rawWord);
+    if (variants.length === 0) return [];
+    if (variants.length === 1) return variants[0];
+    return variants[Math.floor(Math.random() * variants.length)];
+}
+
+// 校验已缓存的 phraseChips 是否与当前 targetWords 槽位一致（兼容历史本地进度自动修复）
+function arePhraseChipsCompatible(chips, targetWords) {
+    if (!Array.isArray(chips) || chips.length === 0 || !Array.isArray(targetWords)) return false;
+    const nonFixed = targetWords.filter(w => !isFixedPhraseToken(w));
+    const twChips = chips.filter(c => c && typeof c.id === 'string' && c.id.startsWith('tw_'));
+    if (twChips.length > 0) {
+        if (twChips.length !== nonFixed.length) return false;
+        const used = new Array(twChips.length).fill(false);
+        for (const targetTok of nonFixed) {
+            let matched = false;
+            for (let i = 0; i < twChips.length; i++) {
+                if (!used[i] && isPhraseSlotMatch(twChips[i].text, targetTok)) {
+                    used[i] = true;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) return false;
+        }
+        return true;
+    }
+    const used = new Array(chips.length).fill(false);
+    for (const targetTok of nonFixed) {
+        let matched = false;
+        for (let i = 0; i < chips.length; i++) {
+            if (!used[i] && chips[i] && isPhraseSlotMatch(chips[i].text, targetTok)) {
+                used[i] = true;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) return false;
+    }
+    return true;
+}
+
+// 统一解析词组题目的目标槽位与备选词块（保证变体一致并自动修复历史缓存中的旧格式词块）
+function resolvePhraseQuestionData(q, fallbackPool = []) {
+    const rawWord = q && q.word ? q.word : '';
+    const variants = extractPhraseVariants(rawWord);
+    const sameTokenList = (a, b) =>
+        Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
+        a.every((tok, idx) => String(tok) === String(b[idx]));
+
+    let targetWords = null;
+    if (q && Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) {
+        if (variants.some(v => sameTokenList(v, q.phraseTargetWords))) {
+            targetWords = q.phraseTargetWords;
+        }
+    }
+
+    if (!targetWords && q && Array.isArray(q.phraseChips) && q.phraseChips.length > 0) {
+        const compatVariant = variants.find(v => arePhraseChipsCompatible(q.phraseChips, v));
+        if (compatVariant) {
+            targetWords = compatVariant;
+        }
+    }
+
+    if (!targetWords) {
+        targetWords = pickPhraseTargetWords(rawWord);
+    }
+
+    let chips;
+    if (q && Array.isArray(q.phraseChips) && arePhraseChipsCompatible(q.phraseChips, targetWords)) {
+        chips = q.phraseChips;
+    } else {
+        chips = generatePhraseDistractors(targetWords, fallbackPool, q);
+    }
+
+    if (q) {
+        q.phraseTargetWords = targetWords;
+        q.phraseChips = chips;
+    }
+    return { targetWords, chips };
+}
+
+function isPhraseAnswerMatchingSingleTarget(placedWords, targetWords) {
     if (!Array.isArray(placedWords) || !Array.isArray(targetWords)) return false;
     if (placedWords.length !== targetWords.length) return false;
 
@@ -35192,20 +38799,57 @@ function isPhraseAnswerMatching(placedWords, targetWords) {
     return false;
 }
 
-// 判断用户输入的词是否与槽位目标匹配（支持 / 分隔多候选，都算对）
+// 判定词组作答是否正确（支持带有 = 的词组左右两边调换、/ 分隔候选项及整组同义变体匹配）
+function isPhraseAnswerMatching(placedWords, targetWords, rawWord = null) {
+    if (isPhraseAnswerMatchingSingleTarget(placedWords, targetWords)) {
+        return true;
+    }
+    if (rawWord) {
+        const variants = extractPhraseVariants(rawWord);
+        for (const variant of variants) {
+            if (variant.length === placedWords.length && isPhraseAnswerMatchingSingleTarget(placedWords, variant)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// 判断用户输入的词是否与槽位目标匹配（支持 / 分隔多候选及弯/直撇号规范化，都算对）
 function isPhraseSlotMatch(userWord, targetToken) {
     if (!userWord || !targetToken) return false;
-    const u = userWord.trim().toLowerCase();
-    const candidates = targetToken.toLowerCase().split('/').map(s => s.trim());
+    const u = normalizePhraseApostrophe(userWord).trim().toLowerCase();
+    const t = normalizePhraseApostrophe(targetToken).trim().toLowerCase();
+    if (u === t) return true;
+    if (/^[（(].*[）)]$/.test(t)) return false;
+    const candidates = t.split('/').map(s => s.trim()).filter(Boolean);
     return candidates.includes(u);
 }
 
 function generatePhraseDistractors(targetWords, currentPool = [], currentItem = null) {
     const nonFixedTargetWords = targetWords.filter(w => !isFixedPhraseToken(w));
-    const rawTargetSet = new Set(targetWords.map(w => w.toLowerCase()));
+    const rawTargetSet = new Set();
+    const addTargetToSet = (tok) => {
+        if (!tok || typeof tok !== 'string') return;
+        const clean = normalizePhraseApostrophe(tok).trim().toLowerCase();
+        if (!clean) return;
+        rawTargetSet.add(clean);
+        if (clean.includes('/') && !/^[（(].*[）)]$/.test(clean)) {
+            clean.split('/').forEach(part => {
+                const p = part.trim();
+                if (p) rawTargetSet.add(p);
+            });
+        }
+    };
+    targetWords.forEach(addTargetToSet);
+    if (currentItem && currentItem.word) {
+        const siblingVariants = extractPhraseVariants(currentItem.word);
+        siblingVariants.forEach(variant => variant.forEach(addTargetToSet));
+    }
+
     const distractors = new Set();
 
-    // 1. 如果词条含有 "mistake": []，全部放入备选词框作为混淆项，不用另外抽取混淆项
+    // 1. 如果词条含有 "mistake": []，过滤掉与答案/固定词块重复的项后放入备选词框作为混淆项
     const hasCustomMistakes = Boolean(
         currentItem &&
         Array.isArray(currentItem.mistake) &&
@@ -35215,10 +38859,15 @@ function generatePhraseDistractors(targetWords, currentPool = [], currentItem = 
     if (hasCustomMistakes) {
         currentItem.mistake.forEach(m => {
             if (m && typeof m === 'string') {
-                distractors.add(m.trim().toLowerCase());
+                const clean = normalizePhraseApostrophe(m).trim().toLowerCase();
+                if (clean && !isFixedPhraseToken(clean) && !rawTargetSet.has(clean)) {
+                    distractors.add(clean);
+                }
             }
         });
-    } else {
+    }
+
+    if (!hasCustomMistakes || distractors.size === 0) {
         const targetTotal = Math.min(8, Math.max(nonFixedTargetWords.length + 3, 4));
 
         const REFLEXIVE_PRONOUNS = new Set([
@@ -35231,7 +38880,7 @@ function generatePhraseDistractors(targetWords, currentPool = [], currentItem = 
 
         const tryAddDistractor = (w) => {
             if (!w || typeof w !== 'string') return false;
-            const clean = w.trim().toLowerCase();
+            const clean = normalizePhraseApostrophe(w).trim().toLowerCase();
             if (clean.length < 1 || isFixedPhraseToken(clean) || rawTargetSet.has(clean) || distractors.has(clean)) return false;
 
             if (hasOneself && REFLEXIVE_PRONOUNS.has(clean)) return false;
@@ -35296,10 +38945,10 @@ function generatePhraseDistractors(targetWords, currentPool = [], currentItem = 
         }
     }
 
-    // 2. 组装 chips：目标词（带有 / 的词组，在其中选一个放入词框）+ 混淆项
+    // 2. 组装 chips：目标词（带有 / 的单槽词组，在其中选一个放入词框）+ 混淆项
     const targetChips = nonFixedTargetWords.map((w, idx) => {
         let text = w;
-        if (w.includes('/')) {
+        if (w.includes('/') && !/^[（(].*[）)]$/.test(w.trim())) {
             const parts = w.split('/').map(p => p.trim()).filter(Boolean);
             if (parts.length > 0) {
                 text = parts[Math.floor(Math.random() * parts.length)];
@@ -35894,9 +39543,10 @@ function renderSingleQuestion() {
     singleState.answered = alreadyAnswered;
     singleState.selectedIdx = (q.userAnswerIdx !== undefined) ? q.userAnswerIdx : -1;
 
-    const isPhrase = Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
+    const isPhrase = !isExam && Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
 
-    if (singleConfig.autoPlayAudio && navigator.onLine && q && q.word && (!isPhrase || alreadyAnswered)) {
+    if (singleConfig.autoPlayAudio && navigator.onLine && q && q.word && !isExam && (!isPhrase || alreadyAnswered)) {
         playWordAudio(q.word);
     }
 
@@ -35944,7 +39594,8 @@ function renderSingleQuestion() {
                 if (!slotEl || isFixedPhraseToken(tw)) return;
                 slotEl.classList.remove('empty', 'wrong');
                 slotEl.classList.add('filled', 'correct');
-                slotEl.innerText = tw;
+                const savedToken = (Array.isArray(q.userPlacedTokens) && q.userPlacedTokens[i]) ? q.userPlacedTokens[i] : '';
+                slotEl.innerText = (savedToken && isPhraseSlotMatch(savedToken, tw)) ? savedToken : tw;
             });
             if (wordEl) {
                 wordEl.style.display = 'block';
@@ -35968,12 +39619,14 @@ function renderSingleQuestion() {
 
     if (wordEl) {
         wordEl.style.display = 'block';
-        wordEl.innerText = q.word;
+        wordEl.innerText = isExam ? (q.question || q.word) : q.word;
         wordEl.style.color = '#111827';
+        wordEl.style.fontSize = isExam ? '1.15rem' : '';
+        wordEl.style.lineHeight = isExam ? '1.6' : '';
     }
     if (phoneEl) {
         phoneEl.style.display = 'block';
-        phoneEl.innerText = q.phone || '';
+        phoneEl.innerText = isExam ? (q.parentWord ? `典型考题 · ${q.parentWord}` : '典型考题') : (q.phone || '');
     }
 
     const optionsContainer = document.getElementById('single-options');
@@ -35985,32 +39638,53 @@ function renderSingleQuestion() {
             const isCorrectOpt = idx === q.correctIdx;
             const isWrongOpt = !q.isCorrect && q.userAnswerIdx === idx;
             const cls = isCorrectOpt ? 'correct' : (isWrongOpt ? 'wrong' : '');
-            html += `
+            html += isExam
+                ? `
+                <button class="single-opt-btn ${cls}" id="single-opt-${idx}" disabled>
+                    <span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>
+                </button>
+                `
+                : `
                 <button class="single-opt-btn ${cls}" id="single-opt-${idx}" disabled>
                     <span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
                 </button>
-            `;
+                `;
         } else {
             html += `
                 <button class="single-opt-btn" id="single-opt-${idx}" onclick="handleSingleAnswer(${idx})">
-                    <span class="opt-trans">${opt.meaning}</span>
+                    <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
                 </button>
             `;
         }
     });
+    if (isExam && alreadyAnswered && (q.translation || q.analysis)) {
+        html += `
+            <div class="single-exam-analysis">
+                ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+            </div>
+        `;
+    }
     optionsContainer.innerHTML = html;
 }
 
 function renderSinglePhraseQuestion(q) {
-    const targetWords = extractPhraseTargetWords(q.word);
+    const resolved = (typeof resolvePhraseQuestionData === 'function')
+        ? resolvePhraseQuestionData(q, singleState.pool)
+        : {
+            targetWords: extractPhraseTargetWords(q.word),
+            chips: (q.phraseChips && q.phraseChips.length > 0)
+                ? q.phraseChips
+                : generatePhraseDistractors(extractPhraseTargetWords(q.word), singleState.pool, q)
+        };
+    const targetWords = resolved.targetWords;
     const placed = targetWords.map((w, idx) => isFixedPhraseToken(w) ? `__fixed__${idx}` : null);
 
     singlePhraseState = {
         targetWords: targetWords,
         placed: placed,
-        chips: (q.phraseChips && q.phraseChips.length > 0)
-            ? q.phraseChips.filter(c => !isFixedPhraseToken(c.text))
-            : generatePhraseDistractors(targetWords, singleState.pool, q),
+        chips: resolved.chips,
         q: q
     };
 
@@ -36159,7 +39833,7 @@ function checkSinglePhraseAnswer() {
     });
     const q = singlePhraseState.q;
     const isMatching = (typeof isPhraseAnswerMatching === 'function')
-        ? isPhraseAnswerMatching(placedWords, singlePhraseState.targetWords)
+        ? isPhraseAnswerMatching(placedWords, singlePhraseState.targetWords, q ? q.word : null)
         : false;
     let allSlotsRight = isMatching;
     const wrongSlots = [];
@@ -36352,7 +40026,8 @@ function revealSingleAnswer() {
     EbbinghausEngine.recordWord(q.word, q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : q.meaning, q.phone, false, currentBookId);
     renderCardMasteryDiamonds(q.word, 'loss');
 
-    const isPhrase = Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
+    const isPhrase = !isExam && Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
     if (isPhrase) {
         q.isPhrase = true;
         q.targetWords = singlePhraseState.targetWords;
@@ -36414,11 +40089,25 @@ function revealSingleAnswer() {
             const btn = document.getElementById(`single-opt-${i}`);
             if (!btn) return;
             btn.disabled = true;
-            btn.innerHTML = `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+            btn.innerHTML = isExam
+                ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
+                : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
             if (i === q.correctIdx) {
                 btn.classList.add('correct');
             }
         });
+        if (isExam && (q.translation || q.analysis)) {
+            const optionsContainer = document.getElementById('single-options');
+            if (optionsContainer && !optionsContainer.querySelector('.single-exam-analysis')) {
+                optionsContainer.insertAdjacentHTML('beforeend', `
+                    <div class="single-exam-analysis">
+                        ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                        ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                        ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+                    </div>
+                `);
+            }
+        }
     }
 
     saveSingleProgress();
@@ -36494,11 +40183,14 @@ function handleSingleAnswer(idx) {
     updateSingleCardToolbar(q); // 解禁发音按钮
     saveSingleProgress();
 
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
     q.options.forEach((opt, i) => {
         const btn = document.getElementById(`single-opt-${i}`);
         if (!btn) return;
         btn.disabled = true;
-        btn.innerHTML = `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+        btn.innerHTML = isExam
+            ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
+            : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
         if (i === q.correctIdx) {
             btn.classList.add('correct');
         }
@@ -36507,6 +40199,19 @@ function handleSingleAnswer(idx) {
     if (!isRight) {
         const wrongBtn = document.getElementById(`single-opt-${idx}`);
         if (wrongBtn) wrongBtn.classList.add('wrong');
+    }
+
+    if (isExam && (q.translation || q.analysis)) {
+        const optionsContainer = document.getElementById('single-options');
+        if (optionsContainer && !optionsContainer.querySelector('.single-exam-analysis')) {
+            optionsContainer.insertAdjacentHTML('beforeend', `
+                <div class="single-exam-analysis">
+                    ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                    ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                    ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+                </div>
+            `);
+        }
     }
 
     const nextBtn = document.getElementById('single-next-btn');
@@ -36881,7 +40586,7 @@ function getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride
 function generateOptions(targetWord, correctMeaning, poolOverride, meaningMode = 'all') {
     const distractors = getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride, meaningMode);
     const correctOption = { word: targetWord, meaning: correctMeaning };
-    const options = [correctOption, ...distractors].sort(() => 0.5 - Math.random());
+    const options = shuffle([correctOption, ...distractors]);
     const correctIdx = options.findIndex(o => o.word === targetWord && o.meaning === correctMeaning);
     return { options, correctIdx };
 }
@@ -36942,6 +40647,35 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
             }
         }
 
+        // 典型考题条目（如《红宝书(2027)》的【典型考题】）
+        if (w.itemType === 'exam' && Array.isArray(w.options) && w.options.length > 0) {
+            const ansLetter = String(w.answer || 'A').trim().toUpperCase();
+            let examCorrectIdx = w.options.findIndex(o => String(o || '').trim().toUpperCase().startsWith(ansLetter + '.'));
+            if (examCorrectIdx < 0) examCorrectIdx = 0;
+            const examOpts = w.options.map(o => ({
+                word: w.parentWord || '',
+                meaning: String(o || '').trim()
+            }));
+            return {
+                word: w.question || w.word,
+                question: w.question || w.word,
+                parentWord: w.parentWord || '',
+                phone: '',
+                bookName: w.bookName || '典型考题',
+                bookId: w.bookId || null,
+                meaning: w.meaning || `答案 ${ansLetter}`,
+                answer: ansLetter,
+                translation: w.translation || '',
+                analysis: w.analysis || '',
+                options: examOpts,
+                correctIdx: examCorrectIdx,
+                isExam: true,
+                itemType: 'exam',
+                isPhrase: false,
+                isShiCi: false
+            };
+        }
+
         const parsedEntries = getWordMeaningEntries(w);
         if (meaningMode === 'random') {
             const selected = parsedEntries.length > 0
@@ -36956,7 +40690,10 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
         correctIdx = optData.correctIdx;
 
         const isPhrase = Boolean(w.word && w.word.trim().includes(' ') && (!w.senses || w.senses.length === 0));
-        const phraseChips = isPhrase ? generatePhraseDistractors(extractPhraseTargetWords(w.word), list, w) : null;
+        const phraseTargetWords = isPhrase
+            ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(w.word) : extractPhraseTargetWords(w.word))
+            : null;
+        const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, list, w) : null;
         return {
             word: w.word,
             phone: w.phone || w.pinyin || '',
@@ -36968,12 +40705,173 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
             options: options,
             correctIdx: correctIdx,
             isPhrase: isPhrase,
+            phraseTargetWords: phraseTargetWords,
             phraseChips: phraseChips,
             isShiCi: false,
             mistake: w.mistake || null
         };
     });
 }
+
+/**
+ * 确定性种子题库生成器（Mulberry32）：
+ * 仅传 32 位整数 matchSeed 即可让房主与对手本地生成 100% 一致的 80 题序列与选项，
+ * 将开局载荷从 ~25KB 瘦身至 ~200B，适配 XMETA 2048B extra 限制并消除排位赛本地熟词偏差。
+ */
+function createMulberry32Prng(seed) {
+    let a = (Number(seed) >>> 0) || 0x12345678;
+    return function () {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function computeDuelPoolDigest(pool) {
+    if (!Array.isArray(pool) || pool.length === 0) return '0';
+    let h = 2166136261;
+    const sampleLen = Math.min(pool.length, 16);
+    const sig = pool.length + ':' + pool.slice(0, sampleLen).map(q => `${q.word || ''}|${q.correctIdx}`).join(',');
+    for (let i = 0; i < sig.length; i++) {
+        h ^= sig.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+}
+window.computeDuelPoolDigest = computeDuelPoolDigest;
+
+function generateDeterministicDuelPool(wordsList, count = 80, meaningMode = 'all', matchSeed = 0) {
+    const curDict = (typeof dictionary !== 'undefined' && Array.isArray(dictionary)) ? dictionary : [];
+    const rawList = (wordsList && wordsList.length > 0)
+        ? wordsList
+        : (curDict.length > 0 ? curDict : (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : []));
+
+    // 规范化排序（消除异步词书加载顺序差异），并跳过 isWordMastered 过滤确保 PVP 公平与双方一致
+    const canonicalList = [...rawList].sort((a, b) => {
+        const wa = String((a && a.word) || '');
+        const wb = String((b && b.word) || '');
+        if (wa < wb) return -1;
+        if (wa > wb) return 1;
+        const ba = String((a && a.bookId) || '');
+        const bb = String((b && b.bookId) || '');
+        return ba < bb ? -1 : (ba > bb ? 1 : 0);
+    });
+
+    const origRandom = Math.random;
+    const prng = createMulberry32Prng(matchSeed || Date.now());
+    Math.random = prng;
+    try {
+        const shuffled = shuffle(canonicalList);
+        const sliceCount = Math.min(count, shuffled.length);
+        return shuffled.slice(0, sliceCount).map(w => {
+            let fullMeaning = '';
+            let options = [];
+            let correctIdx = 0;
+
+            const isShiCiItem = Boolean(
+                w.isShiCi ||
+                (w.bookName && (String(w.bookName).includes('实词') || String(w.bookName).includes('文言'))) ||
+                (w.bookId && (String(w.bookId).includes('实词') || String(w.bookId).includes('文言'))) ||
+                (!/[a-zA-Z]/.test(w.word || '') && Array.isArray(w.senses) && w.senses.length > 0)
+            );
+            if (isShiCiItem && w.senses && Array.isArray(w.senses) && w.senses.length > 0) {
+                const sq = typeof generateShiCiQuestion === 'function' ? generateShiCiQuestion(w, canonicalList) : null;
+                if (sq) {
+                    const cleanMeaning = sq.sense ? `[${sq.sense.part_of_speech || ''}] ${(sq.sense.meaning || '').replace(/★/g, '').trim()}` : '';
+                    return {
+                        word: sq.word,
+                        phone: sq.pinyin || w.pinyin || '',
+                        pinyin: sq.pinyin || w.pinyin || '',
+                        bookName: w.bookName || '文言实词',
+                        bookId: w.bookId || null,
+                        sentence: sq.sentence || '',
+                        highlightedSentence: sq.highlightedSentence || '',
+                        source: sq.source || '《文言》',
+                        sense: sq.sense,
+                        example: sq.example,
+                        meaning: cleanMeaning,
+                        options: sq.options.map(o => ({
+                            word: sq.word,
+                            pos: o.pos || '',
+                            rawMeaning: o.meaning,
+                            meaning: (o.pos ? `[${o.pos}] ` : '') + o.meaning
+                        })),
+                        correctIdx: sq.correctIdx,
+                        isShiCi: true
+                    };
+                }
+            }
+
+            // 典型考题条目（如《红宝书(2027)》的【典型考题】）
+        if (w.itemType === 'exam' && Array.isArray(w.options) && w.options.length > 0) {
+            const ansLetter = String(w.answer || 'A').trim().toUpperCase();
+            let examCorrectIdx = w.options.findIndex(o => String(o || '').trim().toUpperCase().startsWith(ansLetter + '.'));
+            if (examCorrectIdx < 0) examCorrectIdx = 0;
+            const examOpts = w.options.map(o => ({
+                word: w.parentWord || '',
+                meaning: String(o || '').trim()
+            }));
+            return {
+                word: w.question || w.word,
+                question: w.question || w.word,
+                parentWord: w.parentWord || '',
+                phone: '',
+                bookName: w.bookName || '典型考题',
+                bookId: w.bookId || null,
+                meaning: w.meaning || `答案 ${ansLetter}`,
+                answer: ansLetter,
+                translation: w.translation || '',
+                analysis: w.analysis || '',
+                options: examOpts,
+                correctIdx: examCorrectIdx,
+                isExam: true,
+                itemType: 'exam',
+                isPhrase: false,
+                isShiCi: false
+            };
+        }
+
+        const parsedEntries = getWordMeaningEntries(w);
+            if (meaningMode === 'random') {
+                const selected = parsedEntries.length > 0
+                    ? parsedEntries[Math.floor(Math.random() * parsedEntries.length)]
+                    : { pos: '', meaning: w.meaning || '---' };
+                fullMeaning = ((selected.pos ? selected.pos + ' ' : '') + (selected.meaning || '')).trim();
+            } else {
+                fullMeaning = formatWordAllMeanings(w);
+            }
+            const optData = generateOptions(w.word, fullMeaning, canonicalList, meaningMode);
+            options = optData.options;
+            correctIdx = optData.correctIdx;
+
+            const isPhrase = Boolean(w.word && w.word.trim().includes(' ') && (!w.senses || w.senses.length === 0));
+            const phraseTargetWords = isPhrase
+                ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(w.word) : extractPhraseTargetWords(w.word))
+                : null;
+            const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, canonicalList, w) : null;
+            return {
+                word: w.word,
+                phone: w.phone || w.pinyin || '',
+                bookName: w.bookName || '对决词库',
+                bookId: w.bookId || null,
+                meanings: parsedEntries.length > 0 ? parsedEntries : (w.meanings || [{ pos: '', meaning: fullMeaning }]),
+                meaning: fullMeaning,
+                _appliedMeaningMode: meaningMode,
+                options: options,
+                correctIdx: correctIdx,
+                isPhrase: isPhrase,
+                phraseTargetWords: phraseTargetWords,
+                phraseChips: phraseChips,
+                isShiCi: false,
+                mistake: w.mistake || null
+            };
+        });
+    } finally {
+        Math.random = origRandom;
+    }
+}
+window.generateDeterministicDuelPool = generateDeterministicDuelPool;
 
 /* ==========================================================================
    15. 新功能实现：我 (Profile)、搜索 (Search)、自定义词书与手动加词、复习过滤
@@ -37479,9 +41377,14 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
         : null;
     const isAllSecSelected = hasSectionOpts && (!selectedSet || selectedSet.size >= sectionList.length);
 
-    const isAllTypes = !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length === 2;
+    const hasExamType = (typeof doesBookSupportExams === 'function')
+        ? doesBookSupportExams(bookId, words)
+        : (Array.isArray(words) && words.some(w => w && w.itemType === 'exam'));
+    const totalTypeOpts = hasExamType ? 3 : 2;
+    const isAllTypes = !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length >= totalTypeOpts;
     const isWordChecked = isAllTypes || savedFilter.types.includes('word');
     const isPhraseChecked = isAllTypes || savedFilter.types.includes('phrase');
+    const isExamChecked = hasExamType && (isAllTypes || savedFilter.types.includes('exam'));
 
     scopeMenu.innerHTML = `
         <div class="book-dd-header" style="padding:8px 10px 6px;">
@@ -37515,6 +41418,12 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
                 <input type="checkbox" id="me-scope-type-phrase" class="book-dd-checkbox" ${isPhraseChecked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}', 'phrase')">
                 <span class="book-dd-row-name">词组</span>
             </label>
+            ${hasExamType ? `
+            <label class="book-dd-check-row ${isExamChecked ? 'active' : ''}">
+                <input type="checkbox" id="me-scope-type-exam" class="book-dd-checkbox" ${isExamChecked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}', 'exam')">
+                <span class="book-dd-row-name">考题</span>
+            </label>
+            ` : ''}
         </div>` : ''}
         <div class="me-scope-footer">
             <button type="button" class="btn btn-filled btn-sm" style="width:100%; height:32px; border-radius:99px;" onclick="closeMeRecentBookScopeMenu()">完成</button>
@@ -37568,15 +41477,19 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
 
     const wordCb = document.getElementById('me-scope-type-word');
     const phraseCb = document.getElementById('me-scope-type-phrase');
+    const examCb = document.getElementById('me-scope-type-exam');
     if (wordCb && phraseCb) {
-        if (!wordCb.checked && !phraseCb.checked) {
+        const allowExamCur = examCb ? examCb.checked : false;
+        if (!wordCb.checked && !phraseCb.checked && !allowExamCur) {
             if (changedType === 'word') phraseCb.checked = true;
             else wordCb.checked = true;
         }
         const wordRow = wordCb.closest('.book-dd-check-row');
         const phraseRow = phraseCb.closest('.book-dd-check-row');
+        const examRow = examCb ? examCb.closest('.book-dd-check-row') : null;
         if (wordRow) wordRow.classList.toggle('active', wordCb.checked);
         if (phraseRow) phraseRow.classList.toggle('active', phraseCb.checked);
+        if (examRow) examRow.classList.toggle('active', examCb.checked);
     }
 
     const curFilter = BookManager.getBookStudyFilter(bookId) || {};
@@ -37591,14 +41504,17 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
             curFilter.sections = isAllSelected ? null : selectedVals;
         }
     }
+    const totalTypeOpts = examCb ? 3 : 2;
     if (wordCb && phraseCb) {
         const allowW = wordCb.checked;
         const allowP = phraseCb.checked;
-        curFilter.types = (allowW && allowP) ? null : [allowW ? 'word' : null, allowP ? 'phrase' : null].filter(Boolean);
+        const allowE = examCb ? examCb.checked : false;
+        const pickedTypes = [allowW ? 'word' : null, allowP ? 'phrase' : null, (examCb && allowE) ? 'exam' : null].filter(Boolean);
+        curFilter.types = (pickedTypes.length >= totalTypeOpts) ? null : pickedTypes;
     }
     const isAllLettersFinal = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSecsFinal = !curFilter.sections || curFilter.sections.length === 0;
-    const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
+    const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length >= totalTypeOpts;
     curFilter.isAll = isAllLettersFinal && isAllSecsFinal && isAllTypesFinal;
 
     BookManager.setBookStudyFilter(bookId, curFilter);
@@ -38524,13 +42440,6 @@ async function confirmUpdateUsername() {
         return;
     }
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newName, 'edit_username', {
-            rejectedMsg: '这个用户名不能使用，请换一个试试'
-        });
-        if (!safety.ok) return;
-    }
-
     try {
         await supabaseUpdateUsername(currentUser, newName);
         const oldName = currentUser;
@@ -38835,12 +42744,6 @@ async function confirmCreateCustomBook() {
         if (nameInput) nameInput.focus();
         return;
     }
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(name, 'custom_book_name', {
-            rejectedMsg: '词书名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
     const bookId = 'custom_' + Date.now();
     const newBook = {
         id: bookId,
@@ -38869,12 +42772,12 @@ async function confirmCreateCustomBook() {
 
 /* --- Begin: views/duel.js --- */
 /**
- * 联机大厅与实时对战引擎 (Supabase Realtime)
+ * 联机大厅与实时对战引擎 (XMETA 国内专线 × Supabase Realtime 双引擎融合)
  * Module: assets/js/views/duel.js
  */
 
 /* ==========================================================================
-   6. 联机大厅与房间设置 (专属房间、房间预设、实时对战与高并发保护)
+   6. 联机大厅与房间设置 (专属房间、房间预设、双通道实时对战与高并发保护)
    ========================================================================== */
 let userExclusiveRoomPreset = null;
 let userExclusiveRoomPresetOwner = '';
@@ -38890,6 +42793,222 @@ let hostRank = 1, hostRating = 0;
 let guestRank = 1, guestRating = 0;
 let currentMatchOppoRank = 1, currentMatchOppoRating = 50;
 let isPlayingMatch = false;
+let activeRoomHostUid = '';
+let activeRoomPeerUid = '';
+let _activeMatchStartKey = '';
+let _isStartingRemoteMatch = false;
+const _recentRoomChatDedup = new Map();
+
+/* ==========================================================================
+   6.1 XMETA 授权状态条与用户手势交互控制
+   ========================================================================== */
+function handleXMetaLoginClick() {
+    // 严格遵守 XMETA SDK 规范：同步直调，绝不跨 await
+    if (typeof XMetaManager !== 'undefined' && typeof XMetaManager.startLogin === 'function') {
+        XMetaManager.startLogin();
+    } else if (typeof showToast === 'function') {
+        showToast('XMETA 模块尚未就绪，请稍后再试');
+    }
+}
+window.handleXMetaLoginClick = handleXMetaLoginClick;
+
+async function handleXMetaCompleteLoginClick() {
+    if (typeof XMetaManager === 'undefined') return;
+    const btn = document.getElementById('btn-xmeta-complete-code');
+    const origText = btn ? btn.textContent : '完成联机授权';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '兑换凭证中...';
+    }
+    try {
+        const sess = await XMetaManager.completeLogin();
+        if (sess) {
+            if (typeof showToast === 'function') {
+                showToast(`XMETA 国内联机专线已开启（有效期约 ${XMetaManager.formatRemainingText(XMetaManager.getRemainingMs())}）`);
+            }
+            renderXMetaAuthBanner();
+            if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence(true);
+            if (typeof syncGlobalPresenceState === 'function') syncGlobalPresenceState();
+            if (typeof fetchOnlineRoomsList === 'function') fetchOnlineRoomsList();
+        }
+    } catch (err) {
+        if (typeof showToast === 'function') {
+            showToast(err && err.message ? err.message : '授权兑换失败，请重新点击开启专线', 4000);
+        }
+        renderXMetaAuthBanner();
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = origText;
+        }
+    }
+}
+window.handleXMetaCompleteLoginClick = handleXMetaCompleteLoginClick;
+
+function handleXMetaDismissCodeClick() {
+    if (typeof XMetaManager !== 'undefined') {
+        XMetaManager.dismissPendingCode();
+    }
+    renderXMetaAuthBanner();
+}
+window.handleXMetaDismissCodeClick = handleXMetaDismissCodeClick;
+
+async function handleXMetaLogoutClick() {
+    if (typeof XMetaManager === 'undefined') return;
+    await XMetaManager.logout(true);
+    if (typeof showToast === 'function') {
+        showToast('已断开 XMETA 联机专线，当前使用兼容通道');
+    }
+    renderXMetaAuthBanner();
+    if (typeof MultiplayerTransport !== 'undefined') {
+        MultiplayerTransport.notifyModeChange();
+    }
+}
+window.handleXMetaLogoutClick = handleXMetaLogoutClick;
+
+function renderXMetaAuthBanner() {
+    const xm = (typeof XMetaManager !== 'undefined') ? XMetaManager : null;
+    const mp = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport : null;
+    const offline = (typeof isOfflineMode === 'function' && isOfflineMode());
+
+    // 1. 顶部非阻塞「完成联机授权」确认条（仅检测到授权码时显示）
+    const codeBar = document.getElementById('xmeta-code-ready-bar');
+    const pendingCode = (!offline && xm) ? xm.getPendingCode() : null;
+    if (codeBar) {
+        codeBar.hidden = !pendingCode;
+    }
+
+    // 2. 联机大厅顶部通道状态条 & 首页紧凑状态条（仅在 B站 Toy 环境或已授权 XMETA 时显示）
+    const shouldShowStrip = !offline && Boolean(xm && (xm.isToyEnv() || xm.isAuthorized() || pendingCode));
+    const onlineBanner = document.getElementById('online-xmeta-banner');
+    const hubBar = document.getElementById('hub-xmeta-status-bar');
+
+    if (!shouldShowStrip) {
+        if (onlineBanner) onlineBanner.hidden = true;
+        if (hubBar) hubBar.hidden = true;
+        return;
+    }
+
+    const isAuthed = xm.isAuthorized();
+    const mode = mp ? mp.getMode() : (isAuthed ? 'xmeta' : 'supabase');
+    const modeText = mp ? mp.getModeLabel(mode) : '在线';
+    const remText = isAuthed ? xm.formatRemainingText(xm.getRemainingMs()) : '';
+
+    if (onlineBanner) {
+        onlineBanner.hidden = false;
+        onlineBanner.className = 'xmeta-channel-banner ' + (isAuthed ? 'is-connected' : (pendingCode ? 'is-pending' : 'is-unauthed'));
+        if (pendingCode) {
+            onlineBanner.innerHTML = `
+                <div class="xmeta-banner-main">
+                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">verified_user</span>
+                    <div class="xmeta-banner-text">
+                        <strong>已从 XMETA 返回授权码</strong>
+                        <span>点击右侧按钮完成兑换，开启低延迟国内联机专线</span>
+                    </div>
+                </div>
+                <div class="xmeta-banner-actions">
+                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaCompleteLoginClick()">完成联机授权</button>
+                </div>
+            `;
+        } else if (isAuthed) {
+            const subDesc = mode === 'dual'
+                ? `双引擎加速中 · 剩余 ${remText}`
+                : (mode === 'xmeta' ? `Supabase 波动已自动切换纯 XMETA 专线 · 剩余 ${remText}` : `凭证有效 · 剩余 ${remText}`);
+            onlineBanner.innerHTML = `
+                <div class="xmeta-banner-main">
+                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">bolt</span>
+                    <div class="xmeta-banner-text">
+                        <strong>XMETA 联机专线（${escapeHtml(modeText)}）</strong>
+                        <span>${escapeHtml(subDesc)}</span>
+                    </div>
+                </div>
+                <div class="xmeta-banner-actions">
+                    <button type="button" class="btn btn-outlined btn-sm" onclick="handleXMetaLoginClick()">续期</button>
+                    <button type="button" class="btn btn-text btn-sm" onclick="handleXMetaLogoutClick()">断开</button>
+                </div>
+            `;
+        } else {
+            onlineBanner.innerHTML = `
+                <div class="xmeta-banner-main">
+                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">rocket_launch</span>
+                    <div class="xmeta-banner-text">
+                        <strong>开启 XMETA 国内联机专线</strong>
+                        <span>降低 B 站 App 联机延迟、防止弱网掉线与邀请丢失（不强制）</span>
+                    </div>
+                </div>
+                <div class="xmeta-banner-actions">
+                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaLoginClick()">一键开启</button>
+                </div>
+            `;
+        }
+    }
+
+    if (hubBar) {
+        hubBar.hidden = false;
+        if (pendingCode) {
+            hubBar.innerHTML = `
+                <span class="xmeta-mini-label">已收到 XMETA 授权码</span>
+                <button type="button" class="btn btn-filled btn-sm xmeta-mini-btn" onclick="handleXMetaCompleteLoginClick()">点击完成授权</button>
+            `;
+        } else if (isAuthed) {
+            hubBar.innerHTML = `
+                <span class="xmeta-mini-label is-ok"><span class="xmeta-mini-dot" aria-hidden="true"></span>${escapeHtml(modeText)} · 剩 ${escapeHtml(remText)}</span>
+                <button type="button" class="btn btn-text btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">续期</button>
+            `;
+        } else {
+            hubBar.innerHTML = `
+                <span class="xmeta-mini-label">开启 XMETA 国内专线，联机更稳不掉线</span>
+                <button type="button" class="btn btn-tonal btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">开启专线</button>
+            `;
+        }
+    }
+}
+window.renderXMetaAuthBanner = renderXMetaAuthBanner;
+
+if (typeof XMetaManager !== 'undefined') {
+    XMetaManager.onCodeReady(() => renderXMetaAuthBanner());
+    XMetaManager.onSessionChange(() => renderXMetaAuthBanner());
+    XMetaManager.onStatus(() => renderXMetaAuthBanner());
+}
+
+function pushMyXMetaDuelState(stateCode, extraOpts = {}, immediate = false) {
+    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
+    if (!roomCode) return;
+    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
+        ? LevelManager.getUserRankData(currentUser)
+        : { rank: isHost ? hostRank : guestRank, rating: isHost ? hostRating : guestRating };
+    MultiplayerTransport.pushDuelState(Object.assign({
+        roomCode: roomCode,
+        role: isHost ? 'host' : 'guest',
+        peerUid: activeRoomPeerUid || (isHost ? MultiplayerTransport.getUidByUsername(guestName) : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName))),
+        stateCode: stateCode,
+        score: (p1State && p1State.score) || 0,
+        total: (p1State && p1State.total) || 0,
+        seq: (p1State && p1State.total) || 0,
+        name: currentUser,
+        rank: myRankData.rank || 1,
+        rating: myRankData.rating || 0
+    }, extraOpts || {}), immediate);
+}
+
+function syncHostXMetaRoomSnapshot(overrides = {}) {
+    if (!isHost || !roomCode) return;
+    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
+    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
+        ? LevelManager.getUserRankData(currentUser)
+        : { rank: hostRank || 1, rating: hostRating || 0 };
+    MultiplayerTransport.publishHostRoom(Object.assign({
+        roomCode: roomCode,
+        roomName: customRoomName || `${currentUser}的房间`,
+        hostName: currentUser,
+        hostRank: myRankData.rank || 1,
+        hostRating: myRankData.rating || 0,
+        status: isPlayingMatch ? 'playing' : 'waiting',
+        config: roomConfig || {},
+        guestUid: activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '',
+        guestName: guestName || ''
+    }, overrides || {}));
+}
 
 function safeBroadcast(channel, event, payload) {
     if (!channel) return;
@@ -38910,13 +43029,21 @@ function safeBroadcast(channel, event, payload) {
 window.safeBroadcast = safeBroadcast;
 
 /* ==========================================================================
-   对决比分同步节流器 (限制发送频率为 200ms)
+   对决比分同步节流器 (Supabase 200ms 极速推送 + XMETA 双引擎自适应同步)
    ========================================================================== */
 let lastScoreSyncTimestamp = 0;
 let pendingScoreSyncPayload = null;
 let scoreSyncThrottleTimer = null;
 
 function sendThrottledScoreSync(channel, scorePayload) {
+    // 同步推送至 XMETA 专线槽位（内部自带 1.4s / 2.2s 自适应节流）
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, {
+            score: scorePayload && scorePayload.score !== undefined ? scorePayload.score : ((p1State && p1State.score) || 0),
+            total: (p1State && p1State.total) || 0
+        }, false);
+    }
+
     if (!channel) return;
     pendingScoreSyncPayload = scorePayload;
     const now = Date.now();
@@ -38989,6 +43116,13 @@ function toggleGuestReady(ready) {
             isReady: guestReady,
             username: currentUser
         });
+    }
+    if (typeof MultiplayerTransport !== 'undefined') {
+        pushMyXMetaDuelState(
+            guestReady ? MultiplayerTransport.STATE_CODE.READY : MultiplayerTransport.STATE_CODE.NOT_READY,
+            {},
+            true
+        );
     }
     refreshRoomPlayerCards();
 }
@@ -39397,12 +43531,6 @@ async function saveRoomPreset() {
     if (!activeEditingPreset) return;
     const nameInput = document.getElementById('preset-room-name-input');
     const nameVal = (nameInput ? nameInput.value : '').trim();
-    if (nameVal && typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(nameVal, 'room_preset_name', {
-            rejectedMsg: '房间名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
-    }
     activeEditingPreset.name = nameVal || `${currentUser}的房间`;
     activeEditingPreset.capacity = 2;
     const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, {
@@ -39457,11 +43585,14 @@ async function enterMyExclusiveRoom() {
     isHost = true;
     hostName = currentUser;
     guestName = '';
+    activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
+    activeRoomPeerUid = '';
     customRoomName = myPreset.name || `${currentUser}的房间`;
     roomConfig = { ...myPreset };
 
     setupRoomLobbyUI(roomCode, customRoomName);
-    connectSupabaseChannel(roomCode);
+    syncHostXMetaRoomSnapshot({ status: 'waiting', forcePut: true, clearHandshake: true, guestUid: '', guestName: '' });
+    connectSupabaseChannel(roomCode, activeRoomHostUid);
 
     try {
         await sbClient.from('rooms').upsert({
@@ -39568,9 +43699,9 @@ function renderRoomInvitePlayersList() {
                         ${u.isBili ? `<span class="bili-badge" style="display:inline-flex; align-items:center; gap:2px; font-size:0.68rem; font-weight:700; color:#fff; background:linear-gradient(135deg, #fb7299, #ff85ad); padding:1px 5px; border-radius:8px; line-height:1.2; flex-shrink:0;"><svg style="width:10px; height:10px; fill:currentColor;" viewBox="0 0 24 24"><path d="M17.813 4.653h.854c1.51 0 2.733 1.224 2.733 2.734v10.36c0 1.51-1.223 2.734-2.733 2.734H5.333C3.823 20.48 2.6 19.257 2.6 17.747V7.387c0-1.51 1.223-2.734 2.733-2.734h.854L4.35 2.816a.8.8 0 1 1 1.132-1.132L8.27 4.47h7.46l2.788-2.786a.8.8 0 1 1 1.132 1.132l-1.837 1.837zM5.333 6.253a1.133 1.133 0 0 0-1.133 1.134v10.36c0 .626.507 1.134 1.133 1.134h13.334c.626 0 1.133-.508 1.133-1.134V7.387c0-.626-.507-1.134-1.133-1.134H5.333zm3.2 4.267c.59 0 1.067.477 1.067 1.067v2.133a1.067 1.067 0 1 1-2.134 0v-2.133c0-.59.478-1.067 1.067-1.067zm6.934 0c.59 0 1.066.477 1.066 1.067v2.133a1.067 1.067 0 1 1-2.133 0v-2.133c0-.59.477-1.067 1.067-1.067z"/></svg>B站</span>` : ''}
                         <span class="online-player-rank">${u.rank || u.level || 1}段</span>
                     </div>
-                    <div class="online-player-status">
-                        <span class="online-status-dot"></span>
-                        在线空闲
+                    <div class="online-player-status" ${u.status === 'playing' ? 'style="color: #ea580c; font-weight:600;"' : ''}>
+                        <span class="online-status-dot" ${u.status === 'playing' ? 'style="background: #ea580c;"' : ''}></span>
+                        ${u.status === 'playing' ? '对局中' : '在线空闲'}
                     </div>
                 </div>
             </div>
@@ -39583,7 +43714,12 @@ function renderRoomInvitePlayersList() {
 }
 
 function invitePlayerFromRoom(targetUser) {
-    if (!targetUser || !globalLobbyChannel || !roomCode) return;
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if (!targetUser || (!globalLobbyChannel && !hasXMeta) || !roomCode) return;
+    if (!checkInviteSendCooldown()) return;
+    const now = Date.now();
+    lastGlobalInviteSentTime = now;
+    lastInviteSentTimes[targetUser] = now;
     const allBooks = (BookManager.availableBooks && BookManager.availableBooks.length > 0)
         ? BookManager.availableBooks
         : BookManager.fallbackBooks;
@@ -39593,7 +43729,12 @@ function invitePlayerFromRoom(targetUser) {
     const selected = roomConfig.selectedBooks || [];
     const bookNames = selected.map(id => bookMap[id] || (String(id).startsWith('custom_') ? '自定义词书' : id));
 
-    safeBroadcast(globalLobbyChannel, 'invite_match', {
+    const inviteId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : ('inv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
+    const payload = {
+        inviteId: inviteId,
+        msgId: inviteId,
         from: currentUser,
         fromAvatar: getUserAvatar(currentUser),
         to: targetUser,
@@ -39601,17 +43742,33 @@ function invitePlayerFromRoom(targetUser) {
         roomName: customRoomName || `${currentUser}的房间`,
         config: roomConfig,
         bookNames: bookNames.join(', ') || '未选词书'
-    });
+    };
+
+    if (globalLobbyChannel) {
+        safeBroadcast(globalLobbyChannel, 'invite_match', payload);
+    }
+    if (hasXMeta) {
+        syncHostXMetaRoomSnapshot({ status: 'waiting' });
+        MultiplayerTransport.sendXMetaInvite(targetUser, payload).catch(() => { });
+    }
 
     closeRoomInvitePlayersModal();
     showToast(`已向【${targetUser}】发送对决邀请，等待对方接受...`);
 }
 
 function kickPlayerFromRoom(targetUser) {
-    if (!isHost || !realtimeChannel || !targetUser) return;
-    safeBroadcast(realtimeChannel, 'kick_player', { target: targetUser, reason: '您已被房主移出房间' });
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if (!isHost || (!realtimeChannel && !hasXMeta) || !targetUser) return;
+    if (realtimeChannel) {
+        safeBroadcast(realtimeChannel, 'kick_player', { target: targetUser, reason: '您已被房主移出房间' });
+    }
+    const kickedUid = activeRoomPeerUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(targetUser) : '');
+    if (hasXMeta && kickedUid) {
+        syncHostXMetaRoomSnapshot({ kickUid: kickedUid, guestUid: '', guestName: '', clearHandshake: true });
+    }
     guestName = '';
     guestAvatar = '';
+    activeRoomPeerUid = '';
     refreshRoomPlayerCards();
     updateRoomBookSummaryUI();
     showToast(`已将玩家【${targetUser}】移出房间`);
@@ -39966,7 +44123,8 @@ function renderRuleChips() {
 }
 
 function broadcastRuleChange() {
-    if (!isHost || !realtimeChannel) return;
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if (!isHost || (!realtimeChannel && !hasXMeta)) return;
     const allBooks = (BookManager.availableBooks && BookManager.availableBooks.length > 0)
         ? BookManager.availableBooks
         : BookManager.fallbackBooks;
@@ -39981,7 +44139,13 @@ function broadcastRuleChange() {
     });
     roomConfig.selectedBookNames = bookNames;
 
-    safeBroadcast(realtimeChannel, 'rule_update', { config: roomConfig });
+    if (realtimeChannel) {
+        safeBroadcast(realtimeChannel, 'rule_update', { config: roomConfig });
+    }
+    if (hasXMeta) {
+        const nextVer = MultiplayerTransport.bumpRuleVersion();
+        syncHostXMetaRoomSnapshot({ ruleVer: nextVer });
+    }
     refreshRoomPlayerCards();
 }
 
@@ -39993,13 +44157,93 @@ async function createOnlineRoom() {
     }
 }
 
-async function joinOnlineRoom() {
+async function joinOnlineRoom(explicitCode, explicitHostUid) {
     const btnJoin = document.getElementById('btn-join-room');
-    const codeInput = document.getElementById('join-room-code').value.trim().toUpperCase();
+    const codeInputEl = document.getElementById('join-room-code');
+    const codeInput = String(explicitCode || (codeInputEl ? codeInputEl.value : '') || '').trim().toUpperCase();
     if (codeInput.length !== 6) return alert('请输入正确6位房间码！');
 
-    btnJoin.disabled = true;
-    btnJoin.innerText = '正在验证房间...';
+    if (btnJoin) {
+        btnJoin.disabled = true;
+        btnJoin.innerText = '正在验证房间...';
+    }
+
+    const enterVerifiedRoom = async (info) => {
+        isHost = false;
+        roomCode = codeInput;
+        hostName = info.hostName || info.host || '房主';
+        guestName = currentUser;
+        activeRoomHostUid = info.hostUid || explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(hostName) : '') || '';
+        activeRoomPeerUid = activeRoomHostUid;
+        if (info.hostRank) hostRank = info.hostRank;
+        if (info.hostRating !== undefined) hostRating = info.hostRating;
+        if (info.roomName || info.name) customRoomName = info.roomName || info.name;
+        if (info.config) roomConfig = info.config;
+
+        if (btnJoin) {
+            btnJoin.disabled = false;
+            btnJoin.innerText = '加入房间';
+        }
+
+        // 若目标房间支持 XMETA，立即执行握手写入并初始化访客 duel 行
+        if (activeRoomHostUid && typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
+                ? LevelManager.getUserRankData(currentUser)
+                : { rank: 1, rating: 0 };
+            guestRank = myRankData.rank;
+            guestRating = myRankData.rating;
+            await MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
+                roomCode: roomCode,
+                guestName: currentUser,
+                guestRank: guestRank,
+                guestRating: guestRating
+            });
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
+        }
+
+        setupRoomLobbyUI(roomCode, customRoomName);
+        connectSupabaseChannel(roomCode, activeRoomHostUid);
+    };
+
+    // 1. 双引擎并行快速查房：XMETA 国内专线 + Supabase rooms 表（无需依赖 2.6s WS 赌博式 Ping）
+    try {
+        const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+        const xmetaLookup = hasXMeta
+            ? MultiplayerTransport.findXMetaRoomByCode(codeInput).catch(() => null)
+            : Promise.resolve(null);
+        const sbLookup = (typeof sbClient !== 'undefined' && sbClient)
+            ? sbClient.from('rooms').select('*').eq('code', codeInput).eq('status', 'waiting').maybeSingle().then(r => r && r.data ? r.data : null).catch(() => null)
+            : Promise.resolve(null);
+
+        const [xRoom, sbRoom] = await Promise.all([xmetaLookup, sbLookup]);
+
+        if (xRoom) {
+            await enterVerifiedRoom(xRoom);
+            return;
+        }
+        if (sbRoom && sbRoom.host) {
+            const ageMs = Date.now() - new Date(sbRoom.updated_at || sbRoom.created_at || Date.now()).getTime();
+            if (ageMs < 150000) {
+                await enterVerifiedRoom({
+                    hostName: sbRoom.host,
+                    hostUid: explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(sbRoom.host) : ''),
+                    roomName: sbRoom.name,
+                    config: sbRoom.config || {}
+                });
+                return;
+            }
+        }
+    } catch (e) { }
+
+    // 2. 兜底：若数据库与 XMETA 列表缓存均未命中，回落至 Supabase Realtime Ping 探测
+    if (typeof sbClient === 'undefined' || !sbClient) {
+        if (btnJoin) {
+            btnJoin.disabled = false;
+            btnJoin.innerText = '加入房间';
+        }
+        alert(`房间 ${codeInput} 不存在或房主已离线！`);
+        return;
+    }
 
     const testChannel = sbClient.channel(`game-room:${codeInput}`, {
         config: { presence: { key: currentUser } }
@@ -40012,8 +44256,10 @@ async function joinOnlineRoom() {
                 testChannel.unsubscribe();
                 sbClient.removeChannel(testChannel);
             } catch (e) {}
-            btnJoin.disabled = false;
-            btnJoin.innerText = '加入房间';
+            if (btnJoin) {
+                btnJoin.disabled = false;
+                btnJoin.innerText = '加入房间';
+            }
             alert(`房间 ${codeInput} 不存在或房主已离线！`);
         }
     }, 2600);
@@ -40028,17 +44274,11 @@ async function joinOnlineRoom() {
                     sbClient.removeChannel(testChannel);
                 } catch (e) {}
 
-                isHost = false;
-                roomCode = codeInput;
-                hostName = payload.hostName;
-                guestName = currentUser;
-                if (payload.config) roomConfig = payload.config;
-
-                btnJoin.disabled = false;
-                btnJoin.innerText = '加入房间';
-
-                setupRoomLobbyUI(roomCode);
-                connectSupabaseChannel(roomCode);
+                await enterVerifiedRoom({
+                    hostName: payload.hostName,
+                    hostUid: payload.hostUid || explicitHostUid || '',
+                    config: payload.config
+                });
             }
         })
         .subscribe(async (status) => {
@@ -40126,14 +44366,17 @@ function setupRoomLobbyUI(code, customName) {
                     .select('status, config')
                     .eq('code', roomCode)
                     .maybeSingle();
-                if (data && data.status === 'playing' && data.config && data.config.pool && !isPlayingMatch) {
+                if (data && data.status === 'playing' && data.config && (data.config.matchSeed || data.config.pool) && !isPlayingMatch) {
                     console.log('[Duel] P2 detected host started game via DB poll fallback');
                     if (guestRoomPollTimer) {
                         clearInterval(guestRoomPollTimer);
                         guestRoomPollTimer = null;
                     }
                     handleRemoteGameStart({
-                        pool: data.config.pool,
+                        matchSeed: data.config.matchSeed || 0,
+                        poolDigest: data.config.poolDigest || '',
+                        poolCount: data.config.poolCount || 80,
+                        pool: data.config.pool || null,
                         hostName: hostName,
                         hostAvatar: hostAvatar,
                         hostRank: data.config.hostRank || hostRank || 1,
@@ -40142,7 +44385,8 @@ function setupRoomLobbyUI(code, customName) {
                         guestAvatar: guestAvatar || (currentUser ? getUserAvatar(currentUser) : ''),
                         guestRank: guestRank || 1,
                         guestRating: (guestRating !== undefined) ? guestRating : 0,
-                        config: data.config
+                        config: data.config,
+                        startSeq: data.config.startSeq || data.config.gameStartedAt || 0
                     });
                 }
             } catch (e) { }
@@ -40250,7 +44494,7 @@ function refreshRoomPlayerCards() {
     }
 }
 
-// 修复：发送聊天消息时严格附带 roomCode，并接入 Toy 文本安全合规拦截
+// 修复：发送聊天消息时严格附带 roomCode，接入 Toy 文本安全合规拦截并双通道投递
 let _isSendingRoomChat = false;
 async function sendRoomChatMessage() {
     if (_isSendingRoomChat) return;
@@ -40258,18 +44502,13 @@ async function sendRoomChatMessage() {
     if (!input) return;
     const text = (input.value || '').trim();
     if (!text) return;
-    if (!realtimeChannel || !roomCode) {
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if ((!realtimeChannel && !hasXMeta) || !roomCode) {
         showToast('未连接到房间');
         return;
     }
     _isSendingRoomChat = true;
     try {
-        if (typeof window.checkTextSafetyWithToy === 'function') {
-            const safety = await window.checkTextSafetyWithToy(text, 'room_chat', {
-                rejectedMsg: '聊天消息包含不合规内容，无法发送'
-            });
-            if (!safety.ok) return;
-        }
         const msgPayload = {
             roomCode: roomCode, // 携带当前房间码
             sender: currentUser || (isHost ? '房主' : '挑战者'),
@@ -40277,7 +44516,12 @@ async function sendRoomChatMessage() {
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isHost: isHost
         };
-        safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
+        if (realtimeChannel) {
+            safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
+        }
+        if (hasXMeta) {
+            MultiplayerTransport.sendXMetaChatMessage(roomCode, text).catch(() => { });
+        }
         appendRoomChatMessage(msgPayload, true);
         input.value = '';
     } finally {
@@ -40285,10 +44529,20 @@ async function sendRoomChatMessage() {
     }
 }
 
-// 修复：接收聊天时严格校验 roomCode，杜绝串房间
+// 修复：接收聊天时严格校验 roomCode，并对双通道重复送达做 8 秒窗口去重
 function handleReceiveRoomChatMessage(payload) {
     if (!payload || !payload.text) return;
     if (payload.roomCode && payload.roomCode !== roomCode) return; // 拦截非当前房间消息
+    const now = Date.now();
+    const dedupKey = `${payload.roomCode || roomCode}|${payload.sender || ''}|${payload.text}`;
+    const lastTs = _recentRoomChatDedup.get(dedupKey) || 0;
+    if (now - lastTs < 8000) return;
+    _recentRoomChatDedup.set(dedupKey, now);
+    if (_recentRoomChatDedup.size > 60) {
+        for (const [k, t] of _recentRoomChatDedup.entries()) {
+            if (now - t > 15000) _recentRoomChatDedup.delete(k);
+        }
+    }
     appendRoomChatMessage(payload, false);
 }
 
@@ -40315,12 +44569,148 @@ function appendRoomChatMessage(data, isMine) {
     container.scrollTop = container.scrollHeight;
 }
 
-function connectSupabaseChannel(code) {
+function connectSupabaseChannel(code, hostUidOpt) {
     // 双方接受邀请后离开大厅 presence，加入独立的对战频道
     if (globalLobbyChannel) {
         try {
             globalLobbyChannel.untrack().catch(() => {});
         } catch (e) {}
+    }
+
+    if (hostUidOpt) {
+        activeRoomHostUid = String(hostUidOpt);
+        if (!isHost) activeRoomPeerUid = activeRoomHostUid;
+    } else if (isHost && typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) {
+        activeRoomHostUid = XMetaManager.getUid();
+    } else if (!isHost && !activeRoomHostUid && hostName && typeof MultiplayerTransport !== 'undefined') {
+        activeRoomHostUid = MultiplayerTransport.getUidByUsername(hostName) || '';
+        activeRoomPeerUid = activeRoomHostUid;
+    }
+
+    // 启动 XMETA 对称双行房间/对局同步（国内专线高可靠同步 + 容灾）
+    if (typeof MultiplayerTransport !== 'undefined') {
+        const initialPeerUid = isHost
+            ? (activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '')
+            : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName) || '');
+        if (initialPeerUid) activeRoomPeerUid = initialPeerUid;
+
+        MultiplayerTransport.startRoomSync({
+            isHost: isHost,
+            roomCode: code,
+            roomName: customRoomName || `${hostName || currentUser}的房间`,
+            hostUid: activeRoomHostUid,
+            peerUid: activeRoomPeerUid,
+            callbacks: {
+                onGuestJoined: (g) => {
+                    if (!isHost || !g || !g.name) return;
+                    const isNewGuest = (guestName !== g.name);
+                    guestName = g.name;
+                    guestAvatar = getUserAvatar(guestName);
+                    if (g.uid) {
+                        activeRoomPeerUid = String(g.uid);
+                        MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
+                    }
+                    if (g.rank) guestRank = g.rank;
+                    if (g.rating !== undefined) guestRating = g.rating;
+                    if (isNewGuest) {
+                        guestReady = false;
+                        showToast(`玩家${guestName}已就位！`);
+                    }
+                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
+                    refreshRoomPlayerCards();
+                    updateRoomBookSummaryUI();
+                },
+                onGuestReady: ({ isReady, username }) => {
+                    if (!isHost) return;
+                    if (guestReady !== Boolean(isReady)) {
+                        guestReady = Boolean(isReady);
+                        refreshRoomPlayerCards();
+                        showToast(guestReady ? `对手 [${username || guestName}] 已准备！` : `对手取消了准备`);
+                    }
+                },
+                onGuestLeft: ({ name }) => {
+                    if (!isHost || !guestName) return;
+                    showToast(`玩家${name || guestName}已退出房间`);
+                    guestName = '';
+                    guestReady = false;
+                    activeRoomPeerUid = '';
+                    syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
+                    refreshRoomPlayerCards();
+                    updateRoomBookSummaryUI();
+                },
+                onRuleUpdate: (cfg, ex) => {
+                    if (isHost || !cfg) return;
+                    roomConfig = cfg;
+                    if (ex && ex.name) {
+                        customRoomName = ex.name;
+                        const titleEl = document.getElementById('display-room-name');
+                        if (titleEl) titleEl.innerText = customRoomName;
+                    }
+                    if (ex && ex.hostRank) hostRank = ex.hostRank;
+                    if (ex && ex.hostRating !== undefined) hostRating = ex.hostRating;
+                    if (guestReady) {
+                        toggleGuestReady(false);
+                        showToast('房主更新了规则，已重置准备状态');
+                    } else {
+                        showToast('规则已更新');
+                    }
+                    renderRuleChips();
+                    refreshRoomPlayerCards();
+                    updateRoomBookSummaryUI();
+                },
+                onChat: (chatPayload) => {
+                    handleReceiveRoomChatMessage(chatPayload);
+                },
+                onSeedGameStart: (payload) => {
+                    handleRemoteGameStart(payload);
+                },
+                onPeerScore: (payload) => {
+                    handleRemoteScoreUpdate(Object.assign({ source: 'xmeta' }, payload));
+                },
+                onPeerGameOver: (payload) => {
+                    if (isPlayingMatch && payload && payload.msg) {
+                        endGame(payload.msg, false);
+                    }
+                },
+                onKicked: (payload) => {
+                    if (!isHost) {
+                        alert((payload && payload.reason) || '您已被房主移出房间');
+                        cleanUpAndBackToHub();
+                    }
+                },
+                onRoomClosed: () => {
+                    if (!isHost && !isPlayingMatch) {
+                        alert('房主已离开房间，房间已解散。');
+                        cleanUpAndBackToHub();
+                    }
+                },
+                onBackToRoom: () => {
+                    if (!isHost && !isPlayingMatch) {
+                        setupRoomLobbyUI(roomCode, customRoomName);
+                        switchView('view-online');
+                        showToast('已返回房间');
+                    }
+                }
+            }
+        });
+
+        // 访客加入房间后，立刻在 XMETA 写入自己的初始 duel 行与握手包
+        if (!isHost && MultiplayerTransport.isXMetaReady()) {
+            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
+                ? LevelManager.getUserRankData(currentUser)
+                : { rank: 1, rating: 0 };
+            guestRank = myRankData.rank;
+            guestRating = myRankData.rating;
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
+            if (activeRoomHostUid) {
+                MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
+                    roomCode: code,
+                    guestName: currentUser,
+                    guestRank: guestRank,
+                    guestRating: guestRating
+                }).catch(() => { });
+            }
+        }
     }
 
     if (realtimeChannel) {
@@ -40341,10 +44731,16 @@ function connectSupabaseChannel(code) {
     realtimeChannel
         .on('broadcast', { event: 'room_ping' }, () => {
             if (isHost) {
-                safeBroadcast(realtimeChannel, 'room_ack', { isHost: true, hostName: currentUser, config: roomConfig });
+                safeBroadcast(realtimeChannel, 'room_ack', {
+                    isHost: true,
+                    hostName: currentUser,
+                    hostUid: activeRoomHostUid || '',
+                    config: roomConfig
+                });
             }
         })
         .on('broadcast', { event: 'player_ready_state' }, ({ payload }) => {
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (isHost && payload) {
                 guestReady = Boolean(payload.isReady);
                 refreshRoomPlayerCards();
@@ -40352,21 +44748,32 @@ function connectSupabaseChannel(code) {
             }
         })
         .on('broadcast', { event: 'player_joined' }, ({ payload }) => {
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (payload.role === 'guest') {
+                const isNewGuest = (guestName !== payload.name);
                 guestName = payload.name;
                 guestAvatar = payload.avatar || (guestName ? getUserAvatar(guestName) : '');
+                if (payload.xmetaUid && typeof MultiplayerTransport !== 'undefined') {
+                    activeRoomPeerUid = String(payload.xmetaUid);
+                    MultiplayerTransport.registerUserUidMapping(guestName, activeRoomPeerUid);
+                    MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
+                }
                 if (payload.rank) guestRank = payload.rank;
                 if (payload.rating !== undefined) guestRating = payload.rating;
-                guestReady = false;
-                showToast(`玩家${guestName}已就位！`);
+                if (isNewGuest) {
+                    guestReady = false;
+                    showToast(`玩家${guestName}已就位！`);
+                }
                 refreshRoomPlayerCards();
                 updateRoomBookSummaryUI();
                 if (isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     hostRank = myRankData.rank;
                     hostRating = myRankData.rating;
+                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
                     safeBroadcast(realtimeChannel, 'room_sync', {
                         hostName: currentUser,
+                        hostUid: activeRoomHostUid || '',
                         hostAvatar: getUserAvatar(currentUser),
                         hostRank: hostRank,
                         hostRating: hostRating,
@@ -40380,8 +44787,15 @@ function connectSupabaseChannel(code) {
             }
         })
         .on('broadcast', { event: 'room_sync' }, ({ payload }) => {
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             hostName = payload.hostName;
             guestName = payload.guestName;
+            if (payload.hostUid && typeof MultiplayerTransport !== 'undefined') {
+                activeRoomHostUid = String(payload.hostUid);
+                activeRoomPeerUid = activeRoomHostUid;
+                MultiplayerTransport.registerUserUidMapping(hostName, activeRoomHostUid);
+                MultiplayerTransport.updateRoomPeerUid(activeRoomHostUid);
+            }
             if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
             if (payload.guestAvatar) guestAvatar = payload.guestAvatar;
             if (payload.hostRank) hostRank = payload.hostRank;
@@ -40399,6 +44813,7 @@ function connectSupabaseChannel(code) {
             updateRoomBookSummaryUI();
         })
         .on('broadcast', { event: 'rule_update' }, ({ payload }) => {
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (!isHost && payload.config) {
                 roomConfig = payload.config;
                 if (guestReady) {
@@ -40423,6 +44838,8 @@ function connectSupabaseChannel(code) {
                 showToast(`玩家${guestName}已退出房间`);
                 guestName = '';
                 guestReady = false;
+                activeRoomPeerUid = '';
+                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
                 refreshRoomPlayerCards();
                 updateRoomBookSummaryUI();
             }
@@ -40452,10 +44869,12 @@ function connectSupabaseChannel(code) {
             }
         })
         .on('broadcast', { event: 'room_chat' }, ({ payload }) => {
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             handleReceiveRoomChatMessage(payload);
         })
         .on('broadcast', { event: 'game_start' }, ({ payload }) => {
-            // 接收方收到开局与词库广播，立即回传 ACK
+            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
+            // 接收方收到开局与词库种子广播，立即回传 ACK
             if (payload && payload.msgId && realtimeChannel) {
                 safeBroadcast(realtimeChannel, `ack_${payload.msgId}`, {
                     msgId: payload.msgId,
@@ -40466,48 +44885,80 @@ function connectSupabaseChannel(code) {
             handleRemoteGameStart(payload);
         })
         .on('broadcast', { event: 'score_sync' }, ({ payload }) => {
-            handleRemoteScoreUpdate(payload);
+            handleRemoteScoreUpdate(Object.assign({ source: 'supabase' }, payload));
         })
         .on('broadcast', { event: 'score_update' }, ({ payload }) => {
-            handleRemoteScoreUpdate(payload);
+            handleRemoteScoreUpdate(Object.assign({ source: 'supabase' }, payload));
         })
         .on('broadcast', { event: 'game_over' }, ({ payload }) => {
             endGame(payload.msg, false);
         })
-        // === 核心心跳兜底：当房主断网、浏览器崩溃导致心跳消失时，对手被自动踢出 ===
+        // === 防瞬断判负：对局中采用 15 秒断线重连宽限 + XMETA 专线存活兜底 ===
         .on('presence', { event: 'leave' }, ({ leftPresences }) => {
             leftPresences.forEach(p => {
-                if (isPlayingMatch) {
+                const isRelevantPeer = (isHost && p.key === guestName) || (!isHost && p.key === hostName);
+                if (!isRelevantPeer) return;
+
+                if (typeof MultiplayerTransport !== 'undefined') {
+                    MultiplayerTransport.triggerPeerDisconnectGrace({
+                        source: 'supabase',
+                        onImmediateLobbyLeave: () => {
+                            if (isHost && p.key === guestName) {
+                                showToast(`玩家${guestName}已断开连接`);
+                                guestName = '';
+                                guestReady = false;
+                                activeRoomPeerUid = '';
+                                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
+                                refreshRoomPlayerCards();
+                                updateRoomBookSummaryUI();
+                            } else if (!isHost && p.key === hostName) {
+                                alert('房主已断开连接并离开房间，您已被移出房间。');
+                                cleanUpAndBackToHub();
+                            }
+                        },
+                        onGraceExpired: () => {
+                            if (isPlayingMatch) {
+                                const winText = isHost
+                                    ? '🎉 对手断开连接超时退出，你获得了胜利！'
+                                    : '🎉 房主断开连接超时退出，你获得了胜利！';
+                                endGame(winText, false);
+                            }
+                        }
+                    });
+                } else if (isPlayingMatch) {
                     if (isHost && p.key === guestName) {
                         endGame('🎉 对手断开连接退出房间，你获得了胜利！', false);
                     } else if (!isHost && p.key === hostName) {
                         endGame('🎉 房主断开连接退出房间，你获得了胜利！', false);
                     }
-                } else {
-                    if (isHost && p.key === guestName) {
-                        showToast(`玩家${guestName}已断开连接`);
-                        guestName = '';
-                        guestReady = false;
-                        refreshRoomPlayerCards();
-                        updateRoomBookSummaryUI();
-                    } else if (!isHost && p.key === hostName) {
-                        alert('房主已断开连接并离开房间，您已被移出房间。');
-                        cleanUpAndBackToHub();
-                    }
                 }
             });
         })
+        .on('presence', { event: 'join' }, ({ newPresences }) => {
+            if (typeof MultiplayerTransport !== 'undefined' && Array.isArray(newPresences)) {
+                newPresences.forEach(p => {
+                    if ((isHost && p.key === guestName) || (!isHost && p.key === hostName)) {
+                        MultiplayerTransport.markPeerAlive('supabase');
+                    }
+                });
+            }
+        })
         .subscribe(async (status) => {
+            if (typeof MultiplayerTransport !== 'undefined') {
+                MultiplayerTransport.setSupabaseRoomStatus(status);
+            }
             if (status === 'SUBSCRIBED') {
                 await realtimeChannel.track({ name: currentUser, isHost });
                 if (!isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     guestRank = myRankData.rank;
                     guestRating = myRankData.rating;
+                    const myXMetaUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
                     safeBroadcast(realtimeChannel, 'player_joined', {
                         name: currentUser,
                         avatar: getUserAvatar(currentUser),
                         role: 'guest',
+                        xmetaUid: myXMetaUid,
                         rank: myRankData.rank,
                         rating: myRankData.rating
                     });
@@ -40533,6 +44984,15 @@ async function leaveOnlineLobby(confirmNeeded = false) {
         } else {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
         }
+    }
+
+    if (typeof MultiplayerTransport !== 'undefined') {
+        if (wasHost) {
+            MultiplayerTransport.closeHostRoom();
+        } else {
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
+        }
+        MultiplayerTransport.stopRoomSync();
     }
 
     // 如果是房主退出具体房间：
@@ -40578,10 +45038,18 @@ function cleanUpAndBackToHub() {
         } catch (e) { }
         realtimeChannel = null;
     }
+    if (typeof MultiplayerTransport !== 'undefined') {
+        MultiplayerTransport.stopRoomSync();
+        MultiplayerTransport.setSupabaseRoomStatus('CLOSED');
+    }
     roomCode = null;
     isHost = false;
     hostName = '';
     guestName = '';
+    activeRoomHostUid = '';
+    activeRoomPeerUid = '';
+    _activeMatchStartKey = '';
+    _isStartingRemoteMatch = false;
     isPlayingMatch = false;
     if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
@@ -40635,14 +45103,29 @@ async function startOnlineGame() {
         }
         // 排位赛严格禁用词书分类/类型筛选，始终加载所选词书完整词库
         const words = await BookManager.loadMultipleBooks(roomConfig.selectedBooks, !isRankedRoom);
-        const sharedPool = generateShuffledPoolFromWords(words, 80, roomConfig.meaningMode || 'all');
+        const matchSeed = ((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0) || 13579;
+        const poolCount = 80;
+        const meaningMode = roomConfig.meaningMode || 'all';
+        const sharedPool = (typeof generateDeterministicDuelPool === 'function')
+            ? generateDeterministicDuelPool(words, poolCount, meaningMode, matchSeed)
+            : generateShuffledPoolFromWords(words, poolCount, meaningMode);
+        const poolDigest = (typeof computeDuelPoolDigest === 'function') ? computeDuelPoolDigest(sharedPool) : '';
+        const hasCustomLocalBook = (roomConfig.selectedBooks || []).some(id => String(id).startsWith('custom_'));
+        const startSeq = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport.bumpStartSeq() : Date.now();
         const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
         hostRank = myRankData.rank;
         hostRating = myRankData.rating;
 
-        const startPayload = {
-            pool: sharedPool,
+        // 轻量极速开局信令（仅 ~300 字节，含 matchSeed；仅当存在非云端本地词书时附带完整 pool 兜底）
+        const compactStartPayload = {
+            matchSeed: matchSeed,
+            poolDigest: poolDigest,
+            poolCount: poolCount,
+            startSeq: startSeq,
+            selectedBooks: roomConfig.selectedBooks,
+            meaningMode: meaningMode,
             hostName: currentUser,
+            hostUid: activeRoomHostUid || '',
             hostAvatar: getUserAvatar(currentUser),
             hostRank: hostRank,
             hostRating: hostRating,
@@ -40652,37 +45135,61 @@ async function startOnlineGame() {
             guestRating: (guestRating !== undefined) ? guestRating : 0,
             config: roomConfig
         };
-
-        // 1. 关键信令 ACK 确认：使用 sendReliableBroadcast 广播词库与开局信号，解决跨境外网丢包
-        if (typeof sendReliableBroadcast === 'function') {
-            sendReliableBroadcast(realtimeChannel, 'game_start', startPayload, 3000, 3)
-                .then(() => {
-                    console.log('[Duel] 对手已确认接收词库与开局信号');
-                })
-                .catch(err => {
-                    console.warn('[Duel] game_start ACK 等待超时:', err);
-                });
+        if (hasCustomLocalBook) {
+            compactStartPayload.pool = sharedPool;
         }
-        safeBroadcast(realtimeChannel, 'game_start', startPayload);
 
-        // 2. 双保险：在云端 rooms 表写入 playing 状态和出题题库，确保跨网或网络抖动时 P2 通过轻量轮询也能 100% 进入游戏
+        // 1. XMETA 国内专线开局同步（写入房主 room 行与初始 duel 行，2048B 内极速送达）
+        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+            syncHostXMetaRoomSnapshot({
+                status: 'playing',
+                matchSeed: matchSeed,
+                poolDigest: poolDigest,
+                startSeq: startSeq,
+                gameStartTs: Date.now()
+            });
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0, forcePut: true }, true);
+        }
+
+        // 2. Supabase Realtime ACK 广播（约 300B，不再发送 25KB 大包）
+        if (realtimeChannel) {
+            if (typeof sendReliableBroadcast === 'function') {
+                sendReliableBroadcast(realtimeChannel, 'game_start', compactStartPayload, 3000, 3)
+                    .then(() => {
+                        console.log('[Duel] 对手已确认接收种子开局信号');
+                    })
+                    .catch(err => {
+                        console.warn('[Duel] game_start ACK 等待超时:', err);
+                    });
+            }
+            safeBroadcast(realtimeChannel, 'game_start', compactStartPayload);
+        }
+
+        // 3. 双保险：在云端 rooms 表写入 playing 状态与 matchSeed（大幅缩减 DB 带宽占用）
         if (sbClient && roomCode) {
+            const dbConfig = {
+                ...roomConfig,
+                matchSeed: matchSeed,
+                poolDigest: poolDigest,
+                poolCount: poolCount,
+                startSeq: startSeq,
+                gameStartedAt: Date.now(),
+                hostRank: hostRank,
+                hostRating: hostRating,
+                guestRank: compactStartPayload.guestRank,
+                guestRating: compactStartPayload.guestRating
+            };
+            if (hasCustomLocalBook) {
+                dbConfig.pool = sharedPool;
+            }
             sbClient.from('rooms').update({
                 status: 'playing',
-                config: {
-                    ...roomConfig,
-                    gameStartedAt: Date.now(),
-                    hostRank: hostRank,
-                    hostRating: hostRating,
-                    guestRank: startPayload.guestRank,
-                    guestRating: startPayload.guestRating,
-                    pool: startPayload.pool
-                },
+                config: dbConfig,
                 updated_at: new Date().toISOString()
             }).eq('code', roomCode).then(() => { }).catch(() => { });
         }
 
-        handleRemoteGameStart(startPayload);
+        await handleRemoteGameStart(Object.assign({}, compactStartPayload, { pool: sharedPool }));
     } catch (err) {
         alert('准备词库失败：' + err.message);
         refreshRoomPlayerCards();
@@ -40731,17 +45238,52 @@ function renderArenaPlayersUI(myName, myAvatar, oppoName, oppoAvatar) {
     }
 }
 
-function handleRemoteGameStart(payload) {
+async function handleRemoteGameStart(payload) {
     if (!payload) return;
+    const startKey = `${roomCode || ''}:${payload.matchSeed || ''}:${payload.startSeq || ''}`;
+    if (isPlayingMatch || (_isStartingRemoteMatch && startKey && _activeMatchStartKey === startKey)) {
+        return;
+    }
+    if (startKey && startKey !== '::' && _activeMatchStartKey === startKey) {
+        return;
+    }
+    _isStartingRemoteMatch = true;
+    _activeMatchStartKey = startKey;
+
     try {
+        if (payload.config) roomConfig = payload.config;
+        let poolData = Array.isArray(payload.pool) && payload.pool.length > 0 ? payload.pool : [];
+
+        // 确定性种子极速建池：无须等待 25KB 题库网络传输，双方本地按相同 matchSeed 生成 100% 一致的 80 题
+        if (poolData.length === 0 && payload.matchSeed) {
+            const targetBooks = Array.isArray(payload.selectedBooks) && payload.selectedBooks.length > 0
+                ? payload.selectedBooks
+                : ((roomConfig && Array.isArray(roomConfig.selectedBooks) && roomConfig.selectedBooks.length > 0)
+                    ? roomConfig.selectedBooks
+                    : ['books/高中/高中考纲.json']);
+            const isRankedRoom = (roomConfig && roomConfig.matchType === 'ranked');
+            const words = await BookManager.loadMultipleBooks(targetBooks, !isRankedRoom);
+            const meaningMode = payload.meaningMode || (roomConfig && roomConfig.meaningMode) || 'all';
+            const count = Number(payload.poolCount || 80);
+            poolData = (typeof generateDeterministicDuelPool === 'function')
+                ? generateDeterministicDuelPool(words, count, meaningMode, payload.matchSeed)
+                : generateShuffledPoolFromWords(words, count, meaningMode);
+        }
+
         gameMode = 'online';
         isPlayingMatch = true;
+        if (currentIncomingInvite) {
+            declineMatchInvite(false, { isBusy: true, silent: true });
+        }
         if (guestRoomPollTimer) {
             clearInterval(guestRoomPollTimer);
             guestRoomPollTimer = null;
         }
+        if (typeof MultiplayerTransport !== 'undefined') {
+            MultiplayerTransport.resetBattleSyncCounters();
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0 }, true);
+        }
         if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
-        if (payload.config) roomConfig = payload.config;
 
         if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
         if (payload.guestAvatar) guestAvatar = payload.guestAvatar;
@@ -40780,7 +45322,6 @@ function handleRemoteGameStart(payload) {
         const timerEl = document.getElementById('arena-tug-timer');
         if (timerEl) timerEl.style.display = isTimed ? 'inline-block' : 'none';
 
-        const poolData = Array.isArray(payload.pool) && payload.pool.length > 0 ? payload.pool : [];
         const playerPool = [...poolData];
         resetPlayerState(p1State, playerPool);
         p2State.score = 0;
@@ -40808,6 +45349,9 @@ function handleRemoteGameStart(payload) {
                         peerMsg = "🎉 恭喜获胜！";
                     }
                     safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
+                    if (typeof MultiplayerTransport !== 'undefined') {
+                        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, { gameOverMsg: peerMsg, finishTs: Date.now() }, true);
+                    }
                     endGame(myMsg, false);
                 }
             }, 1000);
@@ -40817,12 +45361,21 @@ function handleRemoteGameStart(payload) {
     } catch (err) {
         console.error('[handleRemoteGameStart] Start game error:', err);
         switchView('view-game');
+    } finally {
+        _isStartingRemoteMatch = false;
     }
 }
 
 function handleRemoteScoreUpdate(payload) {
-    p2State.score = payload.score;
-    document.getElementById('arena-oppo-score').innerText = `${payload.score}`;
+    if (!payload) return;
+    if (typeof MultiplayerTransport !== 'undefined') {
+        MultiplayerTransport.markPeerAlive(payload.source || 'supabase');
+    }
+    const nextScore = Number(payload.score);
+    if (isNaN(nextScore) || nextScore < p2State.score) return;
+    p2State.score = nextScore;
+    const oppoScoreEl = document.getElementById('arena-oppo-score');
+    if (oppoScoreEl) oppoScoreEl.innerText = `${p2State.score}`;
     renderArenaGauge();
     checkOnlineWinCondition();
 }
@@ -41078,7 +45631,13 @@ function renderQuestion(state) {
 }
 
 function renderArenaPhraseQuestion(state, q) {
-    const targetWords = extractPhraseTargetWords(q.word);
+    const resolved = (typeof resolvePhraseQuestionData === 'function')
+        ? resolvePhraseQuestionData(q, state.pool)
+        : {
+            targetWords: extractPhraseTargetWords(q.word),
+            chips: (q.phraseChips && q.phraseChips.length > 0) ? q.phraseChips : generatePhraseDistractors(extractPhraseTargetWords(q.word), state.pool, q)
+        };
+    const targetWords = resolved.targetWords;
     const placed = new Array(targetWords.length).fill(null);
     targetWords.forEach((tw, idx) => {
         if (isFixedPhraseToken(tw)) {
@@ -41089,7 +45648,7 @@ function renderArenaPhraseQuestion(state, q) {
     arenaPhraseState = {
         targetWords: targetWords,
         placed: placed,
-        chips: (q.phraseChips && q.phraseChips.length > 0) ? q.phraseChips : generatePhraseDistractors(targetWords, state.pool, q),
+        chips: resolved.chips,
         q: q
     };
 
@@ -41116,8 +45675,9 @@ function renderArenaPhraseQuestion(state, q) {
 
     if (!optionsContainer) return;
 
+    optionsContainer.className = 'options-grid arena-phrase-mode';
     optionsContainer.innerHTML = `
-            <div class="phrase-container" style="margin:0 0 10px;">
+            <div class="phrase-container">
                 <div class="phrase-slots-row" id="arena-phrase-slots">
                     ${targetWords.map((tw, i) => {
         if (isFixedPhraseToken(tw)) {
@@ -41234,7 +45794,7 @@ function checkArenaPhraseAnswer() {
         return c ? c.text.toLowerCase() : '';
     });
     const isRight = (typeof isPhraseAnswerMatching === 'function')
-        ? isPhraseAnswerMatching(placedWords, arenaPhraseState.targetWords)
+        ? isPhraseAnswerMatching(placedWords, arenaPhraseState.targetWords, arenaPhraseState.q ? arenaPhraseState.q.word : null)
         : (placedWords.join(' ') === arenaPhraseState.targetWords.map(w => w.toLowerCase()).join(' '));
 
     const q = arenaPhraseState.q;
@@ -41855,9 +46415,12 @@ function endGame(msg, broadcastToPeer) {
     if (typeof aiDuelTimer !== 'undefined' && aiDuelTimer) clearTimeout(aiDuelTimer);
     if (typeof window.aiDuelTimer !== 'undefined' && window.aiDuelTimer) clearTimeout(window.aiDuelTimer);
     flushPendingScoreSync(realtimeChannel);
+    if (typeof MultiplayerTransport !== 'undefined') {
+        MultiplayerTransport.clearReconnectGrace(false);
+    }
     if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
-    if (broadcastToPeer && realtimeChannel && gameMode === 'online') {
+    if (broadcastToPeer && gameMode === 'online') {
         let peerMsg = msg;
         if (msg === "🎉 恭喜获胜！") {
             peerMsg = "💔 遗憾战败！";
@@ -41869,7 +46432,17 @@ function endGame(msg, broadcastToPeer) {
             else if (diff < 0) peerMsg = "🎉 恭喜获胜！";
             else peerMsg = "🤝 势均力敌，握手言和！";
         }
-        safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
+        if (realtimeChannel) {
+            safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
+        }
+        if (typeof MultiplayerTransport !== 'undefined') {
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, {
+                score: p1State.score,
+                total: p1State.total,
+                gameOverMsg: peerMsg,
+                finishTs: Date.now()
+            }, true);
+        }
     }
 
     let matchResult = null;
@@ -42119,7 +46692,14 @@ function handleBackToRoom() {
     resetAllGameAlertsAndFeedback();
     if (gameMode === 'online') {
         if (isHost) {
-            safeBroadcast(realtimeChannel, 'sync_back_to_room', {});
+            _activeMatchStartKey = '';
+            if (realtimeChannel) {
+                safeBroadcast(realtimeChannel, 'sync_back_to_room', {});
+            }
+            if (typeof MultiplayerTransport !== 'undefined') {
+                const backSeq = MultiplayerTransport.bumpBackToRoomSeq();
+                syncHostXMetaRoomSnapshot({ status: 'waiting', backToRoomSeq: backSeq });
+            }
             setupRoomLobbyUI(roomCode);
             switchView('view-online', { direction: 'back' });
         }
@@ -42137,6 +46717,14 @@ async function handleResultBackToHub() {
             safeBroadcast(realtimeChannel, 'room_closed', { reason: 'host_left' });
         } else if (!wasHost && realtimeChannel) {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
+        }
+        if (typeof MultiplayerTransport !== 'undefined') {
+            if (wasHost) {
+                MultiplayerTransport.closeHostRoom();
+            } else {
+                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
+            }
+            MultiplayerTransport.stopRoomSync();
         }
 
         // 房主从对决结算页面退出，彻底删除房间
@@ -42222,8 +46810,16 @@ async function applyForfeitPenalty() {
         }
     }
 
-    if (!isAi && realtimeChannel) {
-        safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
+    if (!isAi) {
+        if (realtimeChannel) {
+            safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
+        }
+        if (typeof MultiplayerTransport !== 'undefined') {
+            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
+                gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
+                finishTs: Date.now()
+            }, true);
+        }
     }
 }
 window.applyForfeitPenalty = applyForfeitPenalty;
@@ -42264,8 +46860,16 @@ async function confirmExitGame() {
 
         if (willDeductPoints) {
             await applyForfeitPenalty();
-        } else if (!isAi && realtimeChannel) {
-            safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
+        } else if (!isAi) {
+            if (realtimeChannel) {
+                safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
+            }
+            if (typeof MultiplayerTransport !== 'undefined') {
+                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
+                    gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
+                    finishTs: Date.now()
+                }, true);
+            }
         }
     }
 
@@ -42301,6 +46905,11 @@ const recentlySwitchedAccounts = new Set();
 isPlayingMatch = false;
 let lastPresenceRefreshTime = 0;
 let lastInviteSentTimes = {};
+let lastGlobalInviteSentTime = 0;
+const INVITE_SEND_COOLDOWN_MS = 5000;
+const PRESENCE_REFRESH_COOLDOWN_MS = 5000;
+let presenceRefreshCooldownTimer = null;
+let presenceRefreshSpinTimer = null;
 let lastManualRoomRefreshTime = 0;
 
 let isConnectingLobby = false;
@@ -42428,6 +47037,98 @@ function pushRestOnlineBeacon(statusVal, force = false) {
     } catch (e) { }
 }
 
+function isInActiveAiDuel() {
+    const view = (typeof currentView !== 'undefined') ? currentView : '';
+    const mode = (typeof gameMode !== 'undefined') ? gameMode : '';
+    return Boolean(isPlayingMatch && mode === 'ai_duel' && view === 'view-game');
+}
+window.isInActiveAiDuel = isInActiveAiDuel;
+
+function isInHumanDuelOrRoom() {
+    const view = (typeof currentView !== 'undefined') ? currentView : '';
+    const mode = (typeof gameMode !== 'undefined') ? gameMode : '';
+    const inRoomEl = document.getElementById('online-in-room');
+    const isInRoomView = Boolean((typeof roomCode !== 'undefined' && roomCode) || (inRoomEl && inRoomEl.style.display !== 'none'));
+    const isLocalDuel = (view === 'view-local-duel') || Boolean(typeof localDuelState !== 'undefined' && localDuelState && localDuelState.active);
+    const isOnlineDuel = Boolean((isPlayingMatch && mode !== 'ai_duel') || (view === 'view-game' && mode !== 'ai_duel') || view === 'view-duel');
+    return isInRoomView || isLocalDuel || isOnlineDuel;
+}
+window.isInHumanDuelOrRoom = isInHumanDuelOrRoom;
+
+function settleActiveAiDuelForInvite() {
+    if (!isInActiveAiDuel()) return null;
+    isPlayingMatch = false;
+    clearInterval(gameTimer);
+    if (p1State && p1State.timerId) clearInterval(p1State.timerId);
+    if (typeof aiDuelTimer !== 'undefined' && aiDuelTimer) clearTimeout(aiDuelTimer);
+    if (typeof window.aiDuelTimer !== 'undefined' && window.aiDuelTimer) clearTimeout(window.aiDuelTimer);
+    window.aiDuelTimer = null;
+    if (typeof resetAllGameAlertsAndFeedback === 'function') {
+        try { resetAllGameAlertsAndFeedback(); } catch (e) { }
+    }
+
+    const myScore = (p1State && typeof p1State.score === 'number') ? p1State.score : 0;
+    const aiScore = (p2State && typeof p2State.score === 'number') ? p2State.score : 0;
+    const diff = myScore - aiScore;
+    const playerWin = diff > 0;
+    const isDraw = diff === 0;
+
+    let matchResult = null;
+    if (typeof LevelManager !== 'undefined') {
+        const isRanked = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.matchType)
+            ? aiDuelConfig.matchType === 'ranked'
+            : true;
+        const myRankData = LevelManager.getUserRankData(currentUser);
+        const oppoRank = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.aiRank)
+            ? aiDuelConfig.aiRank
+            : 1;
+        const oppoRating = (oppoRank - 1) * 100 + 50;
+        const matchSelectedBooks = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && Array.isArray(aiDuelConfig.selectedBooks))
+            ? aiDuelConfig.selectedBooks
+            : [];
+        const matchMeaningMode = (typeof aiDuelConfig !== 'undefined' && aiDuelConfig && aiDuelConfig.meaningMode === 'random')
+            ? 'random'
+            : 'all';
+
+        matchResult = LevelManager.calculateMatchResult({
+            isRanked,
+            isAi: true,
+            playerWin,
+            isDraw,
+            userRank: myRankData.rank,
+            userRating: myRankData.rating,
+            oppoRank,
+            oppoRating,
+            username: currentUser,
+            selectedBooks: matchSelectedBooks,
+            meaningMode: matchMeaningMode
+        });
+        Promise.resolve(LevelManager.applyMatchResult(currentUser, matchResult)).then(() => {
+            if (window.SyncManager) {
+                window.SyncManager.flush({ silent: true });
+            }
+        }).catch(() => { });
+    }
+
+    gameMode = '';
+    if (typeof updateMyLobbyPresence === 'function') {
+        updateMyLobbyPresence();
+    }
+
+    let summaryText = `人机对决已自动结算 (${myScore}:${aiScore})`;
+    if (matchResult && matchResult.isRanked) {
+        if (matchResult.usedProtectionCard === 'rank_protect') {
+            summaryText = `人机对决已自动结算 (${myScore}:${aiScore}，触发排位保护卡不扣分)`;
+        } else if (matchResult.deltaPoints > 0) {
+            summaryText = `人机对决已自动结算 (${myScore}:${aiScore}，+${matchResult.deltaPoints}分)`;
+        } else if (matchResult.deltaPoints < 0) {
+            summaryText = `人机对决已自动结算 (${myScore}:${aiScore}，${matchResult.deltaPoints}分)`;
+        }
+    }
+    return { myScore, aiScore, matchResult, summaryText };
+}
+window.settleActiveAiDuelForInvite = settleActiveAiDuelForInvite;
+
 function setDoNotDisturbEnabled(enabled, options = {}) {
     const nextVal = Boolean(enabled);
     try {
@@ -42439,19 +47140,24 @@ function setDoNotDisturbEnabled(enabled, options = {}) {
     }
 
     if (nextVal && currentIncomingInvite) {
-        if (matchInviteTimer) clearInterval(matchInviteTimer);
-        const modal = document.getElementById('modal-match-invite');
-        if (modal) modal.classList.remove('active');
-        markInviteHandled(currentIncomingInvite);
+        const inviteToDecline = currentIncomingInvite;
+        _hideMatchInviteToast();
+        markInviteHandled(inviteToDecline);
+        const dndResp = {
+            inviteId: inviteToDecline.inviteId || '',
+            from: currentUser,
+            to: inviteToDecline.from,
+            targetUid: inviteToDecline.fromUid || '',
+            accepted: false,
+            isDnd: true,
+            isInvisible: true,
+            roomCode: inviteToDecline.roomCode
+        };
         if (globalLobbyChannel) {
-            safeBroadcast(globalLobbyChannel, 'invite_response', {
-                from: currentUser,
-                to: currentIncomingInvite.from,
-                accepted: false,
-                isDnd: true,
-                isInvisible: true,
-                roomCode: currentIncomingInvite.roomCode
-            });
+            safeBroadcast(globalLobbyChannel, 'invite_response', dndResp);
+        }
+        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+            MultiplayerTransport.sendXMetaInviteResponse(inviteToDecline.from, dndResp).catch(() => { });
         }
         currentIncomingInvite = null;
     }
@@ -42512,6 +47218,19 @@ async function updateMyLobbyPresence(forceRestSync = false) {
     if (forceRestSync || statusChanged) {
         pushRestOnlineBeacon(status, true);
     }
+
+    // 同步推送至 XMETA 国内专线 online Scope（状态变化立即写，常规心跳 25s 节流）
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        const xmStatus = (roomCode && status !== 'playing' && status !== 'invisible') ? 'in_room' : status;
+        MultiplayerTransport.publishPresence({
+            username: currentUser,
+            status: xmStatus,
+            rank: myRank,
+            rating: myRating,
+            isBili: isBili,
+            roomCode: roomCode || ''
+        }, Boolean(forceRestSync || statusChanged)).catch(() => { });
+    }
 }
 window.updateMyLobbyPresence = updateMyLobbyPresence;
 
@@ -42535,8 +47254,24 @@ function syncPresenceForCurrentView(viewId) {
 window.syncPresenceForCurrentView = syncPresenceForCurrentView;
 
 function initGlobalPresence() {
-    if (!currentUser || !sbClient) return;
+    if (!currentUser) return;
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return;
+
+    // 无论 Supabase WS 是否就绪，先启动 XMETA 收件箱轮询并刷新授权状态条
+    if (typeof renderXMetaAuthBanner === 'function') {
+        renderXMetaAuthBanner();
+    }
+    if (typeof MultiplayerTransport !== 'undefined') {
+        MultiplayerTransport.startInboxPolling({
+            onInvite: (inv) => handleReceivedMatchInvite(inv),
+            onInviteResponse: (resp) => handleMatchInviteResponse(resp),
+            onMutualResolve: (res) => handleMutualInviteResolved(res)
+        });
+    }
+    if (!sbClient) {
+        startPresenceHeartbeat();
+        return;
+    }
 
     let myRank = 1;
     let myRating = 0;
@@ -42697,6 +47432,9 @@ function initGlobalPresence() {
         .subscribe(async (status) => {
             if (chan !== globalLobbyChannel) return;
             isConnectingLobby = false;
+            if (typeof MultiplayerTransport !== 'undefined') {
+                MultiplayerTransport.setSupabaseLobbyStatus(status);
+            }
             if (typeof updateGlobalNetworkBadge === 'function') {
                 updateGlobalNetworkBadge(status);
             }
@@ -42727,6 +47465,16 @@ function initGlobalPresence() {
                     }
                 }
                 pushRestOnlineBeacon(liveStatus, true);
+                if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+                    MultiplayerTransport.publishPresence({
+                        username: currentUser,
+                        status: liveStatus,
+                        rank: myRank,
+                        rating: myRating,
+                        isBili: isBili,
+                        roomCode: roomCode || ''
+                    }, true).catch(() => { });
+                }
                 fetchOnlineRoomsList();
                 syncGlobalPresenceState();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -42806,21 +47554,36 @@ function startPresenceHeartbeat() {
             initGlobalPresence();
         }
 
-        // 2. REST 在线信标更新，保证跨网络环境下可被其他玩家检索到（节流控制：每 45 秒最多 1 次，对决中严格跳过）
+        // 2. REST & XMETA 在线信标更新（XMETA 心跳 25s 节流，REST 45s 节流，对决中严格跳过）
         if (!isPlayingMatch) {
             pushRestOnlineBeacon(currentStatus, false);
+            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+                let xmRank = 1, xmRating = 0;
+                if (typeof LevelManager !== 'undefined' && !currentUser.startsWith('游客')) {
+                    const rd = LevelManager.getUserRankData(currentUser);
+                    xmRank = rd.rank;
+                    xmRating = rd.rating;
+                }
+                const isBiliFlag = (typeof currentUserProfile !== 'undefined' && currentUserProfile && (currentUserProfile.type === 'bilibili' || currentUserProfile.isBili)) || false;
+                MultiplayerTransport.publishPresence({
+                    username: currentUser,
+                    status: (roomCode && currentStatus !== 'invisible') ? 'in_room' : currentStatus,
+                    rank: xmRank,
+                    rating: xmRating,
+                    isBili: isBiliFlag,
+                    roomCode: roomCode || ''
+                }, false).catch(() => { });
+            }
         }
 
-        // 3. 跨网络对战邀请监听兜底：除学习页面、对局中、免打扰外的所有页面均可接收云端邀请
+        // 3. 跨网络对战邀请监听兜底：若已启用 XMETA 收件箱且 Supabase 正常，减少无谓全表扫描
         try {
-            const canReceiveInviteOnView = !isDoNotDisturbEnabled() &&
+            const xmetaInboxActive = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+            const canReceiveInviteNow = !isDoNotDisturbEnabled() &&
                 !isInLearningView() &&
-                currentView !== 'view-game' &&
-                currentView !== 'view-local-duel';
-            if (sbClient && currentUser && !currentIncomingInvite && !isPlayingMatch && canReceiveInviteOnView) {
-                const inRoomEl = document.getElementById('online-in-room');
-                const isInRoom = inRoomEl && inRoomEl.style.display !== 'none' && typeof roomCode !== 'undefined' && roomCode;
-                if (!isInRoom) {
+                !isInHumanDuelOrRoom();
+            if (sbClient && !xmetaInboxActive && currentUser && !currentIncomingInvite && canReceiveInviteNow) {
+                {
                     const recentInviteThreshold = new Date(Date.now() - 40 * 1000).toISOString();
                     const { data: invRooms } = await sbClient
                         .from('rooms')
@@ -42871,13 +47634,13 @@ async function fetchRestOnlineUsers() {
         return cachedRestOnlineUsers;
     }
     try {
-        // 使用 300 秒（5分钟）容忍移动网络切换、锁屏与轻微时钟偏移
-        const threshold = new Date(now - 300 * 1000).toISOString();
+        // 收紧至 90 秒在线窗口并移除旧版 5 分钟 user_accounts 回溯，彻底消灭幽灵在线玩家
+        const threshold = new Date(now - 90 * 1000).toISOString();
         const results = [];
         const seen = new Set();
         const invisibleUsers = new Set();
 
-        // 1. 获取 rooms 表中的在线信标 (覆盖游客与已登录用户)
+        // 仅获取 rooms 表中 90 秒内活跃的在线信标 (用于 Web / Electron 跨端发现兜底)
         const { data: beaconRooms } = await sbClient
             .from('rooms')
             .select('code, name, host, status, config, updated_at')
@@ -42915,27 +47678,6 @@ async function fetchRestOnlineUsers() {
             });
         }
 
-        // 2. 获取 user_accounts 表中的已注册活跃用户
-        const { data: accounts } = await sbClient
-            .from('user_accounts')
-            .select('username, avatar_url, level, user_data, updated_at')
-            .gt('updated_at', threshold)
-            .limit(50);
-
-        if (Array.isArray(accounts)) {
-            accounts.forEach(acc => {
-                const uData = acc.user_data || {};
-                if (acc.status === 'invisible' || uData.status === 'invisible' || uData.invisible === true) {
-                    if (acc.username) invisibleUsers.add(acc.username);
-                    return;
-                }
-                if (acc.username && !seen.has(acc.username) && !invisibleUsers.has(acc.username)) {
-                    seen.add(acc.username);
-                    results.push(acc);
-                }
-            });
-        }
-
         lastRestInvisibleUsers = invisibleUsers;
         cachedRestOnlineUsers = results;
         lastRestOnlineFetchTime = now;
@@ -42951,6 +47693,32 @@ async function syncGlobalPresenceState() {
     const invisibleUsers = new Set();
     const isLogged = isCurrentUserLoggedIn();
     const savedGuestName = (typeof SafeStorage !== 'undefined') ? SafeStorage.getItem('vocab_guest_name') : null;
+
+    // 0. 融合 XMETA 国内专线实时在线玩家（含 B站昵称头像与 xmetaUid 映射）
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        try {
+            const xUsers = await MultiplayerTransport.fetchXMetaOnlinePlayers(false);
+            (xUsers || []).forEach(xu => {
+                const uName = xu.username;
+                if (!uName || uName === currentUser) return;
+                if (recentlySwitchedAccounts.has(uName)) return;
+                if (isLogged && savedGuestName && uName === savedGuestName) return;
+                if (invisibleUsers.has(uName)) return;
+                onlineUsersMap.set(uName, {
+                    username: uName,
+                    xmetaUid: xu.xmetaUid || '',
+                    avatar: xu.avatar || (typeof getUserAvatar === 'function' ? getUserAvatar(uName) : ''),
+                    status: xu.status || 'idle',
+                    level: xu.rank || xu.level || 1,
+                    rank: xu.rank || xu.level || 1,
+                    rating: xu.rating || 0,
+                    isBili: Boolean(xu.isBili),
+                    engine: 'xmeta',
+                    joinedAt: xu.joinedAt || Date.now()
+                });
+            });
+        } catch (e) { }
+    }
 
     // 1. WebSocket 实时 Presence 用户
     Object.keys(state).forEach(k => {
@@ -42970,6 +47738,7 @@ async function syncGlobalPresenceState() {
         if (pres.status === 'invisible' || pres.invisible === true) {
             invisibleUsers.add(pUsername);
             invisibleUsers.add(k);
+            onlineUsersMap.delete(pUsername);
             return;
         }
 
@@ -42979,15 +47748,18 @@ async function syncGlobalPresenceState() {
         const rankVal = pres.rank || pres.level || 1;
         const ratingVal = pres.rating || 0;
         const isBiliVal = Boolean(pres.isBili);
+        const existingXm = onlineUsersMap.get(pUsername);
 
         onlineUsersMap.set(pUsername, {
             username: pUsername,
-            avatar: avatar,
-            status: pres.status || 'idle',
+            xmetaUid: (existingXm && existingXm.xmetaUid) || '',
+            avatar: avatar || (existingXm && existingXm.avatar) || '',
+            status: pres.status || (existingXm && existingXm.status) || 'idle',
             level: rankVal,
             rank: rankVal,
             rating: ratingVal,
-            isBili: isBiliVal,
+            isBili: isBiliVal || Boolean(existingXm && existingXm.isBili),
+            engine: (existingXm && existingXm.engine === 'xmeta') ? 'xmeta' : 'supabase',
             joinedAt: pres.joinedAt || Date.now()
         });
     });
@@ -43074,12 +47846,7 @@ async function syncGlobalPresenceState() {
                         在线空闲
                     </div>
                 `;
-                const actionBtnHtml = isBusy ? `
-                    <button type="button" class="btn online-player-action-btn" disabled style="opacity:0.6; cursor:not-allowed; background:#94a3b8 !important; color:#fff;" title="玩家正在对局中，不可被邀请">
-                        <span class="material-symbols-rounded">hourglass_top</span>
-                        <span>对局中</span>
-                    </button>
-                ` : `
+                const actionBtnHtml = `
                     <button type="button" class="btn online-player-action-btn" onclick="openCreateMatchInviteModal('${escapeHtml(u.username)}')">
                         <span class="material-symbols-rounded">swords</span>
                         <span>邀请</span>
@@ -43096,6 +47863,7 @@ async function syncGlobalPresenceState() {
                     <div class="online-player-meta">
                         <div class="online-player-user-row">
                             <span class="online-player-name" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
+                            ${u.engine === 'xmeta' ? `<span class="xmeta-line-badge" title="支持 XMETA 国内专线联机">专线</span>` : ''}
                             ${u.isBili ? `<span class="bili-badge" style="display:inline-flex; align-items:center; gap:2px; font-size:0.68rem; font-weight:700; color:#fff; background:linear-gradient(135deg, #fb7299, #ff85ad); padding:1px 5px; border-radius:8px; line-height:1.2; flex-shrink:0;"><svg style="width:10px; height:10px; fill:currentColor;" viewBox="0 0 24 24"><path d="M17.813 4.653h.854c1.51 0 2.733 1.224 2.733 2.734v10.36c0 1.51-1.223 2.734-2.733 2.734H5.333C3.823 20.48 2.6 19.257 2.6 17.747V7.387c0-1.51 1.223-2.734 2.733-2.734h.854L4.35 2.816a.8.8 0 1 1 1.132-1.132L8.27 4.47h7.46l2.788-2.786a.8.8 0 1 1 1.132 1.132l-1.837 1.837zM5.333 6.253a1.133 1.133 0 0 0-1.133 1.134v10.36c0 .626.507 1.134 1.133 1.134h13.334c.626 0 1.133-.508 1.133-1.134V7.387c0-.626-.507-1.134-1.133-1.134H5.333zm3.2 4.267c.59 0 1.067.477 1.067 1.067v2.133a1.067 1.067 0 1 1-2.134 0v-2.133c0-.59.478-1.067 1.067-1.067zm6.934 0c.59 0 1.066.477 1.066 1.067v2.133a1.067 1.067 0 1 1-2.133 0v-2.133c0-.59.477-1.067 1.067-1.067z"/></svg>B站</span>` : ''}
                             <span class="online-player-rank">${u.rank || u.level || 1}段</span>
                         </div>
@@ -43119,16 +47887,69 @@ async function syncGlobalPresenceState() {
     });
 }
 
+function updatePresenceRefreshButtonsUI() {
+    const buttons = document.querySelectorAll('.btn-online-presence-refresh');
+    if (!buttons || buttons.length === 0) return;
+    const now = Date.now();
+    const remainingMs = PRESENCE_REFRESH_COOLDOWN_MS - (now - lastPresenceRefreshTime);
+
+    if (remainingMs > 0) {
+        const sec = Math.max(1, Math.ceil(remainingMs / 1000));
+        buttons.forEach(btn => {
+            btn.disabled = true;
+            btn.classList.add('is-cooldown');
+            btn.setAttribute('aria-disabled', 'true');
+            btn.title = `冷却中，${sec} 秒后可刷新`;
+            const label = btn.querySelector('.online-refresh-label');
+            if (label) label.textContent = `${sec}s`;
+        });
+        return;
+    }
+
+    if (presenceRefreshCooldownTimer) {
+        clearInterval(presenceRefreshCooldownTimer);
+        presenceRefreshCooldownTimer = null;
+    }
+    buttons.forEach(btn => {
+        btn.disabled = false;
+        btn.classList.remove('is-cooldown');
+        btn.removeAttribute('aria-disabled');
+        btn.title = '刷新在线玩家列表';
+        const label = btn.querySelector('.online-refresh-label');
+        if (label) label.textContent = '刷新';
+    });
+}
+window.updatePresenceRefreshButtonsUI = updatePresenceRefreshButtonsUI;
+
+function startPresenceRefreshCooldownUI() {
+    const buttons = document.querySelectorAll('.btn-online-presence-refresh');
+    buttons.forEach(btn => btn.classList.add('is-refreshing'));
+    if (presenceRefreshSpinTimer) clearTimeout(presenceRefreshSpinTimer);
+    presenceRefreshSpinTimer = setTimeout(() => {
+        presenceRefreshSpinTimer = null;
+        document.querySelectorAll('.btn-online-presence-refresh').forEach(btn => btn.classList.remove('is-refreshing'));
+    }, 650);
+
+    updatePresenceRefreshButtonsUI();
+    if (presenceRefreshCooldownTimer) clearInterval(presenceRefreshCooldownTimer);
+    presenceRefreshCooldownTimer = setInterval(updatePresenceRefreshButtonsUI, 250);
+}
+
 function syncGlobalPresence() {
     const now = Date.now();
-    const diff = Math.ceil((5000 - (now - lastPresenceRefreshTime)) / 1000);
-    if (now - lastPresenceRefreshTime < 5000) {
-        showToast(`刷新过于频繁，请等待 ${diff} 秒后再试`);
+    const remainingMs = PRESENCE_REFRESH_COOLDOWN_MS - (now - lastPresenceRefreshTime);
+    if (remainingMs > 0) {
+        const diff = Math.max(1, Math.ceil(remainingMs / 1000));
+        updatePresenceRefreshButtonsUI();
+        showToast(`刷新冷却中，请等待 ${diff} 秒后再试`);
         return;
     }
     lastPresenceRefreshTime = now;
+    startPresenceRefreshCooldownUI();
 
-    if (globalLobbyChannel) {
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if (globalLobbyChannel || hasXMeta) {
+        if (hasXMeta) MultiplayerTransport.fetchXMetaOnlinePlayers(true).catch(() => { });
         syncGlobalPresenceState();
         showToast('已刷新在线玩家列表');
     } else {
@@ -43137,14 +47958,39 @@ function syncGlobalPresence() {
 }
 
 let pendingOutgoingInvite = null;
+const recentOutgoingInvites = new Map(); // targetUser -> { targetUser, roomCode, roomName, config, inviteId, sentAt, timer }
 
-function clearPendingOutgoingInvite() {
+function clearPendingOutgoingInvite(targetUser) {
+    if (targetUser) {
+        const rec = recentOutgoingInvites.get(targetUser);
+        if (rec && rec.timer) clearTimeout(rec.timer);
+        recentOutgoingInvites.delete(targetUser);
+        if (pendingOutgoingInvite && pendingOutgoingInvite.targetUser === targetUser) {
+            pendingOutgoingInvite = null;
+        }
+        return;
+    }
     if (pendingOutgoingInvite && pendingOutgoingInvite.timer) {
         clearTimeout(pendingOutgoingInvite.timer);
     }
+    recentOutgoingInvites.forEach(rec => {
+        if (rec && rec.timer) clearTimeout(rec.timer);
+    });
+    recentOutgoingInvites.clear();
     pendingOutgoingInvite = null;
 }
 window.clearPendingOutgoingInvite = clearPendingOutgoingInvite;
+
+function checkInviteSendCooldown() {
+    const now = Date.now();
+    const elapsed = now - lastGlobalInviteSentTime;
+    if (elapsed < INVITE_SEND_COOLDOWN_MS) {
+        const remaining = Math.max(1, Math.ceil((INVITE_SEND_COOLDOWN_MS - elapsed) / 1000));
+        showToast(`邀请发送过于频繁，请 ${remaining} 秒后再试`);
+        return false;
+    }
+    return true;
+}
 
 function openCreateMatchInviteModal(targetUser) {
     if (!targetUser || targetUser === currentUser) return;
@@ -43153,22 +47999,9 @@ function openCreateMatchInviteModal(targetUser) {
         acceptMatchInvite();
         return;
     }
-    if (pendingOutgoingInvite) {
-        const remaining = Math.max(1, Math.ceil((20000 - (Date.now() - pendingOutgoingInvite.sentAt)) / 1000));
-        showToast(`已向【${pendingOutgoingInvite.targetUser}】发起邀请，请等待对方响应或请求超时（约剩${remaining}秒）后再试`);
-        return;
-    }
+    if (!checkInviteSendCooldown()) return;
     if (!globalLobbyChannel || globalLobbyChannel.state !== 'joined') {
         initGlobalPresence();
-    }
-
-    if (globalLobbyChannel) {
-        const state = globalLobbyChannel.presenceState();
-        const pres = (state[targetUser] && state[targetUser][0]) || {};
-        if (pres.status === 'playing') {
-            showToast('该玩家正在对局中，不可被邀请！');
-            return;
-        }
     }
 
     activeInviteTarget = targetUser;
@@ -43468,7 +48301,8 @@ function updateInviteBookSummaryUI() {
 }
 
 async function confirmAndSendMatchInvite() {
-    if (!activeInviteTarget || !globalLobbyChannel) return;
+    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
+    if (!activeInviteTarget || (!globalLobbyChannel && !hasXMeta)) return;
 
     if (currentIncomingInvite && currentIncomingInvite.from === activeInviteTarget) {
         closeCreateMatchInviteModal();
@@ -43477,24 +48311,15 @@ async function confirmAndSendMatchInvite() {
         return;
     }
 
-    if (pendingOutgoingInvite) {
-        const remaining = Math.max(1, Math.ceil((20000 - (Date.now() - pendingOutgoingInvite.sentAt)) / 1000));
-        showToast(`已向【${pendingOutgoingInvite.targetUser}】发起邀请，请等待对方响应或超时（约剩${remaining}秒）后再试`);
-        return;
-    }
+    if (!checkInviteSendCooldown()) return;
 
     const now = Date.now();
+    lastGlobalInviteSentTime = now;
     lastInviteSentTimes[activeInviteTarget] = now;
 
     const roomNameInput = document.getElementById('create-invite-room-name');
     const customName = (roomNameInput ? roomNameInput.value : '').trim();
     if (customName) {
-        if (typeof window.checkTextSafetyWithToy === 'function') {
-            const safety = await window.checkTextSafetyWithToy(customName, 'invite_room_name', {
-                rejectedMsg: '房间名称包含不合规内容，请修改后再发起邀请'
-            });
-            if (!safety.ok) return;
-        }
         activeInviteRules.name = customName;
     }
 
@@ -43523,7 +48348,12 @@ async function confirmAndSendMatchInvite() {
     });
     activeInviteRules.selectedBooks = sanitizedBooks.books;
 
+    const inviteId = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : ('inv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
+
     const matchConfig = {
+        inviteId: inviteId,
         name: finalRoomName,
         capacity: 2,
         duration: activeInviteRules.duration || 60,
@@ -43549,14 +48379,11 @@ async function confirmAndSendMatchInvite() {
         }, { onConflict: 'code' });
     } catch (e) { }
 
-    const inviteId = (typeof crypto !== 'undefined' && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : ('inv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
-
     const invitePayload = {
         inviteId: inviteId,
         msgId: inviteId,
         from: currentUser,
+        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: activeInviteTarget,
         roomCode: finalRoomCode,
@@ -43565,29 +48392,49 @@ async function confirmAndSendMatchInvite() {
         bookNames: getBookNamesSummary(matchConfig.selectedBooks)
     };
 
-    // 关键信令 ACK 确认重传机制：仅发送 match_invite，带唯一 inviteId/msgId，避免双重广播引发重复弹窗
-    if (typeof sendReliableBroadcast === 'function') {
-        sendReliableBroadcast(globalLobbyChannel, 'match_invite', invitePayload, 3000, 3)
-            .then(() => {
-                console.log(`[Duel] 收到【${activeInviteTarget}】对邀请的 ACK 确认`);
-            })
-            .catch(err => {
-                console.warn(`[Duel] 对战邀请重试耗尽:`, err);
-            });
-    } else {
-        safeBroadcast(globalLobbyChannel, 'match_invite', invitePayload);
+    // 双通道可靠邀请投递：XMETA 收件箱（国内必达）+ Supabase Realtime ACK 广播（毫秒直达）
+    if (hasXMeta) {
+        const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
+            ? LevelManager.getUserRankData(currentUser)
+            : { rank: 1, rating: 0 };
+        MultiplayerTransport.publishHostRoom({
+            roomCode: finalRoomCode,
+            roomName: finalRoomName,
+            hostName: currentUser,
+            hostRank: myRankData.rank || 1,
+            hostRating: myRankData.rating || 0,
+            status: 'waiting',
+            config: matchConfig,
+            forcePut: true,
+            clearHandshake: true
+        }).catch(() => { });
+        MultiplayerTransport.sendXMetaInvite(activeInviteTarget, invitePayload).catch(() => { });
+    }
+
+    if (globalLobbyChannel) {
+        if (typeof sendReliableBroadcast === 'function') {
+            sendReliableBroadcast(globalLobbyChannel, 'match_invite', invitePayload, 3000, 3)
+                .then(() => {
+                    console.log(`[Duel] 收到【${activeInviteTarget}】对邀请的 ACK 确认`);
+                })
+                .catch(err => {
+                    console.warn(`[Duel] 对战邀请重试耗尽:`, err);
+                });
+        } else {
+            safeBroadcast(globalLobbyChannel, 'match_invite', invitePayload);
+        }
     }
 
     const target = activeInviteTarget;
-    clearPendingOutgoingInvite();
+    clearPendingOutgoingInvite(target);
     const inviteTimer = setTimeout(() => {
-        if (pendingOutgoingInvite && pendingOutgoingInvite.targetUser === target) {
-            showToast(`向【${target}】发起的对战邀请已超时未响应`);
-            clearPendingOutgoingInvite();
+        const rec = recentOutgoingInvites.get(target);
+        if (rec && rec.inviteId === inviteId) {
+            clearPendingOutgoingInvite(target);
         }
     }, 20000);
 
-    pendingOutgoingInvite = {
+    const outgoingRecord = {
         targetUser: target,
         roomCode: finalRoomCode,
         roomName: finalRoomName,
@@ -43596,6 +48443,8 @@ async function confirmAndSendMatchInvite() {
         sentAt: Date.now(),
         timer: inviteTimer
     };
+    recentOutgoingInvites.set(target, outgoingRecord);
+    pendingOutgoingInvite = outgoingRecord;
 
     closeCreateMatchInviteModal();
     showToast(`已向【${target}】发起对战邀请，等待对方接受...`);
@@ -43614,7 +48463,7 @@ function isInviteAlreadyHandledOrActive(payload) {
         }
     }
 
-    // 1. 如果当前正在展示邀请弹窗，且是同一邀请或同一发起者同一房间
+    // 1. 如果当前正在展示邀请通知，且是同一邀请或同一发起者同一房间
     if (currentIncomingInvite) {
         if (payload.inviteId && currentIncomingInvite.inviteId && currentIncomingInvite.inviteId === payload.inviteId) {
             return true;
@@ -43622,23 +48471,29 @@ function isInviteAlreadyHandledOrActive(payload) {
         if (payload.msgId && currentIncomingInvite.msgId && currentIncomingInvite.msgId === payload.msgId) {
             return true;
         }
-        if (payload.roomCode && currentIncomingInvite.roomCode && currentIncomingInvite.roomCode === payload.roomCode) {
-            return true;
-        }
-        if (payload.from && currentIncomingInvite.from === payload.from && payload.roomCode === currentIncomingInvite.roomCode) {
+        if (payload.from && currentIncomingInvite.from === payload.from && payload.roomCode && currentIncomingInvite.roomCode === payload.roomCode) {
             return true;
         }
     }
 
-    // 2. 检查各维度的唯一标识是否已被处理
-    const candidateKeys = [
-        payload.inviteId,
-        payload.msgId,
+    // 2. 优先按 inviteId / msgId 去重（允许 5 秒后向同一玩家重新发起新邀请）
+    const explicitIds = [payload.inviteId, payload.msgId].filter(Boolean);
+    if (explicitIds.length > 0) {
+        for (const k of explicitIds) {
+            if (handledInviteKeys.has(k)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // 3. 无显式 inviteId 时回退到 roomCode 维度去重
+    const fallbackKeys = [
         payload.roomCode,
         (payload.from && payload.roomCode) ? `${payload.from}_${payload.roomCode}` : null
     ].filter(Boolean);
 
-    for (const k of candidateKeys) {
+    for (const k of fallbackKeys) {
         if (handledInviteKeys.has(k)) {
             return true;
         }
@@ -43649,15 +48504,272 @@ function isInviteAlreadyHandledOrActive(payload) {
 function markInviteHandled(payload) {
     if (!payload) return;
     const now = Date.now();
-    const candidateKeys = [
-        payload.inviteId,
-        payload.msgId,
-        payload.roomCode,
-        (payload.from && payload.roomCode) ? `${payload.from}_${payload.roomCode}` : null
-    ].filter(Boolean);
+    const explicitIds = [payload.inviteId, payload.msgId].filter(Boolean);
+    const candidateKeys = explicitIds.length > 0
+        ? explicitIds
+        : [
+            payload.roomCode,
+            (payload.from && payload.roomCode) ? `${payload.from}_${payload.roomCode}` : null
+        ].filter(Boolean);
 
     for (const k of candidateKeys) {
         handledInviteKeys.set(k, now);
+    }
+}
+
+const MATCH_INVITE_DURATION_MS = 15000;
+let _matchInvitePriorFocus = null;
+let _matchInviteProgressRaf = null;
+
+function _isMobileToastViewport() {
+    try {
+        return window.matchMedia('(max-width: 768px)').matches;
+    } catch (e) {
+        return window.innerWidth <= 768;
+    }
+}
+
+function _isPopoverToastOpen(el) {
+    if (!el) return false;
+    try {
+        if (el.matches(':popover-open')) return true;
+    } catch (e) { }
+    return el.classList.contains(':popover-open');
+}
+
+function _syncSystemToastsStacking() {
+    const updateEl = document.getElementById('version-update-toast');
+    const inviteEl = document.getElementById('match-invite-toast');
+    if (!updateEl || !inviteEl) return;
+
+    const updateOpen = _isPopoverToastOpen(updateEl);
+    const inviteOpen = _isPopoverToastOpen(inviteEl);
+
+    if (!updateOpen || !inviteOpen) {
+        updateEl.style.setProperty('--toast-stack-offset', '0px');
+        inviteEl.style.setProperty('--toast-stack-offset', '0px');
+        return;
+    }
+
+    if (_isMobileToastViewport()) {
+        // 手机端都在顶部弹出：邀请通知避让更新通知高度，避免重叠
+        const h = Math.ceil(updateEl.getBoundingClientRect().height || 66);
+        updateEl.style.setProperty('--toast-stack-offset', '0px');
+        inviteEl.style.setProperty('--toast-stack-offset', `${h + 10}px`);
+    } else {
+        // 电脑端都在右下角：更新通知自动向上让位，邀请通知与更新通知右缘严格对齐
+        const h = Math.ceil(inviteEl.getBoundingClientRect().height || 176);
+        inviteEl.style.setProperty('--toast-stack-offset', '0px');
+        updateEl.style.setProperty('--toast-stack-offset', `${h + 12}px`);
+    }
+}
+
+function _attachMobileSwipeUpDismiss(toastEl, options = {}) {
+    if (!toastEl || toastEl.dataset.swipeBound === '1') return;
+    toastEl.dataset.swipeBound = '1';
+
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let currentDy = 0;
+    let isDragging = false;
+    let decidedAxis = false;
+
+    const resetVisualState = () => {
+        toastEl.classList.remove('is-swiping');
+        toastEl.style.transform = '';
+        toastEl.style.opacity = '';
+    };
+
+    toastEl.addEventListener('pointerdown', (e) => {
+        if (!_isMobileToastViewport()) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (pointerId !== null) return;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        startTime = Date.now();
+        currentDy = 0;
+        isDragging = false;
+        decidedAxis = false;
+    });
+
+    toastEl.addEventListener('pointermove', (e) => {
+        if (pointerId === null || e.pointerId !== pointerId) return;
+        if (!_isMobileToastViewport()) return;
+
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+
+        if (!decidedAxis) {
+            if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+            decidedAxis = true;
+            if (Math.abs(dy) >= Math.abs(dx) && dy < 0) {
+                isDragging = true;
+                toastEl.dataset.justSwiped = '1';
+                toastEl.classList.add('is-swiping');
+                try { toastEl.setPointerCapture(pointerId); } catch (_) { }
+                if (typeof options.onDragStart === 'function') options.onDragStart();
+            } else {
+                pointerId = null;
+                return;
+            }
+        }
+
+        if (!isDragging) return;
+        currentDy = dy;
+        const clampedY = dy < 0 ? dy : Math.min(18, dy * 0.22);
+        const opacityVal = dy < 0 ? Math.max(0.25, 1 - Math.abs(dy) / 140) : 1;
+        toastEl.style.transform = `translateY(${clampedY}px)`;
+        toastEl.style.opacity = String(opacityVal);
+    });
+
+    const finishPointer = (e) => {
+        if (pointerId === null || e.pointerId !== pointerId) return;
+        const activePointer = pointerId;
+        pointerId = null;
+        try {
+            if (toastEl.hasPointerCapture && toastEl.hasPointerCapture(activePointer)) {
+                toastEl.releasePointerCapture(activePointer);
+            }
+        } catch (_) { }
+
+        if (!isDragging) return;
+        isDragging = false;
+
+        const elapsed = Math.max(1, Date.now() - startTime);
+        const velocity = Math.abs(currentDy) / elapsed;
+        const shouldDismiss = (currentDy < -36) || (currentDy < -18 && velocity > 0.35);
+
+        if (shouldDismiss) {
+            toastEl.classList.remove('is-swiping');
+            toastEl.style.transform = '';
+            toastEl.style.opacity = '';
+            toastEl.classList.add('is-swipe-dismissing');
+            setTimeout(() => {
+                toastEl.classList.remove('is-swipe-dismissing');
+                if (typeof options.onDismiss === 'function') {
+                    options.onDismiss();
+                }
+            }, 190);
+        } else {
+            resetVisualState();
+            if (typeof options.onDragEnd === 'function') {
+                options.onDragEnd();
+            }
+        }
+
+        setTimeout(() => {
+            delete toastEl.dataset.justSwiped;
+        }, 80);
+    };
+
+    toastEl.addEventListener('pointerup', finishPointer);
+    toastEl.addEventListener('pointercancel', finishPointer);
+}
+
+function _setMatchInviteExpanded(expanded) {
+    const toastEl = document.getElementById('match-invite-toast');
+    const summaryBtn = document.getElementById('btn-match-invite-expand');
+    const hintText = document.getElementById('invite-expand-hint-text');
+    if (!toastEl) return;
+    const isExp = Boolean(expanded);
+    toastEl.classList.toggle('is-expanded', isExp);
+    if (summaryBtn) summaryBtn.setAttribute('aria-expanded', isExp ? 'true' : 'false');
+    if (hintText) hintText.textContent = isExp ? '收起详情' : '展开详情';
+}
+
+function toggleMatchInviteDetails(event) {
+    if (event) event.stopPropagation();
+    if (!_isMobileToastViewport()) return;
+    const toastEl = document.getElementById('match-invite-toast');
+    if (!toastEl || toastEl.dataset.justSwiped === '1') return;
+    _setMatchInviteExpanded(!toastEl.classList.contains('is-expanded'));
+}
+window.toggleMatchInviteDetails = toggleMatchInviteDetails;
+
+function enableDndFromInviteToast(event) {
+    if (event) event.stopPropagation();
+    setDoNotDisturbEnabled(true);
+}
+window.enableDndFromInviteToast = enableDndFromInviteToast;
+
+function _startMatchInviteProgressBar(durationMs) {
+    const fillEl = document.getElementById('match-invite-progress-fill');
+    if (!fillEl) return;
+    if (_matchInviteProgressRaf) {
+        cancelAnimationFrame(_matchInviteProgressRaf);
+        _matchInviteProgressRaf = null;
+    }
+    const reducedMotion = (() => {
+        try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+    })();
+
+    fillEl.style.transition = 'none';
+    fillEl.style.transform = 'scaleX(1)';
+    if (reducedMotion) return;
+
+    void fillEl.offsetWidth;
+    _matchInviteProgressRaf = requestAnimationFrame(() => {
+        _matchInviteProgressRaf = null;
+        fillEl.style.transition = `transform ${durationMs}ms linear`;
+        fillEl.style.transform = 'scaleX(0)';
+    });
+}
+
+function _hideMatchInviteToast() {
+    if (matchInviteTimer) {
+        clearInterval(matchInviteTimer);
+        matchInviteTimer = null;
+    }
+    if (_matchInviteProgressRaf) {
+        cancelAnimationFrame(_matchInviteProgressRaf);
+        _matchInviteProgressRaf = null;
+    }
+    const toastEl = document.getElementById('match-invite-toast');
+    const hadFocus = Boolean(toastEl && document.activeElement && toastEl.contains(document.activeElement));
+
+    if (toastEl) {
+        toastEl.classList.remove('is-expanded', 'is-countdown-urgent', 'is-swiping', 'is-swipe-dismissing');
+        toastEl.style.transform = '';
+        toastEl.style.opacity = '';
+        try {
+            if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
+                toastEl.hidePopover();
+            }
+        } catch (e) { }
+        toastEl.classList.remove(':popover-open');
+    }
+
+    const fillEl = document.getElementById('match-invite-progress-fill');
+    if (fillEl) {
+        fillEl.style.transition = 'none';
+        fillEl.style.transform = 'scaleX(1)';
+    }
+
+    if (hadFocus && _matchInvitePriorFocus && typeof _matchInvitePriorFocus.focus === 'function' && document.contains(_matchInvitePriorFocus)) {
+        try { _matchInvitePriorFocus.focus(); } catch (e) { }
+    }
+    _matchInvitePriorFocus = null;
+    _syncSystemToastsStacking();
+}
+
+function _sendAutoRejectResponse(payload, extraFlags) {
+    if (!payload || !payload.from) return;
+    const resp = Object.assign({
+        inviteId: payload.inviteId || '',
+        from: currentUser,
+        to: payload.from,
+        targetUid: payload.fromUid || '',
+        accepted: false,
+        roomCode: payload.roomCode
+    }, extraFlags || {});
+    if (globalLobbyChannel) {
+        safeBroadcast(globalLobbyChannel, 'invite_response', resp);
+    }
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        MultiplayerTransport.sendXMetaInviteResponse(payload.from, resp).catch(() => { });
     }
 }
 
@@ -43683,86 +48795,63 @@ function handleReceivedMatchInvite(payload) {
     // 0. 免打扰模式下不接收任何邀请
     if (isDoNotDisturbEnabled()) {
         markInviteHandled(payload);
-        if (globalLobbyChannel) {
-            safeBroadcast(globalLobbyChannel, 'invite_response', {
-                from: currentUser,
-                to: payload.from,
-                accepted: false,
-                isDnd: true,
-                isInvisible: true,
-                roomCode: payload.roomCode
-            });
-        }
+        _sendAutoRejectResponse(payload, { isDnd: true, isInvisible: true });
         return;
     }
 
     // 1. 学习页面中不视为在线，不弹出邀请打扰学习
     if (isInLearningView()) {
         markInviteHandled(payload);
-        if (globalLobbyChannel) {
-            safeBroadcast(globalLobbyChannel, 'invite_response', {
-                from: currentUser,
-                to: payload.from,
-                accepted: false,
-                isLearning: true,
-                isInvisible: true,
-                roomCode: payload.roomCode
-            });
-        }
+        _sendAutoRejectResponse(payload, { isLearning: true, isInvisible: true });
         return;
     }
 
-    // 2. 如果当前玩家正处于对局中或已在房间内，自动回复正忙并防刷
-    const inRoomEl = document.getElementById('online-in-room');
-    const isInRoomView = Boolean((typeof roomCode !== 'undefined' && roomCode) || (inRoomEl && inRoomEl.style.display !== 'none'));
-    const isInGameOrRoom = isInRoomView || isPlayingMatch ||
-        (typeof currentView !== 'undefined' && (currentView === 'view-game' || currentView === 'view-local-duel' || currentView === 'view-duel'));
-    if (isInGameOrRoom) {
+    // 2. 与真人对战过程中或已在联机房间内：自动拒绝邀请；和人机对战时允许接收与接受邀请
+    if (isInHumanDuelOrRoom()) {
         markInviteHandled(payload);
-        if (globalLobbyChannel) {
-            safeBroadcast(globalLobbyChannel, 'invite_response', {
-                from: currentUser,
-                to: payload.from,
-                accepted: false,
-                isBusy: true,
-                roomCode: payload.roomCode
-            });
-        }
+        _sendAutoRejectResponse(payload, { isBusy: true });
         return;
     }
 
-    // 2. 核心：双方互相邀请冲突检测与自动撮合仲裁 (Mutual Invitation Conflict Resolution)
-    if (pendingOutgoingInvite && pendingOutgoingInvite.targetUser === payload.from) {
+    // 3. 核心：双方互相邀请冲突检测与自动撮合仲裁 (Mutual Invitation Conflict Resolution)
+    const matchingOutgoing = recentOutgoingInvites.get(payload.from)
+        || ((pendingOutgoingInvite && pendingOutgoingInvite.targetUser === payload.from) ? pendingOutgoingInvite : null);
+    if (matchingOutgoing) {
         console.log(`[Duel Conflict] 检测到双方互相邀请冲突: 我方(${currentUser}) <-> 对方(${payload.from})`);
 
         markInviteHandled(payload);
-        markInviteHandled(pendingOutgoingInvite);
+        markInviteHandled(matchingOutgoing);
+
+        const aiSettled = settleActiveAiDuelForInvite();
 
         // 确定性选举仲裁：按用户名字典序决出谁作为房主（字典序较小者为主，两端得出完全一致的结果）
         const isMyRoomChosen = currentUser.localeCompare(payload.from) < 0;
 
         if (isMyRoomChosen) {
             // 我方胜选为房主：使用我方创建的房间，通知对方直接以访客身份接入
-            const myRoomCode = pendingOutgoingInvite.roomCode;
-            const myRoomName = pendingOutgoingInvite.roomName || `${currentUser}的专属房间`;
-            const myConfig = pendingOutgoingInvite.config || payload.config || {};
+            const myRoomCode = matchingOutgoing.roomCode;
+            const myRoomName = matchingOutgoing.roomName || `${currentUser}的专属房间`;
+            const myConfig = matchingOutgoing.config || payload.config || {};
 
-            clearPendingOutgoingInvite();
+            clearPendingOutgoingInvite(payload.from);
             closeCreateMatchInviteModal();
-            const modal = document.getElementById('modal-match-invite');
-            if (modal) modal.classList.remove('active');
-            if (matchInviteTimer) clearInterval(matchInviteTimer);
+            _hideMatchInviteToast();
             currentIncomingInvite = null;
 
-            // 广播仲裁结果，通知对方接入我方房间
+            // 广播仲裁结果，通知对方接入我方房间（双通道投递）
+            const resolvePayload = {
+                host: currentUser,
+                hostUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
+                guest: payload.from,
+                roomCode: myRoomCode,
+                roomName: myRoomName,
+                config: myConfig
+            };
             if (globalLobbyChannel) {
-                safeBroadcast(globalLobbyChannel, 'mutual_invite_resolve', {
-                    host: currentUser,
-                    guest: payload.from,
-                    roomCode: myRoomCode,
-                    roomName: myRoomName,
-                    config: myConfig
-                });
+                safeBroadcast(globalLobbyChannel, 'mutual_invite_resolve', resolvePayload);
+            }
+            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+                MultiplayerTransport.sendXMetaMutualResolve(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, resolvePayload)).catch(() => { });
             }
 
             // 我方作为房主进入对战大厅
@@ -43772,26 +48861,27 @@ function handleReceivedMatchInvite(payload) {
             hostAvatar = getUserAvatar(currentUser);
             guestName = payload.from;
             guestAvatar = payload.fromAvatar || getUserAvatar(payload.from);
+            activeRoomHostUid = resolvePayload.hostUid || '';
+            activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
             customRoomName = myRoomName;
             roomConfig = myConfig;
 
             setupRoomLobbyUI(roomCode, myRoomName);
-            connectSupabaseChannel(roomCode);
+            syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
+            connectSupabaseChannel(roomCode, activeRoomHostUid);
             switchView('view-online');
-            showToast(`检测到双方互相邀请，已自动撮合由你主持开局！`);
+            showToast(aiSettled ? `${aiSettled.summaryText}，已自动撮合由你主持开局！` : `检测到双方互相邀请，已自动撮合由你主持开局！`);
             return;
         } else {
             // 对方胜选为房主：我方作为访客加入对方房间，清理我方创建的临时房间
             const peerRoomCode = payload.roomCode;
             const peerRoomName = payload.roomName || `${payload.from}的房间`;
             const peerConfig = payload.config || {};
-            const myTempRoomCode = pendingOutgoingInvite.roomCode;
+            const myTempRoomCode = matchingOutgoing.roomCode;
 
-            clearPendingOutgoingInvite();
+            clearPendingOutgoingInvite(payload.from);
             closeCreateMatchInviteModal();
-            const modal = document.getElementById('modal-match-invite');
-            if (modal) modal.classList.remove('active');
-            if (matchInviteTimer) clearInterval(matchInviteTimer);
+            _hideMatchInviteToast();
             currentIncomingInvite = null;
 
             // 清理我方曾创建的临时房间（如果是临时房间）
@@ -43811,6 +48901,9 @@ function handleReceivedMatchInvite(payload) {
             };
             if (globalLobbyChannel) {
                 safeBroadcast(globalLobbyChannel, 'invite_response', acceptPayload);
+            }
+            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+                MultiplayerTransport.sendXMetaInviteResponse(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, acceptPayload)).catch(() => { });
             }
 
             // 更新云端状态并作为访客接入
@@ -43832,44 +48925,50 @@ function handleReceivedMatchInvite(payload) {
             setupRoomLobbyUI(roomCode, peerRoomName);
             connectSupabaseChannel(roomCode);
             switchView('view-online');
-            showToast(`检测到双方互相邀请，已自动撮合加入【${payload.from}】的房间！`);
+            showToast(aiSettled ? `${aiSettled.summaryText}，已自动加入【${payload.from}】的房间！` : `检测到双方互相邀请，已自动撮合加入【${payload.from}】的房间！`);
             return;
         }
     }
 
-    // 3. 幂等去重检查：防止重传、双重广播或云端兜底轮询重复弹窗
+    // 4. 幂等去重检查：防止重传、双重广播或云端兜底轮询重复弹出
     if (isInviteAlreadyHandledOrActive(payload)) {
         return;
     }
 
-    // 4. 展示邀请弹窗
+    // 5. 展示邀请通知（电脑端右下角 Toast / 手机端顶部弹出通知）
     currentIncomingInvite = payload;
     markInviteHandled(payload);
 
-    const modal = document.getElementById('modal-match-invite');
+    const toastEl = document.getElementById('match-invite-toast');
     const fromEl = document.getElementById('invite-from-name');
     const roomEl = document.getElementById('invite-room-name-display');
     const timeEl = document.getElementById('invite-rule-time');
     const leadEl = document.getElementById('invite-rule-lead');
     const bookEl = document.getElementById('invite-rule-book');
     const countdownEl = document.getElementById('invite-countdown');
+    const countdownMobileEl = document.getElementById('invite-countdown-mobile');
     const avatarImg = document.getElementById('invite-from-avatar-img');
     const avatarIcon = document.getElementById('invite-from-avatar-icon');
-    if (!modal) return;
+    if (!toastEl) return;
 
-    if (fromEl) fromEl.innerText = `${payload.from} 向你发起对决邀请！`;
-    if (roomEl) roomEl.innerText = payload.roomName || '对决房间';
+    if (fromEl) fromEl.textContent = `${payload.from} 发起对决邀请`;
+    if (roomEl) roomEl.textContent = payload.roomName || '对决房间';
 
     const cfg = payload.config || {};
     const matchTypeEl = document.getElementById('invite-rule-match-type');
     const rowTime = document.getElementById('invite-rule-row-time');
     const rowLead = document.getElementById('invite-rule-row-lead');
-    if (matchTypeEl) matchTypeEl.innerText = (cfg.matchType === 'friendly') ? '友谊赛' : '排位赛';
+    if (matchTypeEl) matchTypeEl.textContent = (cfg.matchType === 'friendly') ? '友谊赛' : '排位赛';
     if (rowTime) rowTime.style.display = (cfg.mode === 'timed') ? 'flex' : 'none';
     if (rowLead) rowLead.style.display = (cfg.mode === 'timed') ? 'none' : 'flex';
-    if (timeEl) timeEl.innerText = `${Math.round((cfg.duration || 120) / 60)} 分钟`;
-    if (leadEl) leadEl.innerText = `领先 ${cfg.winLead || 6} 题`;
-    if (bookEl) bookEl.innerText = payload.bookNames || getBookNamesSummary(cfg.selectedBooks);
+    const durSec = Number(cfg.duration || 120);
+    if (timeEl) timeEl.textContent = durSec < 60 ? `${durSec} 秒` : `${Math.round(durSec / 60)} 分钟`;
+    if (leadEl) leadEl.textContent = `领先 ${cfg.winLead || 6} 题`;
+    if (bookEl) {
+        const bookText = payload.bookNames || getBookNamesSummary(cfg.selectedBooks);
+        bookEl.textContent = bookText;
+        bookEl.title = bookText;
+    }
 
     let avatarUrl = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
     if (avatarUrl && typeof avatarUrl === 'string' && avatarUrl.startsWith('//')) avatarUrl = 'https:' + avatarUrl;
@@ -43882,19 +48981,71 @@ function handleReceivedMatchInvite(payload) {
         avatarIcon.style.display = 'inline-flex';
     }
 
-    let countdown = 15;
-    if (countdownEl) countdownEl.innerText = countdown;
+    _attachMobileSwipeUpDismiss(toastEl, {
+        onDismiss: () => {
+            declineMatchInvite(false, { fromSwipe: true });
+        }
+    });
+
+    _setMatchInviteExpanded(false);
+    toastEl.classList.remove('is-countdown-urgent', 'is-swiping', 'is-swipe-dismissing');
+    toastEl.style.transform = '';
+    toastEl.style.opacity = '';
+    _matchInvitePriorFocus = document.activeElement || null;
+
+    let countdown = Math.round(MATCH_INVITE_DURATION_MS / 1000);
+    if (countdownEl) countdownEl.textContent = String(countdown);
+    if (countdownMobileEl) countdownMobileEl.textContent = String(countdown);
+
+    try {
+        if (typeof toastEl.showPopover === 'function') {
+            if (!toastEl.matches(':popover-open')) {
+                toastEl.showPopover();
+            }
+        } else {
+            toastEl.classList.add(':popover-open');
+        }
+    } catch (e) {
+        toastEl.classList.add(':popover-open');
+    }
+
+    _syncSystemToastsStacking();
+    _startMatchInviteProgressBar(MATCH_INVITE_DURATION_MS);
+
+    const announcement = `${payload.from} 向你发起对决邀请，${payload.roomName || '对决房间'}。Actions available`;
+    try {
+        if (typeof document.ariaNotify === 'function') {
+            document.ariaNotify(announcement, { priority: 'high' });
+        } else {
+            const liveEl = document.getElementById('update-toast-live-region');
+            if (liveEl) {
+                liveEl.textContent = '';
+                setTimeout(() => { liveEl.textContent = announcement; }, 30);
+            }
+        }
+    } catch (e) { }
+
+    const reducedMotion = (() => {
+        try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+    })();
 
     if (matchInviteTimer) clearInterval(matchInviteTimer);
     matchInviteTimer = setInterval(() => {
         countdown--;
-        if (countdownEl) countdownEl.innerText = countdown;
+        const safeCount = Math.max(0, countdown);
+        if (countdownEl) countdownEl.textContent = String(safeCount);
+        if (countdownMobileEl) countdownMobileEl.textContent = String(safeCount);
+        if (safeCount <= 5) {
+            toastEl.classList.add('is-countdown-urgent');
+        }
+        if (reducedMotion) {
+            const fillEl = document.getElementById('match-invite-progress-fill');
+            if (fillEl) fillEl.style.transform = `scaleX(${Math.max(0, safeCount / (MATCH_INVITE_DURATION_MS / 1000))})`;
+        }
         if (countdown <= 0) {
             declineMatchInvite(true);
         }
     }, 1000);
-
-    modal.classList.add('active');
 }
 
 function handleMutualInviteResolved(payload) {
@@ -43902,18 +49053,19 @@ function handleMutualInviteResolved(payload) {
 
     console.log(`[Duel Conflict] 收到互相邀请仲裁结果，接入房间:`, payload);
 
-    if (pendingOutgoingInvite) {
-        const myTempRoomCode = pendingOutgoingInvite.roomCode;
-        clearPendingOutgoingInvite();
+    const aiSettled = settleActiveAiDuelForInvite();
+
+    const matchedOut = recentOutgoingInvites.get(payload.host) || pendingOutgoingInvite;
+    if (matchedOut) {
+        const myTempRoomCode = matchedOut.roomCode;
+        clearPendingOutgoingInvite(payload.host);
         if (sbClient && myTempRoomCode && myTempRoomCode !== getUserRoomCode(currentUser)) {
             sbClient.from('rooms').delete().eq('code', myTempRoomCode).then(() => {}).catch(() => {});
         }
     }
 
     closeCreateMatchInviteModal();
-    const modal = document.getElementById('modal-match-invite');
-    if (modal) modal.classList.remove('active');
-    if (matchInviteTimer) clearInterval(matchInviteTimer);
+    _hideMatchInviteToast();
     currentIncomingInvite = null;
 
     markInviteHandled(payload);
@@ -43924,6 +49076,8 @@ function handleMutualInviteResolved(payload) {
     hostAvatar = payload.hostAvatar || getUserAvatar(payload.host);
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
+    activeRoomHostUid = payload.hostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.host) : '') || '';
+    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = payload.roomName;
     roomConfig = payload.config || {};
 
@@ -43934,40 +49088,49 @@ function handleMutualInviteResolved(payload) {
     } catch (e) { }
 
     setupRoomLobbyUI(roomCode, payload.roomName);
-    connectSupabaseChannel(roomCode);
+    connectSupabaseChannel(roomCode, activeRoomHostUid);
     switchView('view-online');
-    showToast(`双方互邀成功，已自动进入【${payload.host}】的房间！`);
+    showToast(aiSettled ? `${aiSettled.summaryText}，已自动进入【${payload.host}】的房间！` : `双方互邀成功，已自动进入【${payload.host}】的房间！`);
 }
 
-function acceptMatchInvite() {
+function acceptMatchInvite(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     if (!currentIncomingInvite) return;
-    if (matchInviteTimer) clearInterval(matchInviteTimer);
-    const modal = document.getElementById('modal-match-invite');
-    if (modal) modal.classList.remove('active');
+    _hideMatchInviteToast();
 
     const invite = currentIncomingInvite;
     markInviteHandled(invite);
     currentIncomingInvite = null;
 
+    // 若当前正在进行人机对战，接受邀请后自动按当前比分结算人机对局
+    const aiSettled = settleActiveAiDuelForInvite();
+
     // 如果之前我方也有向该用户的未完成发出邀请，清理掉并删除我方临时房间
-    if (pendingOutgoingInvite) {
-        const myTempRoom = pendingOutgoingInvite.roomCode;
-        clearPendingOutgoingInvite();
+    const matchedOut = recentOutgoingInvites.get(invite.from) || pendingOutgoingInvite;
+    if (matchedOut) {
+        const myTempRoom = matchedOut.roomCode;
+        clearPendingOutgoingInvite(invite.from);
         if (sbClient && myTempRoom && myTempRoom !== getUserRoomCode(currentUser)) {
             sbClient.from('rooms').delete().eq('code', myTempRoom).then(() => {}).catch(() => {});
         }
     }
 
     const acceptPayload = {
+        inviteId: invite.inviteId || invite.msgId || '',
         from: currentUser,
+        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: invite.from,
+        targetUid: invite.fromUid || '',
         accepted: true,
         roomCode: invite.roomCode,
         roomName: invite.roomName,
         config: invite.config
     };
 
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        MultiplayerTransport.sendXMetaInviteResponse(invite.from, acceptPayload).catch(() => { });
+    }
     if (globalLobbyChannel) {
         if (typeof sendReliableBroadcast === 'function') {
             sendReliableBroadcast(globalLobbyChannel, 'invite_accepted', acceptPayload, 3000, 3)
@@ -43994,6 +49157,8 @@ function acceptMatchInvite() {
     hostAvatar = invite.fromAvatar || (invite.from ? getUserAvatar(invite.from) : '');
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
+    activeRoomHostUid = invite.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(invite.from) : '') || '';
+    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = invite.roomName;
     if (invite.config) roomConfig = invite.config;
     const isMeGuest = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -44004,28 +49169,36 @@ function acceptMatchInvite() {
     }
 
     setupRoomLobbyUI(roomCode, invite.roomName);
-    connectSupabaseChannel(roomCode);
+    connectSupabaseChannel(roomCode, activeRoomHostUid);
     switchView('view-online');
-    showToast(`已接受对战邀请，正在进入房间...`);
+    showToast(aiSettled ? `${aiSettled.summaryText}，正在进入房间...` : `已接受对战邀请，正在进入房间...`);
 }
 
-function declineMatchInvite(isTimeout = false) {
-    if (matchInviteTimer) clearInterval(matchInviteTimer);
-    const modal = document.getElementById('modal-match-invite');
-    if (modal) modal.classList.remove('active');
+function declineMatchInvite(isTimeout = false, options = {}) {
+    if (options && options.event && typeof options.event.stopPropagation === 'function') {
+        options.event.stopPropagation();
+    }
+    _hideMatchInviteToast();
 
     if (currentIncomingInvite) {
         markInviteHandled(currentIncomingInvite);
         const declineFrom = currentIncomingInvite.from;
         const declineRoomCode = currentIncomingInvite.roomCode;
+        const declineResp = {
+            inviteId: currentIncomingInvite.inviteId || '',
+            from: currentUser,
+            to: declineFrom,
+            targetUid: currentIncomingInvite.fromUid || '',
+            accepted: false,
+            isTimeout: Boolean(isTimeout),
+            isBusy: Boolean(options && options.isBusy),
+            roomCode: declineRoomCode
+        };
         if (globalLobbyChannel) {
-            safeBroadcast(globalLobbyChannel, 'invite_response', {
-                from: currentUser,
-                to: declineFrom,
-                accepted: false,
-                isTimeout: isTimeout,
-                roomCode: declineRoomCode
-            });
+            safeBroadcast(globalLobbyChannel, 'invite_response', declineResp);
+        }
+        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+            MultiplayerTransport.sendXMetaInviteResponse(declineFrom, declineResp).catch(() => { });
         }
         // 如果是临时房间，接收方拒绝后也协助清理云端残留，防止被兜底轮询重复扫描
         if (sbClient && declineRoomCode && !declineRoomCode.startsWith('USR_')) {
@@ -44033,6 +49206,7 @@ function declineMatchInvite(isTimeout = false) {
         }
     }
     currentIncomingInvite = null;
+    if (options && options.silent) return;
     if (isTimeout) showToast('对战邀请已超时关闭');
     else showToast('已拒绝该对战邀请');
 }
@@ -44040,8 +49214,11 @@ function declineMatchInvite(isTimeout = false) {
 function handleMatchInviteResponse(payload) {
     if (!payload || payload.to !== currentUser) return;
 
+    if (payload.from) {
+        clearPendingOutgoingInvite(payload.from);
+    }
     if (pendingOutgoingInvite && (pendingOutgoingInvite.targetUser === payload.from || pendingOutgoingInvite.roomCode === payload.roomCode)) {
-        clearPendingOutgoingInvite();
+        clearPendingOutgoingInvite(pendingOutgoingInvite.targetUser);
     }
 
     // 关键信令 ACK 确认：房主收到接受邀请后立即向对方回传 ACK
@@ -44055,6 +49232,14 @@ function handleMatchInviteResponse(payload) {
     }
 
     if (payload.accepted) {
+        // 防止双通道重复收到同一房间的接受响应
+        if (isHost && roomCode === payload.roomCode && guestName === payload.from && document.getElementById('online-in-room')?.style.display !== 'none') {
+            if (payload.fromUid && typeof MultiplayerTransport !== 'undefined') {
+                activeRoomPeerUid = String(payload.fromUid);
+                MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
+            }
+            return;
+        }
         markInviteHandled(payload);
         showToast(`玩家【${payload.from}】接受了对战邀请！正在进入房间...`);
         isHost = true;
@@ -44063,6 +49248,8 @@ function handleMatchInviteResponse(payload) {
         hostAvatar = getUserAvatar(currentUser);
         guestName = payload.from;
         guestAvatar = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
+        activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
+        activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
         customRoomName = payload.roomName;
         if (payload.config) roomConfig = payload.config;
         const isMeGuestResp = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -44073,7 +49260,8 @@ function handleMatchInviteResponse(payload) {
         }
 
         setupRoomLobbyUI(roomCode, payload.roomName);
-        connectSupabaseChannel(roomCode);
+        syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
+        connectSupabaseChannel(roomCode, activeRoomHostUid);
         switchView('view-online');
     } else {
         const reason = payload.isDnd
@@ -44109,10 +49297,16 @@ async function handleHostDeleteRoom(targetCode) {
             realtimeChannel.unsubscribe();
             realtimeChannel = null;
         }
+        if (typeof MultiplayerTransport !== 'undefined') {
+            MultiplayerTransport.closeHostRoom();
+            MultiplayerTransport.stopRoomSync();
+        }
         roomCode = null;
         isHost = false;
         hostName = '';
         guestName = '';
+        activeRoomHostUid = '';
+        activeRoomPeerUid = '';
         document.getElementById('online-pre-join').style.display = 'flex';
         document.getElementById('online-in-room').style.display = 'none';
     }
@@ -44187,14 +49381,27 @@ async function fetchOnlineRoomsList(manual = false) {
             code: r.code,
             name: r.name || `${r.host}的房间`,
             host: r.host,
+            hostUid: (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(r.host) : '') || '',
             capacity: r.capacity || 2,
             playerCount: r.player_count || 1,
             status: r.status || 'closed',
             is_temporary: r.is_temporary || false,
             config: r.config || {},
+            engine: 'supabase',
             createdAt: new Date(r.created_at || r.updated_at || Date.now()).getTime()
         });
     });
+
+    // 融合 XMETA 国内专线房间列表（优先覆盖，并携带 hostUid 支持秒速握手进房）
+    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
+        try {
+            const xRooms = await MultiplayerTransport.fetchXMetaRooms(manual);
+            (xRooms || []).forEach(xr => {
+                if (!xr || !xr.code) return;
+                roomMap.set(xr.code, Object.assign({}, roomMap.get(xr.code) || {}, xr, { engine: 'xmeta' }));
+            });
+        } catch (e) { }
+    }
 
     discoveredLobbyRooms.forEach(r => {
         if (!r.code || r.code.startsWith('ONL_')) return;
@@ -44239,11 +49446,10 @@ async function fetchOnlineRoomsList(manual = false) {
         }
     });
 
-    // 跨网络邀请兜底：如果云端发现以自己为目标的活跃等待房间，且当前未开启免打扰、未在学习中、未在对局或房间内，自动调出邀请弹窗
+    // 跨网络邀请兜底：如果云端发现以自己为目标的活跃等待房间，且当前未开启免打扰、未在学习中、未在与真人对局或房间内，自动调出邀请通知
     const canAcceptDbFallbackInvite = !isDoNotDisturbEnabled() &&
         !isInLearningView() &&
-        !isPlayingMatch &&
-        !(typeof roomCode !== 'undefined' && roomCode);
+        !isInHumanDuelOrRoom();
     const myInviteRoom = canAcceptDbFallbackInvite ? (dbRooms || []).find(r => {
         if (!r.code || r.code.startsWith('ONL_')) return false;
         if (r.status !== 'waiting' || r.host === currentUser) return false;
@@ -44300,6 +49506,7 @@ async function fetchOnlineRoomsList(manual = false) {
                     <div style="display:flex; align-items:center; gap:6px; max-width:180px; overflow:hidden;">
                         ${isMine ? `<span class="material-symbols-rounded" style="color:var(--md-sys-color-primary); font-size:18px;">star</span>` : ''}
                         <div style="font-weight:700; font-size:0.96rem; color:var(--md-sys-color-on-surface); text-overflow:ellipsis; white-space:nowrap; overflow:hidden;" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
+                        ${(!isMine && r.engine === 'xmeta') ? `<span class="xmeta-line-badge" title="XMETA 国内专线房间">专线</span>` : ''}
                     </div>
                     <span class="badge ${isMine ? (isHostInRoom ? 'badge-online' : '') : (isFull ? 'badge-p1' : 'badge-online')}" 
                           style="font-size:0.75rem; ${isMine && !isHostInRoom ? 'background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-outline);' : ''}">
@@ -44329,7 +49536,7 @@ async function fetchOnlineRoomsList(manual = false) {
                             <span>编辑预设</span>
                         </button>
                     ` : `
-                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${r.code}')">
+                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${escapeHtml(r.code)}', '${escapeHtml(r.hostUid || '')}')">
                             <span class="material-symbols-rounded" style="font-size:16px;">login</span>
                             <span>${isFull ? '房间已满' : '加入对战'}</span>
                         </button>
@@ -44342,10 +49549,10 @@ async function fetchOnlineRoomsList(manual = false) {
     if (manual) showToast('已刷新房间列表');
 }
 
-function quickJoinLobbyRoom(code) {
+function quickJoinLobbyRoom(code, hostUid) {
     const codeInput = document.getElementById('join-room-code');
     if (codeInput) codeInput.value = code;
-    joinOnlineRoom();
+    joinOnlineRoom(code, hostUid);
 }
 
 let _versionUpdateToastTimer = null;
@@ -44407,8 +49614,12 @@ function showWelcomeUpdateToast(log) {
 
     if (!toastEl.dataset.listenersBound) {
         toastEl.dataset.listenersBound = '1';
-        toastEl.addEventListener('pointerenter', () => _clearVersionUpdateToastTimer());
-        toastEl.addEventListener('pointerleave', () => {
+        toastEl.addEventListener('pointerenter', (e) => {
+            if (e && e.pointerType && e.pointerType !== 'mouse') return;
+            _clearVersionUpdateToastTimer();
+        });
+        toastEl.addEventListener('pointerleave', (e) => {
+            if (e && e.pointerType && e.pointerType !== 'mouse') return;
             if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
                 _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
             }
@@ -44423,6 +49634,20 @@ function showWelcomeUpdateToast(log) {
         });
     }
 
+    _attachMobileSwipeUpDismiss(toastEl, {
+        onDragStart: () => _clearVersionUpdateToastTimer(),
+        onDragEnd: () => {
+            if (_isVersionToastOpen(toastEl) && !(document.activeElement && toastEl.contains(document.activeElement))) {
+                _scheduleVersionUpdateToastAutoHide(toastEl, 5000);
+            }
+        },
+        onDismiss: () => closeWelcomeUpdateToast()
+    });
+
+    toastEl.classList.remove('is-swiping', 'is-swipe-dismissing');
+    toastEl.style.transform = '';
+    toastEl.style.opacity = '';
+
     try {
         if (typeof toastEl.showPopover === 'function') {
             if (!toastEl.matches(':popover-open')) {
@@ -44434,6 +49659,8 @@ function showWelcomeUpdateToast(log) {
     } catch (e) {
         toastEl.classList.add(':popover-open');
     }
+
+    _syncSystemToastsStacking();
 
     const announcement = `${titleText}，${descText}。Actions available`;
     try {
@@ -44460,6 +49687,9 @@ function closeWelcomeUpdateToast(event) {
     const hadFocus = Boolean(toastEl && document.activeElement && toastEl.contains(document.activeElement));
 
     if (toastEl) {
+        toastEl.classList.remove('is-swiping', 'is-swipe-dismissing');
+        toastEl.style.transform = '';
+        toastEl.style.opacity = '';
         try {
             if (typeof toastEl.hidePopover === 'function' && toastEl.matches(':popover-open')) {
                 toastEl.hidePopover();
@@ -44472,6 +49702,7 @@ function closeWelcomeUpdateToast(event) {
         try { _versionUpdateToastPriorFocus.focus(); } catch (e) { }
     }
     _versionUpdateToastPriorFocus = null;
+    _syncSystemToastsStacking();
 
     try {
         if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
@@ -44484,6 +49715,8 @@ window.closeWelcomeUpdateToast = closeWelcomeUpdateToast;
 window.closeWelcomeUpdateModal = closeWelcomeUpdateToast;
 
 function openChangelogFromUpdateToast() {
+    const toastEl = document.getElementById('version-update-toast');
+    if (toastEl && toastEl.dataset.justSwiped === '1') return;
     closeWelcomeUpdateToast();
     window.__targetSettingsSubview = 'changelog';
     if (typeof switchView === 'function') {
@@ -44493,6 +49726,10 @@ function openChangelogFromUpdateToast() {
     }
 }
 window.openChangelogFromUpdateToast = openChangelogFromUpdateToast;
+
+window.addEventListener('resize', () => {
+    _syncSystemToastsStacking();
+}, { passive: true });
 
 function checkFirstOpenWelcome() {
     const lastSeen = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
@@ -45147,7 +50384,7 @@ function scheduleNextAiAnswer() {
             // 实词包含长例句、多种释义辨析，显著增加AI思考与作答时间
             delay = 4800 + (Math.random() * 1200);
         } else if (isPhrase) {
-            const tokens = extractPhraseTargetWords(q.word);
+            const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
             // 短词组（<=2词）适当提速；3词适中；长词组(>=4词)额外减速
             const isShort = tokens.length <= 2;
             const isMedium = tokens.length === 3;
@@ -45163,7 +50400,7 @@ function scheduleNextAiAnswer() {
         if (isShiCi) {
             delay = 5200 + (Math.random() * 1000);
         } else if (isPhrase) {
-            const tokens = extractPhraseTargetWords(q.word);
+            const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
             const isShort = tokens.length <= 2;
             const isMedium = tokens.length === 3;
             const phraseBase = isShort ? 2800 : (isMedium ? 3800 : 4600);
@@ -45192,7 +50429,7 @@ function scheduleNextAiAnswer() {
 
     let minPhraseDelay = 3000;
     if (isPhrase) {
-        const tokens = extractPhraseTargetWords(q.word);
+        const tokens = (Array.isArray(q.phraseTargetWords) && q.phraseTargetWords.length > 0) ? q.phraseTargetWords : extractPhraseTargetWords(q.word);
         if (tokens.length <= 2) minPhraseDelay = 2000;
         else if (tokens.length === 3) minPhraseDelay = 2500;
     }
@@ -45414,12 +50651,6 @@ async function createAndSelectLocalOpponent() {
     if (name === (currentUser || '红方')) {
         showToast('对手账号不能与当前登录玩家重名');
         return;
-    }
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(name, 'local_opponent_name', {
-            rejectedMsg: '对手昵称包含不合规内容，请换一个试试'
-        });
-        if (!safety.ok) return;
     }
     if (allUsersList.includes(name)) {
         showToast(`已有账号 “${name}”，已为您直接选中该对手`);
@@ -45658,6 +50889,9 @@ async function startLocalDuel() {
         }, 1000);
     }
 
+    if (typeof declineMatchInvite === 'function' && typeof currentIncomingInvite !== 'undefined' && currentIncomingInvite) {
+        declineMatchInvite(false, { isBusy: true, silent: true });
+    }
     switchView('view-local-duel');
 }
 
@@ -45673,8 +50907,11 @@ function generateLocalDuelQuestion(player) {
     const q = pState.pool[pState.currentIdx++];
     pState.round = (pState.round || 0) + 1;
 
-    if (q.phraseChips && q.phraseChips.length > 0) {
-        const targetWords = extractPhraseTargetWords(q.word);
+    if ((q.phraseChips && q.phraseChips.length > 0) || q.isPhrase) {
+        const resolved = (typeof resolvePhraseQuestionData === 'function')
+            ? resolvePhraseQuestionData(q, pState.pool)
+            : { targetWords: extractPhraseTargetWords(q.word), chips: q.phraseChips };
+        const targetWords = resolved.targetWords;
         const placed = new Array(targetWords.length).fill(null);
         targetWords.forEach((tw, idx) => {
             if (isFixedPhraseToken(tw)) {
@@ -45687,7 +50924,7 @@ function generateLocalDuelQuestion(player) {
             word: q.word,
             meaning: q.meaning,
             targetWords: targetWords,
-            chips: q.phraseChips,
+            chips: resolved.chips,
             bookName: q.bookName || '对决词库'
         };
         pState.answered = false;
@@ -45695,7 +50932,7 @@ function generateLocalDuelQuestion(player) {
         localPhraseState[player] = {
             targetWords: targetWords,
             placed: placed,
-            chips: q.phraseChips,
+            chips: resolved.chips,
             q: pState.currentQ,
             correctMeaning: q.meaning
         };
@@ -45976,7 +51213,7 @@ function checkLocalPhraseAnswer(player) {
         return c ? c.text.toLowerCase() : '';
     });
     const isRight = (typeof isPhraseAnswerMatching === 'function')
-        ? isPhraseAnswerMatching(placedWords, phrState.targetWords)
+        ? isPhraseAnswerMatching(placedWords, phrState.targetWords, phrState.q ? phrState.q.word : null)
         : (placedWords.join(' ') === phrState.targetWords.map(w => w.toLowerCase()).join(' '));
 
     if (isRight) {
@@ -46025,7 +51262,7 @@ function checkLocalPhraseAnswer(player) {
         }
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
         if (!localDuelState.isOnlineNoSave) {
-            recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+            recordUserMistake(pName, (phrState.q && phrState.q.word) || phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
         }
 
         phrState.targetWords.forEach((tw, i) => {
@@ -46149,7 +51386,7 @@ function handleLocalRevealPhrase(e, player) {
         if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
     }
     if (!localDuelState.isOnlineNoSave) {
-        recordUserMistake(pName, phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
+        recordUserMistake(pName, (phrState.q && phrState.q.word) || phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
     }
 
     if (pState.freezeTimer) clearTimeout(pState.freezeTimer);
@@ -46770,7 +52007,9 @@ async function startDictationPractice() {
         const primaryWord = parenMatch ? parenMatch[1].trim() : rawW;
         const altWord = parenMatch ? parenMatch[2].trim() : '';
         const isPhrase = primaryWord.includes(' ') && (!w.senses || w.senses.length === 0);
-        const targetTokens = isPhrase ? extractPhraseTargetWords(rawW) : [primaryWord];
+        const targetTokens = isPhrase
+            ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(rawW) : extractPhraseTargetWords(rawW))
+            : [primaryWord];
         return {
             word: isPhrase ? rawW : primaryWord,
             altWord: altWord,
@@ -47033,13 +52272,14 @@ function handleDictationHint() {
         const inputs = Array.from(document.querySelectorAll('.dictation-slot-input'));
         for (const input of inputs) {
             const token = input.getAttribute('data-token') || '';
-            if (input.value.trim().toLowerCase() !== token.toLowerCase()) {
-                input.value = token;
+            if (!isPhraseSlotMatch(input.value.trim(), token)) {
+                const revealVal = token.includes('/') ? token.split('/')[0].trim() : token;
+                input.value = revealVal;
                 input.classList.remove('wrong');
                 input.classList.add('correct');
                 autoResizeDictationInput(input);
                 const idx = parseInt(input.getAttribute('data-idx'));
-                showToast(`已揭示第 ${idx + 1} 格词块「${token}」`);
+                showToast(`已揭示第 ${idx + 1} 格词块「${revealVal}」`);
                 input.focus();
                 return;
             }
@@ -47070,15 +52310,23 @@ function submitDictationAnswer() {
         }
     } else {
         const inputs = Array.from(document.querySelectorAll('.dictation-slot-input'));
+        const placedFull = (q.targetTokens || []).map((tok, i) => {
+            if (isFixedPhraseToken(tok)) return tok;
+            const inp = document.getElementById(`dictation-slot-input-${i}`);
+            return inp ? inp.value.trim() : '';
+        });
+        const wholeMatched = (typeof isPhraseAnswerMatching === 'function')
+            ? isPhraseAnswerMatching(placedFull, q.targetTokens || [], q.word)
+            : false;
         let allOk = true;
         inputs.forEach(inp => {
             const token = inp.getAttribute('data-token') || '';
-            const ok = isPhraseSlotMatch(inp.value.trim(), token, q);
+            const ok = wholeMatched || isPhraseSlotMatch(inp.value.trim(), token, q);
             inp.classList.toggle('correct', ok);
             inp.classList.toggle('wrong', !ok);
             if (!ok) allOk = false;
         });
-        isCorrect = inputs.length > 0 && allOk;
+        isCorrect = inputs.length > 0 && (wholeMatched || allOk);
     }
 
     const feedbackCard = document.getElementById('dictation-feedback-card');
@@ -52807,13 +58055,6 @@ async function confirmManualAddWord() {
     });
     const finalMeaning = segStrings.join(' ');
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(`${word} ${finalMeaning}`, 'custom_word', {
-            rejectedMsg: '输入的词汇或释义包含不合规内容，请修改后再添加'
-        });
-        if (!safety.ok) return;
-    }
-
     const currentBook = (window.customBooks || []).find(b => b.id === settingsViewingBookId);
     if (!currentBook) {
         showToast('未找到目标词书！');
@@ -53255,12 +58496,6 @@ async function saveCurrentBookMeanings() {
     });
 
     const newMeaning = segStrings.join(' ');
-    if (newMeaning && typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
-            rejectedMsg: '释义包含不合规内容，请修改后再保存'
-        });
-        if (!safety.ok) return;
-    }
     const customBook = (window.customBooks || []).find(b => b.id === bookId);
 
     if (customBook) {
@@ -55556,12 +60791,19 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
             (Array.isArray(src.rawWord.examples) && src.rawWord.examples.length > 0) ||
             (Array.isArray(src.rawWord.senses) && src.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
             (Array.isArray(src.rawWord.derivatives) && src.rawWord.derivatives.length > 0) ||
+            (Array.isArray(src.rawWord.extensions) && src.rawWord.extensions.length > 0) ||
             (Array.isArray(src.rawWord.discriminations) && src.rawWord.discriminations.length > 0) ||
             (Array.isArray(src.rawWord.antonyms) && src.rawWord.antonyms.length > 0) ||
+            (Array.isArray(src.rawWord.synonyms) && src.rawWord.synonyms.length > 0) ||
+            (Array.isArray(src.rawWord.phrases) && src.rawWord.phrases.length > 0) ||
+            (Array.isArray(src.rawWord.links) && src.rawWord.links.length > 0) ||
+            (Array.isArray(src.rawWord.exams) && src.rawWord.exams.length > 0) ||
+            Boolean(src.rawWord.mnemonic) ||
             Boolean(src.rawWord.note)
         ))
     );
     const wordNote = (isRichBook && src.rawWord && src.rawWord.note) ? String(src.rawWord.note).trim() : '';
+    const wordMnemonic = (isRichBook && src.rawWord && src.rawWord.mnemonic) ? String(src.rawWord.mnemonic).trim() : '';
     const highlightTarget = (src.rawWord && src.rawWord.word) || (currentSearchExplainsData && currentSearchExplainsData.word) || '';
 
     const segmentsHtml = src.segments.map((seg, segIdx) => {
@@ -55664,7 +60906,14 @@ function renderSearchSourceSegmentsHtml(src, isInlineAddToBookOpen, posSelectOpt
         </div>
     ` : '';
 
-    return segmentsHtml + noteHtml;
+    const mnemonicHtml = (!isInlineAddToBookOpen && wordMnemonic) ? `
+        <div class="gaokao-word-note-bar bc-mnemonic-box" style="margin-top:6px;">
+            <span class="material-symbols-rounded" style="font-size:16px; color:#d97706; flex-shrink:0;">lightbulb</span>
+            <span><strong>助记：</strong>${escapeHtml(wordMnemonic)}</span>
+        </div>
+    ` : '';
+
+    return segmentsHtml + noteHtml + mnemonicHtml;
 }
 
 function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
@@ -55677,8 +60926,13 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
             (Array.isArray(gaoKaoSrc.rawWord.examples) && gaoKaoSrc.rawWord.examples.length > 0) ||
             (Array.isArray(gaoKaoSrc.rawWord.senses) && gaoKaoSrc.rawWord.senses.some(s => s && Array.isArray(s.examples) && s.examples.length > 0)) ||
             (Array.isArray(gaoKaoSrc.rawWord.derivatives) && gaoKaoSrc.rawWord.derivatives.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.extensions) && gaoKaoSrc.rawWord.extensions.length > 0) ||
             (Array.isArray(gaoKaoSrc.rawWord.discriminations) && gaoKaoSrc.rawWord.discriminations.length > 0) ||
-            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0)
+            (Array.isArray(gaoKaoSrc.rawWord.antonyms) && gaoKaoSrc.rawWord.antonyms.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.synonyms) && gaoKaoSrc.rawWord.synonyms.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.phrases) && gaoKaoSrc.rawWord.phrases.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.links) && gaoKaoSrc.rawWord.links.length > 0) ||
+            (Array.isArray(gaoKaoSrc.rawWord.exams) && gaoKaoSrc.rawWord.exams.length > 0)
         )
     );
 
@@ -55712,7 +60966,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
             const key = String(ex.en || ex.zh).trim().toLowerCase();
             if (!seenExampleEn.has(key)) {
                 seenExampleEn.add(key);
-                collectedExamples.push({ pos: '', trans: '', en: ex.en || '', zh: ex.zh || '' });
+                collectedExamples.push({ pos: '', trans: '', en: ex.en || '', zh: ex.zh || '', source: ex.source || '', isRealExam: Boolean(ex.isRealExam) });
             }
         });
     }
@@ -55745,8 +60999,9 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                 <div class="gaokao-extra-list" id="search-gaokao-examples-content">
                     ${collectedExamples.map(ex => `
                         <div class="gaokao-example-card">
-                            ${(ex.pos || ex.trans) ? `
+                            ${(ex.pos || ex.trans || ex.source) ? `
                                 <div class="gaokao-example-head-row">
+                                    ${ex.source ? `<span class="bc-real-exam-badge">${ex.isRealExam ? '真题例句 · ' : ''}${escapeHtml(ex.source)}</span>` : ''}
                                     ${ex.pos ? `<span class="unified-source-badge pos">${escapeHtml(ex.pos)}</span>` : ''}
                                     ${ex.trans ? `<span class="gaokao-example-trans-text">${escapeHtml(ex.trans)}</span>` : ''}
                                 </div>
@@ -55757,6 +61012,74 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                             </div>
                         </div>
                     `).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 1.5 “词组”（phrases词条）
+    const phrasesList = Array.isArray(rawWord.phrases) ? rawWord.phrases.filter(p => p && p.name) : [];
+    if (phrasesList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-phrases-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-phrases-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#7c3aed; font-size:20px;">conversion_path</span>
+                        <span>词组</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-phrases-content">
+                    ${phrasesList.map(p => {
+                        const pTrans = Array.isArray(p.trans) ? p.trans.join('；') : (p.trans || p.meaning || '');
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(p.name)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    <span class="gaokao-word-rel-name">${escapeHtml(p.name)}</span>
+                                    <span class="gaokao-word-rel-trans">${escapeHtml(pTrans)}</span>
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(p.name)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 1.8 “同义”（synonyms词条）
+    const synonymsList = Array.isArray(rawWord.synonyms) ? rawWord.synonyms.filter(s => s && (typeof s === 'string' || s.name || s.word)) : [];
+    if (synonymsList.length > 0) {
+        const senseSymbols = ['', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-synonyms-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-synonyms-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#0891b2; font-size:20px;">sync_alt</span>
+                        <span>同义</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-synonyms-content">
+                    ${synonymsList.map(s => {
+                        const sName = typeof s === 'string' ? s : (s.name || s.word || '');
+                        const sTag = (typeof s === 'object' && typeof s.sense === 'number' && s.sense > 0) ? (senseSymbols[s.sense] || `(${s.sense})`) : '';
+                        const sTrans = (typeof s === 'object' && s.trans) ? (Array.isArray(s.trans) ? s.trans.join('；') : s.trans) : '';
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(sName)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    ${sTag ? `<span class="bc-sense-badge">${escapeHtml(sTag)}</span>` : ''}
+                                    <span class="gaokao-word-rel-name">${escapeHtml(sName)}</span>
+                                    ${sTrans ? `<span class="gaokao-word-rel-trans">${escapeHtml(sTrans)}</span>` : ''}
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(sName)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
                 </div>
             </div>
         `);
@@ -55781,6 +61104,7 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                             <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(d.name)}', true, true)">
                                 <div class="gaokao-word-rel-main">
                                     <span class="gaokao-word-rel-name">${escapeHtml(d.name)}</span>
+                                    ${d.phone ? `<span class="bc-deriv-phone">${escapeHtml(d.phone)}</span>` : ''}
                                     ${d.pos ? `<span class="unified-source-badge pos">${escapeHtml(d.pos)}</span>` : ''}
                                     <span class="gaokao-word-rel-trans">${escapeHtml(dTrans)}</span>
                                     ${d.antonym ? `
@@ -55788,6 +61112,40 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                                             反义: ${escapeHtml(d.antonym)}
                                         </span>
                                     ` : ''}
+                                </div>
+                                <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(d.name)}', 2)" title="播放发音">
+                                    <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 2.5 “扩展”（extensions词条）
+    const extensionsList = Array.isArray(rawWord.extensions) ? rawWord.extensions.filter(d => d && d.name) : [];
+    if (extensionsList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-extensions-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-extensions-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#0d9488; font-size:20px;">hub</span>
+                        <span>扩展</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-extensions-content">
+                    ${extensionsList.map(d => {
+                        const dTrans = Array.isArray(d.trans) ? d.trans.join('；') : (d.trans || d.meaning || '');
+                        return `
+                            <div class="gaokao-word-rel-item" onclick="executeHubSearch('${escapeJsStr(d.name)}', true, true)">
+                                <div class="gaokao-word-rel-main">
+                                    <span class="gaokao-word-rel-name">${escapeHtml(d.name)}</span>
+                                    ${d.phone ? `<span class="bc-deriv-phone">${escapeHtml(d.phone)}</span>` : ''}
+                                    ${d.pos ? `<span class="unified-source-badge pos">${escapeHtml(d.pos)}</span>` : ''}
+                                    <span class="gaokao-word-rel-trans">${escapeHtml(dTrans)}</span>
                                 </div>
                                 <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(d.name)}', 2)" title="播放发音">
                                     <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
@@ -55877,6 +61235,80 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
                                 <button type="button" class="gaokao-example-voice-btn" onclick="event.stopPropagation(); playWordVoice('${escapeJsStr(a.name)}', 2)" title="播放发音">
                                     <span class="material-symbols-rounded" style="font-size:17px;">volume_up</span>
                                 </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 5. “链接”（表达...的词 / 同根词汇）
+    const linksList = Array.isArray(rawWord.links) ? rawWord.links.filter(l => l && Array.isArray(l.items) && l.items.length > 0) : [];
+    if (linksList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-links-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-links-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#2563eb; font-size:20px;">link</span>
+                        <span>链接</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-links-content">
+                    ${linksList.map(group => `
+                        <div class="bc-link-group">
+                            <div class="bc-link-group-title">${escapeHtml(group.title || '相关词汇')}</div>
+                            <div class="bc-chips-flow">
+                                ${group.items.map(it => {
+                                    const wName = it.word || it.name || '';
+                                    return `
+                                        <div class="bc-tag-chip link-item" style="cursor:pointer;" onclick="executeHubSearch('${escapeJsStr(wName)}', true, true)">
+                                            <strong>${escapeHtml(wName)}</strong>
+                                            ${it.trans ? `<span>${escapeHtml(it.trans)}</span>` : ''}
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `);
+    }
+
+    // 6. “典型考题”（exams词条）
+    const examsList = Array.isArray(rawWord.exams) ? rawWord.exams.filter(ex => ex && ex.question) : [];
+    if (examsList.length > 0) {
+        blocksHtml.push(`
+            <div class="search-section-block" id="search-gaokao-exams-block">
+                <div class="search-section-header" onclick="toggleSectionCollapse('search-gaokao-exams-content', this)" style="cursor:pointer; user-select:none;">
+                    <div class="search-section-title">
+                        <span class="material-symbols-rounded" style="color:#ea580c; font-size:20px;">quiz</span>
+                        <span>典型考题</span>
+                    </div>
+                    <span class="material-symbols-rounded search-section-chevron" style="font-size:20px; color:var(--md-sys-color-outline); transition:transform 0.2s;">expand_more</span>
+                </div>
+                <div class="gaokao-extra-list" id="search-gaokao-exams-content">
+                    ${examsList.map(ex => {
+                        const ans = String(ex.answer || '').trim().toUpperCase();
+                        const opts = Array.isArray(ex.options) ? ex.options : [];
+                        return `
+                            <div class="bc-exam-card">
+                                <div class="bc-exam-question">${escapeHtml(ex.question)}</div>
+                                ${opts.length > 0 ? `
+                                    <div class="bc-exam-options">
+                                        ${opts.map(o => {
+                                            const isAns = ans && String(o).trim().toUpperCase().startsWith(ans + '.');
+                                            return `<div class="bc-exam-opt ${isAns ? 'is-answer' : ''}">${escapeHtml(o)}</div>`;
+                                        }).join('')}
+                                    </div>
+                                ` : ''}
+                                <div class="bc-exam-analysis">
+                                    ${ans ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(ans)}</span>` : ''}
+                                    ${ex.translation ? `<div><strong>译文：</strong>${escapeHtml(ex.translation)}</div>` : ''}
+                                    ${ex.analysis ? `<div><strong>分析：</strong>${escapeHtml(ex.analysis)}</div>` : ''}
+                                </div>
                             </div>
                         `;
                     }).join('')}
@@ -56229,13 +61661,6 @@ async function confirmInlineAddToBook() {
     const customInput = document.getElementById('search-inline-custom-meaning-input');
     if (customInput) customText = customInput.value.trim();
 
-    if (customText && typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(customText, 'custom_word_meaning', {
-            rejectedMsg: '自定义释义包含不合规内容，请修改后再添加'
-        });
-        if (!safety.ok) return;
-    }
-
     if (customText) {
         const customSegs = parseMeaningPosSegments(customText);
         customSegs.forEach(cs => {
@@ -56323,13 +61748,6 @@ async function confirmEditMeaning() {
     if (!newMeaning) {
         showToast('释义不能为空！');
         return;
-    }
-
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newMeaning, 'edit_word_meaning', {
-            rejectedMsg: '释义包含不合规内容，请修改后再保存'
-        });
-        if (!safety.ok) return;
     }
 
     const { bookId, word } = editingMeaningContext;

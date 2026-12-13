@@ -565,9 +565,10 @@ function renderSingleQuestion() {
     singleState.answered = alreadyAnswered;
     singleState.selectedIdx = (q.userAnswerIdx !== undefined) ? q.userAnswerIdx : -1;
 
-    const isPhrase = Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
+    const isPhrase = !isExam && Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
 
-    if (singleConfig.autoPlayAudio && navigator.onLine && q && q.word && (!isPhrase || alreadyAnswered)) {
+    if (singleConfig.autoPlayAudio && navigator.onLine && q && q.word && !isExam && (!isPhrase || alreadyAnswered)) {
         playWordAudio(q.word);
     }
 
@@ -615,7 +616,8 @@ function renderSingleQuestion() {
                 if (!slotEl || isFixedPhraseToken(tw)) return;
                 slotEl.classList.remove('empty', 'wrong');
                 slotEl.classList.add('filled', 'correct');
-                slotEl.innerText = tw;
+                const savedToken = (Array.isArray(q.userPlacedTokens) && q.userPlacedTokens[i]) ? q.userPlacedTokens[i] : '';
+                slotEl.innerText = (savedToken && isPhraseSlotMatch(savedToken, tw)) ? savedToken : tw;
             });
             if (wordEl) {
                 wordEl.style.display = 'block';
@@ -639,12 +641,14 @@ function renderSingleQuestion() {
 
     if (wordEl) {
         wordEl.style.display = 'block';
-        wordEl.innerText = q.word;
+        wordEl.innerText = isExam ? (q.question || q.word) : q.word;
         wordEl.style.color = '#111827';
+        wordEl.style.fontSize = isExam ? '1.15rem' : '';
+        wordEl.style.lineHeight = isExam ? '1.6' : '';
     }
     if (phoneEl) {
         phoneEl.style.display = 'block';
-        phoneEl.innerText = q.phone || '';
+        phoneEl.innerText = isExam ? (q.parentWord ? `典型考题 · ${q.parentWord}` : '典型考题') : (q.phone || '');
     }
 
     const optionsContainer = document.getElementById('single-options');
@@ -656,32 +660,53 @@ function renderSingleQuestion() {
             const isCorrectOpt = idx === q.correctIdx;
             const isWrongOpt = !q.isCorrect && q.userAnswerIdx === idx;
             const cls = isCorrectOpt ? 'correct' : (isWrongOpt ? 'wrong' : '');
-            html += `
+            html += isExam
+                ? `
+                <button class="single-opt-btn ${cls}" id="single-opt-${idx}" disabled>
+                    <span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>
+                </button>
+                `
+                : `
                 <button class="single-opt-btn ${cls}" id="single-opt-${idx}" disabled>
                     <span class="opt-word">${escapeHtml(opt.word)}</span> <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
                 </button>
-            `;
+                `;
         } else {
             html += `
                 <button class="single-opt-btn" id="single-opt-${idx}" onclick="handleSingleAnswer(${idx})">
-                    <span class="opt-trans">${opt.meaning}</span>
+                    <span class="opt-trans">${escapeHtml(opt.meaning)}</span>
                 </button>
             `;
         }
     });
+    if (isExam && alreadyAnswered && (q.translation || q.analysis)) {
+        html += `
+            <div class="single-exam-analysis">
+                ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+            </div>
+        `;
+    }
     optionsContainer.innerHTML = html;
 }
 
 function renderSinglePhraseQuestion(q) {
-    const targetWords = extractPhraseTargetWords(q.word);
+    const resolved = (typeof resolvePhraseQuestionData === 'function')
+        ? resolvePhraseQuestionData(q, singleState.pool)
+        : {
+            targetWords: extractPhraseTargetWords(q.word),
+            chips: (q.phraseChips && q.phraseChips.length > 0)
+                ? q.phraseChips
+                : generatePhraseDistractors(extractPhraseTargetWords(q.word), singleState.pool, q)
+        };
+    const targetWords = resolved.targetWords;
     const placed = targetWords.map((w, idx) => isFixedPhraseToken(w) ? `__fixed__${idx}` : null);
 
     singlePhraseState = {
         targetWords: targetWords,
         placed: placed,
-        chips: (q.phraseChips && q.phraseChips.length > 0)
-            ? q.phraseChips.filter(c => !isFixedPhraseToken(c.text))
-            : generatePhraseDistractors(targetWords, singleState.pool, q),
+        chips: resolved.chips,
         q: q
     };
 
@@ -830,7 +855,7 @@ function checkSinglePhraseAnswer() {
     });
     const q = singlePhraseState.q;
     const isMatching = (typeof isPhraseAnswerMatching === 'function')
-        ? isPhraseAnswerMatching(placedWords, singlePhraseState.targetWords)
+        ? isPhraseAnswerMatching(placedWords, singlePhraseState.targetWords, q ? q.word : null)
         : false;
     let allSlotsRight = isMatching;
     const wrongSlots = [];
@@ -1023,7 +1048,8 @@ function revealSingleAnswer() {
     EbbinghausEngine.recordWord(q.word, q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : q.meaning, q.phone, false, currentBookId);
     renderCardMasteryDiamonds(q.word, 'loss');
 
-    const isPhrase = Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
+    const isPhrase = !isExam && Boolean(q.isPhrase !== undefined ? q.isPhrase : (q.word && q.word.trim().includes(' ') && (!q.senses || q.senses.length === 0) && (!q.options || q.options.length === 0 || (q.phraseChips && q.phraseChips.length > 0))));
     if (isPhrase) {
         q.isPhrase = true;
         q.targetWords = singlePhraseState.targetWords;
@@ -1085,11 +1111,25 @@ function revealSingleAnswer() {
             const btn = document.getElementById(`single-opt-${i}`);
             if (!btn) return;
             btn.disabled = true;
-            btn.innerHTML = `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+            btn.innerHTML = isExam
+                ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
+                : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
             if (i === q.correctIdx) {
                 btn.classList.add('correct');
             }
         });
+        if (isExam && (q.translation || q.analysis)) {
+            const optionsContainer = document.getElementById('single-options');
+            if (optionsContainer && !optionsContainer.querySelector('.single-exam-analysis')) {
+                optionsContainer.insertAdjacentHTML('beforeend', `
+                    <div class="single-exam-analysis">
+                        ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                        ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                        ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+                    </div>
+                `);
+            }
+        }
     }
 
     saveSingleProgress();
@@ -1165,11 +1205,14 @@ function handleSingleAnswer(idx) {
     updateSingleCardToolbar(q); // 解禁发音按钮
     saveSingleProgress();
 
+    const isExam = Boolean(q.isExam || q.itemType === 'exam');
     q.options.forEach((opt, i) => {
         const btn = document.getElementById(`single-opt-${i}`);
         if (!btn) return;
         btn.disabled = true;
-        btn.innerHTML = `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
+        btn.innerHTML = isExam
+            ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
+            : `<span class="opt-word">${opt.word}</span> <span class="opt-trans">${opt.meaning}</span>`;
         if (i === q.correctIdx) {
             btn.classList.add('correct');
         }
@@ -1178,6 +1221,19 @@ function handleSingleAnswer(idx) {
     if (!isRight) {
         const wrongBtn = document.getElementById(`single-opt-${idx}`);
         if (wrongBtn) wrongBtn.classList.add('wrong');
+    }
+
+    if (isExam && (q.translation || q.analysis)) {
+        const optionsContainer = document.getElementById('single-options');
+        if (optionsContainer && !optionsContainer.querySelector('.single-exam-analysis')) {
+            optionsContainer.insertAdjacentHTML('beforeend', `
+                <div class="single-exam-analysis">
+                    ${q.answer ? `<span class="bc-exam-answer-pill">答案 ${escapeHtml(q.answer)}</span>` : ''}
+                    ${q.translation ? `<div><strong>译文：</strong>${escapeHtml(q.translation)}</div>` : ''}
+                    ${q.analysis ? `<div><strong>分析：</strong>${escapeHtml(q.analysis)}</div>` : ''}
+                </div>
+            `);
+        }
     }
 
     const nextBtn = document.getElementById('single-next-btn');
@@ -1552,7 +1608,7 @@ function getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride
 function generateOptions(targetWord, correctMeaning, poolOverride, meaningMode = 'all') {
     const distractors = getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride, meaningMode);
     const correctOption = { word: targetWord, meaning: correctMeaning };
-    const options = [correctOption, ...distractors].sort(() => 0.5 - Math.random());
+    const options = shuffle([correctOption, ...distractors]);
     const correctIdx = options.findIndex(o => o.word === targetWord && o.meaning === correctMeaning);
     return { options, correctIdx };
 }
@@ -1613,6 +1669,35 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
             }
         }
 
+        // 典型考题条目（如《红宝书(2027)》的【典型考题】）
+        if (w.itemType === 'exam' && Array.isArray(w.options) && w.options.length > 0) {
+            const ansLetter = String(w.answer || 'A').trim().toUpperCase();
+            let examCorrectIdx = w.options.findIndex(o => String(o || '').trim().toUpperCase().startsWith(ansLetter + '.'));
+            if (examCorrectIdx < 0) examCorrectIdx = 0;
+            const examOpts = w.options.map(o => ({
+                word: w.parentWord || '',
+                meaning: String(o || '').trim()
+            }));
+            return {
+                word: w.question || w.word,
+                question: w.question || w.word,
+                parentWord: w.parentWord || '',
+                phone: '',
+                bookName: w.bookName || '典型考题',
+                bookId: w.bookId || null,
+                meaning: w.meaning || `答案 ${ansLetter}`,
+                answer: ansLetter,
+                translation: w.translation || '',
+                analysis: w.analysis || '',
+                options: examOpts,
+                correctIdx: examCorrectIdx,
+                isExam: true,
+                itemType: 'exam',
+                isPhrase: false,
+                isShiCi: false
+            };
+        }
+
         const parsedEntries = getWordMeaningEntries(w);
         if (meaningMode === 'random') {
             const selected = parsedEntries.length > 0
@@ -1627,7 +1712,10 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
         correctIdx = optData.correctIdx;
 
         const isPhrase = Boolean(w.word && w.word.trim().includes(' ') && (!w.senses || w.senses.length === 0));
-        const phraseChips = isPhrase ? generatePhraseDistractors(extractPhraseTargetWords(w.word), list, w) : null;
+        const phraseTargetWords = isPhrase
+            ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(w.word) : extractPhraseTargetWords(w.word))
+            : null;
+        const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, list, w) : null;
         return {
             word: w.word,
             phone: w.phone || w.pinyin || '',
@@ -1639,12 +1727,173 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
             options: options,
             correctIdx: correctIdx,
             isPhrase: isPhrase,
+            phraseTargetWords: phraseTargetWords,
             phraseChips: phraseChips,
             isShiCi: false,
             mistake: w.mistake || null
         };
     });
 }
+
+/**
+ * 确定性种子题库生成器（Mulberry32）：
+ * 仅传 32 位整数 matchSeed 即可让房主与对手本地生成 100% 一致的 80 题序列与选项，
+ * 将开局载荷从 ~25KB 瘦身至 ~200B，适配 XMETA 2048B extra 限制并消除排位赛本地熟词偏差。
+ */
+function createMulberry32Prng(seed) {
+    let a = (Number(seed) >>> 0) || 0x12345678;
+    return function () {
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function computeDuelPoolDigest(pool) {
+    if (!Array.isArray(pool) || pool.length === 0) return '0';
+    let h = 2166136261;
+    const sampleLen = Math.min(pool.length, 16);
+    const sig = pool.length + ':' + pool.slice(0, sampleLen).map(q => `${q.word || ''}|${q.correctIdx}`).join(',');
+    for (let i = 0; i < sig.length; i++) {
+        h ^= sig.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+}
+window.computeDuelPoolDigest = computeDuelPoolDigest;
+
+function generateDeterministicDuelPool(wordsList, count = 80, meaningMode = 'all', matchSeed = 0) {
+    const curDict = (typeof dictionary !== 'undefined' && Array.isArray(dictionary)) ? dictionary : [];
+    const rawList = (wordsList && wordsList.length > 0)
+        ? wordsList
+        : (curDict.length > 0 ? curDict : (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : []));
+
+    // 规范化排序（消除异步词书加载顺序差异），并跳过 isWordMastered 过滤确保 PVP 公平与双方一致
+    const canonicalList = [...rawList].sort((a, b) => {
+        const wa = String((a && a.word) || '');
+        const wb = String((b && b.word) || '');
+        if (wa < wb) return -1;
+        if (wa > wb) return 1;
+        const ba = String((a && a.bookId) || '');
+        const bb = String((b && b.bookId) || '');
+        return ba < bb ? -1 : (ba > bb ? 1 : 0);
+    });
+
+    const origRandom = Math.random;
+    const prng = createMulberry32Prng(matchSeed || Date.now());
+    Math.random = prng;
+    try {
+        const shuffled = shuffle(canonicalList);
+        const sliceCount = Math.min(count, shuffled.length);
+        return shuffled.slice(0, sliceCount).map(w => {
+            let fullMeaning = '';
+            let options = [];
+            let correctIdx = 0;
+
+            const isShiCiItem = Boolean(
+                w.isShiCi ||
+                (w.bookName && (String(w.bookName).includes('实词') || String(w.bookName).includes('文言'))) ||
+                (w.bookId && (String(w.bookId).includes('实词') || String(w.bookId).includes('文言'))) ||
+                (!/[a-zA-Z]/.test(w.word || '') && Array.isArray(w.senses) && w.senses.length > 0)
+            );
+            if (isShiCiItem && w.senses && Array.isArray(w.senses) && w.senses.length > 0) {
+                const sq = typeof generateShiCiQuestion === 'function' ? generateShiCiQuestion(w, canonicalList) : null;
+                if (sq) {
+                    const cleanMeaning = sq.sense ? `[${sq.sense.part_of_speech || ''}] ${(sq.sense.meaning || '').replace(/★/g, '').trim()}` : '';
+                    return {
+                        word: sq.word,
+                        phone: sq.pinyin || w.pinyin || '',
+                        pinyin: sq.pinyin || w.pinyin || '',
+                        bookName: w.bookName || '文言实词',
+                        bookId: w.bookId || null,
+                        sentence: sq.sentence || '',
+                        highlightedSentence: sq.highlightedSentence || '',
+                        source: sq.source || '《文言》',
+                        sense: sq.sense,
+                        example: sq.example,
+                        meaning: cleanMeaning,
+                        options: sq.options.map(o => ({
+                            word: sq.word,
+                            pos: o.pos || '',
+                            rawMeaning: o.meaning,
+                            meaning: (o.pos ? `[${o.pos}] ` : '') + o.meaning
+                        })),
+                        correctIdx: sq.correctIdx,
+                        isShiCi: true
+                    };
+                }
+            }
+
+            // 典型考题条目（如《红宝书(2027)》的【典型考题】）
+        if (w.itemType === 'exam' && Array.isArray(w.options) && w.options.length > 0) {
+            const ansLetter = String(w.answer || 'A').trim().toUpperCase();
+            let examCorrectIdx = w.options.findIndex(o => String(o || '').trim().toUpperCase().startsWith(ansLetter + '.'));
+            if (examCorrectIdx < 0) examCorrectIdx = 0;
+            const examOpts = w.options.map(o => ({
+                word: w.parentWord || '',
+                meaning: String(o || '').trim()
+            }));
+            return {
+                word: w.question || w.word,
+                question: w.question || w.word,
+                parentWord: w.parentWord || '',
+                phone: '',
+                bookName: w.bookName || '典型考题',
+                bookId: w.bookId || null,
+                meaning: w.meaning || `答案 ${ansLetter}`,
+                answer: ansLetter,
+                translation: w.translation || '',
+                analysis: w.analysis || '',
+                options: examOpts,
+                correctIdx: examCorrectIdx,
+                isExam: true,
+                itemType: 'exam',
+                isPhrase: false,
+                isShiCi: false
+            };
+        }
+
+        const parsedEntries = getWordMeaningEntries(w);
+            if (meaningMode === 'random') {
+                const selected = parsedEntries.length > 0
+                    ? parsedEntries[Math.floor(Math.random() * parsedEntries.length)]
+                    : { pos: '', meaning: w.meaning || '---' };
+                fullMeaning = ((selected.pos ? selected.pos + ' ' : '') + (selected.meaning || '')).trim();
+            } else {
+                fullMeaning = formatWordAllMeanings(w);
+            }
+            const optData = generateOptions(w.word, fullMeaning, canonicalList, meaningMode);
+            options = optData.options;
+            correctIdx = optData.correctIdx;
+
+            const isPhrase = Boolean(w.word && w.word.trim().includes(' ') && (!w.senses || w.senses.length === 0));
+            const phraseTargetWords = isPhrase
+                ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(w.word) : extractPhraseTargetWords(w.word))
+                : null;
+            const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, canonicalList, w) : null;
+            return {
+                word: w.word,
+                phone: w.phone || w.pinyin || '',
+                bookName: w.bookName || '对决词库',
+                bookId: w.bookId || null,
+                meanings: parsedEntries.length > 0 ? parsedEntries : (w.meanings || [{ pos: '', meaning: fullMeaning }]),
+                meaning: fullMeaning,
+                _appliedMeaningMode: meaningMode,
+                options: options,
+                correctIdx: correctIdx,
+                isPhrase: isPhrase,
+                phraseTargetWords: phraseTargetWords,
+                phraseChips: phraseChips,
+                isShiCi: false,
+                mistake: w.mistake || null
+            };
+        });
+    } finally {
+        Math.random = origRandom;
+    }
+}
+window.generateDeterministicDuelPool = generateDeterministicDuelPool;
 
 /* ==========================================================================
    15. 新功能实现：我 (Profile)、搜索 (Search)、自定义词书与手动加词、复习过滤
@@ -2150,9 +2399,14 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
         : null;
     const isAllSecSelected = hasSectionOpts && (!selectedSet || selectedSet.size >= sectionList.length);
 
-    const isAllTypes = !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length === 2;
+    const hasExamType = (typeof doesBookSupportExams === 'function')
+        ? doesBookSupportExams(bookId, words)
+        : (Array.isArray(words) && words.some(w => w && w.itemType === 'exam'));
+    const totalTypeOpts = hasExamType ? 3 : 2;
+    const isAllTypes = !savedFilter.types || savedFilter.types.length === 0 || savedFilter.types.length >= totalTypeOpts;
     const isWordChecked = isAllTypes || savedFilter.types.includes('word');
     const isPhraseChecked = isAllTypes || savedFilter.types.includes('phrase');
+    const isExamChecked = hasExamType && (isAllTypes || savedFilter.types.includes('exam'));
 
     scopeMenu.innerHTML = `
         <div class="book-dd-header" style="padding:8px 10px 6px;">
@@ -2186,6 +2440,12 @@ async function openMeRecentBookScopeMenu(bookId, anchorEl, event) {
                 <input type="checkbox" id="me-scope-type-phrase" class="book-dd-checkbox" ${isPhraseChecked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}', 'phrase')">
                 <span class="book-dd-row-name">词组</span>
             </label>
+            ${hasExamType ? `
+            <label class="book-dd-check-row ${isExamChecked ? 'active' : ''}">
+                <input type="checkbox" id="me-scope-type-exam" class="book-dd-checkbox" ${isExamChecked ? 'checked' : ''} onchange="handleMeScopeOptionChange('${escapedBookId}', 'exam')">
+                <span class="book-dd-row-name">考题</span>
+            </label>
+            ` : ''}
         </div>` : ''}
         <div class="me-scope-footer">
             <button type="button" class="btn btn-filled btn-sm" style="width:100%; height:32px; border-radius:99px;" onclick="closeMeRecentBookScopeMenu()">完成</button>
@@ -2239,15 +2499,19 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
 
     const wordCb = document.getElementById('me-scope-type-word');
     const phraseCb = document.getElementById('me-scope-type-phrase');
+    const examCb = document.getElementById('me-scope-type-exam');
     if (wordCb && phraseCb) {
-        if (!wordCb.checked && !phraseCb.checked) {
+        const allowExamCur = examCb ? examCb.checked : false;
+        if (!wordCb.checked && !phraseCb.checked && !allowExamCur) {
             if (changedType === 'word') phraseCb.checked = true;
             else wordCb.checked = true;
         }
         const wordRow = wordCb.closest('.book-dd-check-row');
         const phraseRow = phraseCb.closest('.book-dd-check-row');
+        const examRow = examCb ? examCb.closest('.book-dd-check-row') : null;
         if (wordRow) wordRow.classList.toggle('active', wordCb.checked);
         if (phraseRow) phraseRow.classList.toggle('active', phraseCb.checked);
+        if (examRow) examRow.classList.toggle('active', examCb.checked);
     }
 
     const curFilter = BookManager.getBookStudyFilter(bookId) || {};
@@ -2262,14 +2526,17 @@ function handleMeScopeOptionChange(bookId, changedType = null) {
             curFilter.sections = isAllSelected ? null : selectedVals;
         }
     }
+    const totalTypeOpts = examCb ? 3 : 2;
     if (wordCb && phraseCb) {
         const allowW = wordCb.checked;
         const allowP = phraseCb.checked;
-        curFilter.types = (allowW && allowP) ? null : [allowW ? 'word' : null, allowP ? 'phrase' : null].filter(Boolean);
+        const allowE = examCb ? examCb.checked : false;
+        const pickedTypes = [allowW ? 'word' : null, allowP ? 'phrase' : null, (examCb && allowE) ? 'exam' : null].filter(Boolean);
+        curFilter.types = (pickedTypes.length >= totalTypeOpts) ? null : pickedTypes;
     }
     const isAllLettersFinal = !curFilter.letters || curFilter.letters.length === 0;
     const isAllSecsFinal = !curFilter.sections || curFilter.sections.length === 0;
-    const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length === 2;
+    const isAllTypesFinal = !curFilter.types || curFilter.types.length === 0 || curFilter.types.length >= totalTypeOpts;
     curFilter.isAll = isAllLettersFinal && isAllSecsFinal && isAllTypesFinal;
 
     BookManager.setBookStudyFilter(bookId, curFilter);
@@ -3195,13 +3462,6 @@ async function confirmUpdateUsername() {
         return;
     }
 
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(newName, 'edit_username', {
-            rejectedMsg: '这个用户名不能使用，请换一个试试'
-        });
-        if (!safety.ok) return;
-    }
-
     try {
         await supabaseUpdateUsername(currentUser, newName);
         const oldName = currentUser;
@@ -3505,12 +3765,6 @@ async function confirmCreateCustomBook() {
         showToast('请输入词书名称！');
         if (nameInput) nameInput.focus();
         return;
-    }
-    if (typeof window.checkTextSafetyWithToy === 'function') {
-        const safety = await window.checkTextSafetyWithToy(name, 'custom_book_name', {
-            rejectedMsg: '词书名称包含不合规内容，请修改后再试'
-        });
-        if (!safety.ok) return;
     }
     const bookId = 'custom_' + Date.now();
     const newBook = {

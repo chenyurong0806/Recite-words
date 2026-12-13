@@ -188,19 +188,23 @@
     phraseLockedSlots: new Set(),
     phraseAutoSubmitTimer: null,
     mcqCursorIdx: -1,
+    mcqPendingIdx: -1,
     phraseChipCursorIdx: -1,
     spellValue: '',
     lastSummary: null,
     lastIsNewBest: false,
     lastSaveResult: null,
-    leaderboardTab: (Bridge && typeof Bridge.isToy === 'function' && Bridge.isToy()) ? 'official' : 'third_party',
+    leaderboardTab: (Bridge && typeof Bridge.hasBiliAccount === 'function' && Bridge.hasBiliAccount()) ? 'official' : 'third_party',
     logFilter: 'mistakes',
     pendingImportIds: null,
     toastTimer: null,
     settings: {
-      pageScale: null, // null 表示使用设备智能推荐
+      pageScale: 1, // 页面缩放比例（0.8 ~ 1.5，默认 1）
+      mcqDoubleConfirm: false,
       phraseAutoSubmit: false,
-      fullKeyboardMode: false
+      fullKeyboardMode: false,
+      graphicsQuality: 'high', // 'low' | 'medium' | 'high'
+      targetFps: 0 // 30 | 60 | 0（不限，跟随屏幕刷新率）
     },
     canvasZoom: 1,
     mobilePanX: 0,
@@ -223,6 +227,38 @@
   function iconSvg(name) {
     const body = ICONS[name] || ICONS.target;
     return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  }
+
+  function normalizeRankTier(codeOrTier) {
+    const raw = String(codeOrTier || 'f').trim();
+    const low = raw.toLowerCase();
+    if (raw === 'φ' || low === 'phi') return 'phi';
+    if (low === 'v' || low === 'sss') return 'v';
+    if (low === 's' || low === 'ss') return 's';
+    if (low === 'a') return 'a';
+    if (low === 'b') return 'b';
+    if (low === 'c') return 'c';
+    if (low === 'fail') return 'fail';
+    return 'f';
+  }
+
+  function rankIconSvg(codeOrTier, size = 24) {
+    const tier = normalizeRankTier(codeOrTier);
+    if (tier === 'fail') {
+      const w = Math.round(size * 2.75);
+      return `<svg class="rank-glyph-svg is-fail-wordmark" width="${w}" height="${size}" aria-hidden="true"><use href="#rank-icon-fail"/></svg>`;
+    }
+    return `<svg class="rank-glyph-svg" width="${size}" height="${size}" aria-hidden="true"><use href="#rank-icon-${tier}"/></svg>`;
+  }
+
+  function getNextRankHint(score, maxScore, hasDomain) {
+    if (!hasDomain || score <= 0) return '距 C 差 40';
+    if (score < 140) return `距 B 差 ${140 - score}`;
+    if (score < 260) return `距 A 差 ${260 - score}`;
+    if (score < 400) return `距 S 差 ${400 - score}`;
+    if (score < 680) return `距 V 差 ${680 - score}`;
+    if (score < maxScore) return `距 φ 差 ${maxScore - score}`;
+    return 'MAX';
   }
 
   function announce(msg) {
@@ -316,8 +352,29 @@
     return '';
   }
 
+  let _supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (_supportsDisplayTransition !== undefined) return _supportsDisplayTransition;
+    if (!window.CSS || typeof window.CSS.supports !== 'function' || !window.CSS.supports('transition-behavior', 'allow-discrete') || !document.body) {
+      return false;
+    }
+    const probe = document.createElement('div');
+    probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = 'none';
+    _supportsDisplayTransition = getComputedStyle(probe).display === 'block';
+    probe.remove();
+    return _supportsDisplayTransition;
+  }
+
+  function supportsTopLayerExit() {
+    return Boolean(window.CSS && typeof window.CSS.supports === 'function' && window.CSS.supports('overlay', 'auto') && canTransitionDisplay());
+  }
+
   function openNativeDialog(dlg) {
     if (!dlg || typeof dlg.showModal !== 'function') return;
+    dlg.removeAttribute('data-closing');
     if (!dlg.open) dlg.showModal();
     const target = dlg.querySelector('[data-dialog-focus]');
     if (target && typeof target.focus === 'function') {
@@ -326,6 +383,31 @@
       } catch (_) {
         try { target.focus(); } catch (__) {}
       }
+    }
+  }
+
+  async function closeNativeDialog(dlg, returnValue) {
+    if (!dlg || !dlg.open) return;
+    if (state.settings.graphicsQuality === 'low' || supportsTopLayerExit()) {
+      dlg.removeAttribute('data-closing');
+      if (returnValue !== undefined) dlg.close(returnValue);
+      else dlg.close();
+      return;
+    }
+    if (dlg.hasAttribute('data-closing')) return;
+    dlg.setAttribute('data-closing', '');
+    const anims = typeof dlg.getAnimations === 'function' ? dlg.getAnimations({ subtree: false }) : [];
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map(a => a.finished)),
+        new Promise(resolve => setTimeout(resolve, 420))
+      ]);
+    }
+    if (!dlg.hasAttribute('data-closing')) return;
+    dlg.removeAttribute('data-closing');
+    if (dlg.open) {
+      if (returnValue !== undefined) dlg.close(returnValue);
+      else dlg.close();
     }
   }
 
@@ -378,17 +460,42 @@
         });
         dlg.addEventListener('pointerup', (e) => {
           if (pressedOutside && isOutside(e)) {
-            dlg.close('backdrop');
+            closeNativeDialog(dlg, 'backdrop');
           }
           pressedOutside = false;
         });
       }
 
+      // 在不支持原生顶层退场过渡的浏览器上，路由 Esc / light-dismiss 与 method="dialog" 提交走退场动画兜底
+      dlg.addEventListener('cancel', (e) => {
+        if (state.settings.graphicsQuality === 'low' || supportsTopLayerExit()) return;
+        e.preventDefault();
+        closeNativeDialog(dlg, 'cancel');
+      });
+
+      dlg.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (!form || String(form.getAttribute('method') || '').toLowerCase() !== 'dialog') return;
+        if (state.settings.graphicsQuality === 'low' || supportsTopLayerExit()) return;
+        e.preventDefault();
+        const submitter = e.submitter;
+        const val = submitter && typeof submitter.value === 'string' ? submitter.value : '';
+        closeNativeDialog(dlg, val);
+      });
+
       dlg.addEventListener('close', () => {
+        dlg.removeAttribute('data-closing');
         const ret = dlg.returnValue;
         dlg.returnValue = '';
         if (dlg.id === 'dialog-abort' && ret === 'abort') {
           abortCurrentBattle();
+        } else if (dlg.id === 'dialog-clear-records' && ret === 'confirm') {
+          Bridge.clearLocalHistory();
+          Audio.playKeyTap();
+          renderRecordsDialog();
+          renderTelemetryConsole();
+          showToast('已清空本机历史记录（保留最高成绩）', 2000);
+          announce('已清空本机历史记录');
         }
       });
     });
@@ -838,14 +945,14 @@
 
     const addDefs = `
       <defs>
-        <marker id="arrow-grey" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#8A99B0"/>
+        <marker id="arrow-grey" viewBox="0 0 12 12" refX="7.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto">
+          <path d="M 0.6 1 L 11.4 6 L 0.6 11 L 3.2 6 Z" fill="#8A99B0"/>
         </marker>
-        <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#D92329"/>
+        <marker id="arrow-red" viewBox="0 0 12 12" refX="7.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto">
+          <path d="M 0.6 1 L 11.4 6 L 0.6 11 L 3.2 6 Z" fill="#D92329"/>
         </marker>
-        <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#0061A4"/>
+        <marker id="arrow-blue" viewBox="0 0 12 12" refX="7.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto">
+          <path d="M 0.6 1 L 11.4 6 L 0.6 11 L 3.2 6 Z" fill="#0061A4"/>
         </marker>
       </defs>
     `;
@@ -902,7 +1009,7 @@
               const pulsedPhrSpl = state.pulsedDepKey === 'phr_spell';
               const psCls = `svg-wire is-dep ${phrSplUnlocked ? 'is-unlocked' : ''} ${pulsedPhrSpl ? 'is-pulse' : ''}`;
               const psMarker = pulsedPhrSpl ? 'url(#arrow-blue)' : (phrSplUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
-              paths.push(`<path class="${psCls}" d="M ${sBox.right} ${sBox.cy} L ${psBox.x - 4} ${psBox.cy}" marker-end="${psMarker}"/>`);
+              paths.push(`<path class="${psCls}" d="M ${sBox.right} ${sBox.cy} L ${psBox.x - 6} ${psBox.cy}" marker-end="${psMarker}"/>`);
             }
           }
         }
@@ -925,7 +1032,7 @@
         if (cat === 'domain' && idx === 1) {
           const domWireCls = `svg-wire is-dep ${domainSelected ? 'is-unlocked' : ''} ${pulsedDomain ? 'is-pulse' : ''}`;
           const domMarker = pulsedDomain ? 'url(#arrow-blue)' : (domainSelected ? 'url(#arrow-red)' : 'url(#arrow-grey)');
-          paths.push(`<path class="${domWireCls}" d="M ${prevX} ${prevY} L ${bBox.x - 4} ${targetY}" marker-end="${domMarker}"/>`);
+          paths.push(`<path class="${domWireCls}" d="M ${prevX} ${prevY} L ${bBox.x - 6} ${targetY}" marker-end="${domMarker}"/>`);
         } else {
           const lit = active || prevActive;
           const cls = lit ? (isProto ? 'is-protocol-active' : 'is-active') : '';
@@ -959,7 +1066,8 @@
         paths.push(`<path class="${domCls}" d="M ${railX} ${minY} L ${railX} ${maxY}"/>`);
 
         for (const t of spineTargets) {
-          paths.push(`<path class="${domCls}" d="M ${railX} ${t.box.cy} L ${t.box.x - 4} ${t.box.cy}" marker-end="${domMarker}"/>`);
+          const targetEndX = t.collapsed ? (t.box.x - 6) : (t.box.x - 7);
+          paths.push(`<path class="${domCls}" d="M ${railX} ${t.box.cy} L ${targetEndX} ${t.box.cy}" marker-end="${domMarker}"/>`);
         }
 
         // 在 Row 1 与 Row 2 之间的左侧空白区放置紧凑状态胶囊，绝不遮挡节点
@@ -982,7 +1090,8 @@
       if (proAnchor) {
         const topBusY = Math.max(12, Math.min(domAnchor.cardBox.y, proAnchor.cardBox.y) - 18);
         const gutterX = Math.round((domAnchor.cardBox.right + proAnchor.box.x) / 2);
-        const dTop = `M ${railX} ${startY} L ${railX} ${topBusY} L ${gutterX} ${topBusY} L ${gutterX} ${proAnchor.box.cy} L ${proAnchor.box.x - 4} ${proAnchor.box.cy}`;
+        const proEndX = proAnchor.collapsed ? (proAnchor.box.x - 6) : (proAnchor.box.x - 7);
+        const dTop = `M ${railX} ${startY} L ${railX} ${topBusY} L ${gutterX} ${topBusY} L ${gutterX} ${proAnchor.box.cy} L ${proEndX} ${proAnchor.box.cy}`;
         paths.push(`<path class="${domCls}" d="${dTop}" marker-end="${domMarker}"/>`);
       }
     }
@@ -1032,11 +1141,13 @@
           }
           const mainMarker = (pulsedSpell || pulsedPhr) ? 'url(#arrow-blue)' : (anyUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
           const mainCls = `svg-wire is-dep ${anyUnlocked ? 'is-unlocked' : ''} ${(pulsedSpell || pulsedPhr) ? 'is-pulse' : ''}`;
-          paths.push(`<path class="${mainCls}" d="M ${joinX} ${tBox.cy} L ${tBox.x - 4} ${tBox.cy}" marker-end="${mainMarker}"/>`);
+          const senEndX = senAnchor.collapsed ? (tBox.x - 6) : (tBox.x - 7);
+          paths.push(`<path class="${mainCls}" d="M ${joinX} ${tBox.cy} L ${senEndX} ${tBox.cy}" marker-end="${mainMarker}"/>`);
         } else {
           const marker = (pulsedSpell || pulsedPhr) ? 'url(#arrow-blue)' : (anyUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
           const cls = `svg-wire is-dep ${anyUnlocked ? 'is-unlocked' : ''} ${(pulsedSpell || pulsedPhr) ? 'is-pulse' : ''}`;
-          const d = `M ${sBox.right} ${sBox.cy} L ${joinX} ${sBox.cy} L ${joinX} ${tBox.cy} L ${tBox.x - 4} ${tBox.cy}`;
+          const senEndX = senAnchor.collapsed ? (tBox.x - 6) : (tBox.x - 7);
+          const d = `M ${sBox.right} ${sBox.cy} L ${joinX} ${sBox.cy} L ${joinX} ${tBox.cy} L ${senEndX} ${tBox.cy}`;
           paths.push(`<path class="${cls}" d="${d}" marker-end="${marker}"/>`);
           linkDropStartY = Math.max(sBox.cy, tBox.cy);
         }
@@ -1078,7 +1189,7 @@
         const linkBottom = Math.max(mCardBox.bottom, sCardBox ? sCardBox.bottom : mCardBox.bottom);
         const busY = Math.round((linkBottom + hCardBox.y) / 2);
         const endX = isHazardCollapsed ? Math.round(dBox.right - 36) : dBox.cx;
-        const endY = dBox.y - 4;
+        const endY = dBox.y - 6;
 
         const d = `M ${dropX} ${startY} L ${dropX} ${busY} L ${endX} ${busY} L ${endX} ${endY}`;
         paths.push(`<path class="${cls}" d="${d}" marker-end="${marker}"/>`);
@@ -1153,7 +1264,16 @@
 
     // 顶栏最高纪录
     $('header-best-score').textContent = String(rec.bestScore || 0);
-    $('header-best-rank').textContent = rec.bestRank || 'F';
+    const bestRankCode = rec.bestRank || 'F';
+    const bestTier = normalizeRankTier(bestRankCode);
+    const bestPillEl = $('header-best-pill');
+    if (bestPillEl) bestPillEl.setAttribute('data-rank', bestTier);
+    const bestRankEl = $('header-best-rank');
+    if (bestRankEl) {
+      bestRankEl.setAttribute('data-rank', bestTier);
+      bestRankEl.setAttribute('aria-label', `最高评级 ${bestRankCode}`);
+      bestRankEl.innerHTML = rankIconSvg(bestTier, 18);
+    }
     const clearedEl = $('header-cleared-count');
     if (clearedEl) clearedEl.textContent = `${rec.clearedCount || 0}次`;
 
@@ -1227,11 +1347,20 @@
     banner.setAttribute('data-rank', p.rank.tier);
     const toggleScoreEl = $('sidebar-toggle-score');
     if (toggleScoreEl) toggleScoreEl.textContent = String(p.totalScore);
+    const rankIconEl = $('panel-rank-icon');
+    if (rankIconEl) {
+      if (rankIconEl.dataset.rankTier !== p.rank.tier) {
+        rankIconEl.innerHTML = rankIconSvg(p.rank.tier, 38);
+        rankIconEl.dataset.rankTier = p.rank.tier;
+      }
+    }
     const rankCodeEl = $('panel-rank-code');
     if (rankCodeEl) {
       rankCodeEl.textContent = p.rank.code;
-    } else if ($('panel-rank-label')) {
-      $('panel-rank-label').textContent = `评级 ${p.rank.code}`;
+    }
+    const rankNextEl = $('panel-rank-next');
+    if (rankNextEl) {
+      rankNextEl.textContent = getNextRankHint(p.totalScore, p.maxPossibleScore, p.hasDomain);
     }
     const hintText = DIFFICULTY_HINTS[p.rank.tier] || '';
     const isHighRisk = p.rank.tier === 's' || p.rank.tier === 'v' || p.rank.tier === 'phi';
@@ -1242,6 +1371,8 @@
       rankSubEl.classList.toggle('is-danger-hint', isHighRisk);
     }
     $('panel-score').textContent = String(p.totalScore);
+    const scoreMaxEl = $('panel-score-max');
+    if (scoreMaxEl) scoreMaxEl.textContent = `/ ${p.maxPossibleScore}`;
     const pct = Math.min(100, Math.round((p.totalScore / p.maxPossibleScore) * 100));
     $('panel-threat-bar').style.inlineSize = `${pct}%`;
 
@@ -1267,13 +1398,17 @@
   function syncPresetCardScores() {
     const grid = $('preset-dialog-grid');
     if (!grid) return;
+    const currentPanel = state.manager.computePanel();
     grid.querySelectorAll('[data-preset]').forEach(btn => {
       const key = btn.getAttribute('data-preset');
       const scoreEl = btn.querySelector('.preset-opt-score');
       if (!scoreEl || !key) return;
       const tmp = new Engine.ContractManager(RULES);
       tmp.applyIds(tmp.getPresetIds(key));
-      scoreEl.textContent = String(tmp.computePanel().totalScore);
+      const tp = tmp.computePanel();
+      scoreEl.textContent = String(tp.totalScore);
+      btn.setAttribute('aria-label', `预设 ${tp.rank.code} · ${tp.totalScore} 分`);
+      btn.classList.toggle('is-current-tier', currentPanel.rank.tier === tp.rank.tier);
     });
   }
 
@@ -1374,11 +1509,12 @@
     const ids = state.manager.getPresetIds(presetKey);
     state.manager.applyIds(ids);
     Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
-    Audio.playToggle(ids.length > 0, presetKey === 'max' ? 3 : 2);
+    const audioTier = (presetKey === 'max' || presetKey === 'phi') ? 3 : ((presetKey === 'v' || presetKey === 's') ? 2 : 1);
+    Audio.playToggle(ids.length > 0, audioTier);
     state.inspectedId = ids.length > 0 ? ids[ids.length - 1] : null;
     renderLobby();
     const p = state.manager.computePanel();
-    showToast(ids.length === 0 ? '已清空指标' : `已应用预设 · ${p.activeCount} 项（${p.totalScore} 分）`, 1800);
+    showToast(ids.length === 0 ? '已清空指标' : `已应用预设 · ${p.rank.code}（${p.totalScore} 分）`, 1800);
   }
 
   /* ==========================================================================
@@ -1418,17 +1554,22 @@
     const tagEl = loader.querySelector('.loader-mission-tag');
     if (tagEl) tagEl.textContent = '目标评分';
     $('loader-score-val').textContent = String(panel.totalScore);
-    $('loader-rank-val').textContent = panel.rank.code;
+    const loaderRankEl = $('loader-rank-val');
+    if (loaderRankEl) {
+      loaderRankEl.setAttribute('data-rank', panel.rank.tier);
+      loaderRankEl.setAttribute('aria-label', `评级 ${panel.rank.code}`);
+      loaderRankEl.innerHTML = rankIconSvg(panel.rank.tier, 16);
+    }
     const hpText = panel.startHp < panel.maxHp ? `${panel.startHp}/${panel.maxHp} HP` : `${panel.maxHp} HP`;
     $('loader-params-val').textContent = `${panel.domainLabel} · ${panel.initialCount} 题 · ${panel.totalTime}s · ${hpText}`;
     $('loader-tip-title').textContent = tip.title;
     $('loader-tip-body').textContent = tip.body;
     $('loader-foot-status').textContent = `SYNCING ${panel.domainId.toUpperCase()}`;
 
-    const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const minDurationMs = reducedMotion ? 320 : 1120;
+    const reducedMotion = isLowMotionOrLowQuality();
+    const minDurationMs = reducedMotion ? 260 : 1120;
 
-    fillEl.style.inlineSize = '0%';
+    fillEl.style.transform = 'scaleX(0)';
     barEl.setAttribute('aria-valuenow', '0');
     loader.hidden = false;
     void loader.offsetWidth;
@@ -1443,19 +1584,30 @@
     );
 
     const startTs = performance.now();
+    let lastDrawTs = 0;
+    let lastPct = -1;
     await new Promise((resolve) => {
       const tick = (now) => {
+        const minInterval = getTargetFrameIntervalMs();
+        if (minInterval > 0 && lastDrawTs > 0 && (now - lastDrawTs) < minInterval) {
+          requestAnimationFrame(tick);
+          return;
+        }
+        lastDrawTs = now;
         const elapsed = now - startTs;
         const timeRatio = Math.min(1, elapsed / minDurationMs);
         const eased = 1 - Math.pow(1 - timeRatio, 2.4);
         const pct = taskDone ? Math.round(eased * 100) : Math.min(90, Math.round(eased * 90));
-        fillEl.style.inlineSize = `${pct}%`;
-        barEl.setAttribute('aria-valuenow', String(pct));
+        if (pct !== lastPct) {
+          lastPct = pct;
+          fillEl.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
+          barEl.setAttribute('aria-valuenow', String(pct));
+        }
 
         if (taskDone && elapsed >= minDurationMs) {
-          fillEl.style.inlineSize = '100%';
+          fillEl.style.transform = 'scaleX(1)';
           barEl.setAttribute('aria-valuenow', '100');
-          setTimeout(resolve, reducedMotion ? 60 : 160);
+          setTimeout(resolve, reducedMotion ? 50 : 140);
           return;
         }
         requestAnimationFrame(tick);
@@ -1547,16 +1699,107 @@
     }
   }
 
+  /* ==========================================================================
+     性能辅助：帧率上限间隔、低画质/减少动效检测与战斗 HUD DOM 脏值缓存
+     ========================================================================== */
+  function getTargetFrameIntervalMs() {
+    const fps = Number(state.settings.targetFps) || 0;
+    if (fps === 30) return 31.8; // 精准匹配 60Hz 隔帧 30 FPS
+    if (fps === 60) return 15.2; // 精准匹配 120Hz/144Hz 限帧 60 FPS
+    return 0;
+  }
+
+  function isLowMotionOrLowQuality() {
+    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    return reduced || state.settings.graphicsQuality === 'low';
+  }
+
+  let _battleDom = null;
+  function getBattleDom() {
+    if (_battleDom) return _battleDom;
+    _battleDom = {
+      battleScreen: $('screen-battle'),
+      hpText: $('hud-hp-text'),
+      hpBlocks: $('hud-hp-blocks'),
+      healEl: $('hud-allin-heal'),
+      progText: $('hud-progress-text'),
+      progTrack: $('hud-progress-track'),
+      progFill: $('hud-progress-fill'),
+      comboEl: $('hud-combo-badge'),
+      timerVal: $('hud-timer-val'),
+      timerBox: $('hud-timer-box'),
+      fogSeg: $('effect-seg-fog'),
+      fogFill: $('effect-fill-fog'),
+      sipSeg: $('effect-seg-siphon'),
+      sipFill: $('effect-fill-siphon'),
+      siphonChip: $('q-siphon-chip'),
+      freezeOv: $('freeze-overlay'),
+      freezeStage: $('question-stage'),
+      freezeTitle: $('freeze-title'),
+      freezeCountdown: $('freeze-countdown'),
+      freezeBarFill: $('freeze-bar-fill')
+    };
+    return _battleDom;
+  }
+
+  const _hudDirty = {
+    timerText: '',
+    timerState: '',
+    siphonText: '',
+    siphonExpired: null,
+    freezeActive: null,
+    freezeText: '',
+    freezeRatio: -1,
+    fogRatio: -1,
+    fogElapsed: null,
+    sipRatio: -1,
+    sipElapsed: null,
+    sipRunning: null,
+    hpKey: '',
+    healKey: ''
+  };
+
+  function resetHudDirtyCache() {
+    _hudDirty.timerText = '';
+    _hudDirty.timerState = '';
+    _hudDirty.siphonText = '';
+    _hudDirty.siphonExpired = null;
+    _hudDirty.freezeActive = null;
+    _hudDirty.freezeText = '';
+    _hudDirty.freezeRatio = -1;
+    _hudDirty.fogRatio = -1;
+    _hudDirty.fogElapsed = null;
+    _hudDirty.sipRatio = -1;
+    _hudDirty.sipElapsed = null;
+    _hudDirty.sipRunning = null;
+    _hudDirty.hpKey = '';
+    _hudDirty.healKey = '';
+  }
+
   function startBattleLoop() {
     stopBattleLoop();
+    resetHudDirtyCache();
     state.lastFrameTs = performance.now();
+    let lastRenderTs = 0;
+
     const step = (ts) => {
       if (!state.session || state.session.status !== 'running') return;
-      const dt = Math.min(120, Math.max(0, ts - state.lastFrameTs));
+
+      const minInterval = getTargetFrameIntervalMs();
+      if (minInterval > 0 && lastRenderTs > 0 && (ts - lastRenderTs) < minInterval) {
+        state.rafId = requestAnimationFrame(step);
+        return;
+      }
+      lastRenderTs = ts;
+
+      // 始终按真实墙钟间隔推进逻辑时钟，确保 30/60/不限帧率下倒计时完全一致
+      const dt = Math.min(250, Math.max(0, ts - state.lastFrameTs));
       state.lastFrameTs = ts;
 
       const ev = state.session.tick(dt);
-      updateTimerAndDynamicBars();
+      if (!document.hidden) {
+        updateTimerAndDynamicBars();
+      }
 
       if (ev.fogTriggered) applyFogObscuration('fog');
       if (ev.freezeEnded) updateFreezeOverlay();
@@ -1594,62 +1837,68 @@
   function updateBattleHud() {
     const s = state.session;
     if (!s) return;
+    const dom = getBattleDom();
 
-    const battleScreen = $('screen-battle');
-    if (battleScreen) {
-      battleScreen.setAttribute('data-hp-danger', s.hp <= 1 ? 'true' : 'false');
-      battleScreen.setAttribute('data-combo-hot', s.combo >= 3 ? 'true' : 'false');
+    if (dom.battleScreen) {
+      dom.battleScreen.setAttribute('data-hp-danger', s.hp <= 1 ? 'true' : 'false');
+      dom.battleScreen.setAttribute('data-combo-hot', s.combo >= 3 ? 'true' : 'false');
     }
 
-    $('hud-hp-text').textContent = `${s.hp}/${s.maxHp}`;
-    const hpBlocks = [];
-    for (let i = 0; i < s.maxHp; i++) {
-      const alive = i < s.hp;
-      const lowCls = (alive && s.hp === 1) ? 'is-low' : '';
-      hpBlocks.push(`<span class="hp-block ${alive ? lowCls : 'is-lost'}" aria-hidden="true"></span>`);
-    }
-    $('hud-hp-blocks').innerHTML = hpBlocks.join('');
-
-    const healEl = $('hud-allin-heal');
-    if (s.has('pro_allin') && s.hp < s.maxHp) {
-      healEl.hidden = false;
-      let pips = '<span>回血</span>';
-      for (let i = 0; i < Engine.ALLIN_HEAL_STREAK; i++) {
-        pips += `<span class="allin-pip ${i < s.allInHealStreak ? 'is-lit' : ''}"></span>`;
+    const hpKey = `${s.hp}/${s.maxHp}`;
+    if (_hudDirty.hpKey !== hpKey) {
+      _hudDirty.hpKey = hpKey;
+      if (dom.hpText) dom.hpText.textContent = hpKey;
+      if (dom.hpBlocks) {
+        const hpBlocks = [];
+        for (let i = 0; i < s.maxHp; i++) {
+          const alive = i < s.hp;
+          const lowCls = (alive && s.hp === 1) ? 'is-low' : '';
+          hpBlocks.push(`<span class="hp-block ${alive ? lowCls : 'is-lost'}" aria-hidden="true"></span>`);
+        }
+        dom.hpBlocks.innerHTML = hpBlocks.join('');
       }
-      healEl.innerHTML = pips;
-    } else {
-      healEl.hidden = true;
     }
 
-    const progText = $('hud-progress-text');
-    const progTrack = $('hud-progress-track');
-    const progFill = $('hud-progress-fill');
+    const showHeal = Boolean(s.has('pro_allin') && s.hp < s.maxHp);
+    const healKey = showHeal ? `1:${s.allInHealStreak}` : '0';
+    if (_hudDirty.healKey !== healKey && dom.healEl) {
+      _hudDirty.healKey = healKey;
+      if (showHeal) {
+        dom.healEl.hidden = false;
+        let pips = '<span>回血</span>';
+        for (let i = 0; i < Engine.ALLIN_HEAL_STREAK; i++) {
+          pips += `<span class="allin-pip ${i < s.allInHealStreak ? 'is-lit' : ''}"></span>`;
+        }
+        dom.healEl.innerHTML = pips;
+      } else {
+        dom.healEl.hidden = true;
+      }
+    }
+
     const total = s.queue.length;
     const curNum = Math.min(s.currentIndex + 1, total);
-    const remaining = s.getRemainingQuestionCount();
 
     if (s.isProgressHidden()) {
-      progText.textContent = '进度已隐藏';
-      progText.className = 'hud-progress-text is-classified';
-      progTrack.classList.add('is-classified');
-      progTrack.removeAttribute('aria-valuenow');
+      dom.progText.textContent = '进度已隐藏';
+      dom.progText.className = 'hud-progress-text is-classified';
+      dom.progTrack.classList.add('is-classified');
+      dom.progTrack.removeAttribute('aria-valuenow');
     } else {
-      progText.textContent = `${curNum} / ${total}`;
-      progText.className = s.has('pro_allin') ? 'hud-progress-text is-final tabular' : 'hud-progress-text tabular';
-      progTrack.classList.remove('is-classified');
+      dom.progText.textContent = `${curNum} / ${total}`;
+      dom.progText.className = s.has('pro_allin') ? 'hud-progress-text is-final tabular' : 'hud-progress-text tabular';
+      dom.progTrack.classList.remove('is-classified');
       const pct = Math.round((s.currentIndex / Math.max(1, total)) * 100);
-      progFill.style.inlineSize = `${pct}%`;
-      progTrack.setAttribute('aria-valuenow', String(pct));
+      dom.progFill.style.inlineSize = `${pct}%`;
+      dom.progTrack.setAttribute('aria-valuenow', String(pct));
     }
 
-    const comboEl = $('hud-combo-badge');
+    const comboEl = dom.comboEl;
     if (comboEl) {
       const prevCombo = Number(comboEl.getAttribute('data-combo') || '0');
       comboEl.textContent = `×${s.combo}`;
       comboEl.setAttribute('data-combo', String(s.combo));
       comboEl.classList.toggle('is-hot', s.combo >= 3);
-      if (s.combo > prevCombo && s.combo > 0) {
+      if (s.combo > prevCombo && s.combo > 0 && state.settings.graphicsQuality !== 'low') {
         comboEl.classList.remove('is-pop');
         void comboEl.offsetWidth;
         comboEl.classList.add('is-pop');
@@ -1660,18 +1909,26 @@
   function updateTimerAndDynamicBars() {
     const s = state.session;
     if (!s) return;
+    const dom = getBattleDom();
 
-    const timerVal = $('hud-timer-val');
-    const timerBox = $('hud-timer-box');
-    timerVal.textContent = formatTimer(s.remainingMs);
+    // 1. 仅在 0.1s 显示文本发生变化时写入 DOM，避免每帧无意义重排重绘
+    const nextTimerText = formatTimer(s.remainingMs);
+    if (nextTimerText !== _hudDirty.timerText) {
+      _hudDirty.timerText = nextTimerText;
+      if (dom.timerVal) dom.timerVal.textContent = nextTimerText;
+    }
 
     const secLeft = Math.ceil(s.remainingMs / 1000);
-    timerBox.classList.toggle('is-danger', secLeft <= 20);
-    timerBox.classList.toggle('is-warn', secLeft > 20 && secLeft <= 60);
+    const nextTimerState = secLeft <= 20 ? 'danger' : (secLeft <= 60 ? 'warn' : 'normal');
+    if (nextTimerState !== _hudDirty.timerState && dom.timerBox) {
+      _hudDirty.timerState = nextTimerState;
+      dom.timerBox.classList.toggle('is-danger', nextTimerState === 'danger');
+      dom.timerBox.classList.toggle('is-warn', nextTimerState === 'warn');
+    }
 
     if (secLeft <= 10 && secLeft > 0 && secLeft !== state.lastWarnSecond) {
       state.lastWarnSecond = secLeft;
-      Audio.playTimerTick();
+      Audio.playTimerTick(secLeft);
     }
 
     const q = s.getCurrentQuestion();
@@ -1680,57 +1937,82 @@
     const hasFog = isMcq && s.has('sig_fog');
     const hasSiphon = s.has('pro_siphon');
 
-    // 环境：弥漫前 2 秒保持完全清晰，满 2 秒后再由 ev.fogTriggered 触发模糊
+    // 2. 使用 GPU 合成层 transform: scaleX(...) 驱动实时进度条，零触发布局重排
     if (hasFog || hasSiphon) {
-      const fogSeg = $('effect-seg-fog');
-      const fogFill = $('effect-fill-fog');
-      const sipSeg = $('effect-seg-siphon');
-      const sipFill = $('effect-fill-siphon');
-
       if (hasFog && hasSiphon) {
-        // 分段进度条：第 1 段 0~2s（环境：弥漫），第 2 段 2~4s（协议：时间虹吸）
-        const fogPct = Math.min(100, Math.max(0, (elapsed / Engine.FOG_DURATION_MS) * 100));
+        const fogRatio = Math.min(1, Math.max(0, elapsed / Engine.FOG_DURATION_MS));
         const siphonTailMs = Math.max(1, Engine.SIPHON_WINDOW_MS - Engine.FOG_DURATION_MS);
-        const sipPct = elapsed <= Engine.FOG_DURATION_MS
+        const sipRatio = elapsed <= Engine.FOG_DURATION_MS
           ? 0
-          : Math.min(100, Math.max(0, ((elapsed - Engine.FOG_DURATION_MS) / siphonTailMs) * 100));
+          : Math.min(1, Math.max(0, (elapsed - Engine.FOG_DURATION_MS) / siphonTailMs));
 
-        if (fogFill) fogFill.style.inlineSize = `${fogPct.toFixed(1)}%`;
-        if (fogSeg) {
-          fogSeg.classList.toggle('is-elapsed', elapsed >= Engine.FOG_DURATION_MS);
-          fogSeg.classList.toggle('is-running', elapsed < Engine.FOG_DURATION_MS);
+        const qFog = Math.round(fogRatio * 400) / 400;
+        if (qFog !== _hudDirty.fogRatio && dom.fogFill) {
+          _hudDirty.fogRatio = qFog;
+          dom.fogFill.style.transform = `scaleX(${qFog})`;
         }
-        if (sipFill) sipFill.style.inlineSize = `${sipPct.toFixed(1)}%`;
-        if (sipSeg) {
-          sipSeg.classList.toggle('is-elapsed', elapsed >= Engine.SIPHON_WINDOW_MS);
-          sipSeg.classList.toggle('is-running', elapsed >= Engine.FOG_DURATION_MS && elapsed < Engine.SIPHON_WINDOW_MS);
+        const fogElapsed = elapsed >= Engine.FOG_DURATION_MS;
+        if (fogElapsed !== _hudDirty.fogElapsed && dom.fogSeg) {
+          _hudDirty.fogElapsed = fogElapsed;
+          dom.fogSeg.classList.toggle('is-elapsed', fogElapsed);
+          dom.fogSeg.classList.toggle('is-running', !fogElapsed);
+        }
+
+        const qSip = Math.round(sipRatio * 400) / 400;
+        if (qSip !== _hudDirty.sipRatio && dom.sipFill) {
+          _hudDirty.sipRatio = qSip;
+          dom.sipFill.style.transform = `scaleX(${qSip})`;
+        }
+        const sipElapsed = elapsed >= Engine.SIPHON_WINDOW_MS;
+        const sipRunning = fogElapsed && !sipElapsed;
+        if ((sipElapsed !== _hudDirty.sipElapsed || sipRunning !== _hudDirty.sipRunning) && dom.sipSeg) {
+          _hudDirty.sipElapsed = sipElapsed;
+          _hudDirty.sipRunning = sipRunning;
+          dom.sipSeg.classList.toggle('is-elapsed', sipElapsed);
+          dom.sipSeg.classList.toggle('is-running', sipRunning);
         }
       } else if (hasFog) {
-        const fogPct = Math.min(100, Math.max(0, (elapsed / Engine.FOG_DURATION_MS) * 100));
-        if (fogFill) fogFill.style.inlineSize = `${fogPct.toFixed(1)}%`;
-        if (fogSeg) {
-          fogSeg.classList.toggle('is-elapsed', elapsed >= Engine.FOG_DURATION_MS);
-          fogSeg.classList.toggle('is-running', elapsed < Engine.FOG_DURATION_MS);
+        const fogRatio = Math.min(1, Math.max(0, elapsed / Engine.FOG_DURATION_MS));
+        const qFog = Math.round(fogRatio * 400) / 400;
+        if (qFog !== _hudDirty.fogRatio && dom.fogFill) {
+          _hudDirty.fogRatio = qFog;
+          dom.fogFill.style.transform = `scaleX(${qFog})`;
+        }
+        const fogElapsed = elapsed >= Engine.FOG_DURATION_MS;
+        if (fogElapsed !== _hudDirty.fogElapsed && dom.fogSeg) {
+          _hudDirty.fogElapsed = fogElapsed;
+          dom.fogSeg.classList.toggle('is-elapsed', fogElapsed);
+          dom.fogSeg.classList.toggle('is-running', !fogElapsed);
         }
       } else if (hasSiphon) {
-        const sipPct = Math.min(100, Math.max(0, (elapsed / Engine.SIPHON_WINDOW_MS) * 100));
-        if (sipFill) sipFill.style.inlineSize = `${sipPct.toFixed(1)}%`;
-        if (sipSeg) {
-          sipSeg.classList.toggle('is-elapsed', elapsed >= Engine.SIPHON_WINDOW_MS);
-          sipSeg.classList.toggle('is-running', elapsed < Engine.SIPHON_WINDOW_MS);
+        const sipRatio = Math.min(1, Math.max(0, elapsed / Engine.SIPHON_WINDOW_MS));
+        const qSip = Math.round(sipRatio * 400) / 400;
+        if (qSip !== _hudDirty.sipRatio && dom.sipFill) {
+          _hudDirty.sipRatio = qSip;
+          dom.sipFill.style.transform = `scaleX(${qSip})`;
+        }
+        const sipElapsed = elapsed >= Engine.SIPHON_WINDOW_MS;
+        if (sipElapsed !== _hudDirty.sipElapsed && dom.sipSeg) {
+          _hudDirty.sipElapsed = sipElapsed;
+          dom.sipSeg.classList.toggle('is-elapsed', sipElapsed);
+          dom.sipSeg.classList.toggle('is-running', !sipElapsed);
         }
       }
     }
 
-    if (hasSiphon) {
-      const chip = $('q-siphon-chip');
+    if (hasSiphon && dom.siphonChip) {
       const rem = Engine.SIPHON_WINDOW_MS - elapsed;
-      if (rem > 0) {
-        chip.classList.remove('is-expired');
-        chip.textContent = `虹吸 +${Engine.SIPHON_BONUS_SEC}s · ${(rem / 1000).toFixed(1)}s`;
-      } else {
-        chip.classList.add('is-expired');
-        chip.textContent = '虹吸已过';
+      const expired = rem <= 0;
+      const nextText = expired
+        ? '虹吸已过'
+        : `虹吸 +${Engine.SIPHON_BONUS_SEC}s · ${(rem / 1000).toFixed(1)}s`;
+      if (expired !== _hudDirty.siphonExpired) {
+        _hudDirty.siphonExpired = expired;
+        dom.siphonChip.classList.toggle('is-expired', expired);
+      }
+      if (nextText !== _hudDirty.siphonText) {
+        _hudDirty.siphonText = nextText;
+        dom.siphonChip.textContent = nextText;
       }
     }
 
@@ -1741,20 +2023,34 @@
 
   function updateFreezeOverlay() {
     const s = state.session;
-    const ov = $('freeze-overlay');
-    const stage = $('question-stage');
+    const dom = getBattleDom();
+    const ov = dom.freezeOv;
+    const stage = dom.freezeStage;
     if (!s || !ov) return;
     if (s.freezeRemainingMs <= 0) {
-      ov.classList.remove('is-active');
-      if (stage) stage.classList.remove('is-frozen');
+      if (_hudDirty.freezeActive !== false) {
+        _hudDirty.freezeActive = false;
+        ov.classList.remove('is-active');
+        if (stage) stage.classList.remove('is-frozen');
+      }
       return;
     }
-    ov.classList.add('is-active');
-    if (stage) stage.classList.add('is-frozen');
-    $('freeze-title').textContent = '环境：冻结冻结';
-    $('freeze-countdown').textContent = `${(s.freezeRemainingMs / 1000).toFixed(1)}s`;
-    const pct = Math.max(0, Math.min(100, (s.freezeRemainingMs / Engine.FREEZE_DURATION_MS) * 100));
-    $('freeze-bar-fill').style.inlineSize = `${pct.toFixed(1)}%`;
+    if (_hudDirty.freezeActive !== true) {
+      _hudDirty.freezeActive = true;
+      ov.classList.add('is-active');
+      if (stage) stage.classList.add('is-frozen');
+      if (dom.freezeTitle) dom.freezeTitle.textContent = '环境：冻结';
+    }
+    const nextFreezeText = `${(s.freezeRemainingMs / 1000).toFixed(1)}s`;
+    if (nextFreezeText !== _hudDirty.freezeText && dom.freezeCountdown) {
+      _hudDirty.freezeText = nextFreezeText;
+      dom.freezeCountdown.textContent = nextFreezeText;
+    }
+    const ratio = Math.round(Math.max(0, Math.min(1, s.freezeRemainingMs / Engine.FREEZE_DURATION_MS)) * 400) / 400;
+    if (ratio !== _hudDirty.freezeRatio && dom.freezeBarFill) {
+      _hudDirty.freezeRatio = ratio;
+      dom.freezeBarFill.style.transform = `scaleX(${ratio})`;
+    }
   }
 
   function resetPromptFog() {
@@ -1865,7 +2161,15 @@
       state.phraseAutoSubmitTimer = null;
     }
     state.mcqCursorIdx = -1;
+    state.mcqPendingIdx = -1;
     state.phraseChipCursorIdx = -1;
+    _hudDirty.fogRatio = -1;
+    _hudDirty.fogElapsed = null;
+    _hudDirty.sipRatio = -1;
+    _hudDirty.sipElapsed = null;
+    _hudDirty.sipRunning = null;
+    _hudDirty.siphonText = '';
+    _hudDirty.siphonExpired = null;
 
     const kbdChip = $('q-kbd-chip');
     if (kbdChip) {
@@ -1956,8 +2260,8 @@
           ? String(Math.max(1000, Engine.SIPHON_WINDOW_MS - Engine.FOG_DURATION_MS))
           : '1';
       }
-      if (fogFill) fogFill.style.inlineSize = '0%';
-      if (sipFill) sipFill.style.inlineSize = '0%';
+      if (fogFill) fogFill.style.transform = 'scaleX(0)';
+      if (sipFill) sipFill.style.transform = 'scaleX(0)';
     }
 
     const body = $('question-body');
@@ -1970,7 +2274,7 @@
     }
 
     const grid = $('stage-content-grid');
-    if (grid) {
+    if (grid && !isLowMotionOrLowQuality()) {
       grid.classList.remove('is-question-enter');
       void grid.offsetWidth;
       grid.classList.add('is-question-enter');
@@ -1997,12 +2301,14 @@
     const isRev = q.type === 'word_mcq_rev';
     const isSix = q.options.length > 4;
     const isFullKbd = Boolean(state.settings.fullKeyboardMode);
+    const needDoubleConfirm = Boolean(state.settings.mcqDoubleConfirm);
     container.innerHTML = `
-      <div class="mcq-grid ${isSix ? 'is-six' : ''}" role="group" aria-label="选择题选项">
+      <div class="mcq-grid ${isSix ? 'is-six' : ''} ${needDoubleConfirm ? 'is-double-confirm' : ''}" role="group" aria-label="选择题选项">
         ${q.options.map((opt, idx) => {
           const showNonPrimary = !isRev && Boolean(opt.isNonPrimary);
+          const isPending = needDoubleConfirm && state.mcqPendingIdx === idx;
           return `
-          <button type="button" class="mcq-option ${state.mcqCursorIdx === idx ? 'is-kbd-focus' : ''} ${showNonPrimary ? 'is-nonprimary' : ''}" data-opt-idx="${idx}">
+          <button type="button" class="mcq-option ${state.mcqCursorIdx === idx ? 'is-kbd-focus' : ''} ${isPending ? 'is-pending-confirm' : ''} ${showNonPrimary ? 'is-nonprimary' : ''}" data-opt-idx="${idx}" ${needDoubleConfirm ? `aria-pressed="${isPending ? 'true' : 'false'}"` : ''}>
             <span class="mcq-option-face">
               <span class="mcq-key">${keyLabels[idx] || (idx + 1)}${isFullKbd ? `<small class="mcq-num-hint">${idx + 1}</small>` : ''}</span>
               <span class="mcq-text-col">
@@ -2012,12 +2318,25 @@
                 </div>
                 <div class="mcq-reveal-sub" hidden></div>
               </span>
+              ${needDoubleConfirm ? '<span class="mcq-confirm-tag" aria-hidden="true">再点确认</span>' : ''}
             </span>
           </button>
         `;
         }).join('')}
       </div>
     `;
+  }
+
+  function setMcqPendingConfirm(nextIdx) {
+    state.mcqPendingIdx = nextIdx;
+    const btns = document.querySelectorAll('#question-body .mcq-option');
+    btns.forEach((b, i) => {
+      const armed = nextIdx >= 0 && i === nextIdx;
+      b.classList.toggle('is-pending-confirm', armed);
+      if (state.settings.mcqDoubleConfirm) {
+        b.setAttribute('aria-pressed', armed ? 'true' : 'false');
+      }
+    });
   }
 
   function updateMcqKbdFocus(nextIdx) {
@@ -2030,10 +2349,23 @@
 
   function handleMcqChoice(idx) {
     const s = state.session;
-    if (!s || s.status !== 'running') return;
+    if (!s || s.status !== 'running' || s.awaitingAdvance || s.isInputFrozen()) return;
     const q = s.getCurrentQuestion();
     if (!q || (q.type !== 'word_mcq' && q.type !== 'word_mcq_rev')) return;
+    if (idx < 0 || idx >= q.options.length) return;
 
+    // 选择题二次确认（双击选项）：首次点击预选中，再次点击同一选项才正式提交
+    if (state.settings.mcqDoubleConfirm) {
+      if (state.mcqPendingIdx !== idx) {
+        Audio.playKeyTap();
+        setMcqPendingConfirm(idx);
+        state.mcqCursorIdx = idx;
+        announce('已预选该选项，再次点击确认提交');
+        return;
+      }
+    }
+
+    setMcqPendingConfirm(-1);
     const res = s.submitMcq(idx);
     if (res.ignored) return;
 
@@ -2740,7 +3072,7 @@
      ========================================================================== */
   function animateScoreCounter(el, targetScore) {
     if (!el) return;
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const reduced = isLowMotionOrLowQuality();
     const goal = Math.max(0, Number(targetScore) || 0);
     if (reduced || goal === 0) {
       el.textContent = String(goal);
@@ -2748,10 +3080,22 @@
     }
     const startTs = performance.now();
     const duration = 680;
+    let lastDrawTs = 0;
+    let lastVal = -1;
     const step = (now) => {
+      const minInterval = getTargetFrameIntervalMs();
+      if (minInterval > 0 && lastDrawTs > 0 && (now - lastDrawTs) < minInterval) {
+        requestAnimationFrame(step);
+        return;
+      }
+      lastDrawTs = now;
       const ratio = Math.min(1, (now - startTs) / duration);
       const eased = 1 - Math.pow(1 - ratio, 3);
-      el.textContent = String(Math.round(goal * eased));
+      const val = Math.round(goal * eased);
+      if (val !== lastVal) {
+        lastVal = val;
+        el.textContent = String(val);
+      }
       if (ratio < 1) requestAnimationFrame(step);
     };
     el.textContent = '0';
@@ -2760,7 +3104,7 @@
 
   async function playResultTransition(summary, onSwapScreen) {
     const curtain = $('result-transition-curtain');
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const reduced = isLowMotionOrLowQuality();
     if (!curtain || reduced) {
       onSwapScreen();
       return;
@@ -2773,7 +3117,11 @@
     const rank = $('rtc-rank');
     if (kicker) kicker.textContent = victory ? 'OPERATION COMPLETE' : 'SIGNAL LOST';
     if (title) title.textContent = victory ? '行动突破' : '行动失败';
-    if (rank) rank.textContent = summary && summary.rank ? summary.rank.code : 'F';
+    if (rank) {
+      const rtcRankTier = summary && summary.rank ? summary.rank.tier : 'f';
+      rank.setAttribute('data-rank', rtcRankTier);
+      rank.innerHTML = rankIconSvg(rtcRankTier, rtcRankTier === 'fail' ? 22 : 26);
+    }
 
     curtain.hidden = false;
     void curtain.offsetWidth;
@@ -2800,7 +3148,7 @@
     state.lastSummary = summary;
     state.logFilter = 'mistakes';
 
-    if (summary.victory) Audio.playVictory();
+    if (summary.victory) Audio.playVictory(summary.rank && summary.rank.code);
     else Audio.playDefeat();
 
     const savePromise = Bridge.recordRun(summary).catch(() => ({ isNewBest: false }));
@@ -2850,6 +3198,7 @@
 
     const hero = $('result-hero');
     hero.classList.toggle('is-defeat', !summary.victory);
+    hero.setAttribute('data-rank', summary.rank.tier);
 
     const endReasonMap = {
       cleared: '行动目标达成',
@@ -2858,19 +3207,33 @@
       aborted: '中途退出'
     };
 
-    $('result-kicker').textContent = summary.victory ? 'OPERATION COMPLETE' : 'OPERATION FAILED';
-    $('result-headline').textContent = summary.victory
-      ? `突破成功 · ${summary.crisisScore}`
-      : '行动失败';
-    $('result-subline').textContent = endReasonMap[summary.endReason] || '';
+    const kickerEl = $('result-kicker');
+    if (kickerEl) kickerEl.textContent = summary.victory ? 'OPERATION COMPLETE' : 'OPERATION FAILED';
+    const headlineEl = $('result-headline');
+    if (headlineEl) headlineEl.textContent = summary.victory ? `突破成功 · ${summary.crisisScore}` : '行动失败';
+    const sublineEl = $('result-subline');
+    if (sublineEl) {
+      const failReason = !summary.victory ? (endReasonMap[summary.endReason] || '行动失败') : '';
+      sublineEl.textContent = failReason;
+      sublineEl.hidden = !failReason;
+    }
 
     const maxScore = state.manager.maxPossibleScore;
     $('result-big-score').textContent = String(summary.victory ? summary.crisisScore : summary.attemptedScore);
     const resultMaxScoreEl = $('result-max-score');
     if (resultMaxScoreEl) resultMaxScoreEl.textContent = `/ ${maxScore}`;
     $('result-new-badge').hidden = !isNewBest;
-    $('result-rank-code').textContent = summary.rank.code;
-    $('result-rank-label').textContent = summary.rank.label;
+    const resultRankCodeEl = $('result-rank-code');
+    if (resultRankCodeEl) {
+      const iconH = summary.rank.tier === 'fail' ? 40 : 58;
+      resultRankCodeEl.innerHTML = rankIconSvg(summary.rank.tier, iconH);
+      resultRankCodeEl.setAttribute('aria-label', summary.rank.tier === 'fail' ? '评级 False' : `评级 ${summary.rank.code}`);
+    }
+    const resultRankLabelEl = $('result-rank-label');
+    if (resultRankLabelEl) {
+      resultRankLabelEl.textContent = summary.rank.label;
+      resultRankLabelEl.hidden = true;
+    }
     $('result-rank-emblem').setAttribute('data-rank', summary.rank.tier);
 
     const statCards = [
@@ -3242,35 +3605,59 @@
     if (!mount) return;
 
     const rec = Bridge.getRecord();
+    const hasHistory = Boolean((rec.history && rec.history.length > 0) || rec.totalRuns > 0 || rec.clearedCount > 0);
+    const clearBtn = $('btn-clear-records');
+    if (clearBtn) {
+      clearBtn.disabled = !hasHistory;
+    }
+
+    const subStatText = hasHistory
+      ? `通关 ${rec.clearedCount} · 共 ${rec.totalRuns} 局`
+      : '暂无对局记录';
+
+    const bestTier = normalizeRankTier(rec.bestRank || 'F');
     const head = `
-      <div class="record-row" style="border-inline-start-color: var(--ef-volt);">
-        <div>
-          <div style="font-size:0.72rem; color:var(--ink-muted);">最高通关评分</div>
-          <div style="font-weight:800; color:var(--ink);">通关 ${rec.clearedCount} 次 / 出击 ${rec.totalRuns} 次</div>
+      <div class="record-row is-summary" data-rank="${bestTier}">
+        <div class="record-row-main">
+          <div class="record-summary-kicker">历史最佳</div>
+          <div class="record-summary-stat tabular">${subStatText}</div>
         </div>
-        <div class="record-row-score tabular">${rec.bestScore} <span style="font-size:0.76rem; color:var(--ink-sub);">[${escapeHtml(rec.bestRank)}]</span></div>
+        <div class="record-best-score-wrap">
+          <span class="record-rank-icon" data-rank="${bestTier}" aria-label="最佳评级 ${escapeHtml(rec.bestRank || 'F')}">${rankIconSvg(bestTier, 22)}</span>
+          <span class="record-row-score tabular">${rec.bestScore}</span>
+        </div>
       </div>
     `;
     if (!rec.history || rec.history.length === 0) {
       mount.innerHTML = head + '<div class="manifest-empty">暂无行动记录</div>';
       return;
     }
+    const compactDomainLabel = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return '标准词库';
+      return s.split('·')[0].trim() || s;
+    };
     const rows = rec.history.map((h, i) => {
       const dt = new Date(h.finishedAt || Date.now());
       const ts = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      const scoreVal = h.victory ? h.crisisScore : h.attemptedScore;
+      const rowTier = h.victory ? normalizeRankTier(h.rankCode || Engine.getCrisisRank(scoreVal, state.manager.maxPossibleScore, true).tier) : 'fail';
+      const domainShort = compactDomainLabel(h.domainLabel);
+      const metaParts = [ts, `${h.contractCount} 项`];
+      if (typeof h.accuracy === 'number' && h.accuracy > 0) metaParts.push(`首答 ${h.accuracy}%`);
       return `
-        <div class="record-row">
-          <div>
-            <div style="font-weight:800; color:var(--ink);">
-              ${h.victory ? '✓ 通关' : '✗ 失败'} · ${escapeHtml(h.domainLabel || '标准词库')}
+        <div class="record-row ${h.victory ? 'is-win' : 'is-fail'}">
+          <div class="record-row-main">
+            <div class="record-row-title">
+              <span class="record-status-pill ${h.victory ? 'is-win' : 'is-fail'}">${h.victory ? '通关' : '失败'}</span>
+              <span>${escapeHtml(domainShort)}</span>
             </div>
-            <div style="font-size:0.72rem; color:var(--ink-muted); margin-top:2px;">
-              ${ts} · ${h.contractCount} 项 · 首答 ${h.accuracy}% · 连击 ${h.maxCombo}×
-            </div>
+            <div class="record-row-meta tabular">${metaParts.join(' · ')}</div>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <div class="record-row-score tabular ${h.victory ? '' : 'is-fail'}">${h.victory ? h.crisisScore : h.attemptedScore}</div>
-            ${Array.isArray(h.activeIds) && h.activeIds.length > 0 ? `<button type="button" class="md3-tonal-btn" data-apply-history="${i}" style="min-block-size:28px; padding:3px 10px; font-size:0.72rem;">复用</button>` : ''}
+          <div class="record-row-right">
+            ${h.victory ? `<span class="record-rank-icon is-mini" data-rank="${rowTier}" aria-hidden="true">${rankIconSvg(rowTier, 16)}</span>` : ''}
+            <div class="record-row-score tabular ${h.victory ? '' : 'is-fail'}">${scoreVal}</div>
+            ${Array.isArray(h.activeIds) && h.activeIds.length > 0 ? `<button type="button" class="md3-tonal-btn record-apply-btn" data-apply-history="${i}">复用</button>` : ''}
           </div>
         </div>
       `;
@@ -3279,113 +3666,95 @@
   }
 
   /* ==========================================================================
-     账号登录与跨端关联控制器（游客提示 · B站账号 · 词迹账号）
+     单轨账号登录控制器（仅支持 B站账号 或 词迹账号二选一，均经 Supabase 与词迹同步）
      ========================================================================== */
   function syncAccountHeaderUI() {
     const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true, displayName: '游客' };
-    const dot = $('header-account-dot');
     const label = $('header-account-label');
     const btn = $('btn-open-account');
-    if (dot) {
-      dot.className = 'account-status-dot ' + (auth.isGuest ? 'is-guest' : (auth.hasRecite && auth.hasBili ? 'is-dual' : 'is-linked'));
-    }
     if (label) {
       if (auth.isGuest) {
         label.textContent = auth.pendingSync ? '待同步' : '登录';
-      } else if (auth.hasRecite && auth.hasBili) {
-        label.textContent = `${auth.recite.username} · 双端`;
-      } else if (auth.hasRecite) {
-        label.textContent = auth.recite.username;
       } else {
-        label.textContent = auth.bili.nickname;
+        label.textContent = auth.displayName;
       }
     }
     if (btn) {
       btn.classList.toggle('is-guest-pending', Boolean(auth.isGuest && auth.pendingSync));
       btn.title = auth.isGuest
-        ? '当前为游客状态，点击关联 B站账号或词迹账号以同步成绩与上榜'
-        : `已关联账号：${auth.displayName}（点击管理关联与同步）`;
+        ? '当前为游客状态，点击登录 B站账号或词迹账号以同步排行榜'
+        : `已登录${auth.hasBili ? ' B站账号' : '词迹账号'}：${auth.displayName}（点击管理账号）`;
     }
   }
 
   function renderAccountDialog() {
     const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true };
     const hint = $('account-guest-hint');
+    const activeCard = $('account-active-card');
+    const loginOptions = $('account-login-options');
+
     if (hint) {
       if (auth.isGuest) {
         hint.classList.remove('is-synced');
         hint.textContent = auth.pendingSync
-          ? '检测到本地未上传的成绩，请关联B站账号或词迹账号，关联后将自动上传。'
-          : '当前为游客状态，关联B站账号或词迹账号后将自动上传成绩。';
+          ? '检测到本机待上传的成绩，请登录后同步成绩。'
+          : '当前为游客状态，登录后可同步成绩。';
       } else {
         hint.classList.add('is-synced');
-        const channels = [];
-        if (auth.hasBili) channels.push('B站官方榜');
-        if (auth.hasRecite) channels.push('词迹第三方榜与活动中心');
-        hint.textContent = `已开启自动同步通道：${channels.join(' + ')}。`;
+        hint.textContent = auth.hasBili
+          ? '已使用「B站」账号登录，成绩将上传至 Toy 云存储，支持「官方榜」。'
+          : '已使用「词迹」账号登录，成绩将上传至「词迹」服务器，支持「第三方榜」。';
       }
     }
 
-    // 通道 A：B站账号
-    const biliStatus = $('account-bili-status');
-    const biliDesc = $('account-bili-desc');
-    const biliIdentity = $('account-bili-identity');
-    const btnLinkBili = $('btn-account-link-bili');
-    const btnUnlinkBili = $('btn-account-unlink-bili');
-    if (biliStatus) {
-      biliStatus.textContent = auth.hasBili ? '已关联' : (auth.isToyEnv ? '未关联' : '仅 B站 Toy 可用');
-      biliStatus.className = 'account-status-pill ' + (auth.hasBili ? 'is-linked' : 'is-unlinked');
-    }
-    if (biliDesc) {
-      biliDesc.textContent = auth.isToyEnv
-        ? '授权读取 B站 Toy 昵称与云存档，通关成绩将自动提交至「官方榜」。'
-        : '当前处于非 B站 Toy 环境，无法授权 B站账号。';
-    }
-    if (biliIdentity) {
-      if (auth.hasBili && auth.bili) {
-        biliIdentity.hidden = false;
-        biliIdentity.innerHTML = `
-          ${auth.bili.avatar ? `<img class="account-avatar" src="${escapeHtml(auth.bili.avatar)}" alt="" referrerpolicy="no-referrer">` : '<span class="account-avatar-fallback">B</span>'}
+    if (activeCard) activeCard.hidden = auth.isGuest;
+    if (loginOptions) loginOptions.hidden = !auth.isGuest;
+
+    if (!auth.isGuest && auth.user) {
+      const activeTag = $('account-active-tag');
+      const activeDesc = $('account-active-desc');
+      const activeIdentity = $('account-active-identity');
+      if (activeTag) {
+        activeTag.textContent = auth.hasBili ? 'B站账号' : '词迹账号';
+        activeTag.className = 'account-channel-tag ' + (auth.hasBili ? 'is-bili' : 'is-recite');
+      }
+      if (activeDesc) {
+        activeDesc.textContent = auth.hasBili
+          ? '最高成绩自动同步至 B站 Toy 云存储。已与词迹链接（用于领取活动奖励），云端不保存历史战绩。如需切换登录方式，请先退出当前账号。'
+          : '最高成绩自动同步至词迹第三方榜（用于领取活动奖励），云端不保存历史战绩。仅 B站账号支持官方榜；如需切换登录方式，请先退出当前账号。';
+      }
+      if (activeIdentity) {
+        const avatarHtml = auth.user.avatarUrl
+          ? `<img class="account-avatar" src="${escapeHtml(auth.user.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
+          : `<span class="account-avatar-fallback ${auth.hasBili ? '' : 'is-recite'}">${auth.hasBili ? 'B' : '词'}</span>`;
+        activeIdentity.innerHTML = `
+          ${avatarHtml}
           <div class="account-id-text">
-            <strong>${escapeHtml(auth.bili.nickname)}</strong>
+            <strong>${escapeHtml(auth.user.displayName)}</strong>
           </div>
         `;
-      } else {
-        biliIdentity.hidden = true;
-        biliIdentity.innerHTML = '';
       }
-    }
-    if (btnLinkBili) {
-      btnLinkBili.hidden = auth.hasBili;
-      btnLinkBili.disabled = !auth.isToyEnv;
-    }
-    if (btnUnlinkBili) {
-      btnUnlinkBili.hidden = !auth.hasBili;
-    }
-
-    // 通道 B：词迹账号
-    const reciteStatus = $('account-recite-status');
-    const reciteLinkedBox = $('account-recite-linked-box');
-    const reciteIdentity = $('account-recite-identity');
-    const reciteForm = $('form-recite-login');
-    const reciteErr = $('recite-login-error');
-    if (reciteErr) {
-      reciteErr.hidden = true;
-      reciteErr.textContent = '';
-    }
-    if (reciteStatus) {
-      reciteStatus.textContent = auth.hasRecite ? '已关联' : '未关联';
-      reciteStatus.className = 'account-status-pill ' + (auth.hasRecite ? 'is-linked' : 'is-unlinked');
-    }
-    if (reciteLinkedBox) reciteLinkedBox.hidden = !auth.hasRecite;
-    if (reciteForm) reciteForm.hidden = auth.hasRecite;
-    if (reciteIdentity && auth.hasRecite && auth.recite) {
-      reciteIdentity.innerHTML = `
-        ${auth.recite.avatarUrl ? `<img class="account-avatar" src="${escapeHtml(auth.recite.avatarUrl)}" alt="">` : '<span class="account-avatar-fallback is-recite">词</span>'}
-        <div class="account-id-text">
-          <strong>${escapeHtml(auth.recite.username)}</strong>
-        </div>
-      `;
+    } else {
+      const biliStatus = $('account-bili-status');
+      const biliDesc = $('account-bili-desc');
+      const btnLinkBili = $('btn-account-link-bili');
+      const reciteErr = $('recite-login-error');
+      if (reciteErr) {
+        reciteErr.hidden = true;
+        reciteErr.textContent = '';
+      }
+      if (biliStatus) {
+        biliStatus.textContent = auth.isToyEnv ? '一键登录' : '仅 B站 Toy 可用';
+        biliStatus.className = 'account-status-pill is-unlinked';
+      }
+      if (biliDesc) {
+        biliDesc.textContent = auth.isToyEnv
+          ? '登录「B站」账号，成绩将上传至 Toy 云储存，支持官方榜。'
+          : '当前处于非 B站 Toy 环境，请使用下方词迹账号登录。';
+      }
+      if (btnLinkBili) {
+        btnLinkBili.disabled = !auth.isToyEnv;
+      }
     }
   }
 
@@ -3394,22 +3763,31 @@
     const dlg = $('dialog-account');
     if (!dlg) return;
     if (!dlg.open) dlg.showModal();
-    if (focusRecite && !Bridge.hasReciteAccount()) {
+    if (focusRecite && Bridge.isGuest()) {
       const inp = $('recite-login-username');
       if (inp) setTimeout(() => inp.focus(), 50);
     }
   }
 
   async function handleLinkBiliAction(triggerBtn = null) {
-    if (triggerBtn) triggerBtn.disabled = true;
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = '登录同步中...';
+    }
     try {
       const res = await Bridge.linkBiliAccount();
       if (!res.ok) {
-        showToast(res.message || '关联 B站账号失败', 2400);
+        showToast(res.message || 'B站账号登录失败', 2400);
         return false;
       }
-      const syncedScore = res.syncRes && res.syncRes.official && res.syncRes.official.rankSubmitted;
-      showToast(syncedScore ? `已关联 B站账号「${res.profile.nickname}」，成绩已提交官方榜` : `已关联 B站账号「${res.profile.nickname}」`, 2400);
+      const syncedScore = Boolean(
+        res.syncRes && (
+          (res.syncRes.official && res.syncRes.official.rankSubmitted) ||
+          (res.syncRes.thirdParty && res.syncRes.thirdParty.rankSubmitted)
+        )
+      );
+      const nick = (res.user && res.user.displayName) || (res.profile && res.profile.nickname) || 'B站指挥官';
+      showToast(syncedScore ? `已登录 B站账号「${nick}」，成绩已同步至排行榜` : `已登录 B站账号「${nick}」`, 2400);
       renderAccountDialog();
       syncAccountHeaderUI();
       renderTelemetryConsole();
@@ -3418,7 +3796,10 @@
       if (lbDlg && lbDlg.open) renderLeaderboardDialog(true);
       return true;
     } finally {
-      if (triggerBtn) triggerBtn.disabled = false;
+      if (triggerBtn) {
+        triggerBtn.disabled = !Bridge.getAuthState().isToyEnv;
+        triggerBtn.textContent = '使用 B站账号登录';
+      }
     }
   }
 
@@ -3443,7 +3824,7 @@
 
   async function renderLeaderboardInto({ listEl, myRankEl, sourceEl, force = false }) {
     if (!listEl) return;
-    const boardType = state.leaderboardTab === 'third_party' ? 'third_party' : 'official';
+    const boardType = state.leaderboardTab === 'official' ? 'official' : 'third_party';
     syncLeaderboardTabButtons();
 
     listEl.innerHTML = `<div class="manifest-empty">正在读取${boardType === 'official' ? '官方榜单' : '第三方榜单'}...</div>`;
@@ -3452,6 +3833,7 @@
     const sourceLabels = {
       toy_cloud: '官方',
       toy_cloud_cache: '官方·缓存',
+      official_mirror: '官方',
       supabase: '第三方',
       cached_snapshot: boardType === 'official' ? '官方·快照' : '第三方·快照',
       unavailable: '未连接',
@@ -3465,7 +3847,19 @@
     if (myRankEl) {
       const maxScore = state.manager.maxPossibleScore;
       const rec = Bridge.getRecord();
-      if (lb.myRank && lb.myRank.ranked && lb.myRank.score > 0) {
+      if (boardType === 'official' && !auth.hasBili) {
+        myRankEl.hidden = false;
+        if (!auth.isToyEnv) {
+          myRankEl.innerHTML = `<span>非 Toy 环境仅可查看官方榜</span>`;
+        } else if (auth.isGuest) {
+          myRankEl.innerHTML = `
+            <span>当前为游客（仅查看，登录 B站账号后可上榜）</span>
+            <button type="button" class="lb-inline-link-btn" data-lb-open-auth="official">去登录</button>
+          `;
+        } else {
+          myRankEl.innerHTML = `<span>当前为词迹账号（仅查看，B站账号可上官方榜）</span>`;
+        }
+      } else if (lb.myRank && lb.myRank.ranked && lb.myRank.score > 0) {
         myRankEl.hidden = false;
         myRankEl.innerHTML = `
           <span>${boardType === 'official' ? '官方' : '第三方'}排位：<strong>#${lb.myRank.rank}</strong></span>
@@ -3473,17 +3867,14 @@
         `;
       } else if (!lb.linked) {
         myRankEl.hidden = false;
-        const needText = boardType === 'official'
-          ? '未关联B站账号'
-          : '未关联词迹账号';
         myRankEl.innerHTML = `
-          <span>${needText}</span>
-          <button type="button" class="lb-inline-link-btn" data-lb-open-auth="${boardType}">去关联</button>
+          <span>未登录账号（登录后自动上榜）</span>
+          <button type="button" class="lb-inline-link-btn" data-lb-open-auth="${boardType}">去登录</button>
         `;
       } else if (rec.bestScore > 0) {
         myRankEl.hidden = false;
         myRankEl.innerHTML = `
-          <span>个人最佳纪录 [${escapeHtml(rec.bestRank || 'F')}]</span>
+          <span>本机最佳纪录 [${escapeHtml(rec.bestRank || 'F')}]</span>
           <strong class="tabular">${rec.bestScore} / ${maxScore}</strong>
         `;
       } else {
@@ -3493,7 +3884,7 @@
 
     if (!lb.list || lb.list.length === 0) {
       if (boardType === 'official' && !lb.supported) {
-        listEl.innerHTML = '<div class="manifest-empty">官方榜需在 B站 Toy 中内查看；可切换查看「第三方榜」。</div>';
+        listEl.innerHTML = '<div class="manifest-empty">官方榜暂不可用，请稍后重试或查看「第三方榜」。</div>';
       } else if (boardType === 'third_party' && !lb.supported) {
         listEl.innerHTML = '<div class="manifest-empty">第三方榜暂不可用</div>';
       } else {
@@ -3502,26 +3893,36 @@
       return;
     }
 
-    const myBiliName = auth.hasBili && auth.bili ? auth.bili.nickname : '';
-    const myReciteName = auth.hasRecite && auth.recite ? auth.recite.username : '';
+    const myName = auth.user ? auth.user.username : '';
+    const maxPossibleScore = state.manager.maxPossibleScore;
     listEl.innerHTML = lb.list.map((row, idx) => {
       const r = Number(row.rank) || (idx + 1);
       const topCls = r === 1 ? 'is-top1' : (r === 2 ? 'is-top2' : (r === 3 ? 'is-top3' : ''));
       const displayName = row.nickname || row.username || '匿名指挥官';
       const isSelf = Boolean(
         row.isLocalSelf ||
-        (boardType === 'official' && myBiliName && displayName === myBiliName) ||
-        (boardType === 'third_party' && myReciteName && (row.username === myReciteName || displayName === myReciteName))
+        (myName && (row.username === myName || displayName === myName))
       );
-      const rankChip = row.rankCode ? `<span class="lb-grade-chip">${escapeHtml(row.rankCode)}</span>` : '';
+      const numericScore = Math.max(0, Math.round(Number(row.score) || 0));
+      const resolvedRankCode = row.rankCode || (
+        numericScore > 0 && Engine && typeof Engine.getCrisisRank === 'function'
+          ? Engine.getCrisisRank(numericScore, maxPossibleScore, true).code
+          : ''
+      );
+      const rankTier = resolvedRankCode ? normalizeRankTier(resolvedRankCode) : '';
+      const rankChip = resolvedRankCode
+        ? `<span class="lb-grade-chip" data-rank="${rankTier}" title="评级 ${escapeHtml(resolvedRankCode)}" aria-label="评级 ${escapeHtml(resolvedRankCode)}">${rankIconSvg(rankTier, 17)}</span>`
+        : '';
       return `
         <div class="lb-row ${topCls} ${isSelf ? 'is-self' : ''}">
           <div class="lb-row-left">
             <span class="lb-rank-badge tabular">${r}</span>
             <span class="lb-name">${escapeHtml(displayName)}</span>
-            ${rankChip}
           </div>
-          <span class="lb-score tabular">${row.score}</span>
+          <div class="lb-row-right">
+            ${rankChip}
+            <span class="lb-score tabular">${row.score}</span>
+          </div>
         </div>
       `;
     }).join('');
@@ -3581,7 +3982,7 @@
       const btn = e.target.closest('[data-preset]');
       if (!btn) return;
       applyPreset(btn.getAttribute('data-preset'));
-      $('dialog-presets').close();
+      closeNativeDialog($('dialog-presets'));
     });
 
     $('btn-clear-all').addEventListener('click', () => {
@@ -3624,7 +4025,7 @@
       Audio.playToggle(state.pendingImportIds.length > 0, 2);
       state.inspectedId = state.pendingImportIds.length > 0 ? state.pendingImportIds[state.pendingImportIds.length - 1] : null;
       renderLobby();
-      $('dialog-import-loadout').close();
+      closeNativeDialog($('dialog-import-loadout'));
       const p = state.manager.computePanel();
       showToast(`已导入合约配置 · ${p.activeCount} 项（${p.totalScore} 分）`);
     });
@@ -3701,6 +4102,10 @@
       openNativeDialog($('dialog-records'));
       renderRecordsDialog();
     });
+    $('btn-clear-records').addEventListener('click', () => {
+      Audio.playKeyTap();
+      openNativeDialog($('dialog-clear-records'));
+    });
     $('btn-open-account').addEventListener('click', () => {
       Audio.playKeyTap();
       openAccountDialog(false);
@@ -3709,19 +4114,17 @@
       Audio.playKeyTap();
       await handleLinkBiliAction($('btn-account-link-bili'));
     });
-    $('btn-account-unlink-bili').addEventListener('click', () => {
+    $('btn-account-logout').addEventListener('click', () => {
       Audio.playKeyTap();
-      Bridge.unlinkBiliAccount();
+      Bridge.logoutAccount();
+      state.leaderboardTab = 'third_party';
       renderAccountDialog();
       syncAccountHeaderUI();
-      showToast('已解除 B站账号关联');
-    });
-    $('btn-account-unlink-recite').addEventListener('click', () => {
-      Audio.playKeyTap();
-      Bridge.unlinkReciteAccount();
-      renderAccountDialog();
-      syncAccountHeaderUI();
-      showToast('已退出词迹账号关联');
+      syncLeaderboardTabButtons();
+      showToast('已退出账号登录');
+      const lbDlg = $('dialog-leaderboard');
+      if (lbDlg && lbDlg.open) renderLeaderboardDialog(false);
+      if (state.screen === 'result') renderResultLeaderboard(false);
     });
     $('btn-account-sync-now').addEventListener('click', async () => {
       Audio.playKeyTap();
@@ -3729,7 +4132,7 @@
       if (btn) btn.disabled = true;
       try {
         const res = await Bridge.syncPendingRecordsAfterAuth();
-        showToast(res && res.synced ? '云端战绩已同步至最新' : '当前已是最新同步状态');
+        showToast(res && res.synced ? '排行榜成绩已同步至最新' : '当前暂无待同步的高分记录');
         renderTelemetryConsole();
         if (state.screen === 'result') renderResultLeaderboard(true);
       } finally {
@@ -3781,13 +4184,13 @@
         }
         if (pwdInp) pwdInp.value = '';
         const syncedScore = res.syncRes && res.syncRes.thirdParty && res.syncRes.thirdParty.rankSubmitted;
-        showToast(syncedScore ? `已关联词迹账号「${res.account.username}」，战绩已同步至第三方榜与活动中心` : `已关联词迹账号「${res.account.username}」`, 2600);
+        showToast(syncedScore ? `已登录词迹账号「${res.account.username}」，成绩已同步至第三方榜` : `已登录词迹账号「${res.account.username}」`, 2600);
+        state.leaderboardTab = 'third_party';
         renderAccountDialog();
         syncAccountHeaderUI();
+        syncLeaderboardTabButtons();
         renderTelemetryConsole();
         if (state.screen === 'result') {
-          state.leaderboardTab = 'third_party';
-          syncLeaderboardTabButtons();
           renderResultLeaderboard(true);
         }
         const lbDlg = $('dialog-leaderboard');
@@ -3795,7 +4198,7 @@
       } finally {
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.textContent = '登录并关联词迹账号';
+          submitBtn.textContent = '登录词迹账号';
         }
       }
     });
@@ -3851,20 +4254,27 @@
       openNativeDialog($('dialog-settings'));
     });
     $('setting-page-scale').addEventListener('input', (e) => {
-      const pct = Number(e.target.value) || 100;
+      const pct = Math.min(150, Math.max(80, Number(e.target.value) || 100));
       state.settings.pageScale = Math.round(pct) / 100;
       saveSettings();
       applySettings();
       syncSettingsDialogUI();
     });
-    $('btn-reset-smart-scale').addEventListener('click', () => {
+    $('setting-mcq-double-confirm').addEventListener('change', (e) => {
       Audio.playKeyTap();
-      state.settings.pageScale = null;
+      state.settings.mcqDoubleConfirm = Boolean(e.target.checked);
+      if (!state.settings.mcqDoubleConfirm) {
+        state.mcqPendingIdx = -1;
+      }
       saveSettings();
       applySettings();
-      syncSettingsDialogUI();
-      const smartPct = Math.round(computeSmartDefaultScale() * 100);
-      showToast(`已恢复智能推荐缩放 (${smartPct}%)`, 1500);
+      if (state.screen === 'battle' && state.session && state.session.status === 'running') {
+        const q = state.session.getCurrentQuestion();
+        const body = $('question-body');
+        if (q && body && (q.type === 'word_mcq' || q.type === 'word_mcq_rev') && !state.session.awaitingAdvance) {
+          renderMcqBody(body, q);
+        }
+      }
     });
     $('setting-phrase-autosubmit').addEventListener('change', (e) => {
       Audio.playKeyTap();
@@ -3889,6 +4299,30 @@
           else if (q.type === 'phrase') paintPhraseUI();
         }
       }
+    });
+    document.querySelectorAll('[data-setting-quality]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const qVal = btn.getAttribute('data-setting-quality');
+        if (qVal !== 'low' && qVal !== 'medium' && qVal !== 'high') return;
+        if (state.settings.graphicsQuality === qVal) return;
+        Audio.playKeyTap();
+        state.settings.graphicsQuality = qVal;
+        saveSettings();
+        applySettings();
+        syncSettingsDialogUI();
+      });
+    });
+    document.querySelectorAll('[data-setting-fps]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const fpsVal = parseInt(btn.getAttribute('data-setting-fps'), 10);
+        if (fpsVal !== 30 && fpsVal !== 60 && fpsVal !== 0) return;
+        if (state.settings.targetFps === fpsVal) return;
+        Audio.playKeyTap();
+        state.settings.targetFps = fpsVal;
+        saveSettings();
+        applySettings();
+        syncSettingsDialogUI();
+      });
     });
     $('btn-toggle-audio').addEventListener('click', () => {
       Audio.toggleMute();
@@ -3934,7 +4368,7 @@
         state.manager.applyIds(item.activeIds);
         Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
         renderLobby();
-        $('dialog-records').close();
+        closeNativeDialog($('dialog-records'));
         if (state.screen !== 'lobby') setScreen('lobby');
         showToast(`已复用历史配置（${item.activeIds.length} 项）`);
       }
@@ -4049,12 +4483,10 @@
 
     // 监听窗口尺寸与旋转变更，确保 SVG 连线与缩放画布始终精准对齐
     window.addEventListener('resize', () => {
-      if (state.settings.pageScale == null) applySettings();
       scheduleDrawConnectors();
       syncCanvasZoomSizer();
     }, { passive: true });
     window.addEventListener('crisis-layout-change', () => {
-      if (state.settings.pageScale == null) applySettings();
       scheduleDrawConnectors();
       syncCanvasZoomSizer();
     });
@@ -4100,6 +4532,12 @@
       const isFullKbd = Boolean(state.settings.fullKeyboardMode);
 
       if (q.type === 'word_mcq' || q.type === 'word_mcq_rev') {
+        if (e.key === 'Escape' && state.mcqPendingIdx >= 0) {
+          e.preventDefault();
+          Audio.playKeyTap();
+          setMcqPendingConfirm(-1);
+          return;
+        }
         const keyLower = e.key.toLowerCase();
         const numMap = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5 };
         const alphaMap = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5 };
@@ -4107,6 +4545,11 @@
         if (idx >= 0 && idx < q.options.length) {
           e.preventDefault();
           handleMcqChoice(idx);
+          return;
+        }
+        if ((e.key === 'Enter' || e.key === ' ') && state.settings.mcqDoubleConfirm && state.mcqPendingIdx >= 0 && state.mcqPendingIdx < q.options.length) {
+          e.preventDefault();
+          handleMcqChoice(state.mcqPendingIdx);
           return;
         }
         if (isFullKbd) {
@@ -4216,7 +4659,7 @@
   }
 
   /* ==========================================================================
-     终端设置控制器（智能设备缩放 · 词组自动提交 · 全键盘模式）
+     设置控制器（智能设备缩放 · 词组自动提交 · 全键盘模式）
      ========================================================================== */
   function syncRangeSliderCss(slider) {
     if (!slider) return;
@@ -4226,24 +4669,11 @@
     slider.setAttribute('aria-valuetext', `${slider.value}%`);
   }
 
-  function computeSmartDefaultScale() {
-    const isMob = Bridge.isMobileDevice();
-    const w = window.innerWidth || 1280;
-    const h = window.innerHeight || 720;
-    if (isMob) {
-      // 手机端保持 100% 原始像素比例以占满屏幕，避免整体缩放导致按键偏小或边缘缝隙
-      return 1;
-    }
-    if (w >= 2200) return 1.10;
-    if (w <= 1280 || h <= 720) return 0.95;
-    return 1;
-  }
-
   function getEffectivePageScale() {
-    if (typeof state.settings.pageScale === 'number' && state.settings.pageScale >= 0.7 && state.settings.pageScale <= 1.35) {
-      return state.settings.pageScale;
+    if (typeof state.settings.pageScale === 'number' && !Number.isNaN(state.settings.pageScale)) {
+      return Math.min(1.5, Math.max(0.8, state.settings.pageScale));
     }
-    return computeSmartDefaultScale();
+    return 1;
   }
 
   function loadSettings() {
@@ -4252,11 +4682,18 @@
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        state.settings.pageScale = (typeof parsed.pageScale === 'number' && parsed.pageScale >= 0.7 && parsed.pageScale <= 1.35)
-          ? parsed.pageScale
-          : null;
+        state.settings.pageScale = (typeof parsed.pageScale === 'number' && !Number.isNaN(parsed.pageScale))
+          ? Math.min(1.5, Math.max(0.8, parsed.pageScale))
+          : 1;
+        state.settings.mcqDoubleConfirm = Boolean(parsed.mcqDoubleConfirm);
         state.settings.phraseAutoSubmit = Boolean(parsed.phraseAutoSubmit);
         state.settings.fullKeyboardMode = Boolean(parsed.fullKeyboardMode);
+        state.settings.graphicsQuality = (parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'medium' || parsed.graphicsQuality === 'high')
+          ? parsed.graphicsQuality
+          : 'high';
+        state.settings.targetFps = (parsed.targetFps === 30 || parsed.targetFps === 60 || parsed.targetFps === 0)
+          ? parsed.targetFps
+          : 0;
       }
     } catch (_) {}
   }
@@ -4269,7 +4706,10 @@
 
   function applySettings() {
     const scale = getEffectivePageScale();
-    document.documentElement.style.setProperty('--page-scale', String(scale));
+    const root = document.documentElement;
+    root.style.setProperty('--page-scale', String(scale));
+    root.setAttribute('data-quality', state.settings.graphicsQuality || 'high');
+    root.setAttribute('data-fps', String(state.settings.targetFps || 0));
     const stage = $('crisis-stage');
     if (stage) {
       stage.classList.toggle('is-full-keyboard', Boolean(state.settings.fullKeyboardMode));
@@ -4282,12 +4722,15 @@
     syncCanvasZoomSizer();
   }
 
+  const QUALITY_HINTS = {
+    low: '关闭背景矢量场景、毛玻璃与弹窗动效',
+    medium: '关闭毛玻璃与背景动画，弹窗仅保留轻量淡入淡出',
+    high: '完整光影、毛玻璃、弹窗缩放动效与动态战术氛围'
+  };
+
   function syncSettingsDialogUI() {
-    const smart = computeSmartDefaultScale();
     const eff = getEffectivePageScale();
     const effPct = Math.round(eff * 100);
-    const smartPct = Math.round(smart * 100);
-    const isSmart = state.settings.pageScale == null;
 
     const slider = $('setting-page-scale');
     if (slider) {
@@ -4296,19 +4739,30 @@
     }
     const valEl = $('setting-scale-val');
     if (valEl) valEl.textContent = `${effPct}%`;
-    const hintEl = $('setting-scale-hint');
-    if (hintEl) {
-      hintEl.textContent = isSmart
-        ? `当前使用设备智能推荐 (${smartPct}%)`
-        : `自定义缩放 · 当前设备推荐 ${smartPct}%`;
-    }
-    const resetBtn = $('btn-reset-smart-scale');
-    if (resetBtn) resetBtn.disabled = isSmart;
 
+    const mcqConfirm = $('setting-mcq-double-confirm');
+    if (mcqConfirm) mcqConfirm.checked = Boolean(state.settings.mcqDoubleConfirm);
     const autoSub = $('setting-phrase-autosubmit');
     if (autoSub) autoSub.checked = Boolean(state.settings.phraseAutoSubmit);
     const fullKbd = $('setting-full-keyboard');
     if (fullKbd) fullKbd.checked = Boolean(state.settings.fullKeyboardMode);
+
+    const curQuality = state.settings.graphicsQuality || 'high';
+    document.querySelectorAll('[data-setting-quality]').forEach(btn => {
+      const active = btn.getAttribute('data-setting-quality') === curQuality;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const qHint = $('setting-quality-hint');
+    if (qHint) qHint.textContent = QUALITY_HINTS[curQuality] || QUALITY_HINTS.high;
+
+    const curFps = Number(state.settings.targetFps) || 0;
+    document.querySelectorAll('[data-setting-fps]').forEach(btn => {
+      const active = parseInt(btn.getAttribute('data-setting-fps'), 10) === curFps;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    const fpsHint = $('setting-fps-hint');
   }
 
   /* ==========================================================================
@@ -4652,7 +5106,7 @@
     Audio.playKeyTap();
 
     const curtain = $('result-transition-curtain');
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const reduced = isLowMotionOrLowQuality();
     try {
       if (!curtain || reduced) {
         renderLobby();
@@ -4667,7 +5121,10 @@
       const rank = $('rtc-rank');
       if (kicker) kicker.textContent = 'TACTICAL RECONFIG';
       if (title) title.textContent = '调整指标';
-      if (rank) rank.textContent = `${panel.totalScore} PT`;
+      if (rank) {
+        rank.removeAttribute('data-rank');
+        rank.textContent = `${panel.totalScore} PT`;
+      }
 
       curtain.hidden = false;
       void curtain.offsetWidth;
@@ -4695,7 +5152,7 @@
     const loader = $('deploy-loader');
     const barEl = $('loader-progressbar');
     const fillEl = $('loader-fill');
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const reduced = isLowMotionOrLowQuality();
 
     try { sessionStorage.removeItem('recite_crisis_transition'); } catch (_) {}
 
@@ -4714,7 +5171,7 @@
       const readout = $('loader-mission-readout');
       if (readout) readout.hidden = true;
 
-      fillEl.style.inlineSize = '12%';
+      fillEl.style.transform = 'scaleX(0.12)';
       barEl.setAttribute('aria-valuenow', '12');
       loader.hidden = false;
       loader.classList.add('is-visible');
@@ -4728,17 +5185,28 @@
 
       const minDurationMs = 240;
       const startTs = performance.now();
+      let lastDrawTs = 0;
+      let lastPct = -1;
       await new Promise((resolve) => {
         const tick = (now) => {
+          const minInterval = getTargetFrameIntervalMs();
+          if (minInterval > 0 && lastDrawTs > 0 && (now - lastDrawTs) < minInterval) {
+            requestAnimationFrame(tick);
+            return;
+          }
+          lastDrawTs = now;
           const elapsed = now - startTs;
           const timeRatio = Math.min(1, elapsed / minDurationMs);
           const eased = 1 - Math.pow(1 - timeRatio, 2.2);
           const pct = initDone ? Math.round(18 + eased * 82) : Math.min(92, Math.round(18 + eased * 74));
-          fillEl.style.inlineSize = `${pct}%`;
-          barEl.setAttribute('aria-valuenow', String(pct));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            fillEl.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
+            barEl.setAttribute('aria-valuenow', String(pct));
+          }
 
           if (initDone && elapsed >= minDurationMs) {
-            fillEl.style.inlineSize = '100%';
+            fillEl.style.transform = 'scaleX(1)';
             barEl.setAttribute('aria-valuenow', '100');
             setTimeout(resolve, 45);
             return;
@@ -4771,16 +5239,16 @@
     const loader = $('deploy-loader');
     const barEl = $('loader-progressbar');
     const fillEl = $('loader-fill');
-    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const reduced = isLowMotionOrLowQuality();
 
     const prepareReturnLoader = (initialPct) => {
       if (!loader || !barEl || !fillEl) return;
       const readout = $('loader-mission-readout');
       if (readout) readout.hidden = true;
       $('loader-tip-title').textContent = '返回词迹主站';
-      $('loader-tip-body').textContent = '正在同步危机合约战绩数据，即将回到活动详情页。';
+      $('loader-tip-body').textContent = '即将回到词迹活动详情页。';
       $('loader-foot-status').textContent = 'RETURNING TO ACTIVITY DETAIL';
-      fillEl.style.inlineSize = `${initialPct}%`;
+      fillEl.style.transform = `scaleX(${(initialPct / 100).toFixed(3)})`;
       barEl.setAttribute('aria-valuenow', String(initialPct));
       loader.hidden = false;
       void loader.offsetWidth;
@@ -4796,7 +5264,17 @@
       }));
     } catch (_) {}
 
-    // 独立 Toy 跳转必须在 click 同步手势上下文中立即触发 toy.navigate，同时立即显示 deploy-loader
+    // B站 App 内由词迹主站打开的独立 Toy：直接 closeBrowser() 退回栈底主站，零堆叠且无多余遮罩滞留
+    if (typeof Bridge.willCloseToyToRecite === 'function' && Bridge.willCloseToyToRecite()) {
+      if (typeof Bridge.returnToReciteViaToySync === 'function' && Bridge.returnToReciteViaToySync()) {
+        setTimeout(() => {
+          _isLeavingToRecite = false;
+        }, 1200);
+        return;
+      }
+    }
+
+    // 其他独立 Toy 跳转必须在 click 同步手势上下文中立即触发 toy.navigate，同时立即显示 deploy-loader
     if (typeof Bridge.shouldUseToyNavigateToRecite === 'function' && Bridge.shouldUseToyNavigateToRecite()) {
       prepareReturnLoader(100);
       if (typeof Bridge.returnToReciteViaToySync === 'function' && Bridge.returnToReciteViaToySync()) {
@@ -4822,7 +5300,7 @@
           const t = Math.min(1, elapsed / durationMs);
           const eased = 1 - Math.pow(1 - t, 2.2);
           const pct = Math.round(eased * 100);
-          fillEl.style.inlineSize = `${pct}%`;
+          fillEl.style.transform = `scaleX(${(pct / 100).toFixed(3)})`;
           barEl.setAttribute('aria-valuenow', String(pct));
           if (t >= 1) {
             setTimeout(resolve, 90);
@@ -4849,6 +5327,17 @@
         loader.hidden = true;
       }
       document.documentElement.removeAttribute('data-boot-loader');
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      _isLeavingToRecite = false;
+      const loader = $('deploy-loader');
+      if (loader && !document.documentElement.hasAttribute('data-boot-loader')) {
+        loader.classList.remove('is-visible');
+        loader.hidden = true;
+      }
     }
   });
 
@@ -4891,11 +5380,7 @@
       syncBackButtonForScreen();
       const authAfterInit = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : null;
       if (authAfterInit) {
-        if (!authAfterInit.isToyEnv || (authAfterInit.hasRecite && !authAfterInit.hasBili)) {
-          state.leaderboardTab = 'third_party';
-        } else {
-          state.leaderboardTab = 'official';
-        }
+        state.leaderboardTab = authAfterInit.hasBili ? 'official' : 'third_party';
       }
       syncAccountHeaderUI();
       syncLeaderboardTabButtons();

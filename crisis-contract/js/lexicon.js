@@ -117,45 +117,174 @@
     ...Object.keys(PREPOSITION_COLLOCATION_MAP)
   ]);
 
-  function isFixedPhraseToken(token) {
-    if (!token || typeof token !== 'string') return false;
-    const clean = token.toLowerCase().trim();
+  const PHRASE_PREP_PARTICLES = new Set([
+    'to', 'on', 'in', 'at', 'for', 'of', 'with', 'by', 'from', 'up', 'down',
+    'out', 'off', 'about', 'over', 'into', 'onto', 'away', 'after', 'before',
+    'through', 'against', 'under', 'around', 'behind', 'between', 'among',
+    'upon', 'as', 'across', 'toward', 'towards', 'without', 'within', 'beyond',
+    'along', 'back', 'forward', 'apart', 'aside'
+  ]);
+
+  const PHRASE_CONJUNCTIONS = new Set(['and', 'or', 'but', 'nor', 'than']);
+
+  function normalizePhraseApostrophe(s) {
+    return String(s || '').replace(/[’‘]/g, "'");
+  }
+
+  function isSingleFixedPhraseToken(clean) {
+    if (!clean) return false;
     if (clean === '=' || clean === '/') return true;
-    if (clean.includes('/')) return false;
     if (/^[（(].*[）)]$/.test(clean) || clean === '()' || clean === '（）') return true;
-    if (/^[=,，~….\-/]+$/.test(clean)) return true;
+    if (/^[=,，~….\-\/?!！；;]+$/.test(clean)) return true;
     const fixedSet = new Set([
       '...', '…', '……',
-      'sb.', 'sb', "sb's", 'sbs',
-      'sth.', 'sth',
-      "one's", 'one’s', 'ones',
+      'sb.', 'sb', "sb's", "sb.'s", 'sbs',
+      'sth.', 'sth', "sth's", "sth.'s",
+      "one's", 'ones',
       '=', ',', '/'
     ]);
     return fixedSet.has(clean) || clean.startsWith('...');
   }
 
-  function extractPhraseTargetWords(rawWord) {
-    if (!rawWord) return [];
-    let str = String(rawWord).trim();
-    str = str.replace(/\s*\/\s*/g, '/');
-    str = str.replace(/\.\.\./g, ' ... ');
-    str = str.replace(/…/g, ' … ');
-    str = str.replace(/([=,，])/g, ' $1 ');
-    str = str.replace(/（/g, ' (').replace(/）/g, ') ');
+  function isFixedPhraseToken(token) {
+    if (!token || typeof token !== 'string') return false;
+    const clean = normalizePhraseApostrophe(token).toLowerCase().trim();
+    if (!clean) return false;
+    if (/^[（(].*[）)]$/.test(clean) || clean === '()' || clean === '（）') return true;
+    if (clean.includes('/')) {
+      const parts = clean.split('/').map(p => p.trim()).filter(Boolean);
+      return parts.length > 0 && parts.every(p => isSingleFixedPhraseToken(p));
+    }
+    return isSingleFixedPhraseToken(clean);
+  }
+
+  function tokenizeSimplePhrase(str) {
+    if (!str) return [];
+    let s = String(str).trim();
+    s = s.replace(/（/g, '(').replace(/）/g, ')');
+    s = s.replace(/([a-zA-Z]+)\((e?s)\)(?![a-zA-Z])/g, '$1/$1$2');
+    s = s.replace(/[\uFF0E]{2,}/g, ' ... ');
+    s = s.replace(/\.{2,}/g, ' ... ');
+    s = s.replace(/…+\.?/g, ' … ');
+    s = s.replace(/\s*\/\s*/g, '/');
+    s = s.replace(/([=,，?!])/g, ' $1 ');
     const tokens = [];
     const regex = /(\([^)]*\)|[^\s()]+)/g;
     let m;
-    while ((m = regex.exec(str)) !== null) {
+    while ((m = regex.exec(s)) !== null) {
       const item = m[1].trim();
       if (item) tokens.push(item);
     }
-    return tokens.length > 0 ? tokens : str.split(/\s+/).filter(Boolean);
+    return tokens.map(tok => {
+      if (!tok.includes('/') || /^\(.*\)$/.test(tok)) return tok;
+      const parts = tok.split('/').map(p => p.trim()).filter(Boolean);
+      const dedup = [];
+      const seen = new Set();
+      for (const p of parts) {
+        const k = normalizePhraseApostrophe(p).toLowerCase();
+        if (!seen.has(k)) {
+          seen.add(k);
+          dedup.push(p);
+        }
+      }
+      return dedup.join('/');
+    });
+  }
+
+  function isPhraseAcronymExpansion(shortTok, longTokens) {
+    if (!/^[A-Z]{2,}$/.test(shortTok) || !Array.isArray(longTokens) || longTokens.length < 2) return false;
+    const initials = longTokens.map(t => (t[0] || '').toUpperCase()).join('');
+    return initials === shortTok || initials.startsWith(shortTok);
+  }
+
+  function extractPhraseVariants(rawWord) {
+    if (!rawWord) return [];
+    const str = String(rawWord).trim().replace(/（/g, '(').replace(/）/g, ')');
+    if (!str) return [];
+
+    const placeholders = [];
+    let masked = str.replace(/\([^)]*\)/g, (m) => {
+      const id = `__PH${placeholders.length}__`;
+      placeholders.push(m);
+      return ` ${id} `;
+    });
+    masked = masked.replace(/\b(?:sb\.?|sth\.?|one['’]s)\s*\/\s*(?:sb\.?|sth\.?|one['’]s)\b/gi, (m) => {
+      const id = `__PH${placeholders.length}__`;
+      placeholders.push(m.replace(/\s*\/\s*/g, '/'));
+      return id;
+    });
+    const unmask = (s) => s.replace(/__PH(\d+)__/g, (_, i) => placeholders[Number(i)]);
+
+    const rawParts = masked.split('/');
+    if (rawParts.length === 2) {
+      const hasSpaceAroundSlash = /\s\/\s|\s\/|\/\s/.test(masked);
+      const leftTokens = tokenizeSimplePhrase(unmask(rawParts[0]));
+      const rightTokens = tokenizeSimplePhrase(unmask(rawParts[1]));
+
+      if (leftTokens.length > 0 && rightTokens.length > 0) {
+        const nL = leftTokens.length;
+        const nR = rightTokens.length;
+        const lFirst = normalizePhraseApostrophe(leftTokens[0]).toLowerCase();
+        const lLast = normalizePhraseApostrophe(leftTokens[nL - 1]).toLowerCase();
+        const rFirst = normalizePhraseApostrophe(rightTokens[0]).toLowerCase();
+        const rLast = normalizePhraseApostrophe(rightTokens[nR - 1]).toLowerCase();
+
+        const bothPrepOrConj =
+          (PHRASE_PREP_PARTICLES.has(lLast) || PHRASE_CONJUNCTIONS.has(lLast)) &&
+          (PHRASE_PREP_PARTICLES.has(rFirst) || PHRASE_CONJUNCTIONS.has(rFirst));
+
+        if (nL >= 2 && nR >= 2 && !bothPrepOrConj && (lLast === rLast || lFirst === rFirst)) {
+          return [leftTokens, rightTokens];
+        }
+        if (nL === 1 && nR >= 2 && (isPhraseAcronymExpansion(leftTokens[0], rightTokens) || (hasSpaceAroundSlash && /^[A-Z]{2,}$/.test(leftTokens[0])))) {
+          return [leftTokens, rightTokens];
+        }
+        if (nR === 1 && nL >= 2 && (isPhraseAcronymExpansion(rightTokens[0], leftTokens) || (hasSpaceAroundSlash && /^[A-Z]{2,}$/.test(rightTokens[0])))) {
+          return [leftTokens, rightTokens];
+        }
+        const rFirstIsGerund = /ing$/.test(rFirst);
+        const rFirstIsFixed = isFixedPhraseToken(rightTokens[0]);
+        if (nL >= 2 && PHRASE_PREP_PARTICLES.has(lLast) && !PHRASE_PREP_PARTICLES.has(rFirst) && !PHRASE_CONJUNCTIONS.has(rFirst) && !rFirstIsGerund && !rFirstIsFixed) {
+          if (nR === 1 || PHRASE_PREP_PARTICLES.has(rLast)) {
+            return [leftTokens, rightTokens];
+          }
+          return [[...leftTokens, ...rightTokens.slice(1)], rightTokens];
+        }
+      }
+    } else if (rawParts.length > 2) {
+      const segTokens = rawParts.map(p => tokenizeSimplePhrase(unmask(p)));
+      if (segTokens.every(t => t.length >= 2)) {
+        const lasts = segTokens.map(t => normalizePhraseApostrophe(t[t.length - 1]).toLowerCase());
+        const firsts = segTokens.map(t => normalizePhraseApostrophe(t[0]).toLowerCase());
+        if (lasts.every(x => x === lasts[0]) || firsts.every(x => x === firsts[0])) {
+          return segTokens;
+        }
+      }
+    }
+
+    const fallbackTokens = tokenizeSimplePhrase(str);
+    return [fallbackTokens.length > 0 ? fallbackTokens : str.split(/\s+/).filter(Boolean)];
+  }
+
+  function extractPhraseTargetWords(rawWord) {
+    const variants = extractPhraseVariants(rawWord);
+    return variants.length > 0 ? variants[0] : [];
+  }
+
+  function pickPhraseTargetWords(rawWord) {
+    const variants = extractPhraseVariants(rawWord);
+    if (variants.length === 0) return [];
+    if (variants.length === 1) return variants[0];
+    return variants[Math.floor(Math.random() * variants.length)];
   }
 
   function isPhraseSlotMatch(userWord, targetToken) {
     if (!userWord || !targetToken) return false;
-    const u = String(userWord).trim().toLowerCase();
-    const candidates = String(targetToken).toLowerCase().split('/').map(s => s.trim());
+    const u = normalizePhraseApostrophe(userWord).trim().toLowerCase();
+    const t = normalizePhraseApostrophe(targetToken).trim().toLowerCase();
+    if (u === t) return true;
+    if (/^[（(].*[）)]$/.test(t)) return false;
+    const candidates = t.split('/').map(s => s.trim()).filter(Boolean);
     return candidates.includes(u);
   }
 
@@ -254,9 +383,23 @@
   }
 
   function generatePhraseChips(phraseEntry, wordPool) {
-    const targetWords = extractPhraseTargetWords(phraseEntry.w);
+    const targetWords = pickPhraseTargetWords(phraseEntry.w);
     const nonFixed = targetWords.filter(w => !isFixedPhraseToken(w));
-    const rawTargetSet = new Set(targetWords.map(w => w.toLowerCase()));
+    const rawTargetSet = new Set();
+    const addTargetToSet = (tok) => {
+      if (!tok || typeof tok !== 'string') return;
+      const clean = normalizePhraseApostrophe(tok).trim().toLowerCase();
+      if (!clean) return;
+      rawTargetSet.add(clean);
+      if (clean.includes('/') && !/^[（(].*[）)]$/.test(clean)) {
+        clean.split('/').forEach(part => {
+          const p = part.trim();
+          if (p) rawTargetSet.add(p);
+        });
+      }
+    };
+    targetWords.forEach(addTargetToSet);
+    extractPhraseVariants(phraseEntry.w).forEach(variant => variant.forEach(addTargetToSet));
     const distractors = new Set();
 
     const targetTotal = Math.min(8, Math.max(nonFixed.length + 3, 5));
@@ -264,7 +407,7 @@
 
     const tryAdd = (w) => {
       if (!w || typeof w !== 'string') return false;
-      const clean = w.trim().toLowerCase();
+      const clean = normalizePhraseApostrophe(w).trim().toLowerCase();
       if (!clean || isFixedPhraseToken(clean) || rawTargetSet.has(clean) || distractors.has(clean)) return false;
       distractors.add(clean);
       return true;
@@ -315,7 +458,7 @@
 
     const targetChips = nonFixed.map((w, idx) => {
       let text = w;
-      if (w.includes('/')) {
+      if (w.includes('/') && !/^[（(].*[）)]$/.test(w.trim())) {
         const parts = w.split('/').map(p => p.trim()).filter(Boolean);
         if (parts.length > 0) text = parts[Math.floor(Math.random() * parts.length)];
       }
@@ -1036,7 +1179,7 @@
   }
 
   function buildPhraseSpellQuestion(phraseEntry) {
-    const targetWords = extractPhraseTargetWords(phraseEntry.w);
+    const targetWords = pickPhraseTargetWords(phraseEntry.w);
     const tokens = [];
     const fillableWords = [];
     const chunkStarts = [];
@@ -1046,7 +1189,11 @@
       if (isFixedPhraseToken(tw)) {
         tokens.push({ text: tw, fixed: true });
       } else {
-        const clean = String(tw).trim();
+        let clean = String(tw).trim();
+        if (clean.includes('/') && !/^[（(].*[）)]$/.test(clean)) {
+          const parts = clean.split('/').map(p => p.trim()).filter(Boolean);
+          if (parts.length > 0) clean = parts[Math.floor(Math.random() * parts.length)];
+        }
         tokens.push({
           text: clean,
           fixed: false,

@@ -1,6 +1,6 @@
 {
   "version": "2.10.0",
-  "generatedAt": 1796392882017,
+  "generatedAt": 1797129560123,
   "categories": [
     "高中",
     "初中",
@@ -250,6 +250,26 @@
       "stars": 4,
       "difficulty": 4,
       "difficultyLabel": "大学四级"
+    },
+    {
+      "id": "books/大学/考研/红宝书(2027).json",
+      "name": "红宝书(2027)",
+      "category": "大学",
+      "path": "books/大学/考研/红宝书(2027).json",
+      "count": 111,
+      "phraseCount": 41,
+      "phraseRatio": 0.3694,
+      "size": 106824,
+      "updatedAt": 1797127891804,
+      "examCount": 2,
+      "sections": [
+        "Unit 1"
+      ],
+      "wordDifficulty": 5,
+      "phraseBonus": 0.3,
+      "stars": 5,
+      "difficulty": 5,
+      "difficultyLabel": "考研红宝书"
     },
     {
       "id": "books/大学/考研/考研红宝书.json",

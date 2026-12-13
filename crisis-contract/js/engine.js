@@ -334,22 +334,36 @@
     getPresetIds(presetKey) {
       switch (presetKey) {
         case 'clear':
+        case 'f':
           return [];
+        case 'c':
         case 'recruit':
-          // 新兵试炼：初中考纲 + 纠缠 I + 词性失真 I + 沙漏 I (90 分 · B)
+          // C (100 分): 初中考纲 + 纠缠 I + 词性失真 I + 沙漏 I
           return ['dom_1', 'mode_phr1', 'sig_trim1', 'haz_time1'];
-        case 'veteran':
-          // 高危旧约：高中考纲 + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 I + 六重回响 + 词性失真 I + 闪瞬 + 全盘退回 + 沙漏 I + 脆弱 I + 错义反噬 + 时间虹吸 (400 分 · S)
+        case 'b':
+          // B (200 分): 高中考纲 + 双极映射 + 纠缠 I + 词性失真 I + 沙漏 I + 脆弱 I
+          return ['dom_2', 'mode_rev', 'mode_phr1', 'sig_trim1', 'haz_time1', 'haz_hp1'];
+        case 'a':
+          // A (330 分): 高中考纲 + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 I + 六重回响 + 词性失真 I + 沙漏 I + 脆弱 I + 错义反噬
           return [
             'dom_2', 'dom_long',
             'mode_rev', 'mode_phr2', 'mode_spell1',
             'sig_opt6', 'sig_trim1',
-            'sen_flash', 'sen_phr_reset',
-            'haz_time1', 'haz_hp1', 'haz_chase2',
-            'pro_siphon'
+            'haz_time1', 'haz_hp1', 'haz_chase2'
           ];
+        case 's':
+        case 'veteran':
+          // S (540 分): 高中考纲 + 长词纵深 + 僻义沉降 + 双极映射 + 纠缠 II + 铭刻 II + 词组铭刻 + 六重回响 + 词性失真 I + 孤义孤岛 II + 弥漫 + 闪瞬 + 全盘退回 + 沙漏 II + 脆弱 I + 错义反噬
+          return [
+            'dom_2', 'dom_long', 'dom_rare',
+            'mode_rev', 'mode_phr2', 'mode_spell2', 'mode_phr_spell',
+            'sig_opt6', 'sig_trim1', 'sig_trim2', 'sig_fog',
+            'sen_flash', 'sen_phr_reset',
+            'haz_time2', 'haz_hp1', 'haz_chase2'
+          ];
+        case 'v':
         case 'lockdown':
-          // 全境封锁：考研深渊 + 长词纵深 + 僻义沉降 + 双极映射 + 短语潮汐 + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 落子无悔 + 闪瞬 + 沙漏 II + 脆弱 II + 错义反噬 + 零容错 + 孤注一掷 (780 分 · SSS)
+          // V (785 分): 考研深渊 + 长词纵深 + 僻义沉降 + 双极映射 + 短语潮汐 + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 落子无悔 + 闪瞬 + 沙漏 II + 脆弱 II + 错义反噬 + 零容错 + 孤注一掷
           return [
             'dom_3', 'dom_long', 'dom_rare',
             'mode_rev', 'mode_phr_add', 'mode_spell2', 'mode_phr_spell',
@@ -358,8 +372,9 @@
             'haz_time2', 'haz_hp2', 'haz_chase2', 'haz_zero_s',
             'pro_allin'
           ];
+        case 'phi':
         case 'max':
-          // 精确求解最高分组合（满配 940 分，自动遵守冲突约束）
+          // φ (940 分): 精确求解最高分组合（自动遵守冲突约束）
           return this._optimalMaxIds.slice();
         default:
           return [];

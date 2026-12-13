@@ -6,6 +6,10 @@
   "scripts": {
     "start": "electron .",
     "bundle": "node scripts/bundle.js",
+    "pack:toy": "node scripts/pack-toy.js",
+    "pack:toy:min": "node scripts/pack-toy.js --minimal",
+    "pack:toy:full": "node scripts/pack-toy.js --with-full-font --with-crisis",
+    "pack:toy:crisis": "node scripts/pack-toy.js --crisis-only",
     "pack": "electron-builder --dir",
     "build": "electron-builder --win",
     "release": "electron-builder --win --publish always"
@@ -39,7 +43,9 @@
       "package.json",
       "assets/**/*",
       "crisis-contract/**/*",
-      "!assets/js/index.bundle.js"
+      "!assets/js/index.bundle.js",
+      "!crisis-contract/reference/**",
+      "!crisis-contract/icon-toy.png"
     ],
     "win": {
       "target": [

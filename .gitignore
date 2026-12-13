@@ -2,5 +2,13 @@ promo/
 books/Doris
 node_modules/
 dist/
+dist-toy/
+build/
 高中考纲.pdf
-scripts/
+2027红宝书.pdf
+scripts/*
+!scripts/bundle.js
+!scripts/pack-toy.js
+crisis-contract/reference/
+**/__pycache__/
+*.pyc

@@ -35,6 +35,7 @@ const BookManager = {
         { id: 'books/大学/四级词汇.json', name: '四级词汇', category: '大学', count: 2607, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.0, phraseBonus: 0, path: 'books/大学/四级词汇.json', isCloud: true, size: 521112, updatedAt: 1788585207794, stars: 4, difficulty: 4.0, difficultyLabel: '大学四级' },
         { id: 'books/大学/六级词汇.json', name: '六级词汇', category: '大学', count: 2345, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/大学/六级词汇.json', isCloud: true, size: 481442, updatedAt: 1790993777567, stars: 4.5, difficulty: 4.5, difficultyLabel: '大学六级' },
         { id: 'books/大学/考研高频词组.json', name: '考研高频词组', category: '大学', count: 488, phraseCount: 484, phraseRatio: 0.9918, wordDifficulty: 3.8, phraseBonus: 0.79, path: 'books/大学/考研高频词组.json', isCloud: true, size: 45257, updatedAt: 1796392826546, stars: 4.5, difficulty: 4.6, difficultyLabel: '考研词组' },
+        { id: 'books/大学/考研/红宝书(2027).json', name: '红宝书(2027)', category: '大学', count: 111, phraseCount: 41, phraseRatio: 0.3694, examCount: 2, sections: ['Unit 1'], wordDifficulty: 5.0, phraseBonus: 0.3, path: 'books/大学/考研/红宝书(2027).json', isCloud: true, size: 106824, updatedAt: 1797127891804, stars: 5, difficulty: 5.0, difficultyLabel: '考研红宝书' },
         { id: 'books/大学/考研/考研红宝书.json', name: '考研红宝书', category: '大学', count: 6705, phraseCount: 2, phraseRatio: 0.0003, wordDifficulty: 5.0, phraseBonus: 0, path: 'books/大学/考研/考研红宝书.json', isCloud: true, size: 1309181, updatedAt: 1790994144781, stars: 5, difficulty: 5.0, difficultyLabel: '考研高阶' },
         { id: 'books/实词/初中150实词.json', name: '初中150实词', category: '实词', count: 150, phraseCount: 0, phraseRatio: 0, wordDifficulty: 2.8, phraseBonus: 0, path: 'books/实词/初中150实词.json', isCloud: true, size: 117017, updatedAt: 1790865998755, stars: 3, difficulty: 2.8, difficultyLabel: '初中实词' },
         { id: 'books/实词/高中300实词.json', name: '高中300实词', category: '实词', count: 300, phraseCount: 0, phraseRatio: 0, wordDifficulty: 4.5, phraseBonus: 0, path: 'books/实词/高中300实词.json', isCloud: true, size: 494200, updatedAt: 1789290228192, stars: 4.5, difficulty: 4.5, difficultyLabel: '高中实词' },
@@ -67,6 +68,7 @@ const BookManager = {
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
         'books/大学/考研高频词组.json': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 484, phraseRatio: 0.9918, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '考研词组', defaultCount: 488 },
+        'books/大学/考研/红宝书(2027).json': { stars: 5, wordDifficulty: 5.0, phraseCount: 41, phraseRatio: 0.3694, phraseBonus: 0.3, difficulty: 5.0, difficultyLabel: '考研红宝书', defaultCount: 111 },
         'books/大学/考研/考研红宝书.json': { stars: 5, wordDifficulty: 5.0, phraseCount: 2, phraseRatio: 0.0003, phraseBonus: 0, difficulty: 5.0, difficultyLabel: '考研高阶', defaultCount: 6705 }
     },
 
@@ -255,7 +257,8 @@ const BookManager = {
                 path: pathStr,
                 size: item.size || null,
                 updatedAt: item.updatedAt || 0,
-                sections: Array.isArray(item.sections) && item.sections.length >= 2 ? item.sections : null,
+                sections: Array.isArray(item.sections) && item.sections.length >= 1 ? item.sections : null,
+                examCount: (typeof item.examCount === 'number' && item.examCount > 0) ? item.examCount : 0,
                 phraseCount: (typeof item.phraseCount === 'number' && item.phraseCount >= 0) ? item.phraseCount : (diffMeta ? diffMeta.phraseCount : null),
                 phraseRatio: (typeof item.phraseRatio === 'number' && item.phraseRatio >= 0) ? item.phraseRatio : (diffMeta ? diffMeta.phraseRatio : null),
                 wordDifficulty: diffMeta ? diffMeta.wordDifficulty : ((typeof item.wordDifficulty === 'number' && item.wordDifficulty > 0) ? item.wordDifficulty : null),
@@ -894,8 +897,13 @@ const BookManager = {
             else if (!phone && item.ukphone) phone = `/${item.ukphone}/`;
 
             const rawNoParen = (item.name || word).replace(/\s*\([^)]*\)/g, '').trim();
-            // 精准判定是否为词组：必须包含空格、省略号、短语标记等，单单词绝不误判为词组
-            const isPhrase = Boolean(
+            // 优先识别考题条目，避免因题干含空格被误判为词组
+            const isExam = Boolean(
+                item.itemType === 'exam' ||
+                (item.question && Array.isArray(item.options) && item.options.length > 0 && item.answer)
+            );
+            // 精准判定是否为词组：必须包含空格、省略号、短语标记等，单单词与考题绝不误判为词组
+            const isPhrase = !isExam && Boolean(
                 item.itemType === 'phrase' ||
                 item.isPhrase === true ||
                 rawNoParen.includes(' ') ||
@@ -903,7 +911,7 @@ const BookManager = {
                 rawNoParen.includes('…') ||
                 (item.mistake && (!item.senses || item.senses.length === 0) && rawNoParen.includes(' '))
             );
-            const itemType = isPhrase ? 'phrase' : 'word';
+            const itemType = isExam ? 'exam' : (isPhrase ? 'phrase' : 'word');
 
             const parsePosStr = (raw) => {
                 if (typeof window !== 'undefined' && typeof window.parsePosMeaningString === 'function') {
@@ -1026,12 +1034,24 @@ const BookManager = {
                 meanings,
                 trans: item.trans || null,
                 note: item.note || '',
+                mnemonic: item.mnemonic || '',
                 senses: item.senses || null,
                 mistake: Array.isArray(item.mistake) ? item.mistake : null,
                 examples: Array.isArray(item.examples) ? item.examples : null,
+                phrases: Array.isArray(item.phrases) ? item.phrases : null,
                 derivatives: Array.isArray(item.derivatives) ? item.derivatives : null,
+                extensions: Array.isArray(item.extensions) ? item.extensions : null,
+                synonyms: Array.isArray(item.synonyms) ? item.synonyms : null,
                 discriminations: Array.isArray(item.discriminations) ? item.discriminations : null,
                 antonyms: Array.isArray(item.antonyms) ? item.antonyms : null,
+                links: Array.isArray(item.links) ? item.links : null,
+                exams: Array.isArray(item.exams) ? item.exams : null,
+                parentWord: item.parentWord || '',
+                question: item.question || '',
+                options: Array.isArray(item.options) ? item.options : null,
+                answer: item.answer || '',
+                translation: item.translation || '',
+                analysis: item.analysis || '',
                 pinyin: item.pinyin || phone,
                 bookName: bookName || '练习词书',
                 bookId: bookId || 'default',
@@ -1142,11 +1162,49 @@ const BookManager = {
         return null;
     },
 
+    getBookAvailableTypes(bookId, words = null) {
+        const list = Array.isArray(words) && words.length > 0
+            ? words
+            : (bookId && this.bookCache && Array.isArray(this.bookCache[bookId]) ? this.bookCache[bookId] : null);
+        const types = [];
+        if (list && list.length > 0) {
+            let hasWord = false, hasPhrase = false, hasExam = false;
+            for (let i = 0; i < list.length; i++) {
+                const t = list[i] && list[i].itemType;
+                if (t === 'exam') hasExam = true;
+                else if (t === 'phrase') hasPhrase = true;
+                else if (list[i]) hasWord = true;
+                if (hasWord && hasPhrase && hasExam) break;
+            }
+            if (hasWord) types.push('word');
+            if (hasPhrase) types.push('phrase');
+            if (hasExam) types.push('exam');
+            return types;
+        }
+        const meta = bookId ? this.getBookMeta(bookId) : null;
+        if (meta) {
+            const hasExam = Boolean(typeof meta.examCount === 'number' && meta.examCount > 0);
+            const hasPhrase = Boolean(
+                (typeof meta.phraseCount === 'number' && meta.phraseCount > 0) ||
+                (typeof meta.phraseRatio === 'number' && meta.phraseRatio > 0.05)
+            );
+            const hasWord = Boolean(
+                !meta.phraseRatio || meta.phraseRatio < 0.95
+            );
+            if (hasWord) types.push('word');
+            if (hasPhrase) types.push('phrase');
+            if (hasExam) types.push('exam');
+        }
+        return types;
+    },
+
     setBookStudyFilter(bookId, filter) {
         if (!bookId) return;
+        const availableTypes = this.getBookAvailableTypes(bookId);
+        const totalTypeCount = Math.max(2, availableTypes.length || 2);
         const hasLetters = Boolean(filter && Array.isArray(filter.letters) && filter.letters.length > 0);
         const hasSections = Boolean(filter && Array.isArray(filter.sections) && filter.sections.length > 0);
-        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < 2);
+        const hasTypes = Boolean(filter && Array.isArray(filter.types) && filter.types.length > 0 && filter.types.length < totalTypeCount);
         if (!filter || filter.isAll || (!hasLetters && !hasSections && !hasTypes)) {
             localStorage.removeItem(`book_study_filter_${bookId}`);
         } else {
@@ -1224,6 +1282,9 @@ const BookManager = {
      */
     isPhraseEntryForDifficulty(item) {
         if (!item) return false;
+        if (typeof item === 'object' && (item.itemType === 'exam' || (item.question && Array.isArray(item.options) && item.answer))) {
+            return false;
+        }
         const rawName = (typeof item === 'string')
             ? item
             : (item.name || item.word || item.headWord || item.key || item.title || item.english || item.vocab || '');
