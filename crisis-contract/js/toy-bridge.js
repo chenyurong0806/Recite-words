@@ -10,6 +10,7 @@
   'use strict';
 
   const RECORD_KEY = 'crisis_trace_records_v1';
+  const MISTAKE_BOOK_KEY = 'crisis_trace_mistake_book_v1';
   const LOADOUT_KEY = 'crisis_trace_last_loadout_v1';
   const CLOUD_PROFILE_KEY = 'crisis_trace_profile_v1';
   const CLOUD_RANK_CACHE_KEY = 'crisis_trace_rank_cache_v1';
@@ -52,11 +53,12 @@
       return window.CrisisEngine.getCrisisRank(s, MAX_SCORE_CAP, true).code;
     }
     if (s >= MAX_SCORE_CAP) return 'φ';
-    if (s >= 680) return 'V';
-    if (s >= 400) return 'S';
-    if (s >= 260) return 'A';
-    if (s >= 140) return 'B';
-    return 'C';
+    if (s >= 800) return 'V';
+    if (s >= 520) return 'S';
+    if (s >= 320) return 'A';
+    if (s >= 220) return 'B';
+    if (s >= 80) return 'C';
+    return 'F';
   }
 
   let _isToyReady = false;
@@ -277,6 +279,232 @@
     rec.bestActiveIds = [];
     saveLocalRecord(rec);
     return rec;
+  }
+
+  /* ==========================================================================
+     本地错题本持久化（本机存储，支持增删、去重、统计与复习状态记录）
+     ========================================================================== */
+  function buildMistakeId(item) {
+    if (!item) return '';
+    if (item.id && typeof item.id === 'string' && item.id.includes('::')) return item.id;
+    const rawWord = String(item.word || '').trim().toLowerCase();
+    if (!rawWord) return '';
+    const isPhrase = item.type === 'phrase' || item.type === 'phrase_spell';
+    return `${isPhrase ? 'phrase' : 'word'}::${rawWord}`;
+  }
+
+  function normalizeMistakeEntry(item) {
+    if (!item || !item.word) return null;
+    const word = String(item.word).trim();
+    if (!word) return null;
+    const allowedTypes = new Set(['word_mcq', 'word_mcq_rev', 'phrase', 'spell', 'phrase_spell']);
+    const type = allowedTypes.has(item.type) ? item.type : 'word_mcq';
+    const id = buildMistakeId({ id: item.id, word, type });
+    const now = Date.now();
+    const compactEntry = (item.entry && item.entry.w)
+      ? {
+          w: String(item.entry.w),
+          p: String(item.entry.p || item.phone || ''),
+          s: Array.isArray(item.entry.s) ? item.entry.s.slice(0, 8) : []
+        }
+      : null;
+
+    return {
+      id,
+      word,
+      meaning: String(item.meaning || item.fullMeaning || '').trim() || '---',
+      phone: String(item.phone || (compactEntry && compactEntry.p) || '').trim(),
+      type,
+      domainId: String(item.domainId || 'dom_1'),
+      domainLabel: String(item.domainLabel || ''),
+      entry: compactEntry,
+      wrongCount: Math.max(1, Number(item.wrongCount) || 1),
+      lastWrongAnswer: String(item.lastWrongAnswer || item.userAnswer || '').trim(),
+      savedAt: Number(item.savedAt) || now,
+      updatedAt: Number(item.updatedAt) || now,
+      reviewedCount: Math.max(0, Number(item.reviewedCount) || 0),
+      masteredCount: Math.max(0, Number(item.masteredCount) || 0)
+    };
+  }
+
+  function getMistakeBook() {
+    try {
+      const raw = localStorage.getItem(MISTAKE_BOOK_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const dedup = [];
+      const seen = new Set();
+      for (const row of parsed) {
+        const norm = normalizeMistakeEntry(row);
+        if (norm && !seen.has(norm.id)) {
+          seen.add(norm.id);
+          dedup.push(norm);
+        }
+      }
+      dedup.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return dedup;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveMistakeBookRaw(list) {
+    const safe = Array.isArray(list) ? list.slice(0, 500) : [];
+    try {
+      localStorage.setItem(MISTAKE_BOOK_KEY, JSON.stringify(safe));
+    } catch (_) {}
+    return safe;
+  }
+
+  function hasMistakeItem(itemOrId) {
+    const targetId = typeof itemOrId === 'string' ? itemOrId : buildMistakeId(itemOrId);
+    if (!targetId) return false;
+    return getMistakeBook().some(x => x.id === targetId);
+  }
+
+  function saveMistakeItems(items) {
+    const arr = Array.isArray(items) ? items : [items];
+    const book = getMistakeBook();
+    const byId = new Map(book.map(item => [item.id, item]));
+    let addedCount = 0;
+    let updatedCount = 0;
+    const now = Date.now();
+
+    for (const raw of arr) {
+      const norm = normalizeMistakeEntry(raw);
+      if (!norm) continue;
+      const existing = byId.get(norm.id);
+      if (existing) {
+        existing.wrongCount = Math.min(999, (Number(existing.wrongCount) || 1) + 1);
+        existing.updatedAt = now;
+        if (norm.type) existing.type = norm.type;
+        if (norm.meaning && norm.meaning !== '---') existing.meaning = norm.meaning;
+        if (norm.phone) existing.phone = norm.phone;
+        if (norm.entry) existing.entry = norm.entry;
+        if (norm.domainId) existing.domainId = norm.domainId;
+        if (norm.domainLabel) existing.domainLabel = norm.domainLabel;
+        if (norm.lastWrongAnswer) existing.lastWrongAnswer = norm.lastWrongAnswer;
+        updatedCount++;
+      } else {
+        norm.savedAt = now;
+        norm.updatedAt = now;
+        byId.set(norm.id, norm);
+        addedCount++;
+      }
+    }
+
+    const next = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    saveMistakeBookRaw(next);
+    return { total: next.length, addedCount, updatedCount, items: next };
+  }
+
+  function removeMistakeItem(itemOrId) {
+    const targetId = typeof itemOrId === 'string' ? itemOrId : buildMistakeId(itemOrId);
+    if (!targetId) return getMistakeBook();
+    const next = getMistakeBook().filter(x => x.id !== targetId);
+    return saveMistakeBookRaw(next);
+  }
+
+  function removeMistakeItems(ids) {
+    const idSet = new Set(Array.isArray(ids) ? ids : []);
+    if (idSet.size === 0) return getMistakeBook();
+    const next = getMistakeBook().filter(x => !idSet.has(x.id));
+    return saveMistakeBookRaw(next);
+  }
+
+  function clearMistakeBook() {
+    return saveMistakeBookRaw([]);
+  }
+
+  function recordMistakeReviewResult(reviewLog) {
+    if (!Array.isArray(reviewLog) || reviewLog.length === 0) return getMistakeBook();
+    const book = getMistakeBook();
+    const byId = new Map(book.map(item => [item.id, item]));
+    const now = Date.now();
+    for (const row of reviewLog) {
+      const id = row.mistakeId || buildMistakeId(row);
+      const target = byId.get(id);
+      if (!target) continue;
+      target.reviewedCount = (Number(target.reviewedCount) || 0) + 1;
+      if (row.correct && row.firstTryCorrect) {
+        target.masteredCount = (Number(target.masteredCount) || 0) + 1;
+      } else if (!row.correct) {
+        target.wrongCount = Math.min(999, (Number(target.wrongCount) || 1) + 1);
+        target.lastWrongAnswer = String(row.userAnswer || '').trim() || target.lastWrongAnswer;
+      }
+      target.updatedAt = now;
+    }
+    const next = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return saveMistakeBookRaw(next);
+  }
+
+  /* ==========================================================================
+     用户意见反馈（发至 Supabase 统一反馈意见表 public.user_feedback）
+     ========================================================================== */
+  async function submitFeedback({ category, content, username = '', contextMeta = {} }) {
+    const cleanCat = String(category || 'other').trim();
+    const cleanContent = String(content || '').trim();
+    const cleanUser = String(username || '').trim();
+    if (!cleanContent || cleanContent.length < 5) {
+      return { ok: false, message: '请至少输入 5 个字的反馈内容' };
+    }
+
+    const auth = getAuthState();
+    const sessionToken = isLoggedIn() && _authSession ? _authSession.sessionToken : null;
+    const effectiveUsername = !auth.isGuest && auth.user ? auth.user.username : (cleanUser || '游客');
+    const authType = !auth.isGuest ? auth.authType : 'guest';
+
+    try {
+      const res = await supabaseRpc('submit_user_feedback', {
+        p_project: 'crisis_contract',
+        p_category: cleanCat,
+        p_content: cleanContent,
+        p_username: effectiveUsername,
+        p_session_token: sessionToken,
+        p_auth_type: authType,
+        p_context_meta: contextMeta || {}
+      }, 10000);
+
+      if (res && res.status === 'ok') {
+        return {
+          ok: true,
+          id: res.id,
+          username: res.username || effectiveUsername,
+          replyStatus: res.reply_status || 'pending',
+          message: res.message || '反馈已提交，感谢您的建议！'
+        };
+      }
+      return {
+        ok: false,
+        message: (res && res.message) || '反馈提交失败，请稍后重试'
+      };
+    } catch (err) {
+      const missingRpc = err && (err.status === 404 || err.code === 'PGRST202' || /could not find the function/i.test(String(err.message || '')));
+      if (missingRpc) {
+        return { ok: false, message: '反馈服务尚未在云端初始化，请联系开发者部署反馈 SQL 脚本' };
+      }
+      return { ok: false, message: (err && err.message) || '网络异常，反馈提交失败' };
+    }
+  }
+
+  async function fetchMyFeedbackList(limit = 20) {
+    if (!isLoggedIn() || !_authSession || !_authSession.sessionToken) {
+      return { ok: false, list: [] };
+    }
+    try {
+      const res = await supabaseRpc('get_my_user_feedback', {
+        p_session_token: _authSession.sessionToken,
+        p_project: 'crisis_contract',
+        p_limit: limit
+      }, 8000);
+      if (res && res.status === 'ok' && Array.isArray(res.list)) {
+        return { ok: true, list: res.list };
+      }
+      return { ok: false, list: [] };
+    } catch (_) {
+      return { ok: false, list: [] };
+    }
   }
 
   function handleToyRateLimit(err) {
@@ -1889,6 +2117,7 @@
 
   global.CrisisBridge = {
     RECORD_KEY,
+    MISTAKE_BOOK_KEY,
     CRISIS_BOARD_ID,
     MAX_SCORE_CAP,
     RECITE_WORDS_TOY_SLUG,
@@ -1896,6 +2125,16 @@
     getRecord,
     recordRun,
     clearLocalHistory,
+    buildMistakeId,
+    getMistakeBook,
+    hasMistakeItem,
+    saveMistakeItems,
+    removeMistakeItem,
+    removeMistakeItems,
+    clearMistakeBook,
+    recordMistakeReviewResult,
+    submitFeedback,
+    fetchMyFeedbackList,
     saveLastLoadout,
     loadLastLoadout,
     fetchLeaderboard,

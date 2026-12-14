@@ -8982,6 +8982,691 @@ html[data-quality="low"] .result-right-col {
   animation: none !important;
 }
 
+/* ==========================================================================
+   新增功能样式：错题本 / 统一复习 / 跳过键 / 默写任意位置修改 / 意见反馈
+   ========================================================================== */
+
+/* 原生模态框滚动穿透隔离（现代 Web 规范） */
+dialog.md3-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.md3-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* 顶栏错题本计数徽章 */
+.nav-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 18px;
+  block-size: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--ak-red);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* 作战 HUD：错题统一复习横幅与不限时计时器 */
+.review-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(0, 97, 164, 0.28);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.review-hud-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--recite-primary);
+  box-shadow: 0 0 0 3px rgba(0, 97, 164, 0.18);
+  flex-shrink: 0;
+}
+
+.review-hud-title {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: var(--recite-primary);
+  letter-spacing: 0.03em;
+}
+
+.review-hud-sub {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.timer-box.is-review-untimed {
+  border-color: rgba(0, 97, 164, 0.3);
+  background: rgba(255, 255, 255, 0.88);
+}
+
+.timer-box.is-review-untimed .timer-value {
+  color: var(--recite-primary);
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+}
+
+/* 作战题台右上角：跳过键（直接视为答错） */
+.stage-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 30px;
+  padding: 4px 11px;
+  border: 1.5px solid rgba(15, 23, 42, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--ink-sub);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  transition:
+    background-color 0.15s var(--ease-tac),
+    border-color 0.15s var(--ease-tac),
+    color 0.15s var(--ease-tac),
+    transform 0.15s var(--ease-spring);
+}
+
+.stage-skip-btn .ui-icon {
+  inline-size: 0.86rem;
+  block-size: 0.86rem;
+}
+
+.stage-skip-btn:hover:not(:disabled) {
+  background: rgba(217, 35, 41, 0.08);
+  border-color: var(--ak-red);
+  color: var(--ak-red);
+}
+
+.stage-skip-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.stage-skip-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 默写题可点击任意位置修改槽位（未启用落子无悔时） */
+button.spell-char-slot.is-editable {
+  appearance: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 3px 3px 0 0;
+  cursor: pointer;
+  position: relative;
+}
+
+button.spell-char-slot.is-editable:hover {
+  background: rgba(0, 97, 164, 0.09);
+  border-block-end-color: var(--recite-primary-bright);
+}
+
+button.spell-char-slot.is-editable.is-caret {
+  border-color: rgba(217, 35, 41, 0.35);
+  border-block-end-color: var(--ak-red);
+  background: rgba(217, 35, 41, 0.07);
+  box-shadow: inset 0 -2px 0 var(--ak-red), 0 0 0 2px rgba(217, 35, 41, 0.14);
+}
+
+/* 结算页：错题复习横幅、徽章与错题收录工具栏 */
+.result-review-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 12px;
+  margin-block-end: 10px;
+  border-radius: 4px;
+  background: rgba(0, 97, 164, 0.1);
+  border: 1px solid rgba(0, 97, 164, 0.24);
+  color: var(--recite-primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.review-banner-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--recite-primary);
+  flex-shrink: 0;
+}
+
+.review-prune-btn {
+  margin-inline-start: auto;
+  padding: 4px 10px;
+  border: 1.5px solid var(--success);
+  border-radius: 4px;
+  background: #FFFFFF;
+  color: var(--success);
+  font-size: 0.74rem;
+  font-weight: 800;
+  transition: background-color 0.15s var(--ease-tac), color 0.15s var(--ease-tac);
+}
+
+.review-prune-btn:hover {
+  background: var(--success);
+  color: #FFFFFF;
+}
+
+.review-emblem-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #0061A4, #1D7AE8);
+  color: #FFFFFF;
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  box-shadow: 0 6px 18px rgba(0, 97, 164, 0.28);
+}
+
+.log-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+
+.log-mistake-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.manifest-io-btn.is-save-mistake-btn {
+  background: rgba(0, 97, 164, 0.1);
+  border-color: rgba(0, 97, 164, 0.35);
+  color: var(--recite-primary);
+}
+
+.manifest-io-btn.is-save-mistake-btn:hover:not(:disabled) {
+  background: var(--recite-primary);
+  border-color: var(--recite-primary);
+  color: #FFFFFF;
+}
+
+.manifest-io-btn.is-save-mistake-btn.is-saved {
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.35);
+  color: var(--success);
+  opacity: 0.9;
+}
+
+.log-mistake-toggle {
+  margin-block-start: 4px;
+  padding: 2px 8px;
+  border: 1px solid rgba(0, 97, 164, 0.32);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--recite-primary);
+  font-size: 0.68rem;
+  font-weight: 800;
+  transition: background-color 0.14s var(--ease-tac), color 0.14s var(--ease-tac), border-color 0.14s var(--ease-tac);
+}
+
+.log-mistake-toggle:hover {
+  background: var(--recite-primary);
+  border-color: var(--recite-primary);
+  color: #FFFFFF;
+}
+
+.log-mistake-toggle.is-saved {
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.36);
+  color: var(--success);
+}
+
+.log-mistake-toggle.is-saved:hover {
+  background: rgba(217, 35, 41, 0.1);
+  border-color: rgba(217, 35, 41, 0.4);
+  color: var(--ak-red);
+}
+
+/* 本地错题本弹窗 */
+.md3-dialog.is-mistakes-dialog {
+  inline-size: min(640px, calc(100% - 24px));
+}
+
+.mistakes-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mistakes-control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mistakes-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.mistakes-mode-group {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.06);
+  border-radius: 4px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.mistakes-mode-hint {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  background: rgba(0, 97, 164, 0.06);
+  border-inline-start: 3px solid var(--recite-primary);
+  padding: 6px 10px;
+  border-radius: 0 3px 3px 0;
+}
+
+.mistakes-list-mount {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-block-size: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 4px;
+}
+
+.mistake-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-inline-start: 3px solid var(--ak-red);
+  border-radius: 0 4px 4px 0;
+}
+
+.mistake-row-main {
+  min-inline-size: 0;
+  flex: 1;
+}
+
+.mistake-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mistake-word {
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.mistake-phone {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.mistake-type-chip {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(0, 97, 164, 0.1);
+  color: var(--recite-primary);
+}
+
+.mistake-count-chip {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(217, 35, 41, 0.1);
+  color: var(--ak-red);
+}
+
+.mistake-meaning {
+  margin-block-start: 3px;
+  font-size: 0.78rem;
+  color: var(--ink-sub);
+  line-height: 1.4;
+}
+
+.mistake-last-wrong {
+  margin-block-start: 2px;
+  font-size: 0.72rem;
+  color: var(--ak-red);
+  opacity: 0.88;
+}
+
+.mistakes-dialog-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mistakes-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 危机合约意见反馈弹窗 */
+.md3-dialog.is-feedback-dialog {
+  inline-size: min(600px, calc(100% - 24px));
+}
+
+.feedback-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.feedback-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feedback-type-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.feedback-type-option {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.feedback-type-option input[type="radio"] {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: 0;
+}
+
+.feedback-type-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 36px;
+  padding: 6px 8px;
+  border: 1.5px solid rgba(15, 23, 42, 0.18);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ink-sub);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-align: center;
+  transition: background-color 0.14s var(--ease-tac), border-color 0.14s var(--ease-tac), color 0.14s var(--ease-tac), box-shadow 0.14s var(--ease-tac);
+}
+
+.feedback-type-option input[type="radio"]:checked + .feedback-type-pill {
+  background: var(--slate-deep);
+  border-color: var(--slate-deep);
+  color: var(--ef-volt-bright);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+
+.feedback-type-option input[type="radio"]:focus-visible + .feedback-type-pill {
+  outline: 2.5px solid var(--recite-primary);
+  outline-offset: 2px;
+}
+
+.feedback-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.feedback-char-count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.feedback-field-hint {
+  display: block;
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.feedback-textarea {
+  font-size: max(1rem, 0.88rem);
+  resize: vertical;
+  min-block-size: 96px;
+}
+
+.feedback-field-error {
+  display: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ak-red);
+}
+
+:is(.feedback-textarea:user-invalid, .feedback-textarea.user-invalid-fallback) {
+  border-color: var(--ak-red);
+  background: rgba(217, 35, 41, 0.04);
+}
+
+:is(.feedback-textarea:user-invalid, .feedback-textarea.user-invalid-fallback) + .feedback-field-error {
+  display: block;
+}
+
+.feedback-attach-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--ink-sub);
+  cursor: pointer;
+}
+
+.feedback-attach-row input[type="checkbox"] {
+  accent-color: var(--recite-primary);
+  inline-size: 16px;
+  block-size: 16px;
+  flex-shrink: 0;
+}
+
+.feedback-status-msg {
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.feedback-status-msg.is-ok {
+  background: rgba(21, 128, 61, 0.1);
+  border: 1px solid rgba(21, 128, 61, 0.3);
+  color: var(--success);
+}
+
+.feedback-status-msg.is-error {
+  background: rgba(217, 35, 41, 0.08);
+  border: 1px solid rgba(217, 35, 41, 0.3);
+  color: var(--ak-red);
+}
+
+.feedback-submit-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.feedback-history-section {
+  border-top: 1px solid rgba(15, 23, 42, 0.12);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.feedback-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.feedback-history-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.feedback-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-block-size: 180px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.feedback-history-card {
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.feedback-history-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.feedback-cat-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--ink-sub);
+}
+
+.feedback-status-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.feedback-status-badge.is-pending {
+  background: rgba(217, 119, 6, 0.12);
+  color: #B45309;
+}
+
+.feedback-status-badge.is-replied,
+.feedback-status-badge.is-resolved {
+  background: rgba(21, 128, 61, 0.12);
+  color: var(--success);
+}
+
+.feedback-status-badge.is-ignored {
+  background: rgba(100, 116, 139, 0.14);
+  color: var(--ink-muted);
+}
+
+.feedback-reward-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(242, 214, 0, 0.25);
+  color: #854D0E;
+}
+
+.feedback-time {
+  margin-inline-start: auto;
+  font-size: 0.68rem;
+  color: var(--ink-muted);
+}
+
+.feedback-history-content {
+  font-size: 0.78rem;
+  color: var(--ink);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.feedback-admin-reply {
+  padding: 6px 8px;
+  border-radius: 3px;
+  background: rgba(0, 97, 164, 0.07);
+  border-inline-start: 3px solid var(--recite-primary);
+  font-size: 0.75rem;
+  color: var(--ink-sub);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+html.is-mobile-device .feedback-type-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+html.is-mobile-device .feedback-type-pill {
+  min-block-size: 30px;
+  font-size: 0.72rem;
+}
+
+html.is-mobile-device .stage-skip-btn {
+  min-block-size: 26px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+}
+
+html.is-mobile-device .mistakes-list-mount {
+  max-block-size: 180px;
+}
+
 /* 高对比模式适配 */
 @media (forced-colors: active) {
   .ak-node,

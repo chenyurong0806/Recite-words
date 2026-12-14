@@ -1438,6 +1438,121 @@
     return shuffle(queue);
   }
 
+  /**
+   * 依据本地错题本条目构造统一复习题列（无危机干扰，支持原题型/全默写/全选义复习）
+   */
+  function buildReviewQueueFromMistakes(mistakes, lexiconsByDomain = {}, reviewTypeMode = 'original') {
+    if (!Array.isArray(mistakes) || mistakes.length === 0) return [];
+    const fallbackWords = [];
+    const domainList = Object.values(lexiconsByDomain || {});
+    for (const d of domainList) {
+      if (d && Array.isArray(d.words)) {
+        for (const w of d.words) fallbackWords.push(w);
+      }
+    }
+
+    const findWordEntry = (word, domainData) => {
+      const target = String(word || '').trim().toLowerCase();
+      if (!target) return null;
+      if (domainData && Array.isArray(domainData.words)) {
+        const hit = domainData.words.find(x => x && String(x.w || '').toLowerCase() === target);
+        if (hit) return hit;
+      }
+      if (fallbackWords.length > 0) {
+        const hit = fallbackWords.find(x => x && String(x.w || '').toLowerCase() === target);
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    const findPhraseEntry = (word, domainData) => {
+      const target = String(word || '').trim().toLowerCase();
+      if (!target) return null;
+      if (domainData && Array.isArray(domainData.phrases)) {
+        const hit = domainData.phrases.find(x => x && String(x.w || '').toLowerCase() === target);
+        if (hit) return hit;
+      }
+      for (const d of domainList) {
+        if (d && Array.isArray(d.phrases)) {
+          const hit = d.phrases.find(x => x && String(x.w || '').toLowerCase() === target);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+
+    const queue = [];
+    for (const m of mistakes) {
+      if (!m || !m.word) continue;
+      const domainData = (lexiconsByDomain && lexiconsByDomain[m.domainId]) || domainList[0] || null;
+      const wordPool = (domainData && Array.isArray(domainData.words) && domainData.words.length >= 6)
+        ? domainData.words
+        : fallbackWords;
+
+      const isPhraseOrig = m.type === 'phrase' || m.type === 'phrase_spell';
+      let targetType = m.type || 'word_mcq';
+      if (reviewTypeMode === 'spell') {
+        if (isPhraseOrig) {
+          const toks = extractPhraseTargetWords(m.word);
+          const fillable = toks.filter(t => !isFixedPhraseToken(t));
+          const canPhraseSpell = !m.word.includes('/') && !m.word.includes('=') &&
+            fillable.length >= 1 && fillable.every(t => /^[a-zA-Z]+$/.test(t));
+          targetType = canPhraseSpell ? 'phrase_spell' : 'phrase';
+        } else if (/^[a-zA-Z'-]{2,20}$/.test(String(m.word).trim())) {
+          targetType = 'spell';
+        }
+      } else if (reviewTypeMode === 'mcq') {
+        targetType = isPhraseOrig ? 'phrase' : 'word_mcq';
+      }
+
+      let q = null;
+      if (targetType === 'phrase') {
+        const pEntry = findPhraseEntry(m.word, domainData) || { w: m.word, m: m.meaning || '---' };
+        q = buildPhraseQuestion(pEntry, wordPool);
+      } else if (targetType === 'phrase_spell') {
+        const pEntry = findPhraseEntry(m.word, domainData) || { w: m.word, m: m.meaning || '---' };
+        q = buildPhraseSpellQuestion(pEntry);
+        if (!q || !q.totalLetters) {
+          q = buildPhraseQuestion(pEntry, wordPool);
+        }
+      } else if (targetType === 'spell') {
+        const wEntry = findWordEntry(m.word, domainData) || m.entry || {
+          w: m.word,
+          p: m.phone || '',
+          s: [['', m.meaning || '---']]
+        };
+        q = buildSpellQuestion(wEntry, { overrideMeaning: m.meaning });
+      } else {
+        const wEntry = findWordEntry(m.word, domainData) || m.entry || {
+          w: m.word,
+          p: m.phone || '',
+          s: [['', m.meaning || '---']]
+        };
+        if (wordPool.length >= 4) {
+          q = buildWordMcqQuestion(wEntry, wordPool, {
+            reversed: targetType === 'word_mcq_rev',
+            opt6: false,
+            confuse: false,
+            rare: false,
+            noPos: false,
+            maxGlosses: 3
+          });
+        } else {
+          q = buildSpellQuestion(wEntry, { overrideMeaning: m.meaning });
+        }
+      }
+
+      if (q) {
+        q.mistakeId = m.id;
+        q.domainId = m.domainId || 'dom_1';
+        q.domainLabel = m.domainLabel || '';
+        queue.push(q);
+      }
+    }
+
+    return shuffle(queue);
+  }
+
   /* ==========================================================================
      动态加载词库分片（支持浏览器 <script> 加载与缓存）
      ========================================================================== */
@@ -1495,7 +1610,8 @@
     buildPhraseQuestion,
     buildPhraseSpellQuestion,
     buildChaseQuestion,
-    generateSessionQueue
+    generateSessionQueue,
+    buildReviewQueueFromMistakes
   };
 
   global.CrisisLexicon = CrisisLexicon;

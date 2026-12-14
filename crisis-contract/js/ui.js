@@ -143,7 +143,7 @@
     dom_long: '“筛滤：长词纵深”指标：单词选择与默写仅抽取 6 字母及以上长词，与神经封锁联动威力倍增。',
     sig_fog: '“环境：弥漫”指标：选择题题干仅显示 2 秒，建议第一时间锁定核心词形与词义。',
     sen_flash: '“环境：闪瞬”指标：词组与默写一旦开始作答将立即隐藏题干，请先看清中文释义再动手。',
-    pro_siphon: '“协议：时间虹吸”指标：开局 -45 秒，5 秒内答对回充 +3 秒，答错将额外扣除 5 秒。',
+    pro_siphon: '“协议：时间虹吸”指标：开局 -40 秒，4 秒内答对回充 +4 秒，答错将额外扣除 4 秒。',
     pro_allin: '“协议：孤注一掷”指标：开局扣除 1 点生命并遮蔽进度至最后 3 题，每连对 5 题回复 1 HP。',
     sen_blind: '“屏蔽：黑箱键入”指标：默写框将隐藏已输入字母并显示为圆点，请默念拼写节奏。',
     sen_noback: '“队列：落子无悔”指标：单词默写按下退格将直接清空重打，词组默写一次清空一个词块。',
@@ -186,6 +186,9 @@
     advanceTimer: null,
     isDeploying: false,
     isTutorialBattle: false,
+    isReviewBattle: false,
+    mistakeFilter: 'all', // 'all' | 'mcq' | 'phrase' | 'spell'
+    reviewTypeMode: 'original', // 'original' | 'mcq' | 'spell'
     phrasePlaced: [],
     phraseLockedSlots: new Set(),
     phraseAutoSubmitTimer: null,
@@ -193,6 +196,9 @@
     mcqPendingIdx: -1,
     phraseChipCursorIdx: -1,
     spellValue: '',
+    spellChars: [],
+    spellCursor: 0,
+    spellTargetLen: 0,
     lastSummary: null,
     lastIsNewBest: false,
     lastSaveResult: null,
@@ -205,6 +211,7 @@
       mcqDoubleConfirm: false,
       phraseAutoSubmit: false,
       fullKeyboardMode: false,
+      autoSaveMistakes: false,
       graphicsQuality: 'high', // 'low' | 'medium' | 'high'
       targetFps: 0 // 30 | 60 | 0（不限，跟随屏幕刷新率）
     },
@@ -254,11 +261,12 @@
   }
 
   function getNextRankHint(score, maxScore, hasDomain) {
-    if (!hasDomain || score <= 0) return '距 C 差 40';
-    if (score < 140) return `距 B 差 ${140 - score}`;
-    if (score < 260) return `距 A 差 ${260 - score}`;
-    if (score < 400) return `距 S 差 ${400 - score}`;
-    if (score < 680) return `距 V 差 ${680 - score}`;
+    if (!hasDomain || score <= 0) return '距 C 差 80';
+    if (score < 80) return `距 C 差 ${80 - score}`;
+    if (score < 220) return `距 B 差 ${220 - score}`;
+    if (score < 320) return `距 A 差 ${320 - score}`;
+    if (score < 520) return `距 S 差 ${520 - score}`;
+    if (score < 800) return `距 V 差 ${800 - score}`;
     if (score < maxScore) return `距 φ 差 ${maxScore - score}`;
     return 'MAX';
   }
@@ -498,6 +506,14 @@
           renderTelemetryConsole();
           showToast('已清空本机历史记录（保留最高成绩）', 2000);
           announce('已清空本机历史记录');
+        } else if (dlg.id === 'dialog-clear-mistakes' && ret === 'confirm') {
+          Bridge.clearMistakeBook();
+          Audio.playKeyTap();
+          syncMistakeHeaderBadge();
+          renderMistakeBookDialog();
+          if (state.screen === 'result') renderResultLog();
+          showToast('已清空本地错题本', 2000);
+          announce('已清空本地错题本');
         }
       });
     });
@@ -1499,6 +1515,7 @@
         Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
       }
       renderLobby();
+    syncMistakeHeaderBadge();
       if (Tutorial && Tutorial.isActive()) {
         Tutorial.onContractToggled(contractId, res);
       }
@@ -1521,6 +1538,7 @@
     Audio.playToggle(ids.length > 0, audioTier);
     state.inspectedId = ids.length > 0 ? ids[ids.length - 1] : null;
     renderLobby();
+    syncMistakeHeaderBadge();
     const p = state.manager.computePanel();
     showToast(ids.length === 0 ? '已清空指标' : `已应用预设 · ${p.rank.code}（${p.totalScore} 分）`, 1800);
   }
@@ -1662,6 +1680,7 @@
 
     state.isDeploying = true;
     state.isTutorialBattle = false;
+    state.isReviewBattle = false;
     const btnMain = $('btn-deploy-main');
     if (btnMain) btnMain.disabled = true;
 
@@ -1719,10 +1738,12 @@
     if (!drillIds.every(id => state.manager.activeIds.has(id))) {
       state.manager.applyIds(drillIds);
       renderLobby();
+    syncMistakeHeaderBadge();
     }
 
     state.isDeploying = true;
     state.isTutorialBattle = true;
+    state.isReviewBattle = false;
     const btnMain = $('btn-deploy-main');
     if (btnMain) btnMain.disabled = true;
 
@@ -1791,6 +1812,102 @@
   }
 
   /* ==========================================================================
+     本地错题本：统一复习部署（不限时 · 不记分 · 无危机干扰）
+     ========================================================================== */
+  function filterMistakesByTab(list, filter = state.mistakeFilter) {
+    if (!Array.isArray(list)) return [];
+    if (filter === 'mcq') return list.filter(m => m.type === 'word_mcq' || m.type === 'word_mcq_rev');
+    if (filter === 'phrase') return list.filter(m => m.type === 'phrase');
+    if (filter === 'spell') return list.filter(m => m.type === 'spell' || m.type === 'phrase_spell');
+    return list;
+  }
+
+  async function startMistakeReviewSession(filter = state.mistakeFilter, reviewMode = state.reviewTypeMode) {
+    if (state.isDeploying) return;
+    const allMistakes = Bridge.getMistakeBook();
+    const targets = filterMistakesByTab(allMistakes, filter);
+    if (targets.length === 0) {
+      showToast('当前筛选下暂无错题可复习');
+      return;
+    }
+
+    state.isDeploying = true;
+    state.isTutorialBattle = false;
+    state.isReviewBattle = true;
+    const dlg = $('dialog-mistakes');
+    if (dlg && dlg.open) await closeNativeDialog(dlg, 'review');
+
+    try {
+      Audio.playDeploy();
+      const neededDomains = Array.from(new Set(targets.map(m => m.domainId || 'dom_1').filter(Boolean)));
+      if (neededDomains.length === 0) neededDomains.push('dom_1');
+
+      const lexiconsByDomain = Object.create(null);
+      await Promise.all(neededDomains.map(async (dId) => {
+        try {
+          lexiconsByDomain[dId] = await Lexicon.loadDomainLexicon(dId);
+        } catch (_) {}
+      }));
+      if (Object.keys(lexiconsByDomain).length === 0) {
+        try {
+          lexiconsByDomain.dom_1 = await Lexicon.loadDomainLexicon('dom_1');
+        } catch (_) {}
+      }
+
+      const queue = Lexicon.buildReviewQueueFromMistakes(targets, lexiconsByDomain, reviewMode);
+      if (!queue || queue.length === 0) {
+        state.isReviewBattle = false;
+        showToast('错题题列生成失败，请重试');
+        return;
+      }
+
+      const firstDomain = Object.values(lexiconsByDomain)[0] || { words: [], phrases: [] };
+      const reviewPanel = {
+        hasDomain: true,
+        canDeploy: true,
+        totalScore: 0,
+        maxPossibleScore: state.manager.maxPossibleScore,
+        rank: { code: 'REV', label: '错题复习', tier: 'review' },
+        activeCount: 0,
+        totalTime: 0,
+        timeDelta: 0,
+        maxHp: 999,
+        startHp: 999,
+        hpDelta: 0,
+        initialCount: queue.length,
+        countDelta: 0,
+        domainId: neededDomains[0] || 'dom_1',
+        domainLabel: '本地错题本 · 统一复习',
+        activeContracts: []
+      };
+
+      stopBattleLoop();
+      state.session = new Engine.BattleSession({
+        panel: reviewPanel,
+        activeIds: [],
+        queue,
+        domainData: firstDomain,
+        lexicon: Lexicon,
+        reviewMode: true
+      });
+      state.lastWarnSecond = -1;
+
+      setScreen('battle');
+      renderCurrentQuestion();
+      updateBattleHud();
+      startBattleLoop();
+      showToast(`开始错题复习（共 ${queue.length} 题 · 不限时不记分）`, 2200);
+      announce(`已进入错题统一复习，共 ${queue.length} 题，不限时不记分`);
+    } catch (err) {
+      console.error('[Crisis] Mistake review start failed:', err);
+      state.isReviewBattle = false;
+      showToast('复习启动失败，请重试');
+    } finally {
+      state.isDeploying = false;
+    }
+  }
+
+  /* ==========================================================================
      性能辅助：帧率上限间隔、低画质/减少动效检测与战斗 HUD DOM 脏值缓存
      ========================================================================== */
   function getTargetFrameIntervalMs() {
@@ -1810,6 +1927,9 @@
     if (_battleDom) return _battleDom;
     _battleDom = {
       battleScreen: $('screen-battle'),
+      abortLabel: $('btn-abort-label'),
+      hpModule: $('hud-hp-module'),
+      reviewModule: $('hud-review-module'),
       hpText: $('hud-hp-text'),
       hpBlocks: $('hud-hp-blocks'),
       healEl: $('hud-allin-heal'),
@@ -1819,6 +1939,7 @@
       comboEl: $('hud-combo-badge'),
       timerVal: $('hud-timer-val'),
       timerBox: $('hud-timer-box'),
+      skipBtn: $('btn-skip-question'),
       fogSeg: $('effect-seg-fog'),
       fogFill: $('effect-fill-fog'),
       sipSeg: $('effect-seg-siphon'),
@@ -1936,23 +2057,41 @@
     if (!s) return;
     const dom = getBattleDom();
 
+    const isReview = Boolean(s.isReviewMode);
     if (dom.battleScreen) {
-      dom.battleScreen.setAttribute('data-hp-danger', s.hp <= 1 ? 'true' : 'false');
+      dom.battleScreen.setAttribute('data-review-mode', isReview ? 'true' : 'false');
+      dom.battleScreen.setAttribute('data-hp-danger', (!isReview && s.hp <= 1) ? 'true' : 'false');
       dom.battleScreen.setAttribute('data-combo-hot', s.combo >= 3 ? 'true' : 'false');
     }
+    if (dom.abortLabel) {
+      dom.abortLabel.textContent = isReview ? '结束复习' : '撤离';
+    }
+    if (dom.hpModule) dom.hpModule.hidden = isReview;
+    if (dom.reviewModule) dom.reviewModule.hidden = !isReview;
+    if (dom.timerBox) {
+      dom.timerBox.classList.toggle('is-review-untimed', isReview);
+      const tLabel = dom.timerBox.querySelector('.timer-label');
+      if (tLabel) tLabel.textContent = isReview ? 'REVIEW' : 'TIME';
+    }
+    if (dom.skipBtn) {
+      dom.skipBtn.hidden = Boolean(state.isTutorialBattle);
+      dom.skipBtn.disabled = Boolean(s.awaitingAdvance || s.isInputFrozen() || s.status !== 'running');
+    }
 
-    const hpKey = `${s.hp}/${s.maxHp}`;
-    if (_hudDirty.hpKey !== hpKey) {
-      _hudDirty.hpKey = hpKey;
-      if (dom.hpText) dom.hpText.textContent = hpKey;
-      if (dom.hpBlocks) {
-        const hpBlocks = [];
-        for (let i = 0; i < s.maxHp; i++) {
-          const alive = i < s.hp;
-          const lowCls = (alive && s.hp === 1) ? 'is-low' : '';
-          hpBlocks.push(`<span class="hp-block ${alive ? lowCls : 'is-lost'}" aria-hidden="true"></span>`);
+    if (!isReview) {
+      const hpKey = `${s.hp}/${s.maxHp}`;
+      if (_hudDirty.hpKey !== hpKey) {
+        _hudDirty.hpKey = hpKey;
+        if (dom.hpText) dom.hpText.textContent = hpKey;
+        if (dom.hpBlocks) {
+          const hpBlocks = [];
+          for (let i = 0; i < s.maxHp; i++) {
+            const alive = i < s.hp;
+            const lowCls = (alive && s.hp === 1) ? 'is-low' : '';
+            hpBlocks.push(`<span class="hp-block ${alive ? lowCls : 'is-lost'}" aria-hidden="true"></span>`);
+          }
+          dom.hpBlocks.innerHTML = hpBlocks.join('');
         }
-        dom.hpBlocks.innerHTML = hpBlocks.join('');
       }
     }
 
@@ -2009,23 +2148,35 @@
     const dom = getBattleDom();
 
     // 1. 仅在 0.1s 显示文本发生变化时写入 DOM，避免每帧无意义重排重绘
-    const nextTimerText = formatTimer(s.remainingMs);
-    if (nextTimerText !== _hudDirty.timerText) {
-      _hudDirty.timerText = nextTimerText;
-      if (dom.timerVal) dom.timerVal.textContent = nextTimerText;
-    }
+    if (s.isReviewMode) {
+      const nextTimerText = '不限时';
+      if (nextTimerText !== _hudDirty.timerText) {
+        _hudDirty.timerText = nextTimerText;
+        if (dom.timerVal) dom.timerVal.textContent = nextTimerText;
+      }
+      if (_hudDirty.timerState !== 'review' && dom.timerBox) {
+        _hudDirty.timerState = 'review';
+        dom.timerBox.classList.remove('is-danger', 'is-warn');
+      }
+    } else {
+      const nextTimerText = formatTimer(s.remainingMs);
+      if (nextTimerText !== _hudDirty.timerText) {
+        _hudDirty.timerText = nextTimerText;
+        if (dom.timerVal) dom.timerVal.textContent = nextTimerText;
+      }
 
-    const secLeft = Math.ceil(s.remainingMs / 1000);
-    const nextTimerState = secLeft <= 20 ? 'danger' : (secLeft <= 60 ? 'warn' : 'normal');
-    if (nextTimerState !== _hudDirty.timerState && dom.timerBox) {
-      _hudDirty.timerState = nextTimerState;
-      dom.timerBox.classList.toggle('is-danger', nextTimerState === 'danger');
-      dom.timerBox.classList.toggle('is-warn', nextTimerState === 'warn');
-    }
+      const secLeft = Math.ceil(s.remainingMs / 1000);
+      const nextTimerState = secLeft <= 20 ? 'danger' : (secLeft <= 60 ? 'warn' : 'normal');
+      if (nextTimerState !== _hudDirty.timerState && dom.timerBox) {
+        _hudDirty.timerState = nextTimerState;
+        dom.timerBox.classList.toggle('is-danger', nextTimerState === 'danger');
+        dom.timerBox.classList.toggle('is-warn', nextTimerState === 'warn');
+      }
 
-    if (secLeft <= 10 && secLeft > 0 && secLeft !== state.lastWarnSecond) {
-      state.lastWarnSecond = secLeft;
-      Audio.playTimerTick(secLeft);
+      if (secLeft <= 10 && secLeft > 0 && secLeft !== state.lastWarnSecond) {
+        state.lastWarnSecond = secLeft;
+        Audio.playTimerTick(secLeft);
+      }
     }
 
     const q = s.getCurrentQuestion();
@@ -2497,7 +2648,7 @@
         triggerShellFlash('is-heal-flash');
       }
       const extras = [];
-      if (res.siphonTriggered) extras.push('虹吸 +3s');
+      if (res.siphonTriggered) extras.push(`虹吸 +${Engine.SIPHON_BONUS_SEC}s`);
       if (res.healed) extras.push('回血 +1 HP');
       showBattleFeedback('ok', `✓ ${q.word}`, extras.join(' · ') || `×${s.combo}`);
       updateBattleHud();
@@ -2506,23 +2657,24 @@
     }
 
     Audio.playWrong();
-    triggerShellFlash('is-damage-flash');
+    if (!s.isReviewMode) triggerShellFlash('is-damage-flash');
     if (res.siphonPenaltySec > 0) {
       triggerSiphonPop(-res.siphonPenaltySec);
     }
     updateBattleHud();
 
     const penaltySuffix = res.siphonPenaltySec > 0 ? ` · -${res.siphonPenaltySec}s` : '';
+    const hpTag = s.isReviewMode ? '复习模式不扣血' : `-1 HP${penaltySuffix}`;
 
     if (res.defeated) {
       const defeatTag = res.endReason === 'timeout' ? '时间耗尽' : '你死了';
-      showBattleFeedback('err', `✗ ${defeatTag} · ${q.word}（${q.fullMeaning}）`, `-1 HP${penaltySuffix}`);
+      showBattleFeedback('err', `✗ ${defeatTag} · ${q.word}（${q.fullMeaning}）`, hpTag);
       setTimeout(() => finishBattle(), 750);
       return;
     }
 
     if (res.freezeMs > 0) {
-      showBattleFeedback('err', `正确：${q.word} ${q.fullMeaning}`, `-1 HP${penaltySuffix}`);
+      showBattleFeedback('err', `正确：${q.word} ${q.fullMeaning}`, hpTag);
       updateFreezeOverlay();
       return;
     }
@@ -2532,14 +2684,94 @@
       const chaseMsg = res.chaseAdded.type === 'spell'
         ? `⚠ 触发追击铭刻 (+1 默写) · 正确：${q.word}`
         : `⚠ 触发错义反噬 (+1 选择) · 正确：${q.word}`;
-      showBattleFeedback('err', chaseMsg, `-1 HP${penaltySuffix}`);
+      showBattleFeedback('err', chaseMsg, hpTag);
       updateBattleHud();
       scheduleNextQuestion(1100);
       return;
     }
 
-    showBattleFeedback('err', `✗ 正确：${q.word}（${q.fullMeaning}）`, `-1 HP${penaltySuffix}`);
-    scheduleNextQuestion(900);
+    showBattleFeedback('err', `✗ 正确：${q.word}（${q.fullMeaning}）`, hpTag);
+    scheduleNextQuestion(s.isReviewMode ? 1200 : 900);
+  }
+
+  /**
+   * 跳过本题：直接视为答错（适用于所有题型）
+   */
+  function handleSkipQuestion() {
+    if (state.isTutorialBattle) return;
+    const s = state.session;
+    if (!s || s.status !== 'running' || s.awaitingAdvance || s.isInputFrozen()) return;
+    const q = s.getCurrentQuestion();
+    if (!q) return;
+
+    if (state.phraseAutoSubmitTimer) {
+      clearTimeout(state.phraseAutoSubmitTimer);
+      state.phraseAutoSubmitTimer = null;
+    }
+    setMcqPendingConfirm(-1);
+
+    const res = s.skipCurrentQuestion();
+    if (res.ignored) return;
+
+    resetPromptFog();
+
+    const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
+    if (isMcq) {
+      const btns = document.querySelectorAll('#question-body .mcq-option');
+      const isRev = q.type === 'word_mcq_rev';
+      btns.forEach((btn, i) => {
+        btn.disabled = true;
+        const opt = q.options[i];
+        const sub = btn.querySelector('.mcq-reveal-sub');
+        if (sub && opt) {
+          sub.hidden = false;
+          sub.textContent = isRev ? opt.fullMeaning : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+        }
+        if (i === res.correctIndex) btn.classList.add('is-correct');
+      });
+    } else if (q.type === 'phrase') {
+      paintPhraseUI(true, false);
+    } else {
+      const submitBtn = $('btn-spell-submit');
+      if (submitBtn) submitBtn.disabled = true;
+    }
+
+    Audio.playWrong();
+    if (!s.isReviewMode) triggerShellFlash('is-damage-flash');
+    if (res.siphonPenaltySec > 0) {
+      triggerSiphonPop(-res.siphonPenaltySec);
+    }
+    updateBattleHud();
+
+    const penaltySuffix = res.siphonPenaltySec > 0 ? ` · -${res.siphonPenaltySec}s` : '';
+    const hpSub = s.isReviewMode ? '已跳过' : (res.hpDelta < 0 ? `已跳过 · -1 HP${penaltySuffix}` : `已跳过${penaltySuffix}`);
+
+    if (res.defeated) {
+      const defeatTag = res.endReason === 'timeout' ? '时间耗尽' : '你死了';
+      showBattleFeedback('err', `✗ ${defeatTag} · 正确：${q.word}（${q.fullMeaning}）`, hpSub);
+      setTimeout(() => finishBattle(), 750);
+      return;
+    }
+
+    if (res.freezeMs > 0) {
+      showBattleFeedback('err', `✗ 跳过冻结 3s · 正确：${q.word}（${q.fullMeaning}）`, hpSub);
+      updateFreezeOverlay();
+      return;
+    }
+
+    if (res.chaseAdded) {
+      Audio.playChaseAlert();
+      const chaseMsg = res.chaseAdded.type === 'spell'
+        ? `⚠ 跳过触发追击铭刻 (+1 默写) · 正确：${q.word}`
+        : `⚠ 跳过触发错义反噬 (+1 选择) · 正确：${q.word}`;
+      showBattleFeedback('err', chaseMsg, hpSub);
+      updateBattleHud();
+      scheduleNextQuestion(1100);
+      return;
+    }
+
+    showBattleFeedback('err', `✗ 已跳过 · 正确：${q.word}${q.fullMeaning ? `（${q.fullMeaning}）` : ''}`, hpSub);
+    scheduleNextQuestion(s.isReviewMode ? 1200 : 950);
   }
 
   /* ---- 2. 词组搭配题（支持答错标出正确词块并放回错误词块 / 全盘退回 / 填满自动提交 / 全键盘模式） ---- */
@@ -2730,9 +2962,60 @@
     handleConstructedResult(res, q, true);
   }
 
-  /* ---- 3. 单词默写 & 词组默写（优化输入栏与提交按钮排版，与下方软键盘居中对齐） ---- */
+  /* ---- 3. 单词默写 & 词组默写（支持未启用落子无悔时任意位置点击/方向键修改） ---- */
+  function syncSpellValueFromChars() {
+    state.spellValue = Array.isArray(state.spellChars) ? state.spellChars.join('') : '';
+    return state.spellValue;
+  }
+
+  function getSpellFilledCount() {
+    if (!Array.isArray(state.spellChars)) return 0;
+    let cnt = 0;
+    for (let i = 0; i < state.spellChars.length; i++) {
+      if (state.spellChars[i]) cnt++;
+    }
+    return cnt;
+  }
+
+  function getSpellPayloadForSubmit() {
+    if (!Array.isArray(state.spellChars) || state.spellChars.length === 0) return '';
+    if (state.spellChars.every(Boolean)) {
+      return state.spellChars.join('');
+    }
+    // 存在中间空位时用占位符保持槽位对齐，既避免误匹配短词也便于战报展示
+    let lastNonEmpty = -1;
+    for (let i = state.spellChars.length - 1; i >= 0; i--) {
+      if (state.spellChars[i]) {
+        lastNonEmpty = i;
+        break;
+      }
+    }
+    if (lastNonEmpty < 0) return '';
+    return state.spellChars.slice(0, lastNonEmpty + 1).map(c => c || '_').join('');
+  }
+
+  function setSpellCursor(nextIdx, playSound = false) {
+    const s = state.session;
+    if (!s || s.has('sen_noback') || s.isInputFrozen() || s.awaitingAdvance) return;
+    const maxPos = Math.max(0, state.spellTargetLen);
+    const clamped = Math.max(0, Math.min(maxPos, Number(nextIdx) || 0));
+    if (clamped !== state.spellCursor) {
+      state.spellCursor = clamped;
+      if (playSound) Audio.playKeyTap();
+    }
+    paintSpellDisplay();
+    const hiddenInput = $('spell-hidden-input');
+    if (hiddenInput && !Bridge.isMobileDevice()) {
+      hiddenInput.focus({ preventScroll: true });
+    }
+  }
+
   function renderSpellBody(container, q) {
     const s = state.session;
+    const targetLen = q.type === 'phrase_spell' ? (q.totalLetters || 0) : String(q.word || '').length;
+    state.spellTargetLen = targetLen;
+    state.spellChars = new Array(targetLen).fill('');
+    state.spellCursor = 0;
     state.spellValue = '';
     const noBack = s.has('sen_noback');
     const isPhraseSpell = q.type === 'phrase_spell';
@@ -2811,7 +3094,27 @@
       }
       if (event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault();
-        handleSpellBackspace();
+        handleSpellBackspace(event.key === 'Delete');
+        return;
+      }
+      if (!noBack && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        setSpellCursor(state.spellCursor - 1);
+        return;
+      }
+      if (!noBack && event.key === 'ArrowRight') {
+        event.preventDefault();
+        setSpellCursor(state.spellCursor + 1);
+        return;
+      }
+      if (!noBack && event.key === 'Home') {
+        event.preventDefault();
+        setSpellCursor(0);
+        return;
+      }
+      if (!noBack && event.key === 'End') {
+        event.preventDefault();
+        setSpellCursor(state.spellTargetLen);
         return;
       }
       if (event.key === 'Escape') {
@@ -2842,7 +3145,8 @@
       handleSpellSubmit();
     });
 
-    $('spell-visual-box').addEventListener('click', () => {
+    $('spell-visual-box').addEventListener('click', (e) => {
+      if (e.target.closest('.spell-char-slot[data-spell-slot]') || e.target.closest('#btn-spell-clear')) return;
       if (!Bridge.isMobileDevice()) {
         hiddenInput.focus({ preventScroll: true });
       }
@@ -2865,36 +3169,45 @@
     if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
     if (!ch || ch === ' ') return;
 
-    const targetLen = q.type === 'phrase_spell' ? q.totalLetters : q.word.length;
-    if (state.spellValue.length >= targetLen) return;
+    const targetLen = state.spellTargetLen || (q.type === 'phrase_spell' ? q.totalLetters : q.word.length);
+    const noBack = s.has('sen_noback');
+    const writePos = noBack ? getSpellFilledCount() : state.spellCursor;
+    if (writePos < 0 || writePos >= targetLen) return;
 
     Audio.playKeyTap();
     if (s.triggerFlashObscuration()) {
       applyFogObscuration('flash');
     }
-    state.spellValue += ch.toLowerCase();
+    state.spellChars[writePos] = ch.toLowerCase();
+    state.spellCursor = Math.min(targetLen, writePos + 1);
+    syncSpellValueFromChars();
     paintSpellDisplay();
   }
 
-  function handleSpellBackspace() {
+  function handleSpellBackspace(isDeleteKey = false) {
     const s = state.session;
     if (!s || s.isInputFrozen() || s.awaitingAdvance) return;
     const q = s.getCurrentQuestion();
     if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
 
+    const targetLen = state.spellTargetLen || (q.type === 'phrase_spell' ? q.totalLetters : q.word.length);
+    const filledCount = getSpellFilledCount();
+
     if (s.has('sen_noback')) {
-      if (state.spellValue.length > 0) {
+      if (filledCount > 0) {
         if (q.type === 'phrase_spell' && Array.isArray(q.chunkStarts) && q.chunkStarts.length > 0) {
           // 词组默写：落子无悔一次仅清空当前/最后一个已输入的词块
           let cutPos = 0;
           for (let i = q.chunkStarts.length - 1; i >= 0; i--) {
-            if (q.chunkStarts[i] < state.spellValue.length) {
+            if (q.chunkStarts[i] < filledCount) {
               cutPos = q.chunkStarts[i];
               break;
             }
           }
           Audio.playKeyTap();
-          state.spellValue = state.spellValue.slice(0, cutPos);
+          for (let i = cutPos; i < targetLen; i++) state.spellChars[i] = '';
+          state.spellCursor = cutPos;
+          syncSpellValueFromChars();
           paintSpellDisplay();
           const box = $('spell-visual-box');
           if (box) {
@@ -2916,9 +3229,32 @@
       }
       return;
     }
-    if (state.spellValue.length > 0) {
+
+    // 未启用落子无悔：支持在任意光标位置修改与删除
+    if (isDeleteKey) {
+      if (state.spellCursor < targetLen && state.spellChars[state.spellCursor]) {
+        Audio.playKeyTap();
+        state.spellChars[state.spellCursor] = '';
+        syncSpellValueFromChars();
+        paintSpellDisplay();
+      }
+      return;
+    }
+
+    if (state.spellCursor < targetLen && state.spellChars[state.spellCursor]) {
+      // 光标当前停留在有字符的槽位：先清除当前格并保留光标在此，方便立即输入替换字母
       Audio.playKeyTap();
-      state.spellValue = state.spellValue.slice(0, -1);
+      state.spellChars[state.spellCursor] = '';
+      syncSpellValueFromChars();
+      paintSpellDisplay();
+      return;
+    }
+
+    if (state.spellCursor > 0) {
+      Audio.playKeyTap();
+      state.spellCursor = Math.max(0, state.spellCursor - 1);
+      state.spellChars[state.spellCursor] = '';
+      syncSpellValueFromChars();
       paintSpellDisplay();
     }
   }
@@ -2927,6 +3263,8 @@
     const s = state.session;
     if (!s || s.isInputFrozen() || s.awaitingAdvance) return;
     Audio.playKeyTap();
+    state.spellChars = new Array(state.spellTargetLen || 0).fill('');
+    state.spellCursor = 0;
     state.spellValue = '';
     paintSpellDisplay();
     const inp = $('spell-hidden-input');
@@ -2941,7 +3279,22 @@
     if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell') || !mount || !hint) return;
 
     const blind = s.has('sen_blind');
-    const val = state.spellValue;
+    const editable = !s.has('sen_noback');
+    const chars = state.spellChars || [];
+    const filledCount = getSpellFilledCount();
+    const caretIdx = editable ? state.spellCursor : filledCount;
+
+    const renderSlot = (slotIdx) => {
+      const ch = chars[slotIdx] || '';
+      const displayCh = ch ? (blind ? '●' : ch) : '';
+      const isCaret = slotIdx === caretIdx;
+      const cls = `spell-char-slot ${ch ? 'is-filled' : ''} ${isCaret ? 'is-caret' : ''} ${editable ? 'is-editable' : ''}`;
+      if (editable) {
+        const label = `第 ${slotIdx + 1} 位，${ch ? (blind ? '已输入字符' : `当前字母 ${ch}`) : '空'}，点击修改`;
+        return `<button type="button" class="${cls}" data-spell-slot="${slotIdx}" aria-label="${label}" aria-pressed="${isCaret ? 'true' : 'false'}">${escapeHtml(displayCh)}</button>`;
+      }
+      return `<span class="${cls}">${escapeHtml(displayCh)}</span>`;
+    };
 
     if (q.type === 'phrase_spell') {
       const totalLen = q.totalLetters || 0;
@@ -2951,7 +3304,7 @@
       if (Array.isArray(q.chunkStarts)) {
         for (let i = 0; i < q.chunkStarts.length; i++) {
           const nextStart = i + 1 < q.chunkStarts.length ? q.chunkStarts[i + 1] : totalLen;
-          if (val.length < nextStart) {
+          if (caretIdx < nextStart) {
             activeChunkIdx = i;
             break;
           }
@@ -2963,42 +3316,38 @@
           return `<span class="spell-fixed-token">${escapeHtml(tok.text)}</span>`;
         }
         const slots = [];
+        let chunkFilled = 0;
         for (let k = 0; k < tok.length; k++) {
           const globalIdx = tok.start + k;
-          const ch = val[globalIdx] || '';
-          const displayCh = ch ? (blind ? '●' : ch) : '';
-          const isCaret = globalIdx === val.length;
-          slots.push(`<span class="spell-char-slot ${ch ? 'is-filled' : ''} ${isCaret ? 'is-caret' : ''}">${escapeHtml(displayCh)}</span>`);
+          if (chars[globalIdx]) chunkFilled++;
+          slots.push(renderSlot(globalIdx));
         }
-        const isCurrentChunk = val.length < totalLen && tok.chunkIdx === activeChunkIdx;
-        const isDoneChunk = val.length >= tok.start + tok.length;
+        const isCurrentChunk = caretIdx < totalLen && tok.chunkIdx === activeChunkIdx;
+        const isDoneChunk = chunkFilled >= tok.length;
         return `<span class="spell-word-group ${isCurrentChunk ? 'is-active-chunk' : ''} ${isDoneChunk ? 'is-done-chunk' : ''}">${slots.join('')}</span>`;
       }).join('');
 
       mount.innerHTML = `<div class="spell-slots-row is-phrase-groups" data-len-tier="${lenTier}">${groupsHtml}</div>`;
       const shownChunk = Math.min(totalChunks, activeChunkIdx + 1);
-      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${val.length}/${totalLen}`;
+      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${filledCount}/${totalLen}${editable ? ' · 点选任意格修改' : ''}`;
     } else {
       const len = q.word.length;
       const lenTier = len >= 13 ? 'xlong' : (len >= 10 ? 'long' : 'normal');
       const slots = [];
       for (let i = 0; i < len; i++) {
-        const ch = val[i] || '';
-        const displayCh = ch ? (blind ? '●' : ch) : '';
-        const isCaret = i === val.length;
-        slots.push(`<span class="spell-char-slot ${ch ? 'is-filled' : ''} ${isCaret ? 'is-caret' : ''}">${escapeHtml(displayCh)}</span>`);
+        slots.push(renderSlot(i));
       }
       mount.innerHTML = `<div class="spell-slots-row" data-len-tier="${lenTier}">${slots.join('')}</div>`;
-      hint.textContent = `${val.length} / ${len}`;
+      hint.textContent = `${filledCount} / ${len}${editable ? ' · 点选任意格修改' : ''}`;
     }
 
     const submitBtn = $('btn-spell-submit');
     if (submitBtn) {
-      submitBtn.disabled = val.trim().length === 0 || s.awaitingAdvance;
+      submitBtn.disabled = filledCount === 0 || s.awaitingAdvance;
     }
     const clearBtn = $('btn-spell-clear');
     if (clearBtn) {
-      clearBtn.hidden = val.length === 0;
+      clearBtn.hidden = filledCount === 0;
     }
   }
 
@@ -3016,7 +3365,8 @@
     const q = s.getCurrentQuestion();
     if (!q || (q.type !== 'spell' && q.type !== 'phrase_spell')) return;
 
-    const res = s.submitSpell(state.spellValue);
+    const payload = getSpellPayloadForSubmit();
+    const res = s.submitSpell(payload);
     if (res.ignored) {
       if (res.reason === 'empty') showToast('请先输入拼写');
       return;
@@ -3041,7 +3391,7 @@
       if (isPhrase) paintPhraseUI(false, true);
       const tags = [];
       if (!res.firstTry) tags.push('修正通过');
-      if (res.siphonTriggered) tags.push('虹吸 +3s');
+      if (res.siphonTriggered) tags.push(`虹吸 +${Engine.SIPHON_BONUS_SEC}s`);
       if (res.healed) tags.push('回血 +1 HP');
       showBattleFeedback('ok', `✓ ${q.word}`, tags.join(' · ') || `×${s.combo}`);
       updateBattleHud();
@@ -3110,6 +3460,8 @@
           box.classList.add('is-error');
         }
         if (s.has('sen_noback') && q.type === 'spell') {
+          state.spellChars = new Array(state.spellTargetLen || 0).fill('');
+          state.spellCursor = 0;
           state.spellValue = '';
           paintSpellDisplay();
         }
@@ -3127,12 +3479,14 @@
     // 最终答错：立即解除闪瞬题干遮蔽，确保题目与正确答案完整可见（特别是泥沼冻结 3 秒复盘期间）
     resetPromptFog();
     Audio.playWrong();
-    triggerShellFlash('is-damage-flash');
+    if (!s.isReviewMode) triggerShellFlash('is-damage-flash');
     updateBattleHud();
     if (isPhrase) paintPhraseUI(true, false);
 
     const reasonPrefix = s.has('haz_zero_s') ? '零容错' : '回答错误';
-    const hpSub = res.hpDelta < 0 ? `-1 HP${penaltySuffix}` : (penaltySuffix ? penaltySuffix.replace(/^ · /, '') : '时间耗尽');
+    const hpSub = s.isReviewMode
+      ? '复习模式不扣血'
+      : (res.hpDelta < 0 ? `-1 HP${penaltySuffix}` : (penaltySuffix ? penaltySuffix.replace(/^ · /, '') : '时间耗尽'));
     if (res.defeated) {
       showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, hpSub);
       setTimeout(() => finishBattle(), 780);
@@ -3146,7 +3500,7 @@
     }
 
     showBattleFeedback('err', `✗ ${reasonPrefix} · 正确：${q.word}`, hpSub);
-    scheduleNextQuestion(1100);
+    scheduleNextQuestion(s.isReviewMode ? 1250 : 1100);
   }
 
   function scheduleNextQuestion(delayMs) {
@@ -3248,24 +3602,43 @@
     if (!s) return;
 
     const isTutBattle = Boolean(state.isTutorialBattle);
+    const isReviewBattle = Boolean(state.isReviewBattle || s.isReviewMode);
     state.isTutorialBattle = false;
+    state.isReviewBattle = false;
 
     const summary = s.getSummary();
     state.lastSummary = summary;
-    state.logFilter = 'mistakes';
+    state.logFilter = isReviewBattle ? 'all' : 'mistakes';
 
     if (isTutBattle && Tutorial) {
       Tutorial.onTutorialBattleEnteringResult();
     }
 
-    if (summary.victory) Audio.playVictory(summary.rank && summary.rank.code);
-    else Audio.playDefeat();
+    if (isReviewBattle) {
+      Audio.playVictory('A');
+      Bridge.recordMistakeReviewResult(summary.log);
+      syncMistakeHeaderBadge();
+    } else if (summary.victory) {
+      Audio.playVictory(summary.rank && summary.rank.code);
+    } else {
+      Audio.playDefeat();
+    }
 
-    // 教学局不写入个人最高成绩、本机历史记录或云端排行榜
-    const savePromise = isTutBattle
-      ? Promise.resolve({ isNewBest: false, skippedTutorial: true })
+    // 正式局开启“自动收录错题”时自动存入本地错题本
+    if (!isTutBattle && !isReviewBattle && state.settings.autoSaveMistakes) {
+      const autoItems = getUnsavedMistakesFromSummary(summary);
+      if (autoItems.length > 0) {
+        Bridge.saveMistakeItems(autoItems);
+        syncMistakeHeaderBadge();
+      }
+    }
+
+    // 教学局与错题复习局不写入个人最高成绩、本机历史记录或云端排行榜
+    const skipCloudRecord = isTutBattle || isReviewBattle;
+    const savePromise = skipCloudRecord
+      ? Promise.resolve({ isNewBest: false, skippedTutorial: isTutBattle, skippedReview: isReviewBattle })
       : Bridge.recordRun(summary).catch(() => ({ isNewBest: false }));
-    const fastSave = isTutBattle
+    const fastSave = skipCloudRecord
       ? savePromise
       : Promise.race([
           savePromise,
@@ -3274,7 +3647,7 @@
 
     await playResultTransition(summary, async () => {
       const saved = await fastSave;
-      state.lastIsNewBest = Boolean(!isTutBattle && saved && saved.isNewBest);
+      state.lastIsNewBest = Boolean(!skipCloudRecord && saved && saved.isNewBest);
       state.lastSaveResult = saved || null;
       renderResultScreen(summary, state.lastIsNewBest, isTutBattle);
       renderTelemetryConsole();
@@ -3286,11 +3659,13 @@
         void resScreen.offsetWidth;
         resScreen.classList.add('is-result-entering');
       }
-      animateScoreCounter($('result-big-score'), summary.victory ? summary.crisisScore : summary.attemptedScore);
+      if (!isReviewBattle) {
+        animateScoreCounter($('result-big-score'), summary.victory ? summary.crisisScore : summary.attemptedScore);
+      }
     });
 
     // 等待完整云端提交返回后刷新排行榜
-    if (!isTutBattle) {
+    if (!skipCloudRecord) {
       savePromise.then((fullSaved) => {
         state.lastSaveResult = fullSaved || state.lastSaveResult;
         if (state.screen === 'result') {
@@ -3306,22 +3681,37 @@
       Tutorial.onTutorialBattleFinished(summary);
     }
 
-    announce(summary.victory
-      ? (isTutBattle ? 'PRTS 模拟教学演习突破成功' : `溯迹行动胜利，达成危机评分 ${summary.crisisScore} 分`)
-      : '溯迹行动失败');
+    announce(isReviewBattle
+      ? `错题复习完成，共复习 ${summary.answeredCount} 题`
+      : (summary.victory
+        ? (isTutBattle ? 'PRTS 模拟教学演习突破成功' : `溯迹行动胜利，达成危机评分 ${summary.crisisScore} 分`)
+        : '溯迹行动失败'));
   }
 
   function renderResultScreen(summary, isNewBest, isTutorialRun = false) {
+    const isReviewRun = Boolean(summary && summary.isReviewMode);
     const screenEl = $('screen-result');
-    if (screenEl) screenEl.classList.toggle('is-defeat-screen', !summary.victory);
+    if (screenEl) {
+      screenEl.classList.toggle('is-defeat-screen', !isReviewRun && !summary.victory);
+      screenEl.classList.toggle('is-review-screen', isReviewRun);
+    }
     const tutBanner = $('result-tutorial-banner');
     if (tutBanner) tutBanner.hidden = !isTutorialRun;
+    const revBanner = $('result-review-banner');
+    if (revBanner) revBanner.hidden = !isReviewRun;
+    const removeMasteredBtn = $('btn-remove-mastered');
+    if (removeMasteredBtn) {
+      const masteredIds = isReviewRun ? getMasteredMistakeIdsFromSummary(summary) : [];
+      removeMasteredBtn.hidden = !isReviewRun || masteredIds.length === 0;
+      removeMasteredBtn.textContent = `移出已掌握错题 (${masteredIds.length})`;
+    }
     const wmEl = $('result-bg-watermark');
-    if (wmEl) wmEl.textContent = summary.victory ? 'COMPLETE' : 'SIGNAL LOST';
+    if (wmEl) wmEl.textContent = isReviewRun ? 'REVIEW' : (summary.victory ? 'COMPLETE' : 'SIGNAL LOST');
 
     const hero = $('result-hero');
-    hero.classList.toggle('is-defeat', !summary.victory);
-    hero.setAttribute('data-rank', summary.rank.tier);
+    hero.classList.toggle('is-defeat', !isReviewRun && !summary.victory);
+    hero.classList.toggle('is-review', isReviewRun);
+    hero.setAttribute('data-rank', isReviewRun ? 'a' : summary.rank.tier);
 
     const endReasonMap = {
       cleared: '行动目标达成',
@@ -3331,40 +3721,65 @@
     };
 
     const kickerEl = $('result-kicker');
-    if (kickerEl) kickerEl.textContent = summary.victory ? 'OPERATION COMPLETE' : 'OPERATION FAILED';
+    if (kickerEl) kickerEl.textContent = isReviewRun ? 'MISTAKE REVIEW' : (summary.victory ? 'OPERATION COMPLETE' : 'OPERATION FAILED');
     const headlineEl = $('result-headline');
-    if (headlineEl) headlineEl.textContent = summary.victory ? `突破成功 · ${summary.crisisScore}` : '行动失败';
+    if (headlineEl) headlineEl.textContent = isReviewRun ? '错题复习完成' : (summary.victory ? `突破成功 · ${summary.crisisScore}` : '行动失败');
     const sublineEl = $('result-subline');
     if (sublineEl) {
-      const failReason = !summary.victory ? (endReasonMap[summary.endReason] || '行动失败') : '';
+      const failReason = isReviewRun
+        ? '不限时 · 不记分'
+        : (!summary.victory ? (endReasonMap[summary.endReason] || '行动失败') : '');
       sublineEl.textContent = failReason;
       sublineEl.hidden = !failReason;
     }
 
     const maxScore = state.manager.maxPossibleScore;
-    $('result-big-score').textContent = String(summary.victory ? summary.crisisScore : summary.attemptedScore);
+    const bigScoreEl = $('result-big-score');
     const resultMaxScoreEl = $('result-max-score');
-    if (resultMaxScoreEl) resultMaxScoreEl.textContent = `/ ${maxScore}`;
-    $('result-new-badge').hidden = !isNewBest;
+    if (isReviewRun) {
+      if (bigScoreEl) bigScoreEl.textContent = `${summary.accuracy}%`;
+      if (resultMaxScoreEl) resultMaxScoreEl.textContent = '首答掌握率';
+    } else {
+      if (bigScoreEl) bigScoreEl.textContent = String(summary.victory ? summary.crisisScore : summary.attemptedScore);
+      if (resultMaxScoreEl) resultMaxScoreEl.textContent = `/ ${maxScore}`;
+    }
+    $('result-new-badge').hidden = !isNewBest || isReviewRun;
     const resultRankCodeEl = $('result-rank-code');
     if (resultRankCodeEl) {
-      const iconH = summary.rank.tier === 'fail' ? 40 : 58;
-      resultRankCodeEl.innerHTML = rankIconSvg(summary.rank.tier, iconH);
-      resultRankCodeEl.setAttribute('aria-label', summary.rank.tier === 'fail' ? '评级 False' : `评级 ${summary.rank.code}`);
+      if (isReviewRun) {
+        resultRankCodeEl.innerHTML = '<span class="review-emblem-badge">复习</span>';
+        resultRankCodeEl.setAttribute('aria-label', '错题复习完成');
+      } else {
+        const iconH = summary.rank.tier === 'fail' ? 40 : 58;
+        resultRankCodeEl.innerHTML = rankIconSvg(summary.rank.tier, iconH);
+        resultRankCodeEl.setAttribute('aria-label', summary.rank.tier === 'fail' ? '评级 False' : `评级 ${summary.rank.code}`);
+      }
     }
     const resultRankLabelEl = $('result-rank-label');
     if (resultRankLabelEl) {
       resultRankLabelEl.textContent = summary.rank.label;
       resultRankLabelEl.hidden = true;
     }
-    $('result-rank-emblem').setAttribute('data-rank', summary.rank.tier);
+    $('result-rank-emblem').setAttribute('data-rank', isReviewRun ? 'review' : summary.rank.tier);
 
-    const statCards = [
-      { label: '完成题数', val: `${summary.completedQuestions} / ${summary.totalQuestions}` },
-      { label: '剩余血量', val: `${summary.hp} / ${summary.maxHp} HP` },
-      { label: '耗时 / 总时长', val: `${formatPrimeDuration((summary.elapsedMs || 0) / 1000)} / ${formatPrimeDuration(summary.initialTimeSec || 0)}` },
-      { label: '最高连击', val: `${summary.maxCombo}` }
-    ];
+    const retryBtnMain = document.querySelector('#btn-retry-same .tac-redeploy-main');
+    if (retryBtnMain) {
+      retryBtnMain.textContent = isReviewRun ? '再复习一遍' : '再次行动';
+    }
+
+    const statCards = isReviewRun
+      ? [
+          { label: '已复习题数', val: `${summary.answeredCount} / ${summary.totalQuestions}` },
+          { label: '首答掌握', val: `${summary.firstTryCorrectCount} 题` },
+          { label: '用时（不限时）', val: formatPrimeDuration((summary.elapsedMs || 0) / 1000) },
+          { label: '剩余错题本', val: `${Bridge.getMistakeBook().length} 题` }
+        ]
+      : [
+          { label: '完成题数', val: `${summary.completedQuestions} / ${summary.totalQuestions}` },
+          { label: '剩余血量', val: `${summary.hp} / ${summary.maxHp} HP` },
+          { label: '耗时 / 总时长', val: `${formatPrimeDuration((summary.elapsedMs || 0) / 1000)} / ${formatPrimeDuration(summary.initialTimeSec || 0)}` },
+          { label: '最高连击', val: `${summary.maxCombo}` }
+        ];
 
     $('result-stats-grid').innerHTML = statCards.map((st, idx) => `
       <div class="result-stat-card" style="--stagger-i:${idx};">
@@ -3375,7 +3790,9 @@
 
     const iconsWrap = $('result-selected-icons');
     if (iconsWrap) {
-      if (summary.activeContracts.length === 0) {
+      if (isReviewRun) {
+        iconsWrap.innerHTML = '<span class="result-icons-empty">本地错题本 · 无危机指标干扰 · 不记分</span>';
+      } else if (summary.activeContracts.length === 0) {
         iconsWrap.innerHTML = '<span class="result-icons-empty">标准演练 · 无危机指标</span>';
       } else {
         iconsWrap.innerHTML = summary.activeContracts.map((c, idx) => {
@@ -3406,12 +3823,19 @@
 
     const logDetails = $('result-log-details');
     if (logDetails) {
-      logDetails.open = !Bridge.isMobileDevice();
+      logDetails.open = isReviewRun ? true : !Bridge.isMobileDevice();
+    }
+
+    const lbDetails = $('result-leaderboard-details');
+    if (lbDetails) {
+      lbDetails.hidden = isReviewRun;
     }
 
     renderResultLog();
-    syncLeaderboardTabButtons();
-    renderResultLeaderboard(false);
+    if (!isReviewRun) {
+      syncLeaderboardTabButtons();
+      renderResultLeaderboard(false);
+    }
   }
 
   /* ==========================================================================
@@ -3669,6 +4093,44 @@
     openNativeDialog($('dialog-import-loadout'));
   }
 
+  function getMistakeCandidatesFromSummary(summary) {
+    if (!summary || !Array.isArray(summary.log)) return [];
+    return summary.log.filter(item => item && (!item.correct || !item.firstTryCorrect));
+  }
+
+  function getUnsavedMistakesFromSummary(summary) {
+    const cands = getMistakeCandidatesFromSummary(summary);
+    return cands.filter(item => !Bridge.hasMistakeItem(item));
+  }
+
+  function getMasteredMistakeIdsFromSummary(summary) {
+    if (!summary || !Array.isArray(summary.log)) return [];
+    const existingIds = new Set(Bridge.getMistakeBook().map(m => m.id));
+    const mastered = [];
+    for (const item of summary.log) {
+      if (item && item.correct && item.firstTryCorrect) {
+        const id = item.mistakeId || Bridge.buildMistakeId(item);
+        if (id && existingIds.has(id) && !mastered.includes(id)) {
+          mastered.push(id);
+        }
+      }
+    }
+    return mastered;
+  }
+
+  function syncMistakeHeaderBadge() {
+    const count = Bridge.getMistakeBook().length;
+    const badge = $('header-mistake-count');
+    if (badge) {
+      badge.textContent = String(count);
+      badge.hidden = count <= 0;
+    }
+    const totalTag = $('mistakes-total-tag');
+    if (totalTag) {
+      totalTag.textContent = `${count} 题`;
+    }
+  }
+
   function renderResultLog() {
     const summary = state.lastSummary;
     const listEl = $('result-log-list');
@@ -3676,6 +4138,21 @@
 
     $('btn-log-all').classList.toggle('is-active', state.logFilter === 'all');
     $('btn-log-mistakes').classList.toggle('is-active', state.logFilter === 'mistakes');
+
+    const mistakeCands = getMistakeCandidatesFromSummary(summary);
+    const unsavedCands = getUnsavedMistakesFromSummary(summary);
+    const saveAllBtn = $('btn-save-all-mistakes');
+    const saveAllText = $('btn-save-all-mistakes-text');
+    if (saveAllBtn) {
+      saveAllBtn.hidden = Boolean(summary.isReviewMode) || mistakeCands.length === 0;
+      saveAllBtn.disabled = unsavedCands.length === 0;
+      saveAllBtn.classList.toggle('is-saved', unsavedCands.length === 0 && mistakeCands.length > 0);
+      if (saveAllText) {
+        saveAllText.textContent = unsavedCands.length > 0
+          ? `存入错题本 (${unsavedCands.length})`
+          : '已全部存入 ✓';
+      }
+    }
 
     const rows = state.logFilter === 'mistakes'
       ? summary.log.filter(item => !item.firstTryCorrect || item.isChase)
@@ -3697,9 +4174,14 @@
       phrase_spell: '词组默写'
     };
 
+    const savedIdSet = new Set(Bridge.getMistakeBook().map(m => m.id));
+
     listEl.innerHTML = rows.map(item => {
+      const logIdx = summary.log.indexOf(item);
+      const mId = item.mistakeId || Bridge.buildMistakeId(item);
+      const isSaved = Boolean(mId && savedIdSet.has(mId));
       const cls = !item.correct ? 'is-wrong' : (!item.firstTryCorrect ? 'is-retry-ok' : '');
-      const statusText = !item.correct ? '✗ 失误' : (item.firstTryCorrect ? '✓ 命中' : '△ 修正');
+      const statusText = item.skipped ? '⏭ 跳过' : (!item.correct ? '✗ 失误' : (item.firstTryCorrect ? '✓ 命中' : '△ 修正'));
       return `
         <div class="log-item ${cls}">
           <span class="log-idx tabular">#${String(item.index).padStart(2, '0')}</span>
@@ -3709,15 +4191,200 @@
               ${item.isChase ? `<span class="chase-pill">${escapeHtml(item.chaseLabel || '追击')}</span>` : ''}
             </div>
             <div class="log-meaning">${escapeHtml(item.meaning)}</div>
-            ${!item.correct ? `<div class="log-user-wrong">作答：${escapeHtml(item.userAnswer)}</div>` : ''}
+            ${!item.correct ? `<div class="log-user-wrong">${item.skipped ? '状态：已跳过' : `作答：${escapeHtml(item.userAnswer)}`}</div>` : ''}
           </div>
           <div class="log-right tabular">
             <div>${statusText}</div>
-            <div>${escapeHtml(typeNames[item.type] || item.type)} · ${(item.responseMs / 1000).toFixed(1)}s${item.siphonTriggered ? ' +3s' : ''}</div>
+            <div>${escapeHtml(typeNames[item.type] || item.type)} · ${(item.responseMs / 1000).toFixed(1)}s${item.siphonTriggered ? ` +${Engine.SIPHON_BONUS_SEC}s` : ''}</div>
+            <button type="button" class="log-mistake-toggle ${isSaved ? 'is-saved' : ''}" data-toggle-mistake-idx="${logIdx}" aria-pressed="${isSaved ? 'true' : 'false'}">
+              ${isSaved ? '已入错题本 ✓' : '+ 错题本'}
+            </button>
           </div>
         </div>
       `;
     }).join('');
+  }
+
+  /* ==========================================================================
+     本地错题本弹窗渲染器
+     ========================================================================== */
+  function renderMistakeBookDialog() {
+    const mount = $('mistakes-list-mount');
+    if (!mount) return;
+
+    const allMistakes = Bridge.getMistakeBook();
+    syncMistakeHeaderBadge();
+
+    document.querySelectorAll('[data-mistake-filter]').forEach(btn => {
+      const active = btn.getAttribute('data-mistake-filter') === state.mistakeFilter;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    document.querySelectorAll('[data-review-mode]').forEach(btn => {
+      const active = btn.getAttribute('data-review-mode') === state.reviewTypeMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+
+    const filtered = filterMistakesByTab(allMistakes, state.mistakeFilter);
+    const startBtn = $('btn-start-mistake-review');
+    const clearBtn = $('btn-clear-mistakes');
+    if (clearBtn) clearBtn.disabled = allMistakes.length === 0;
+    if (startBtn) {
+      startBtn.disabled = filtered.length === 0;
+      startBtn.textContent = filtered.length > 0 ? `统一复习 (${filtered.length} 题)` : '统一复习';
+    }
+
+    if (filtered.length === 0) {
+      const msg = allMistakes.length === 0
+        ? '本地错题本暂无记录。行动结算后可在 PRTS记录 中一键存入错题。'
+        : '当前筛选分类下暂无错题。';
+      mount.innerHTML = `<div class="manifest-empty">${msg}</div>`;
+      return;
+    }
+
+    const typeNames = {
+      word_mcq: '选义',
+      word_mcq_rev: '逆转',
+      phrase: '词组',
+      spell: '默写',
+      phrase_spell: '词组默写'
+    };
+
+    mount.innerHTML = filtered.map(item => `
+      <div class="mistake-row">
+        <div class="mistake-row-main">
+          <div class="mistake-row-head">
+            <strong class="mistake-word">${escapeHtml(item.word)}</strong>
+            ${item.phone ? `<span class="mistake-phone">${escapeHtml(item.phone)}</span>` : ''}
+            <span class="mistake-type-chip">${escapeHtml(typeNames[item.type] || item.type)}</span>
+            <span class="mistake-count-chip tabular">错 ×${item.wrongCount}</span>
+          </div>
+          <div class="mistake-meaning">${escapeHtml(item.meaning)}</div>
+          ${item.lastWrongAnswer ? `<div class="mistake-last-wrong">最近失误：${escapeHtml(item.lastWrongAnswer)}</div>` : ''}
+        </div>
+        <button type="button" class="manifest-del-btn mistake-del-btn" data-remove-mistake-id="${escapeHtml(item.id)}" aria-label="从错题本移除 ${escapeHtml(item.word)}" title="移出错题本">
+          ${UI_ICONS.trash}
+        </button>
+      </div>
+    `).join('');
+  }
+
+  function openMistakeBookDialog() {
+    renderMistakeBookDialog();
+    openNativeDialog($('dialog-mistakes'));
+  }
+
+  /* ==========================================================================
+     危机合约意见反馈弹窗控制器（支持验证时机同步 ARIA 与查看回复状态）
+     ========================================================================== */
+  const FEEDBACK_CATEGORY_LABELS = {
+    bug: 'Bug 故障',
+    rule: '规则建议',
+    contract: '指标平衡',
+    lexicon: '词库纠错',
+    ui: '界面交互',
+    other: '其他意见'
+  };
+
+  const FEEDBACK_STATUS_LABELS = {
+    pending: { text: '待处理', cls: 'is-pending' },
+    replied: { text: '已回复', cls: 'is-replied' },
+    resolved: { text: '已解决', cls: 'is-resolved' },
+    ignored: { text: '已归档', cls: 'is-ignored' }
+  };
+
+  function syncFeedbackFieldAria(field, forceInvalid = false) {
+    if (!field) return;
+    const errorId = field.dataset ? field.dataset.error : '';
+    const isInvalid = forceInvalid || (typeof field.matches === 'function' && field.matches(':user-invalid'));
+    field.setAttribute('aria-invalid', isInvalid ? 'true' : 'false');
+    field.classList.toggle('user-invalid-fallback', isInvalid);
+    if (errorId) {
+      const ids = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== errorId);
+      if (isInvalid) ids.push(errorId);
+      if (ids.length) field.setAttribute('aria-describedby', ids.join(' '));
+      else field.removeAttribute('aria-describedby');
+    }
+  }
+
+  function updateFeedbackCharCounter() {
+    const ta = $('feedback-content');
+    const counter = $('feedback-char-count');
+    if (ta && counter) {
+      counter.textContent = `${ta.value.length} / ${ta.maxLength || 1000}`;
+    }
+  }
+
+  async function renderMyFeedbackHistory() {
+    const sec = $('feedback-history-section');
+    const listEl = $('feedback-history-list');
+    if (!sec || !listEl) return;
+    const auth = Bridge.getAuthState();
+    if (auth.isGuest) {
+      sec.hidden = true;
+      return;
+    }
+    sec.hidden = false;
+    listEl.innerHTML = '<div class="manifest-empty">正在读取反馈进度...</div>';
+    const res = await Bridge.fetchMyFeedbackList(20);
+    if (!res.ok || !Array.isArray(res.list) || res.list.length === 0) {
+      listEl.innerHTML = '<div class="manifest-empty">暂无已提交的反馈记录</div>';
+      return;
+    }
+    listEl.innerHTML = res.list.map(row => {
+      const st = FEEDBACK_STATUS_LABELS[row.reply_status] || FEEDBACK_STATUS_LABELS.pending;
+      const catLabel = FEEDBACK_CATEGORY_LABELS[row.category] || row.category || '其他';
+      const dt = row.created_at ? new Date(row.created_at) : null;
+      const ts = dt && !Number.isNaN(dt.getTime())
+        ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`
+        : '';
+      return `
+        <div class="feedback-history-card">
+          <div class="feedback-history-top">
+            <span class="feedback-cat-badge">${escapeHtml(catLabel)}</span>
+            <span class="feedback-status-badge ${st.cls}">${escapeHtml(st.text)}</span>
+            ${row.reward_mail_sent ? '<span class="feedback-reward-badge">已发谢礼邮件</span>' : ''}
+            <span class="feedback-time tabular">${escapeHtml(ts)}</span>
+          </div>
+          <div class="feedback-history-content">${escapeHtml(row.content)}</div>
+          ${row.admin_reply ? `<div class="feedback-admin-reply"><strong>官方回复：</strong>${escapeHtml(row.admin_reply)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function openFeedbackDialog() {
+    const auth = Bridge.getAuthState();
+    const userInput = $('feedback-username');
+    const userHint = $('feedback-username-hint');
+    const contentEl = $('feedback-content');
+    const statusMsg = $('feedback-status-msg');
+
+    if (userInput) {
+      if (!auth.isGuest && auth.user) {
+        userInput.value = auth.user.username;
+        userInput.readOnly = true;
+        if (userHint) userHint.textContent = `已自动绑定当前登录账号「${auth.user.username}」，官方回复后的奖励/补偿邮件将发至词迹邮箱。`;
+      } else {
+        userInput.readOnly = false;
+        if (userHint) userHint.textContent = '当前为游客状态，建议填写您的词迹用户名以便官方回复并向您的词迹邮箱发放奖励邮件。';
+      }
+    }
+    if (contentEl) {
+      contentEl.classList.remove('user-invalid-fallback');
+      contentEl.setAttribute('aria-invalid', 'false');
+      syncFeedbackFieldAria(contentEl, false);
+    }
+    if (statusMsg) {
+      statusMsg.hidden = true;
+      statusMsg.textContent = '';
+      statusMsg.className = 'feedback-status-msg';
+    }
+    updateFeedbackCharCounter();
+    openNativeDialog($('dialog-feedback'));
+    renderMyFeedbackHistory();
   }
 
   /* ==========================================================================
@@ -4148,6 +4815,7 @@
       Audio.playToggle(state.pendingImportIds.length > 0, 2);
       state.inspectedId = state.pendingImportIds.length > 0 ? state.pendingImportIds[state.pendingImportIds.length - 1] : null;
       renderLobby();
+    syncMistakeHeaderBadge();
       closeNativeDialog($('dialog-import-loadout'));
       const p = state.manager.computePanel();
       showToast(`已导入合约配置 · ${p.activeCount} 项（${p.totalScore} 分）`);
@@ -4376,6 +5044,171 @@
       openNativeDialog($('dialog-leaderboard'));
       renderLeaderboardDialog(false);
     });
+    const btnOpenMistakes = $('btn-open-mistakes');
+    if (btnOpenMistakes) {
+      btnOpenMistakes.addEventListener('click', () => {
+        Audio.playKeyTap();
+        openMistakeBookDialog();
+      });
+    }
+    const btnOpenFeedback = $('btn-open-feedback');
+    if (btnOpenFeedback) {
+      btnOpenFeedback.addEventListener('click', () => {
+        Audio.playKeyTap();
+        openFeedbackDialog();
+      });
+    }
+    document.querySelectorAll('[data-mistake-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-mistake-filter');
+        if (!next || next === state.mistakeFilter) return;
+        Audio.playKeyTap();
+        state.mistakeFilter = next;
+        renderMistakeBookDialog();
+      });
+    });
+    document.querySelectorAll('[data-review-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-review-mode');
+        if (!next || next === state.reviewTypeMode) return;
+        Audio.playKeyTap();
+        state.reviewTypeMode = next;
+        renderMistakeBookDialog();
+      });
+    });
+    const mistakesMount = $('mistakes-list-mount');
+    if (mistakesMount) {
+      mistakesMount.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-remove-mistake-id]');
+        if (!delBtn) return;
+        const id = delBtn.getAttribute('data-remove-mistake-id');
+        if (!id) return;
+        Audio.playKeyTap();
+        Bridge.removeMistakeItem(id);
+        renderMistakeBookDialog();
+        if (state.screen === 'result') renderResultLog();
+        showToast('已从本地错题本移除', 1500);
+      });
+    }
+    const btnStartReview = $('btn-start-mistake-review');
+    if (btnStartReview) {
+      btnStartReview.addEventListener('click', () => {
+        Audio.playKeyTap();
+        startMistakeReviewSession(state.mistakeFilter, state.reviewTypeMode);
+      });
+    }
+    const btnClearMistakes = $('btn-clear-mistakes');
+    if (btnClearMistakes) {
+      btnClearMistakes.addEventListener('click', () => {
+        Audio.playKeyTap();
+        openNativeDialog($('dialog-clear-mistakes'));
+      });
+    }
+
+    // 意见反馈表单交互与提交（遵循交互后校验 + IME 安全提交）
+    const feedbackContentEl = $('feedback-content');
+    if (feedbackContentEl) {
+      feedbackContentEl.addEventListener('input', () => {
+        updateFeedbackCharCounter();
+        if (feedbackContentEl.getAttribute('aria-invalid') === 'true' && feedbackContentEl.value.trim().length >= 5) {
+          syncFeedbackFieldAria(feedbackContentEl, false);
+        }
+      });
+      feedbackContentEl.addEventListener('blur', () => {
+        if (feedbackContentEl.value.length > 0 && feedbackContentEl.value.trim().length < 5) {
+          syncFeedbackFieldAria(feedbackContentEl, true);
+        }
+      });
+      feedbackContentEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          if (e.isComposing || e.keyCode === 229) return;
+          const form = $('form-feedback');
+          if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+        }
+      });
+    }
+    const btnFeedbackRefresh = $('btn-feedback-refresh');
+    if (btnFeedbackRefresh) {
+      btnFeedbackRefresh.addEventListener('click', () => {
+        Audio.playKeyTap();
+        renderMyFeedbackHistory();
+      });
+    }
+    const formFeedback = $('form-feedback');
+    if (formFeedback) {
+      formFeedback.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        Audio.playKeyTap();
+        const catChecked = formFeedback.querySelector('input[name="feedback_category"]:checked');
+        const category = catChecked ? catChecked.value : 'other';
+        const userInp = $('feedback-username');
+        const contentInp = $('feedback-content');
+        const attachChk = $('feedback-attach-context');
+        const statusMsg = $('feedback-status-msg');
+        const submitBtn = $('btn-feedback-submit');
+
+        const content = contentInp ? contentInp.value.trim() : '';
+        const username = userInp ? userInp.value.trim() : '';
+        if (content.length < 5) {
+          syncFeedbackFieldAria(contentInp, true);
+          if (contentInp) contentInp.focus();
+          return;
+        }
+        syncFeedbackFieldAria(contentInp, false);
+
+        const panel = state.manager.computePanel();
+        const contextMeta = (attachChk && attachChk.checked)
+          ? {
+              screen: state.screen,
+              loadoutCode: encodeLoadoutCode(Array.from(state.manager.activeIds)),
+              activeIds: Array.from(state.manager.activeIds),
+              totalScore: panel.totalScore,
+              rank: panel.rank && panel.rank.code,
+              isMobile: Bridge.isMobileDevice(),
+              isToy: Bridge.isToy(),
+              viewport: `${window.innerWidth}x${window.innerHeight}`
+            }
+          : {};
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = '提交中...';
+        }
+        if (statusMsg) {
+          statusMsg.hidden = true;
+          statusMsg.className = 'feedback-status-msg';
+        }
+        try {
+          const res = await Bridge.submitFeedback({ category, content, username, contextMeta });
+          if (!res.ok) {
+            if (statusMsg) {
+              statusMsg.textContent = res.message || '反馈提交失败，请稍后重试';
+              statusMsg.className = 'feedback-status-msg is-error';
+              statusMsg.hidden = false;
+            }
+            return;
+          }
+          if (contentInp) {
+            contentInp.value = '';
+            syncFeedbackFieldAria(contentInp, false);
+          }
+          updateFeedbackCharCounter();
+          if (statusMsg) {
+            statusMsg.textContent = res.message || '反馈已提交成功！感谢您的建议，官方处理后将通过词迹邮箱回复。';
+            statusMsg.className = 'feedback-status-msg is-ok';
+            statusMsg.hidden = false;
+          }
+          showToast('反馈已提交，感谢您的支持！', 2400);
+          renderMyFeedbackHistory();
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '提交反馈';
+          }
+        }
+      });
+    }
     $('btn-dialog-lb-refresh').addEventListener('click', () => {
       Audio.playKeyTap();
       renderLeaderboardDialog(true);
@@ -4438,6 +5271,14 @@
         }
       }
     });
+    const autoSaveMistakesChk = $('setting-auto-save-mistakes');
+    if (autoSaveMistakesChk) {
+      autoSaveMistakesChk.addEventListener('change', (e) => {
+        Audio.playKeyTap();
+        state.settings.autoSaveMistakes = Boolean(e.target.checked);
+        saveSettings();
+      });
+    }
     document.querySelectorAll('[data-setting-quality]').forEach(btn => {
       btn.addEventListener('click', () => {
         const qVal = btn.getAttribute('data-setting-quality');
@@ -4489,11 +5330,31 @@
       }
     });
 
-    // 中止作战
+    // 中止作战（复习模式下直接结束并展示复习总结或返回大厅）
     $('btn-abort-battle').addEventListener('click', () => {
       Audio.playKeyTap();
+      if (state.session && state.session.isReviewMode) {
+        if (state.session.log.length > 0) {
+          finishBattle();
+        } else {
+          stopBattleLoop();
+          state.isReviewBattle = false;
+          state.session = null;
+          setScreen('lobby');
+          renderLobby();
+        }
+        return;
+      }
       openNativeDialog($('dialog-abort'));
     });
+
+    // 跳过本题键（直接视为答错）
+    const skipBtn = $('btn-skip-question');
+    if (skipBtn) {
+      skipBtn.addEventListener('click', () => {
+        handleSkipQuestion();
+      });
+    }
 
     // 战绩弹窗历史配置复用
     $('records-content').addEventListener('click', (e) => {
@@ -4506,6 +5367,7 @@
         state.manager.applyIds(item.activeIds);
         Bridge.saveLastLoadout(Array.from(state.manager.activeIds));
         renderLobby();
+    syncMistakeHeaderBadge();
         closeNativeDialog($('dialog-records'));
         if (state.screen !== 'lobby') setScreen('lobby');
         showToast(`已复用历史配置（${item.activeIds.length} 项）`);
@@ -4598,6 +5460,13 @@
         return;
       }
 
+      const spellSlotBtn = e.target.closest('.spell-char-slot[data-spell-slot]');
+      if (spellSlotBtn) {
+        const sIdx = parseInt(spellSlotBtn.getAttribute('data-spell-slot'), 10);
+        if (!Number.isNaN(sIdx)) setSpellCursor(sIdx, true);
+        return;
+      }
+
       const kbBtn = e.target.closest('.kb-key');
       if (kbBtn && !kbBtn.disabled) {
         // 指针事件已即时触发过则跳过合成 click；保留键盘无障碍激活 (Enter/Space)
@@ -4607,7 +5476,7 @@
       }
     });
 
-    // 结算页按钮
+    // 结算页按钮（含错题本存入、单题增删、一键移出已掌握错题）
     $('btn-log-all').addEventListener('click', () => {
       state.logFilter = 'all';
       renderResultLog();
@@ -4616,7 +5485,72 @@
       state.logFilter = 'mistakes';
       renderResultLog();
     });
-    $('btn-retry-same').addEventListener('click', () => deployOperation());
+    const btnSaveAllMistakes = $('btn-save-all-mistakes');
+    if (btnSaveAllMistakes) {
+      btnSaveAllMistakes.addEventListener('click', () => {
+        if (!state.lastSummary) return;
+        const cands = getUnsavedMistakesFromSummary(state.lastSummary);
+        if (cands.length === 0) return;
+        Audio.playKeyTap();
+        const res = Bridge.saveMistakeItems(cands);
+        syncMistakeHeaderBadge();
+        renderResultLog();
+        showToast(`已存入 ${res.addedCount} 道新错题至本地错题本（共 ${res.total} 题）`, 2200);
+      });
+    }
+    const btnResultOpenMistakes = $('btn-result-open-mistakes');
+    if (btnResultOpenMistakes) {
+      btnResultOpenMistakes.addEventListener('click', () => {
+        Audio.playKeyTap();
+        openMistakeBookDialog();
+      });
+    }
+    const btnRemoveMastered = $('btn-remove-mastered');
+    if (btnRemoveMastered) {
+      btnRemoveMastered.addEventListener('click', () => {
+        if (!state.lastSummary || !state.lastSummary.isReviewMode) return;
+        const masteredIds = getMasteredMistakeIdsFromSummary(state.lastSummary);
+        if (masteredIds.length === 0) return;
+        Audio.playKeyTap();
+        Bridge.removeMistakeItems(masteredIds);
+        syncMistakeHeaderBadge();
+        renderResultScreen(state.lastSummary, false, false);
+        showToast(`已从本地错题本移出 ${masteredIds.length} 道已掌握错题`, 2200);
+      });
+    }
+    const resultLogList = $('result-log-list');
+    if (resultLogList) {
+      resultLogList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-toggle-mistake-idx]');
+        if (!btn || !state.lastSummary) return;
+        const idx = parseInt(btn.getAttribute('data-toggle-mistake-idx'), 10);
+        const item = state.lastSummary.log && state.lastSummary.log[idx];
+        if (!item) return;
+        Audio.playKeyTap();
+        const mId = item.mistakeId || Bridge.buildMistakeId(item);
+        if (Bridge.hasMistakeItem(mId)) {
+          Bridge.removeMistakeItem(mId);
+          showToast(`已从本地错题本移除「${item.word}」`, 1500);
+        } else {
+          Bridge.saveMistakeItems([item]);
+          showToast(`已保存「${item.word}」至本地错题本`, 1500);
+        }
+        syncMistakeHeaderBadge();
+        renderResultLog();
+      });
+    }
+    $('btn-retry-same').addEventListener('click', () => {
+      if (state.lastSummary && state.lastSummary.isReviewMode) {
+        if (Bridge.getMistakeBook().length > 0) {
+          startMistakeReviewSession(state.mistakeFilter, state.reviewTypeMode);
+        } else {
+          showToast('错题本已全部清空，干得漂亮！');
+          returnToLobbyWithTransition();
+        }
+        return;
+      }
+      deployOperation();
+    });
     $('btn-back-lobby').addEventListener('click', () => returnToLobbyWithTransition());
 
     // 监听窗口尺寸与旋转变更，确保 SVG 连线与缩放画布始终精准对齐
@@ -4776,13 +5710,26 @@
           flashVirtualKbKey(e.key.toLowerCase());
         }
         if (document.activeElement !== hiddenInput) {
+          const noBack = state.session.has('sen_noback');
           if (e.key === 'Enter') {
             e.preventDefault();
             if (e.isComposing || e.keyCode === 229) return;
             handleSpellSubmit();
           } else if (e.key === 'Backspace' || e.key === 'Delete') {
             e.preventDefault();
-            handleSpellBackspace();
+            handleSpellBackspace(e.key === 'Delete');
+          } else if (!noBack && e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setSpellCursor(state.spellCursor - 1);
+          } else if (!noBack && e.key === 'ArrowRight') {
+            e.preventDefault();
+            setSpellCursor(state.spellCursor + 1);
+          } else if (!noBack && e.key === 'Home') {
+            e.preventDefault();
+            setSpellCursor(0);
+          } else if (!noBack && e.key === 'End') {
+            e.preventDefault();
+            setSpellCursor(state.spellTargetLen);
           } else if (e.key === 'Escape') {
             e.preventDefault();
             clearSpellInput();
@@ -4827,6 +5774,7 @@
         state.settings.mcqDoubleConfirm = Boolean(parsed.mcqDoubleConfirm);
         state.settings.phraseAutoSubmit = Boolean(parsed.phraseAutoSubmit);
         state.settings.fullKeyboardMode = Boolean(parsed.fullKeyboardMode);
+        state.settings.autoSaveMistakes = Boolean(parsed.autoSaveMistakes);
         state.settings.graphicsQuality = (parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'medium' || parsed.graphicsQuality === 'high')
           ? parsed.graphicsQuality
           : 'high';
@@ -4885,6 +5833,8 @@
     if (autoSub) autoSub.checked = Boolean(state.settings.phraseAutoSubmit);
     const fullKbd = $('setting-full-keyboard');
     if (fullKbd) fullKbd.checked = Boolean(state.settings.fullKeyboardMode);
+    const autoSaveMistakes = $('setting-auto-save-mistakes');
+    if (autoSaveMistakes) autoSaveMistakes.checked = Boolean(state.settings.autoSaveMistakes);
 
     const curQuality = state.settings.graphicsQuality || 'high';
     document.querySelectorAll('[data-setting-quality]').forEach(btn => {
@@ -5249,6 +6199,7 @@
     try {
       if (!curtain || reduced) {
         renderLobby();
+    syncMistakeHeaderBadge();
         setScreen('lobby');
         return;
       }
@@ -5271,6 +6222,7 @@
 
       await new Promise((r) => setTimeout(r, 340));
       renderLobby();
+    syncMistakeHeaderBadge();
       setScreen('lobby');
       await waitTwoFrames();
       await new Promise((r) => setTimeout(r, 120));
@@ -5594,6 +6546,7 @@
     }
 
     renderLobby();
+    syncMistakeHeaderBadge();
 
     const initWork = (async () => {
       await Bridge.init();

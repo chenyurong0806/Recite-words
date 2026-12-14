@@ -334,43 +334,52 @@
     getPresetIds(presetKey) {
       switch (presetKey) {
         case 'clear':
-        case 'f':
           return [];
+        case 'f':
+          // F (55 分): 初中考纲 I + 词性失真 I
+          return ['dom_1', 'sig_trim1'];
         case 'c':
         case 'recruit':
-          // C (100 分): 初中考纲 + 纠缠 I + 词性失真 I + 沙漏 I
-          return ['dom_1', 'mode_phr1', 'sig_trim1', 'haz_time1'];
+          // C (135 分): 初中考纲 I + 纠缠 I + 铭刻 I + 词性失真 I + 沙漏 I + 冻结
+          return ['dom_1', 'mode_phr1', 'mode_spell1', 'sig_trim1', 'haz_time1', 'haz_mud'];
         case 'b':
-          // B (200 分): 高中考纲 + 双极映射 + 纠缠 I + 词性失真 I + 沙漏 I + 脆弱 I
-          return ['dom_2', 'mode_rev', 'mode_phr1', 'sig_trim1', 'haz_time1', 'haz_hp1'];
+          // B (275 分): 初中考纲 I + 长词纵深 + 双极映射 + 纠缠 I + 铭刻 I + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 I + 脆弱 I + 冻结
+          return [
+            'dom_1', 'dom_long',
+            'mode_rev', 'mode_phr1', 'mode_spell1',
+            'sig_opt6', 'sig_trim1', 'sig_trim2',
+            'haz_time1', 'haz_hp1', 'haz_mud'
+          ];
         case 'a':
-          // A (330 分): 高中考纲 + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 I + 六重回响 + 词性失真 I + 沙漏 I + 脆弱 I + 错义反噬
+          // A (430 分): 高中考纲 II + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 II + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 II + 脆弱 I + 错义反噬 + 孤注一掷
           return [
             'dom_2', 'dom_long',
-            'mode_rev', 'mode_phr2', 'mode_spell1',
-            'sig_opt6', 'sig_trim1',
-            'haz_time1', 'haz_hp1', 'haz_chase2'
+            'mode_rev', 'mode_phr2', 'mode_spell2',
+            'sig_opt6', 'sig_trim1', 'sig_trim2',
+            'haz_time2', 'haz_hp1', 'haz_chase2',
+            'pro_allin'
           ];
         case 's':
         case 'veteran':
-          // S (540 分): 高中考纲 + 长词纵深 + 僻义沉降 + 双极映射 + 纠缠 II + 铭刻 II + 词组铭刻 + 六重回响 + 词性失真 I + 孤义孤岛 II + 弥漫 + 闪瞬 + 全盘退回 + 沙漏 II + 脆弱 I + 错义反噬
+          // S (650 分): 考研深渊 III + 长词纵深 + 僻义沉降 + 双极映射 + 纠缠 II + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 闪瞬 + 沙漏 II + 脆弱 I + 错义反噬 + 孤注一掷
           return [
-            'dom_2', 'dom_long', 'dom_rare',
+            'dom_3', 'dom_long', 'dom_rare',
             'mode_rev', 'mode_phr2', 'mode_spell2', 'mode_phr_spell',
-            'sig_opt6', 'sig_trim1', 'sig_trim2', 'sig_fog',
-            'sen_flash', 'sen_phr_reset',
-            'haz_time2', 'haz_hp1', 'haz_chase2'
+            'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
+            'sen_flash',
+            'haz_time2', 'haz_hp1', 'haz_chase2',
+            'pro_allin'
           ];
         case 'v':
         case 'lockdown':
-          // V (785 分): 考研深渊 + 长词纵深 + 僻义沉降 + 双极映射 + 短语潮汐 + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 落子无悔 + 闪瞬 + 沙漏 II + 脆弱 II + 错义反噬 + 零容错 + 孤注一掷
+          // V (875 分): 考研深渊 III + 近满配高危组合（仅让出黑箱键入与脆弱 III，保留脆弱 II）
           return [
             'dom_3', 'dom_long', 'dom_rare',
-            'mode_rev', 'mode_phr_add', 'mode_spell2', 'mode_phr_spell',
+            'mode_rev', 'mode_phr_add', 'mode_spell_add', 'mode_phr_spell',
             'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
             'sen_noback', 'sen_flash',
-            'haz_time2', 'haz_hp2', 'haz_chase2', 'haz_zero_s',
-            'pro_allin'
+            'haz_time3', 'haz_hp2', 'haz_chase3', 'haz_zero_s',
+            'pro_siphon', 'pro_allin'
           ];
         case 'phi':
         case 'max':
@@ -486,20 +495,39 @@
   function getCrisisRank(score, maxScore = 940, hasDomain = true) {
     if (!hasDomain || score <= 0) return { code: 'F', label: '未选指标', tier: 'f' };
     if (score >= maxScore) return { code: 'φ', label: '终末满配', tier: 'phi' };
-    if (score >= 680) return { code: 'V', label: '绝境封锁', tier: 'v' };
-    if (score >= 400) return { code: 'S', label: '高危合约', tier: 's' };
-    if (score >= 260) return { code: 'A', label: '警戒协议', tier: 'a' };
-    if (score >= 140) return { code: 'B', label: '常规试炼', tier: 'b' };
-    return { code: 'C', label: '基础演练', tier: 'c' };
+    if (score >= 800) return { code: 'V', label: '绝境封锁', tier: 'v' };
+    if (score >= 520) return { code: 'S', label: '高危合约', tier: 's' };
+    if (score >= 320) return { code: 'A', label: '警戒协议', tier: 'a' };
+    if (score >= 220) return { code: 'B', label: '常规试炼', tier: 'b' };
+    if (score >= 80) return { code: 'C', label: '基础演练', tier: 'c' };
+    return { code: 'F', label: '初阶试探', tier: 'f' };
+  }
+
+  function compactLogEntry(q, panel) {
+    const entry = q && q.entry && q.entry.w
+      ? {
+          w: String(q.entry.w),
+          p: String(q.entry.p || ''),
+          s: Array.isArray(q.entry.s) ? q.entry.s.slice(0, 8) : []
+        }
+      : null;
+    return {
+      phone: (q && (q.promptSub || q.phone || (q.entry && q.entry.p))) || '',
+      domainId: (q && q.domainId) || (panel && panel.domainId) || 'dom_1',
+      domainLabel: (q && q.domainLabel) || (panel && panel.domainLabel) || '',
+      mistakeId: (q && q.mistakeId) || '',
+      entry
+    };
   }
 
   /**
-   * 局内战斗状态机（负责题列、HP、倒计时、连击、试错缓冲、冻结、闪瞬、追击、虹吸、孤注一掷、胜负结算）
+   * 局内战斗状态机（负责题列、HP、倒计时、连击、试错缓冲、跳过、错题复习模式、冻结、闪瞬、追击、虹吸、孤注一掷、胜负结算）
    */
   class BattleSession {
-    constructor({ panel, activeIds, queue, domainData, lexicon }) {
+    constructor({ panel, activeIds, queue, domainData, lexicon, reviewMode = false }) {
       this.panel = panel;
-      this.activeSet = new Set(activeIds);
+      this.isReviewMode = Boolean(reviewMode);
+      this.activeSet = this.isReviewMode ? new Set() : new Set(activeIds);
       this.queue = queue.slice();
       this.domainData = domainData;
       this.lexicon = lexicon;
@@ -507,10 +535,10 @@
       this.status = 'running'; // 'running' | 'victory' | 'defeat'
       this.endReason = '';     // 'cleared' | 'hp_zero' | 'timeout' | 'aborted'
 
-      this.maxHp = panel.maxHp;
-      this.hp = this.has('pro_allin') ? Math.max(1, this.maxHp - 1) : this.maxHp;
-      this.initialTimeSec = panel.totalTime;
-      this.remainingMs = panel.totalTime * 1000;
+      this.maxHp = this.isReviewMode ? 999 : panel.maxHp;
+      this.hp = this.isReviewMode ? 999 : (this.has('pro_allin') ? Math.max(1, this.maxHp - 1) : this.maxHp);
+      this.initialTimeSec = this.isReviewMode ? 0 : panel.totalTime;
+      this.remainingMs = this.isReviewMode ? Number.POSITIVE_INFINITY : panel.totalTime * 1000;
       this.elapsedMs = 0;
 
       this.currentIndex = 0;
@@ -590,13 +618,15 @@
       if (this.status !== 'running' || dtMs <= 0) return events;
 
       this.elapsedMs += dtMs;
-      this.remainingMs = Math.max(0, this.remainingMs - dtMs);
+      if (!this.isReviewMode) {
+        this.remainingMs = Math.max(0, this.remainingMs - dtMs);
 
-      if (this.remainingMs <= 0) {
-        this.status = 'defeat';
-        this.endReason = 'timeout';
-        events.timedOut = true;
-        return events;
+        if (this.remainingMs <= 0) {
+          this.status = 'defeat';
+          this.endReason = 'timeout';
+          events.timedOut = true;
+          return events;
+        }
       }
 
       // 检测环境：弥漫（选择题题干仅显示 2 秒）
@@ -659,8 +689,11 @@
         };
       }
 
-      // 选择题答错：直接扣 1 HP，清空连击与孤注一掷计数，叠加虹吸答错罚时
-      this.hp = Math.max(0, this.hp - 1);
+      // 选择题答错：直接扣 1 HP（复习模式不扣血），清空连击与孤注一掷计数，叠加虹吸答错罚时
+      const hpDelta = this.isReviewMode ? 0 : -1;
+      if (!this.isReviewMode) {
+        this.hp = Math.max(0, this.hp - 1);
+      }
       this.combo = 0;
       this.allInHealStreak = 0;
       this.totalAnsweredCount++;
@@ -676,17 +709,19 @@
         userAnswer: q.type === 'word_mcq_rev' ? chosen.word : `${chosen.word}（${chosen.meaning}）`,
         correct: false,
         firstTryCorrect: false,
+        skipped: false,
         responseMs,
-        siphonPenaltySec
+        siphonPenaltySec,
+        ...compactLogEntry(q, this.panel)
       });
 
-      if (this.hp <= 0 || this.remainingMs <= 0) {
+      if (!this.isReviewMode && (this.hp <= 0 || this.remainingMs <= 0)) {
         this.status = 'defeat';
         this.endReason = this.hp <= 0 ? 'hp_zero' : 'timeout';
         return {
           ignored: false,
           correct: false,
-          hpDelta: -1,
+          hpDelta,
           siphonPenaltySec,
           chosenIndex: optionIndex,
           correctIndex: q.correctIdx,
@@ -729,10 +764,114 @@
       return {
         ignored: false,
         correct: false,
-        hpDelta: -1,
+        hpDelta,
         siphonPenaltySec,
         chosenIndex: optionIndex,
         correctIndex: q.correctIdx,
+        defeated: false,
+        chaseAdded,
+        freezeMs,
+        needsManualAdvance: freezeMs === 0
+      };
+    }
+
+    /**
+     * 跳过本题：直接视为答错（无试错缓冲，正常结算扣血、连击归零、虹吸罚时、冻结与追击）
+     */
+    skipCurrentQuestion() {
+      if (this.status !== 'running' || this.awaitingAdvance) return { ignored: true };
+      if (this.isInputFrozen()) return { ignored: true, reason: 'frozen' };
+      const q = this.getCurrentQuestion();
+      if (!q) return { ignored: true };
+
+      const responseMs = this.getQuestionElapsedMs();
+      const hpDelta = this.isReviewMode ? 0 : -1;
+      if (!this.isReviewMode) {
+        this.hp = Math.max(0, this.hp - 1);
+      }
+      this.combo = 0;
+      this.allInHealStreak = 0;
+      this.totalAnsweredCount++;
+      const siphonPenaltySec = this._applySiphonWrongPenalty();
+
+      this.log.push({
+        index: this.currentIndex + 1,
+        type: q.type,
+        isChase: q.isChase,
+        chaseLabel: q.chaseLabel,
+        word: q.word,
+        meaning: q.fullMeaning || q.meaning,
+        userAnswer: '已跳过',
+        correct: false,
+        firstTryCorrect: false,
+        skipped: true,
+        responseMs,
+        siphonPenaltySec,
+        ...compactLogEntry(q, this.panel)
+      });
+
+      const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
+      const correctIndex = isMcq ? q.correctIdx : -1;
+
+      if (!this.isReviewMode && (this.hp <= 0 || this.remainingMs <= 0)) {
+        this.status = 'defeat';
+        this.endReason = this.hp <= 0 ? 'hp_zero' : 'timeout';
+        return {
+          ignored: false,
+          skipped: true,
+          correct: false,
+          hpDelta,
+          siphonPenaltySec,
+          correctIndex,
+          defeated: true,
+          endReason: this.endReason,
+          chaseAdded: null,
+          freezeMs: 0
+        };
+      }
+
+      let chaseAdded = null;
+      let freezeMs = 0;
+
+      if (this.has('haz_mud')) {
+        freezeMs = FREEZE_DURATION_MS;
+        this.freezeRemainingMs = FREEZE_DURATION_MS;
+        this.freezeKind = 'mud';
+        this.pendingAdvanceAfterFreeze = true;
+      } else if (isMcq && !q.isChase && (this.has('haz_chase2') || this.has('haz_chase3'))) {
+        const chaseMode = this.has('haz_chase3') ? 'haz_chase3' : 'haz_chase2';
+        if (this.lexicon && this.domainData) {
+          const fallbackTarget = (q.options && q.options[q.correctIdx]) || {
+            word: q.word,
+            phone: q.promptSub || '',
+            meaning: q.meaning,
+            fullMeaning: q.fullMeaning || q.meaning,
+            entry: q.entry
+          };
+          const chaseQ = this.lexicon.buildChaseQuestion(
+            fallbackTarget,
+            chaseMode,
+            this.domainData.words,
+            this.activeSet,
+            q.word
+          );
+          this.queue.push(chaseQ);
+          this.chaseAddedCount++;
+          chaseAdded = chaseQ;
+        }
+      }
+
+      if (freezeMs === 0) {
+        this.awaitingAdvance = true;
+      }
+
+      return {
+        ignored: false,
+        skipped: true,
+        correct: false,
+        hpDelta,
+        siphonPenaltySec,
+        correctIndex,
         defeated: false,
         chaseAdded,
         freezeMs,
@@ -876,8 +1015,11 @@
         };
       }
 
-      // 零容错首次答错 或 二次提交仍错误 -> 扣 1 HP 并切题（泥沼生效时冻结 3 秒供复盘后切题）
-      this.hp = Math.max(0, this.hp - 1);
+      // 零容错首次答错 或 二次提交仍错误 -> 扣 1 HP（复习模式不扣血）并切题（泥沼生效时冻结 3 秒供复盘后切题）
+      const hpDelta = this.isReviewMode ? 0 : -1;
+      if (!this.isReviewMode) {
+        this.hp = Math.max(0, this.hp - 1);
+      }
       this.totalAnsweredCount++;
       this.log.push({
         index: this.currentIndex + 1,
@@ -889,18 +1031,20 @@
         userAnswer: userAnswerStr,
         correct: false,
         firstTryCorrect: false,
+        skipped: false,
         responseMs,
-        siphonPenaltySec
+        siphonPenaltySec,
+        ...compactLogEntry(q, this.panel)
       });
 
-      if (this.hp <= 0 || this.remainingMs <= 0) {
+      if (!this.isReviewMode && (this.hp <= 0 || this.remainingMs <= 0)) {
         this.status = 'defeat';
         this.endReason = this.hp <= 0 ? 'hp_zero' : 'timeout';
         return {
           ignored: false,
           correct: false,
           retryAvailable: false,
-          hpDelta: -1,
+          hpDelta,
           siphonPenaltySec,
           freezeMs: 0,
           defeated: true,
@@ -922,7 +1066,7 @@
         ignored: false,
         correct: false,
         retryAvailable: false,
-        hpDelta: -1,
+        hpDelta,
         siphonPenaltySec,
         freezeMs,
         defeated: false,
@@ -970,8 +1114,10 @@
         userAnswer: userAnswerStr,
         correct: true,
         firstTryCorrect: isFirstTry,
+        skipped: false,
         responseMs,
-        siphonTriggered
+        siphonTriggered,
+        ...compactLogEntry(q, this.panel)
       });
 
       this.awaitingAdvance = true;
@@ -999,7 +1145,7 @@
       this.questionStartElapsedMs = this.elapsedMs;
 
       if (this.currentIndex >= this.queue.length) {
-        if (this.hp > 0 && this.remainingMs > 0) {
+        if (this.isReviewMode || (this.hp > 0 && this.remainingMs > 0)) {
           this.status = 'victory';
           this.endReason = 'cleared';
         } else {
@@ -1025,11 +1171,14 @@
         : 0;
       return {
         victory,
+        isReviewMode: this.isReviewMode,
         status: this.status,
         endReason: this.endReason,
-        crisisScore: victory ? this.panel.totalScore : 0,
-        attemptedScore: this.panel.totalScore,
-        rank: victory ? this.panel.rank : { code: 'FAIL', label: '行动失败', tier: 'fail' },
+        crisisScore: (victory && !this.isReviewMode) ? this.panel.totalScore : 0,
+        attemptedScore: this.isReviewMode ? 0 : this.panel.totalScore,
+        rank: this.isReviewMode
+          ? { code: 'REV', label: '错题复习', tier: 'review' }
+          : (victory ? this.panel.rank : { code: 'FAIL', label: '行动失败', tier: 'fail' }),
         totalQuestions: totalQ,
         completedQuestions: Math.min(this.currentIndex, totalQ),
         answeredCount: this.totalAnsweredCount,

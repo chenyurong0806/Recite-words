@@ -77,24 +77,24 @@ function openActivityModal() {
     const CRISIS_MAX_SCORE = 940;
     const CRISIS_BOARD_ID = 2;
     const CRISIS_CONTRACT_TASKS = [
-        { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 40, coins: 30, itemLabel: '' },
-        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 140, coins: 40, itemLabel: '' },
-        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 260, coins: 60, itemLabel: '' },
-        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 400, coins: 80, itemLabel: '' },
-        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 680, coins: 120, itemLabel: '' },
+        { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 80, coins: 30, itemLabel: '' },
+        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 220, coins: 40, itemLabel: '' },
+        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 320, coins: 60, itemLabel: '' },
+        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 520, coins: 80, itemLabel: '' },
+        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 800, coins: 120, itemLabel: '' },
         { taskId: 'cc_score_940', rankCode: 'φ', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
     ];
 
     function getCrisisRankByScore(score, maxScore = CRISIS_MAX_SCORE) {
         const s = Math.max(0, Math.round(Number(score) || 0));
         const cap = Math.max(100, Math.round(Number(maxScore) || CRISIS_MAX_SCORE));
-        if (s <= 0) return { code: 'F', tier: 'f' };
         if (s >= cap) return { code: 'φ', tier: 'phi' };
-        if (s >= 680) return { code: 'V', tier: 'v' };
-        if (s >= 400) return { code: 'S', tier: 's' };
-        if (s >= 260) return { code: 'A', tier: 'a' };
-        if (s >= 140) return { code: 'B', tier: 'b' };
-        return { code: 'C', tier: 'c' };
+        if (s >= 800) return { code: 'V', tier: 'v' };
+        if (s >= 520) return { code: 'S', tier: 's' };
+        if (s >= 320) return { code: 'A', tier: 'a' };
+        if (s >= 220) return { code: 'B', tier: 'b' };
+        if (s >= 80) return { code: 'C', tier: 'c' };
+        return { code: 'F', tier: 'f' };
     }
 
     function normalizeCrisisRankTier(codeOrTier) {
