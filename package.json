@@ -6,12 +6,16 @@
   "scripts": {
     "start": "electron .",
     "bundle": "node scripts/bundle.js",
+    "build:crisis": "node scripts/build-crisis-lexicon.js",
     "pack:toy": "node scripts/pack-toy.js",
     "pack:toy:min": "node scripts/pack-toy.js --minimal",
     "pack:toy:full": "node scripts/pack-toy.js --with-full-font --with-crisis",
     "pack:toy:crisis": "node scripts/pack-toy.js --crisis-only",
+    "prepack": "node scripts/build-crisis-lexicon.js",
     "pack": "electron-builder --dir",
+    "prebuild": "node scripts/build-crisis-lexicon.js",
     "build": "electron-builder --win",
+    "prerelease": "node scripts/build-crisis-lexicon.js",
     "release": "electron-builder --win --publish always"
   },
   "keywords": [
@@ -40,6 +44,7 @@
       "main.js",
       "preload.js",
       "index.html",
+      "manifest.json",
       "package.json",
       "assets/**/*",
       "crisis-contract/**/*",

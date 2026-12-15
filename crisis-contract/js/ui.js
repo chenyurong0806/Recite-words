@@ -39,6 +39,11 @@
     mode_spell_add: '<rect x="3" y="4.5" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="10" width="9.5" height="3.2" fill="currentColor" stroke="none"/><rect x="3" y="15.5" width="12.5" height="3.2" fill="currentColor" stroke="none"/><path d="M18 4v8M14 8h8" stroke-width="2.3"/><polygon points="18,14 21,18.5 15,18.5" fill="currentColor" stroke="none"/>',
     mode_phr_spell: '<rect x="2.5" y="5" width="7.5" height="5" rx="1.2" fill="currentColor" fill-opacity="0.18"/><rect x="12" y="5" width="9.5" height="5" rx="1.2" fill="currentColor" fill-opacity="0.18"/><path d="M10 7.5h2"/><polygon points="17,12 21,16 11,21 6.5,21 7.5,16.5" fill="currentColor" fill-opacity="0.22"/><line x1="14.5" y1="14.5" x2="18.5" y2="18.5"/>',
     mode_rev: '<polygon points="15.5,3.5 21,8 15.5,12.5 15.5,9.5 4,9.5 4,6.5 15.5,6.5" fill="currentColor" stroke="none"/><polygon points="8.5,11.5 3,16 8.5,20.5 8.5,17.5 20,17.5 20,14.5 8.5,14.5" fill="currentColor" stroke="none"/>',
+    mode_ctx1: '<path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 20 17H9l-5 3.5V7A1.5 1.5 0 0 1 5.5 5.5z" fill="currentColor" fill-opacity="0.14"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="13.5" x2="13" y2="13.5"/>',
+    mode_ctx_add: '<path d="M3.5 5.5h13a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 16.5 16H8.5L4 19.2V7A1.5 1.5 0 0 1 5.5 5.5z" fill="currentColor" fill-opacity="0.16"/><line x1="6.8" y1="9.8" x2="13.5" y2="9.8"/><path d="M19 3.5v6M16 6.5h6" stroke-width="2.1"/>',
+    mode_exam1: '<rect x="4" y="3" width="13" height="17" rx="1.6" fill="currentColor" fill-opacity="0.14"/><line x1="7.5" y1="8" x2="13.5" y2="8"/><line x1="7.5" y1="12" x2="12" y2="12"/><path d="M19.5 14.5v5.5M18 14.5h3M18 20h3" stroke-width="1.7"/>',
+    mode_exam_add1: '<rect x="3.5" y="3.5" width="12.5" height="16.5" rx="1.6" fill="currentColor" fill-opacity="0.15"/><line x1="6.8" y1="8.5" x2="12.8" y2="8.5"/><line x1="6.8" y1="12.5" x2="11.5" y2="12.5"/><path d="M19 4v6M16 7h6" stroke-width="2.1"/><path d="M17.2 15v5M20.2 15v5M16.2 15h5M16.2 20h5" stroke-width="1.5"/>',
+    mode_exam_add2: '<rect x="3" y="3" width="12" height="16" rx="1.5" fill="currentColor" fill-opacity="0.18"/><path d="M6 21h11.5a1.5 1.5 0 0 0 1.5-1.5V12"/><line x1="6.2" y1="8" x2="11.8" y2="8"/><line x1="6.2" y1="12" x2="11.2" y2="12"/><path d="M18.5 3.5v6.5M15.2 6.8h6.6" stroke-width="2.2"/>',
 
     /* ---- 3. 信号干扰 (5) ---- */
     sig_opt6: '<polygon points="12,2.5 20,7.2 20,16.8 12,21.5 4,16.8 4,7.2" fill="currentColor" fill-opacity="0.12"/><circle cx="12" cy="5.8" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.2" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="18.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="15.1" r="1.4" fill="currentColor" stroke="none"/><circle cx="6.8" cy="8.9" r="1.4" fill="currentColor" stroke="none"/><polygon points="12,9.5 14.5,12 12,14.5 9.5,12" fill="currentColor" stroke="none"/>',
@@ -63,6 +68,7 @@
     haz_mud: '<polygon points="12,13.5 16.5,7.5 13.8,7.5 13.8,3 10.2,3 10.2,7.5 7.5,7.5" fill="currentColor" stroke="none"/><path d="M2.5 16c2.4-1.8 4.8-1.8 7.2 0s4.8 1.8 7.2 0 2.6-1.4 4.6 0" stroke-width="2"/><path d="M4 20c2.2-1.5 4.4-1.5 6.6 0s4.4 1.5 6.6 0 2-1 2.8 0" stroke-width="2"/>',
     haz_chase2: '<path d="M4 6.5L10.5 12 4 17.5" stroke-width="2.2"/><path d="M20 6.5L13.5 12 20 17.5" stroke-width="2.2"/><polygon points="12,3.5 14.5,7.5 9.5,7.5" fill="currentColor" stroke="none"/><polygon points="12,20.5 14.5,16.5 9.5,16.5" fill="currentColor" stroke="none"/>',
     haz_chase3: '<circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><polygon points="12,6.5 14.8,13.5 12,17.5 9.2,13.5" fill="currentColor" stroke="none"/>',
+    haz_chase_all: '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 2.2"/><polygon points="12,4 14.4,9.6 20,12 14.4,14.4 12,20 9.6,14.4 4,12 9.6,9.6" fill="currentColor" fill-opacity="0.22"/><circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>',
     haz_zero_s: '<polygon points="12,2.5 21.5,12 12,21.5 2.5,12" fill="currentColor" fill-opacity="0.16" stroke-width="2"/><path d="M10.2 9.2L12 7.5v9M9.8 16.5h4.4" stroke-width="2.2"/>',
 
     /* ---- 6. 双刃协议 (2) ---- */
@@ -106,6 +112,11 @@
     mode_spell_add: '铭刻潮汐',
     mode_phr_spell: '词组铭刻',
     mode_rev: '双极映射',
+    mode_ctx1: '语境辨析',
+    mode_ctx_add: '语境潮汐',
+    mode_exam1: '真题 I',
+    mode_exam_add1: '真题 +2',
+    mode_exam_add2: '真题 +4',
     sig_opt6: '六重回响',
     sig_confuse: '同源镜像',
     sig_trim1: '词性失真 I',
@@ -124,6 +135,7 @@
     haz_mud: '冻结',
     haz_chase2: '错义反噬',
     haz_chase3: '铭刻',
+    haz_chase_all: '全域追击',
     haz_zero_s: '零容错',
     pro_siphon: '时间虹吸',
     pro_allin: '孤注一掷'
@@ -136,6 +148,7 @@
     a: '',
     s: '当前指标难度较大，请谨慎行动。',
     v: '当前指标难度极大，请谨慎行动。',
+    v_fc: '全连突破 · 蓝 V',
     phi: '当前指标难度极大，请谨慎行动。'
   };
 
@@ -143,25 +156,31 @@
     dom_long: '“筛滤：长词纵深”指标：单词选择与默写仅抽取 6 字母及以上长词，与神经封锁联动威力倍增。',
     sig_fog: '“环境：弥漫”指标：选择题题干仅显示 2 秒，建议第一时间锁定核心词形与词义。',
     sen_flash: '“环境：闪瞬”指标：词组与默写一旦开始作答将立即隐藏题干，请先看清中文释义再动手。',
-    pro_siphon: '“协议：时间虹吸”指标：开局 -40 秒，4 秒内答对回充 +4 秒，答错将额外扣除 4 秒。',
-    pro_allin: '“协议：孤注一掷”指标：开局扣除 1 点生命并遮蔽进度至最后 3 题，每连对 5 题回复 1 HP。',
+    pro_siphon: '“协议：时间虹吸”指标：开局 -45 秒，4 秒内答对回充 +4 秒，答错额外 -4 秒（0 分双刃协议）。',
+    pro_allin: '“协议：孤注一掷”指标：开局扣除 1 点生命并遮蔽进度至最后 3 题，每连对 5 题回复 1 HP（0 分双刃协议）。',
     sen_blind: '“屏蔽：黑箱键入”指标：默写框将隐藏已输入字母并显示为圆点，请默念拼写节奏。',
     sen_noback: '“队列：落子无悔”指标：单词默写按下退格将直接清空重打，词组默写一次清空一个词块。',
     sen_phr_reset: '“队列：全盘退回”指标：词组搭配题答错后直接放回全部词块（与「零容错」互斥）。',
     haz_zero_s: '“队列：零容错”指标：词组搭配与默写取消试错缓冲，首错将直接扣除 1 点血量。',
     haz_chase3: '“追击：铭刻”指标：选择题答错后，末尾将追加 1 道错误释义的默写追击题，且继承神经封锁。',
     haz_chase2: '“追击：错义反噬”指标：选择题答错后，队列末尾将追加 1 道错误释义对应的逆向选择题。',
+    haz_chase_all: '“追击：全域反噬”指标：所有题型答错均触发追击——词组/默写追击该词其他释义，考题与语境题追击核心词选义。',
     haz_mud: '“环境：冻结”指标：任意题型答错冻结操作 3 秒，期间不遮挡题目与答案，可趁机复盘。',
     sig_confuse: '“畸变：同源镜像”指标：干扰选项将优先混入形近词与同词根词，请仔细辨析词缀差异。',
     sig_trim2: '“截断：孤义孤岛 II”指标：选择题每词最多保留 2 条释义，可与「词性失真 I」叠加生效。',
     mode_phr_spell: '“改写：词组铭刻”指标：将 2 道单词默写题替换为词组默写题，自动跨词块推进输入。',
+    mode_ctx1: '“改写：语境辨析”指标：结合整句例句语境，辨析高亮单词在当前语境中的精准释义。',
+    mode_ctx_add: '“增援：语境潮汐”指标：额外追加 4 道语境选择题，重点考验熟词僻义与语境判断。',
+    mode_exam1: '“改写：真题演练 I”指标：抽取红宝书(2027)考研真题考题，注重语法搭配与词义辨析。',
+    mode_exam_add1: '“增援：真题增幅 I”指标：额外追加 2 道红宝书(2027)考研真题考题。',
+    mode_exam_add2: '“增援：真题潮汐 II”指标：额外追加 4 道红宝书(2027)考研真题考题。',
     haz_hp3: '“衰退：脆弱 III”指标：生命上限降至 2 HP，叠加「孤注一掷」将 1 HP 濒死起手。'
   };
 
   const DEFAULT_LOADING_TIPS = [
-    '先选定「考纲域」词库作为起点，再自由叠加互斥组与联动指标，冲击 940 分终末满配。',
-    '基础配置为 20 题 · 180s · 5 HP；词组与默写默认含 1 次试错缓冲，开启「零容错」取消缓冲。',
-    '电脑端选择题支持数字键 1–6 或字母键 A–F 极速选答，Enter 提交、Esc 清空。'
+    '先选定「考纲域」词库作为起点，再自由叠加互斥组与联动指标，冲击 1000 分终末满配 φ。',
+    '任意非满配对局若连续首答正确全部题目（零失误、零重试），结算将升级为电光蓝 V！',
+    '大厅按 S / Ctrl+Enter 开始行动，结算页按 R 再次行动、L 调整指标；默写与词组支持 Ctrl/Shift+Backspace 一键清空。'
   ];
 
   const QWERTY_ROWS = [
@@ -199,6 +218,10 @@
     spellChars: [],
     spellCursor: 0,
     spellTargetLen: 0,
+    spellComposing: false,
+    spellComposingText: '',
+    spellLastCompEndAt: null,
+    spellImeHintShown: false,
     lastSummary: null,
     lastIsNewBest: false,
     lastSaveResult: null,
@@ -242,6 +265,7 @@
     const raw = String(codeOrTier || 'f').trim();
     const low = raw.toLowerCase();
     if (raw === 'φ' || low === 'phi') return 'phi';
+    if (low === 'v_fc' || low === 'v+' || low === 'blue_v' || low === 'fc') return 'v_fc';
     if (low === 'v' || low === 'sss') return 'v';
     if (low === 's' || low === 'ss') return 's';
     if (low === 'a') return 'a';
@@ -263,10 +287,10 @@
   function getNextRankHint(score, maxScore, hasDomain) {
     if (!hasDomain || score <= 0) return '距 C 差 80';
     if (score < 80) return `距 C 差 ${80 - score}`;
-    if (score < 220) return `距 B 差 ${220 - score}`;
-    if (score < 320) return `距 A 差 ${320 - score}`;
-    if (score < 520) return `距 S 差 ${520 - score}`;
-    if (score < 800) return `距 V 差 ${800 - score}`;
+    if (score < 240) return `距 B 差 ${240 - score}`;
+    if (score < 340) return `距 A 差 ${340 - score}`;
+    if (score < 560) return `距 S 差 ${560 - score}`;
+    if (score < 880) return `距 V 差 ${880 - score}`;
     if (score < maxScore) return `距 φ 差 ${maxScore - score}`;
     return 'MAX';
   }
@@ -767,10 +791,13 @@
     if (!mount) return;
 
     const domainSelected = state.manager.hasRequiredDomain();
+    const ctxUnlocked = state.manager.isUnlocked('mode_ctx1');
+    const examUnlocked = state.manager.isUnlocked('mode_exam1');
     const sensorySpellUnlocked = state.manager.isUnlocked('sen_noback');
     const sensoryPhrUnlocked = state.manager.isUnlocked('sen_phr_reset');
     const sensoryAnyUnlocked = sensorySpellUnlocked || sensoryPhrUnlocked;
     const zeroUnlocked = state.manager.isUnlocked('haz_zero_s');
+    const chaseAllUnlocked = state.manager.isUnlocked('haz_chase_all');
 
     const domainCard = renderCategoryCard('domain', {
       depBadgeHtml: `<span class="set-dep-badge ${domainSelected ? 'is-unlocked' : ''}">${domainSelected ? '已选' : '必选'}</span>`,
@@ -834,12 +861,18 @@
             <div class="solo-branch-wrap" data-branch-node="solo-rev" data-active="${state.manager.activeIds.has('mode_rev') ? 'true' : 'false'}">
               ${renderNodeTile('mode_rev')}
             </div>
-            <div class="mode-or-stack" data-mode-stack="true">
-              ${renderMutexOrBox({ orId: 'or-phrase', groupName: '词组变动', contractIds: ['mode_phr1', 'mode_phr2', 'mode_phr_add'], locked: !domainSelected })}
-              <div class="mode-spell-row">
-                ${renderMutexOrBox({ orId: 'or-spell', groupName: '默写变动', contractIds: ['mode_spell1', 'mode_spell2', 'mode_spell_add'], locked: !domainSelected })}
-                <div class="solo-branch-wrap" data-branch-node="solo-phr-spell" data-phr-spell-target="true" data-active="${state.manager.activeIds.has('mode_phr_spell') ? 'true' : 'false'}">
-                  ${renderNodeTile('mode_phr_spell')}
+            <div class="mode-or-stack is-matrix" data-mode-stack="true">
+              <div class="mode-lane-row is-top-lane">
+                ${renderMutexOrBox({ orId: 'or-context', groupName: '语境变动 · 域II/III', contractIds: ['mode_ctx1', 'mode_ctx_add'], locked: !ctxUnlocked })}
+                ${renderMutexOrBox({ orId: 'or-phrase', groupName: '词组变动', contractIds: ['mode_phr1', 'mode_phr2', 'mode_phr_add'], locked: !domainSelected })}
+              </div>
+              <div class="mode-lane-row is-bottom-lane">
+                ${renderMutexOrBox({ orId: 'or-exam', groupName: '考题变动 · 域III', contractIds: ['mode_exam1', 'mode_exam_add1', 'mode_exam_add2'], locked: !examUnlocked })}
+                <div class="mode-spell-row">
+                  ${renderMutexOrBox({ orId: 'or-spell', groupName: '默写变动', contractIds: ['mode_spell1', 'mode_spell2', 'mode_spell_add'], locked: !domainSelected })}
+                  <div class="solo-branch-wrap" data-branch-node="solo-phr-spell" data-phr-spell-target="true" data-active="${state.manager.activeIds.has('mode_phr_spell') ? 'true' : 'false'}">
+                    ${renderNodeTile('mode_phr_spell')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -856,7 +889,7 @@
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="sensory" aria-hidden="true"></span>
-          <div class="set-branches is-row-grid">
+          <div class="set-branches is-sensory-grid">
             ${['sen_noback', 'sen_blind', 'sen_flash', 'sen_phr_reset'].map(id => `
               <div data-branch-node="sen-${id}" data-active="${state.manager.activeIds.has(id) ? 'true' : 'false'}">${renderNodeTile(id)}</div>
             `).join('')}
@@ -865,7 +898,7 @@
       `
     });
 
-    const hazardDep = getDepStatusInfo((domainSelected ? 1 : 0) + (zeroUnlocked ? 1 : 0), 2);
+    const hazardDep = getDepStatusInfo((domainSelected ? 1 : 0) + (zeroUnlocked ? 1 : 0) + (chaseAllUnlocked ? 1 : 0), 3);
 
     const hazardCard = renderCategoryCard('hazard', {
       isLocked: !domainSelected,
@@ -873,12 +906,19 @@
       expandedBodyHtml: `
         <div class="set-flow-row">
           <span class="set-trunk-anchor" data-trunk="hazard" aria-hidden="true"></span>
-          <div class="set-branches">
-            ${renderMutexOrBox({ orId: 'or-time', groupName: '时限压缩', contractIds: ['haz_time1', 'haz_time2', 'haz_time3'], locked: !domainSelected })}
-            ${renderMutexOrBox({ orId: 'or-hp', groupName: '生命脆弱', contractIds: ['haz_hp1', 'haz_hp2', 'haz_hp3'], locked: !domainSelected })}
-            ${renderMutexOrBox({ orId: 'or-chase', groupName: '失误追击', contractIds: ['haz_mud', 'haz_chase2', 'haz_chase3'], locked: !domainSelected })}
-            <div class="solo-branch-wrap" data-branch-node="solo-zero" data-zero-target="true" data-active="${state.manager.activeIds.has('haz_zero_s') ? 'true' : 'false'}">
-              ${renderNodeTile('haz_zero_s')}
+          <div class="set-branches is-hazard-stack">
+            <div class="hazard-lane-row is-top-lane">
+              ${renderMutexOrBox({ orId: 'or-time', groupName: '时限压缩', contractIds: ['haz_time1', 'haz_time2', 'haz_time3'], locked: !domainSelected })}
+              ${renderMutexOrBox({ orId: 'or-hp', groupName: '生命脆弱', contractIds: ['haz_hp1', 'haz_hp2', 'haz_hp3'], locked: !domainSelected })}
+              <div class="solo-branch-wrap" data-branch-node="solo-zero" data-zero-target="true" data-active="${state.manager.activeIds.has('haz_zero_s') ? 'true' : 'false'}">
+                ${renderNodeTile('haz_zero_s')}
+              </div>
+            </div>
+            <div class="hazard-lane-row is-bottom-lane">
+              ${renderMutexOrBox({ orId: 'or-chase', groupName: '失误追击', contractIds: ['haz_mud', 'haz_chase2', 'haz_chase3'], locked: !domainSelected })}
+              <div class="solo-branch-wrap" data-branch-node="solo-chase-all" data-chase-all-target="true" data-active="${state.manager.activeIds.has('haz_chase_all') ? 'true' : 'false'}">
+                ${renderNodeTile('haz_chase_all')}
+              </div>
             </div>
           </div>
         </div>
@@ -1001,25 +1041,41 @@
       if (!tBox) return;
       const isProto = cat === 'protocol';
 
-      // 题型改写：干线 → 双极映射 → 上下分叉进入 OR词组变动 & OR默写变动（→ 词组铭刻）
+      // 题型改写：干线 → 双极映射 → 上排（语境变动 → 词组变动）& 下排（考题变动 → 默写变动 → 词组铭刻）
       if (cat === 'mode') {
         const revEl = card.querySelector('[data-branch-node="solo-rev"]');
+        const ctxEl = card.querySelector('[data-or-box="or-context"]');
         const phrEl = card.querySelector('[data-or-box="or-phrase"]');
+        const examEl = card.querySelector('[data-or-box="or-exam"]');
         const splEl = card.querySelector('[data-or-box="or-spell"]');
         const phrSplEl = card.querySelector('[data-phr-spell-target="true"]');
         if (revEl && phrEl && splEl) {
           const rBox = getLocalRect(revEl, stage);
+          const cBox = ctxEl ? getLocalRect(ctxEl, stage) : null;
           const pBox = getLocalRect(phrEl, stage);
+          const eBox = examEl ? getLocalRect(examEl, stage) : null;
           const sBox = getLocalRect(splEl, stage);
           const revOn = revEl.getAttribute('data-active') === 'true';
+          const ctxOn = Boolean(ctxEl && ctxEl.getAttribute('data-active') === 'true');
           const phrOn = phrEl.getAttribute('data-active') === 'true';
+          const examOn = Boolean(examEl && examEl.getAttribute('data-active') === 'true');
           const splOn = splEl.getAttribute('data-active') === 'true';
-          const anyOn = revOn || phrOn || splOn;
+          const anyOn = revOn || ctxOn || phrOn || examOn || splOn;
 
           paths.push(`<path class="svg-wire ${anyOn ? 'is-active' : ''}" d="M ${tBox.right} ${tBox.cy} L ${rBox.x} ${tBox.cy}"/>`);
-          const splitX = (rBox.right + Math.min(pBox.x, sBox.x)) / 2;
-          paths.push(`<path class="svg-wire ${phrOn ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${pBox.cy} L ${pBox.x} ${pBox.cy}"/>`);
-          paths.push(`<path class="svg-wire ${splOn ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${sBox.cy} L ${sBox.x} ${sBox.cy}"/>`);
+          const topLeftBox = cBox || pBox;
+          const botLeftBox = eBox || sBox;
+          const splitX = (rBox.right + Math.min(topLeftBox.x, botLeftBox.x)) / 2;
+
+          paths.push(`<path class="svg-wire ${(ctxOn || phrOn) ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${topLeftBox.cy} L ${topLeftBox.x} ${topLeftBox.cy}"/>`);
+          if (cBox) {
+            paths.push(`<path class="svg-wire ${(ctxOn || phrOn) ? 'is-active' : ''}" d="M ${cBox.right} ${cBox.cy} L ${pBox.x} ${pBox.cy}"/>`);
+          }
+
+          paths.push(`<path class="svg-wire ${(examOn || splOn) ? 'is-active' : ''}" d="M ${rBox.right} ${rBox.cy} L ${splitX} ${rBox.cy} L ${splitX} ${botLeftBox.cy} L ${botLeftBox.x} ${botLeftBox.cy}"/>`);
+          if (eBox) {
+            paths.push(`<path class="svg-wire ${(examOn || splOn) ? 'is-active' : ''}" d="M ${eBox.right} ${eBox.cy} L ${sBox.x} ${sBox.cy}"/>`);
+          }
 
           if (phrSplEl) {
             const psBox = getLocalRect(phrSplEl, stage);
@@ -1030,6 +1086,60 @@
               const psMarker = pulsedPhrSpl ? 'url(#arrow-blue)' : (phrSplUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
               paths.push(`<path class="${psCls}" d="M ${sBox.right} ${sBox.cy} L ${psBox.x - 6} ${psBox.cy}" marker-end="${psMarker}"/>`);
             }
+          }
+        }
+        return;
+      }
+
+      // 神经封锁 2×2 矩阵内部干线连线
+      if (cat === 'sensory') {
+        const gridEl = card.querySelector('.is-sensory-grid');
+        const nodes = Array.from(card.querySelectorAll('[data-branch-node]'));
+        if (gridEl && nodes.length >= 4) {
+          const b0 = getLocalRect(nodes[0], stage);
+          const b1 = getLocalRect(nodes[1], stage);
+          const b2 = getLocalRect(nodes[2], stage);
+          const b3 = getLocalRect(nodes[3], stage);
+          if (b0 && b1 && b2 && b3) {
+            const topOn = nodes[0].getAttribute('data-active') === 'true' || nodes[1].getAttribute('data-active') === 'true';
+            const botOn = nodes[2].getAttribute('data-active') === 'true' || nodes[3].getAttribute('data-active') === 'true';
+            const splitX = Math.round((tBox.right + b0.x) / 2);
+            paths.push(`<path class="svg-wire ${(topOn || botOn) ? 'is-active' : ''}" d="M ${tBox.right} ${tBox.cy} L ${splitX} ${tBox.cy}"/>`);
+            paths.push(`<path class="svg-wire ${topOn ? 'is-active' : ''}" d="M ${splitX} ${tBox.cy} L ${splitX} ${b0.cy} L ${b0.x} ${b0.cy}"/>`);
+            paths.push(`<path class="svg-wire ${topOn ? 'is-active' : ''}" d="M ${b0.right} ${b0.cy} L ${b1.x} ${b1.cy}"/>`);
+            paths.push(`<path class="svg-wire ${botOn ? 'is-active' : ''}" d="M ${splitX} ${tBox.cy} L ${splitX} ${b2.cy} L ${b2.x} ${b2.cy}"/>`);
+            paths.push(`<path class="svg-wire ${botOn ? 'is-active' : ''}" d="M ${b2.right} ${b2.cy} L ${b3.x} ${b3.cy}"/>`);
+          }
+        }
+        return;
+      }
+
+      // 危机升级两行结构：上行（时限 → 脆弱 → 零容错），下行（失误追击 → 全域追击）
+      if (cat === 'hazard') {
+        const timeEl = card.querySelector('[data-or-box="or-time"]');
+        const hpEl = card.querySelector('[data-or-box="or-hp"]');
+        const zeroEl = card.querySelector('[data-zero-target="true"]');
+        const chaseEl = card.querySelector('[data-or-box="or-chase"]');
+        const chaseAllEl = card.querySelector('[data-chase-all-target="true"]');
+        if (timeEl && hpEl && chaseEl) {
+          const tmBox = getLocalRect(timeEl, stage);
+          const hpBox = getLocalRect(hpEl, stage);
+          const zrBox = zeroEl ? getLocalRect(zeroEl, stage) : null;
+          const chBox = getLocalRect(chaseEl, stage);
+          const caBox = chaseAllEl ? getLocalRect(chaseAllEl, stage) : null;
+          const topOn = timeEl.getAttribute('data-active') === 'true' || hpEl.getAttribute('data-active') === 'true' || (zeroEl && zeroEl.getAttribute('data-active') === 'true');
+          const botOn = chaseEl.getAttribute('data-active') === 'true' || (chaseAllEl && chaseAllEl.getAttribute('data-active') === 'true');
+          const splitX = Math.round((tBox.right + Math.min(tmBox.x, chBox.x)) / 2);
+
+          paths.push(`<path class="svg-wire ${(topOn || botOn) ? 'is-active' : ''}" d="M ${tBox.right} ${tBox.cy} L ${splitX} ${tBox.cy}"/>`);
+          paths.push(`<path class="svg-wire ${topOn ? 'is-active' : ''}" d="M ${splitX} ${tBox.cy} L ${splitX} ${tmBox.cy} L ${tmBox.x} ${tmBox.cy}"/>`);
+          paths.push(`<path class="svg-wire ${topOn ? 'is-active' : ''}" d="M ${tmBox.right} ${tmBox.cy} L ${hpBox.x} ${hpBox.cy}"/>`);
+          if (zrBox) {
+            paths.push(`<path class="svg-wire ${zeroEl.getAttribute('data-active') === 'true' ? 'is-active' : ''}" d="M ${hpBox.right} ${hpBox.cy} L ${zrBox.x} ${zrBox.cy}"/>`);
+          }
+          paths.push(`<path class="svg-wire ${botOn ? 'is-active' : ''}" d="M ${splitX} ${tBox.cy} L ${splitX} ${chBox.cy} L ${chBox.x} ${chBox.cy}"/>`);
+          if (caBox) {
+            paths.push(`<path class="svg-wire ${botOn ? 'is-active' : ''}" d="M ${chBox.right} ${chBox.cy} L ${caBox.x} ${caBox.cy}"/>`);
           }
         }
         return;
@@ -1224,6 +1334,24 @@
           </g>
         `);
       }
+
+      // 5. 二级前置依赖连线 #3：[任意新题型] ══▶ [危机升级 · 全域追击]
+      if (!isHazardCollapsed) {
+        const chaseAllEl = stage.querySelector('[data-chase-all-target="true"]');
+        const caBox = chaseAllEl ? getLocalRect(chaseAllEl, stage) : null;
+        if (mCardBox && hCardBox && caBox) {
+          const caUnlocked = state.manager.isUnlocked('haz_chase_all');
+          const caPulsed = state.pulsedDepKey === 'chase_all';
+          const caMarker = caPulsed ? 'url(#arrow-blue)' : (caUnlocked ? 'url(#arrow-red)' : 'url(#arrow-grey)');
+          const caCls = `svg-wire is-dep ${caUnlocked ? 'is-unlocked' : ''} ${caPulsed ? 'is-pulse' : ''}`;
+          const startX = Math.round(mCardBox.x + Math.min(260, mCardBox.w * 0.34));
+          const startY = mCardBox.bottom;
+          const midBusY = Math.round((mCardBox.bottom + hCardBox.y) / 2);
+          const chaseLaneEndX = caBox.cx;
+          const dCa = `M ${startX} ${startY} L ${startX} ${midBusY} L ${chaseLaneEndX} ${midBusY} L ${chaseLaneEndX} ${caBox.y - 6}`;
+          paths.push(`<path class="${caCls}" d="${dCa}" marker-end="${caMarker}"/>`);
+        }
+      }
     }
 
     svg.innerHTML = addDefs + paths.join('') + badges.join('');
@@ -1284,13 +1412,13 @@
     // 顶栏最高纪录
     $('header-best-score').textContent = String(rec.bestScore || 0);
     const bestRankCode = rec.bestRank || 'F';
-    const bestTier = normalizeRankTier(bestRankCode);
+    const bestTier = normalizeRankTier(rec.bestRankTier || bestRankCode);
     const bestPillEl = $('header-best-pill');
     if (bestPillEl) bestPillEl.setAttribute('data-rank', bestTier);
     const bestRankEl = $('header-best-rank');
     if (bestRankEl) {
       bestRankEl.setAttribute('data-rank', bestTier);
-      bestRankEl.setAttribute('aria-label', `最高评级 ${bestRankCode}`);
+      bestRankEl.setAttribute('aria-label', bestTier === 'v_fc' ? '最高评级 蓝 V（全连）' : `最高评级 ${bestRankCode}`);
       bestRankEl.innerHTML = rankIconSvg(bestTier, 18);
     }
     const clearedEl = $('header-cleared-count');
@@ -1321,9 +1449,11 @@
     hpDeltaEl.textContent = hpParts.join(' · ');
     hpDeltaEl.className = `tele-d tabular ${(p.hpDelta < 0 || p.startHp < p.maxHp) ? 'is-neg' : ''}`;
 
-    // 题型配比条（选义与逆转合并为「选择」，标注直接显示在对应段上方）
+    // 题型配比条（选义与逆转合并为「选择」，新增语境与考题段）
     const mixConfigs = [
       { colId: 'mix-col-mcq', labelId: 'mix-label-mcq', title: '选择', count: p.mcqCount },
+      { colId: 'mix-col-ctx', labelId: 'mix-label-ctx', title: '语境', count: p.contextCount || 0 },
+      { colId: 'mix-col-exam', labelId: 'mix-label-exam', title: '考题', count: p.examCount || 0 },
       { colId: 'mix-col-phr', labelId: 'mix-label-phr', title: '词组', count: p.phraseCount },
       { colId: 'mix-col-spl', labelId: 'mix-label-spl', title: '默写', count: p.spellCount }
     ];
@@ -1460,12 +1590,15 @@
     const hasPhr = reqs.some(id => id.startsWith('mode_phr'));
     const hasSpell = reqs.some(id => id.startsWith('mode_spell'));
     const isZero = contract && contract.id === 'haz_zero_s';
+    const isChaseAll = contract && contract.id === 'haz_chase_all';
     const isPhrSpell = contract && contract.id === 'mode_phr_spell';
     const depKey = isPhrSpell
       ? 'phr_spell'
-      : (isZero
-        ? 'tolerance'
-        : ((hasPhr && hasSpell) ? 'sensory_both' : (hasPhr ? 'sensory_phr' : 'sensory')));
+      : (isChaseAll
+        ? 'chase_all'
+        : (isZero
+          ? 'tolerance'
+          : ((hasPhr && hasSpell) ? 'sensory_both' : (hasPhr ? 'sensory_phr' : 'sensory'))));
 
     // 如果题型改写正处于收起状态，自动展开以高亮前置 OR 组
     if (state.collapsedCats.has('mode')) {
@@ -1476,9 +1609,11 @@
     state.pulsedDepKey = depKey;
     drawGraphConnectors();
 
-    const targetBoxes = (hasPhr && hasSpell)
-      ? ['or-phrase', 'or-spell']
-      : (hasPhr ? ['or-phrase'] : ['or-spell']);
+    const targetBoxes = isChaseAll
+      ? ['or-phrase', 'or-spell', 'or-context', 'or-exam']
+      : ((hasPhr && hasSpell)
+        ? ['or-phrase', 'or-spell']
+        : (hasPhr ? ['or-phrase'] : ['or-spell']));
 
     targetBoxes.forEach(boxId => {
       const box = document.querySelector(`[data-or-box="${boxId}"]`);
@@ -1816,7 +1951,7 @@
      ========================================================================== */
   function filterMistakesByTab(list, filter = state.mistakeFilter) {
     if (!Array.isArray(list)) return [];
-    if (filter === 'mcq') return list.filter(m => m.type === 'word_mcq' || m.type === 'word_mcq_rev');
+    if (filter === 'mcq') return list.filter(m => m.type === 'word_mcq' || m.type === 'word_mcq_rev' || m.type === 'context_mcq' || m.type === 'exam');
     if (filter === 'phrase') return list.filter(m => m.type === 'phrase');
     if (filter === 'spell') return list.filter(m => m.type === 'spell' || m.type === 'phrase_spell');
     return list;
@@ -2393,6 +2528,12 @@
     } else if (q.type === 'word_mcq_rev') {
       tag.textContent = '逆转选词';
       tag.className = 'q-type-tag is-rev';
+    } else if (q.type === 'context_mcq') {
+      tag.textContent = '语境选义';
+      tag.className = 'q-type-tag is-context';
+    } else if (q.type === 'exam') {
+      tag.textContent = '考研真题';
+      tag.className = 'q-type-tag is-exam';
     } else if (q.type === 'phrase') {
       tag.textContent = '词组拼装';
       tag.className = 'q-type-tag is-phrase';
@@ -2443,9 +2584,11 @@
     const promptMainEl = $('prompt-main');
     const promptSubEl = $('prompt-sub');
     const isSpellLike = q.type === 'spell' || q.type === 'phrase_spell';
+    const isSentenceLike = q.type === 'context_mcq' || q.type === 'exam';
     if (promptPanel) {
       promptPanel.classList.toggle('is-spell-prompt', isSpellLike);
-      promptPanel.classList.toggle('is-long-prompt', isSpellLike && String(q.prompt || '').length > 26);
+      promptPanel.classList.toggle('is-sentence-prompt', isSentenceLike);
+      promptPanel.classList.toggle('is-long-prompt', (isSpellLike && String(q.prompt || '').length > 26) || (isSentenceLike && String(q.prompt || '').length > 90));
     }
 
     if (q.type === 'spell') {
@@ -2471,6 +2614,35 @@
         }
       }
       promptSubEl.innerHTML = '';
+    } else if (q.type === 'context_mcq') {
+      const sentence = String(q.prompt || '');
+      const targetToken = String(q.highlightWord || q.word || '').trim();
+      if (targetToken) {
+        const escTok = targetToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(\\b${escTok}\\b)`, 'i');
+        const parts = sentence.split(re);
+        if (parts.length >= 3) {
+          promptMainEl.innerHTML = parts.map((part, i) => (
+            i % 2 === 1
+              ? `<mark class="ctx-highlight-word">${escapeHtml(part)}</mark>`
+              : escapeHtml(part)
+          )).join('');
+        } else {
+          promptMainEl.textContent = sentence;
+        }
+      } else {
+        promptMainEl.textContent = sentence;
+      }
+      promptSubEl.innerHTML = `<span class="ctx-target-chip">选出 <strong>${escapeHtml(q.word)}</strong>${q.phone ? ` <span class="ctx-target-phone">${escapeHtml(q.phone)}</span>` : ''} 在语境中的正确释义</span>`;
+    } else if (q.type === 'exam') {
+      const rawQ = String(q.prompt || '');
+      const parts = rawQ.split(/(_{2,})/);
+      promptMainEl.innerHTML = parts.map(part => (
+        /^_{2,}$/.test(part)
+          ? '<span class="exam-blank" aria-label="填空处">____</span>'
+          : escapeHtml(part)
+      )).join('');
+      promptSubEl.innerHTML = '<span class="exam-prompt-hint">红宝书(2027) 考研真题 · 选择最佳选项</span>';
     } else {
       promptMainEl.textContent = q.prompt;
       if (q.type === 'word_mcq' && q.promptSub) {
@@ -2482,8 +2654,8 @@
       }
     }
 
-    const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
-    const hasFog = isMcq && s.has('sig_fog');
+    const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam';
+    const hasFog = (q.type === 'word_mcq' || q.type === 'word_mcq_rev') && s.has('sig_fog');
     const hasSiphon = s.has('pro_siphon');
     const effectBar = $('prompt-effect-bar');
     const fogSeg = $('effect-seg-fog');
@@ -2547,25 +2719,27 @@
     chip.textContent = '最后机会';
   }
 
-  /* ---- 1. 单词选择题 ---- */
+  /* ---- 1. 选择题（单词选义 / 逆转选词 / 语境选义 / 考研真题） ---- */
   function renderMcqBody(container, q) {
     const keyLabels = ['A', 'B', 'C', 'D', 'E', 'F'];
     const isRev = q.type === 'word_mcq_rev';
+    const isExam = q.type === 'exam';
     const isSix = q.options.length > 4;
     const isFullKbd = Boolean(state.settings.fullKeyboardMode);
     const needDoubleConfirm = Boolean(state.settings.mcqDoubleConfirm);
     container.innerHTML = `
-      <div class="mcq-grid ${isSix ? 'is-six' : ''} ${needDoubleConfirm ? 'is-double-confirm' : ''}" role="group" aria-label="选择题选项">
+      <div class="mcq-grid ${isSix ? 'is-six' : ''} ${isExam ? 'is-exam-grid' : ''} ${needDoubleConfirm ? 'is-double-confirm' : ''}" role="group" aria-label="选择题选项">
         ${q.options.map((opt, idx) => {
-          const showNonPrimary = !isRev && Boolean(opt.isNonPrimary);
+          const showNonPrimary = q.type === 'word_mcq' && Boolean(opt.isNonPrimary);
           const isPending = needDoubleConfirm && state.mcqPendingIdx === idx;
+          const optText = (isRev || isExam) ? opt.word : opt.meaning;
           return `
           <button type="button" class="mcq-option ${state.mcqCursorIdx === idx ? 'is-kbd-focus' : ''} ${isPending ? 'is-pending-confirm' : ''} ${showNonPrimary ? 'is-nonprimary' : ''}" data-opt-idx="${idx}" ${needDoubleConfirm ? `aria-pressed="${isPending ? 'true' : 'false'}"` : ''}>
             <span class="mcq-option-face">
               <span class="mcq-key">${keyLabels[idx] || (idx + 1)}${isFullKbd ? `<small class="mcq-num-hint">${idx + 1}</small>` : ''}</span>
               <span class="mcq-text-col">
                 <div class="mcq-text-row">
-                  <span class="mcq-text">${escapeHtml(isRev ? opt.word : opt.meaning)}</span>
+                  <span class="mcq-text">${escapeHtml(optText)}</span>
                   ${showNonPrimary ? '<span class="mcq-nonprimary-badge">僻义</span>' : ''}
                 </div>
                 <div class="mcq-reveal-sub" hidden></div>
@@ -2603,7 +2777,8 @@
     const s = state.session;
     if (!s || s.status !== 'running' || s.awaitingAdvance || s.isInputFrozen()) return;
     const q = s.getCurrentQuestion();
-    if (!q || (q.type !== 'word_mcq' && q.type !== 'word_mcq_rev')) return;
+    const isChoiceQ = Boolean(q && (q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam'));
+    if (!isChoiceQ) return;
     if (idx < 0 || idx >= q.options.length) return;
 
     // 选择题二次确认（双击选项）：首次点击预选中，再次点击同一选项才正式提交
@@ -2625,13 +2800,27 @@
 
     const btns = document.querySelectorAll('#question-body .mcq-option');
     const isRev = q.type === 'word_mcq_rev';
+    const isContext = q.type === 'context_mcq';
+    const isExam = q.type === 'exam';
     btns.forEach((btn, i) => {
       btn.disabled = true;
       const opt = q.options[i];
       const sub = btn.querySelector('.mcq-reveal-sub');
       if (sub && opt) {
-        sub.hidden = false;
-        sub.textContent = isRev ? opt.fullMeaning : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+        if (isExam) {
+          if (i === res.correctIndex && q.coreWord) {
+            sub.hidden = false;
+            sub.textContent = `核心词：${q.coreWord}${q.examTranslation ? ` · ${q.examTranslation}` : ''}`;
+          }
+        } else if (isContext) {
+          sub.hidden = false;
+          sub.textContent = opt.isSameWordSense
+            ? (opt.isCorrect ? `${opt.word} · 当前语境释义` : `${opt.word} · 同词他义`)
+            : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+        } else {
+          sub.hidden = false;
+          sub.textContent = isRev ? opt.fullMeaning : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+        }
       }
       if (i === res.correctIndex) btn.classList.add('is-correct');
       else if (!res.correct && i === res.chosenIndex) btn.classList.add('is-wrong');
@@ -2650,9 +2839,12 @@
       const extras = [];
       if (res.siphonTriggered) extras.push(`虹吸 +${Engine.SIPHON_BONUS_SEC}s`);
       if (res.healed) extras.push('回血 +1 HP');
-      showBattleFeedback('ok', `✓ ${q.word}`, extras.join(' · ') || `×${s.combo}`);
+      const okHead = isExam
+        ? `✓ ${q.examAnswerText || q.word}`
+        : (isContext ? `✓ ${q.word} · ${q.meaning}` : `✓ ${q.word}`);
+      showBattleFeedback('ok', okHead, extras.join(' · ') || `×${s.combo}`);
       updateBattleHud();
-      scheduleNextQuestion(520);
+      scheduleNextQuestion(isExam ? 720 : 520);
       return;
     }
 
@@ -2665,33 +2857,42 @@
 
     const penaltySuffix = res.siphonPenaltySec > 0 ? ` · -${res.siphonPenaltySec}s` : '';
     const hpTag = s.isReviewMode ? '复习模式不扣血' : `-1 HP${penaltySuffix}`;
+    const ansSummary = isExam
+      ? `${q.examAnswerText || q.word}${q.examTranslation ? `（${q.examTranslation}）` : ''}`
+      : (isContext ? `${q.word}：${q.meaning}${q.sentenceZh ? `（${q.sentenceZh}）` : ''}` : `${q.word}（${q.fullMeaning}）`);
 
     if (res.defeated) {
       const defeatTag = res.endReason === 'timeout' ? '时间耗尽' : '你死了';
-      showBattleFeedback('err', `✗ ${defeatTag} · ${q.word}（${q.fullMeaning}）`, hpTag);
+      showBattleFeedback('err', `✗ ${defeatTag} · ${ansSummary}`, hpTag);
       setTimeout(() => finishBattle(), 750);
-      return;
-    }
-
-    if (res.freezeMs > 0) {
-      showBattleFeedback('err', `正确：${q.word} ${q.fullMeaning}`, hpTag);
-      updateFreezeOverlay();
       return;
     }
 
     if (res.chaseAdded) {
       Audio.playChaseAlert();
-      const chaseMsg = res.chaseAdded.type === 'spell'
-        ? `⚠ 触发追击铭刻 (+1 默写) · 正确：${q.word}`
-        : `⚠ 触发错义反噬 (+1 选择) · 正确：${q.word}`;
-      showBattleFeedback('err', chaseMsg, hpTag);
-      updateBattleHud();
-      scheduleNextQuestion(1100);
+    }
+
+    if (res.freezeMs > 0) {
+      const chaseNote = res.chaseAdded ? ` · ⚠ 已追加追击题` : '';
+      showBattleFeedback('err', `正确：${ansSummary}${chaseNote}`, hpTag);
+      updateFreezeOverlay();
       return;
     }
 
-    showBattleFeedback('err', `✗ 正确：${q.word}（${q.fullMeaning}）`, hpTag);
-    scheduleNextQuestion(s.isReviewMode ? 1200 : 900);
+    if (res.chaseAdded) {
+      const chaseMsg = res.chaseAdded.type === 'spell'
+        ? `⚠ 触发追击铭刻 (+1 默写) · 正确：${ansSummary}`
+        : (isExam || isContext
+          ? `⚠ 触发核心词追击 (+1 单词选择) · 正确：${ansSummary}`
+          : `⚠ 触发错义反噬 (+1 选择) · 正确：${ansSummary}`);
+      showBattleFeedback('err', chaseMsg, hpTag);
+      updateBattleHud();
+      scheduleNextQuestion(isExam || isContext ? 1350 : 1100);
+      return;
+    }
+
+    showBattleFeedback('err', `✗ 正确：${ansSummary}`, hpTag);
+    scheduleNextQuestion(s.isReviewMode ? 1200 : (isExam || isContext ? 1250 : 900));
   }
 
   /**
@@ -2715,17 +2916,31 @@
 
     resetPromptFog();
 
-    const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
+    const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam';
     if (isMcq) {
       const btns = document.querySelectorAll('#question-body .mcq-option');
       const isRev = q.type === 'word_mcq_rev';
+      const isContext = q.type === 'context_mcq';
+      const isExam = q.type === 'exam';
       btns.forEach((btn, i) => {
         btn.disabled = true;
         const opt = q.options[i];
         const sub = btn.querySelector('.mcq-reveal-sub');
         if (sub && opt) {
-          sub.hidden = false;
-          sub.textContent = isRev ? opt.fullMeaning : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+          if (isExam) {
+            if (i === res.correctIndex && q.coreWord) {
+              sub.hidden = false;
+              sub.textContent = `核心词：${q.coreWord}${q.examTranslation ? ` · ${q.examTranslation}` : ''}`;
+            }
+          } else if (isContext) {
+            sub.hidden = false;
+            sub.textContent = opt.isSameWordSense
+              ? (opt.isCorrect ? `${opt.word} · 当前语境释义` : `${opt.word} · 同词他义`)
+              : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+          } else {
+            sub.hidden = false;
+            sub.textContent = isRev ? opt.fullMeaning : `${opt.word}${opt.phone ? ' ' + opt.phone : ''}`;
+          }
         }
         if (i === res.correctIndex) btn.classList.add('is-correct');
       });
@@ -3078,6 +3293,10 @@
     const hiddenInput = $('spell-hidden-input');
     const form = $('spell-form');
     const isMob = Bridge.isMobileDevice();
+    state.spellComposing = false;
+    state.spellComposingText = '';
+    state.spellLastCompEndAt = null;
+    let suppressNextInputAfterComp = false;
 
     if (isMob) {
       // 手机端完全交给内置战术软键盘，避免唤起系统竖屏输入法导致强制横屏视口错位
@@ -3085,13 +3304,73 @@
       hiddenInput.tabIndex = -1;
     }
 
+    const commitSpellText = (rawText, fromImeEnd = false) => {
+      if (!state.session || state.session.isInputFrozen() || state.session.awaitingAdvance) return;
+      const str = String(rawText || '');
+      const filtered = str.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
+      if (filtered) {
+        for (const ch of filtered) appendSpellChar(ch);
+      } else if (fromImeEnd && /[\u4e00-\u9fff]/.test(str)) {
+        if (!state.spellImeHintShown) {
+          state.spellImeHintShown = true;
+          showToast('当前为中文输入法：可按 Shift 切英文，或按 Enter 直接上屏字母', 2600);
+        }
+      }
+    };
+
+    hiddenInput.addEventListener('compositionstart', () => {
+      state.spellComposing = true;
+      state.spellComposingText = '';
+      paintSpellDisplay();
+    });
+
+    hiddenInput.addEventListener('compositionupdate', (event) => {
+      state.spellComposing = true;
+      state.spellComposingText = String((event && event.data) || hiddenInput.value || '');
+      paintSpellDisplay();
+    });
+
+    hiddenInput.addEventListener('compositionend', (event) => {
+      state.spellComposing = false;
+      state.spellComposingText = '';
+      state.spellLastCompEndAt = event ? event.timeStamp : null;
+      const committed = hiddenInput.value || (event && event.data) || '';
+      hiddenInput.value = '';
+      suppressNextInputAfterComp = true;
+      queueMicrotask(() => { suppressNextInputAfterComp = false; });
+      commitSpellText(committed, true);
+      paintSpellDisplay();
+    });
+
     hiddenInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
+      const isBack = event.key === 'Backspace' || event.code === 'Backspace';
+      // Ctrl / Shift + Backspace：任何时刻（含中文输入法组合中）一键清空
+      if (isBack && (event.ctrlKey || event.metaKey || event.shiftKey)) {
         event.preventDefault();
-        if (event.isComposing || event.keyCode === 229) return;
+        state.spellComposing = false;
+        state.spellComposingText = '';
+        hiddenInput.value = '';
+        clearSpellInput();
+        return;
+      }
+
+      const composingNow = state.spellComposing || event.isComposing || event.keyCode === 229;
+      const withinPostCompWindow = state.spellLastCompEndAt !== null && Math.abs(event.timeStamp - state.spellLastCompEndAt) < 50;
+
+      if (event.key === 'Enter' || event.code === 'Enter') {
+        if (composingNow || withinPostCompWindow) {
+          // 中文输入法选字/上屏英文阶段不抢占提交，同时阻止隐式提交
+          if (!composingNow) event.preventDefault();
+          return;
+        }
+        event.preventDefault();
         form.requestSubmit();
         return;
       }
+
+      // 组合态中将 Backspace / 方向键 / Esc / 空格留给输入法候选框处理，避免删错槽位或卡字
+      if (composingNow) return;
+
       if (event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault();
         handleSpellBackspace(event.key === 'Delete');
@@ -3127,21 +3406,33 @@
       }
     });
 
-    hiddenInput.addEventListener('input', () => {
+    hiddenInput.addEventListener('input', (event) => {
       if (!state.session || state.session.isInputFrozen() || state.session.awaitingAdvance) {
+        hiddenInput.value = '';
+        state.spellComposing = false;
+        state.spellComposingText = '';
+        return;
+      }
+      // IME 组合期间绝不清空 hiddenInput.value，防止中文输入法重复上屏或错乱
+      if (state.spellComposing || (event && event.isComposing)) {
+        state.spellComposingText = hiddenInput.value || state.spellComposingText || '';
+        paintSpellDisplay();
+        return;
+      }
+      if (suppressNextInputAfterComp) {
+        suppressNextInputAfterComp = false;
         hiddenInput.value = '';
         return;
       }
       const raw = hiddenInput.value;
       hiddenInput.value = '';
-      const filtered = raw.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
-      if (filtered) {
-        for (const ch of filtered) appendSpellChar(ch);
-      }
+      commitSpellText(raw, false);
     });
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (state.spellComposing) return;
+      if (state.spellLastCompEndAt !== null && Math.abs(e.timeStamp - state.spellLastCompEndAt) < 50) return;
       handleSpellSubmit();
     });
 
@@ -3329,7 +3620,10 @@
 
       mount.innerHTML = `<div class="spell-slots-row is-phrase-groups" data-len-tier="${lenTier}">${groupsHtml}</div>`;
       const shownChunk = Math.min(totalChunks, activeChunkIdx + 1);
-      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${filledCount}/${totalLen}${editable ? ' · 点选任意格修改' : ''}`;
+      const imePreview = state.spellComposing && state.spellComposingText
+        ? ` · 输入法: ${state.spellComposingText}（Enter上屏）`
+        : '';
+      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${filledCount}/${totalLen}${imePreview || (editable ? ' · 点选任意格修改' : '')}`;
     } else {
       const len = q.word.length;
       const lenTier = len >= 13 ? 'xlong' : (len >= 10 ? 'long' : 'normal');
@@ -3338,7 +3632,10 @@
         slots.push(renderSlot(i));
       }
       mount.innerHTML = `<div class="spell-slots-row" data-len-tier="${lenTier}">${slots.join('')}</div>`;
-      hint.textContent = `${filledCount} / ${len}${editable ? ' · 点选任意格修改' : ''}`;
+      const imePreview = state.spellComposing && state.spellComposingText
+        ? ` · 输入法: ${state.spellComposingText}（Enter上屏）`
+        : '';
+      hint.textContent = `${filledCount} / ${len}${imePreview || (editable ? ' · 点选任意格修改' : '')}`;
     }
 
     const submitBtn = $('btn-spell-submit');
@@ -3493,9 +3790,21 @@
       return;
     }
 
+    if (res.chaseAdded) {
+      Audio.playChaseAlert();
+      updateBattleHud();
+    }
+
     if (res.freezeMs > 0) {
-      showBattleFeedback('err', `✗ 冻结 3s · 正确：${q.word}（${q.fullMeaning}）`, hpSub);
+      const chaseNote = res.chaseAdded ? ' · ⚠ 已追加追击题' : '';
+      showBattleFeedback('err', `✗ 冻结 3s · 正确：${q.word}（${q.fullMeaning}）${chaseNote}`, hpSub);
       updateFreezeOverlay();
+      return;
+    }
+
+    if (res.chaseAdded) {
+      showBattleFeedback('err', `⚠ 触发全域追击 (+1 题) · 正确：${q.word}`, hpSub);
+      scheduleNextQuestion(s.isReviewMode ? 1300 : 1200);
       return;
     }
 
@@ -3726,11 +4035,14 @@
     if (headlineEl) headlineEl.textContent = isReviewRun ? '错题复习完成' : (summary.victory ? `突破成功 · ${summary.crisisScore}` : '行动失败');
     const sublineEl = $('result-subline');
     if (sublineEl) {
-      const failReason = isReviewRun
+      const subText = isReviewRun
         ? '不限时 · 不记分'
-        : (!summary.victory ? (endReasonMap[summary.endReason] || '行动失败') : '');
-      sublineEl.textContent = failReason;
-      sublineEl.hidden = !failReason;
+        : (!summary.victory
+          ? (endReasonMap[summary.endReason] || '行动失败')
+          : (summary.rank && summary.rank.tier === 'v_fc' ? '✦ FULL COMBO · 蓝 V' : ''));
+      sublineEl.textContent = subText;
+      sublineEl.classList.toggle('is-fc-subline', Boolean(summary.victory && summary.rank && summary.rank.tier === 'v_fc'));
+      sublineEl.hidden = !subText;
     }
 
     const maxScore = state.manager.maxPossibleScore;
@@ -3752,7 +4064,10 @@
       } else {
         const iconH = summary.rank.tier === 'fail' ? 40 : 58;
         resultRankCodeEl.innerHTML = rankIconSvg(summary.rank.tier, iconH);
-        resultRankCodeEl.setAttribute('aria-label', summary.rank.tier === 'fail' ? '评级 False' : `评级 ${summary.rank.code}`);
+        const rankAria = summary.rank.tier === 'fail'
+          ? '评级 False'
+          : (summary.rank.tier === 'v_fc' ? '评级 蓝 V（全连）' : `评级 ${summary.rank.code}`);
+        resultRankCodeEl.setAttribute('aria-label', rankAria);
       }
     }
     const resultRankLabelEl = $('result-rank-label');
@@ -3839,8 +4154,17 @@
   }
 
   /* ==========================================================================
-     指标分享码编解码器（CC3 新版 34 项规则 BigInt 位图 Base36 + 2 位校验；兼容迁移旧版 CC2 / CC1 码）
+     指标分享码编解码器（CC4 新约 40 项规则 BigInt 位图 Base36 + 2 位校验；兼容迁移旧版 CC3 / CC2 / CC1 码）
      ========================================================================== */
+  const LEGACY_CC3_CONTRACT_IDS = [
+    'dom_1', 'dom_2', 'dom_3', 'dom_long', 'dom_rare',
+    'mode_rev', 'mode_phr1', 'mode_phr2', 'mode_phr_add', 'mode_spell1', 'mode_spell2', 'mode_spell_add', 'mode_phr_spell',
+    'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
+    'sen_noback', 'sen_blind', 'sen_flash', 'sen_phr_reset',
+    'haz_time1', 'haz_time2', 'haz_time3', 'haz_hp1', 'haz_hp2', 'haz_hp3',
+    'haz_mud', 'haz_chase2', 'haz_chase3', 'haz_zero_s',
+    'pro_siphon', 'pro_allin'
+  ];
   const LEGACY_CC2_CONTRACT_IDS = [
     'dom_1', 'dom_2', 'dom_3', 'dom_short1', 'dom_short2', 'dom_rare',
     'mode_phr1', 'mode_phr2', 'mode_phr_add', 'mode_spell1', 'mode_spell2', 'mode_spell_add', 'mode_rev',
@@ -3912,19 +4236,19 @@
         mask |= (1n << BigInt(i));
       }
     }
-    const body = mask.toString(36).toUpperCase().padStart(7, '0');
+    const body = mask.toString(36).toUpperCase().padStart(8, '0');
     const chk = computeShareChecksumStr(body);
-    return `CC3-${body}-${chk}`;
+    return `CC4-${body}-${chk}`;
   }
 
   function decodeLoadoutCode(rawInput) {
     const text = String(rawInput || '').trim();
     if (!text) return { ok: false, error: '请输入分享码' };
 
-    const m3 = text.toUpperCase().match(/CC3-([0-9A-Z]{1,14})-([0-9A-Z]{2})/);
-    if (m3) {
-      const body = m3[1];
-      const chk = m3[2];
+    const m4 = text.toUpperCase().match(/CC4-([0-9A-Z]{1,16})-([0-9A-Z]{2})/);
+    if (m4) {
+      const body = m4[1];
+      const chk = m4[2];
       const expected = computeShareChecksumStr(body);
       if (chk !== expected) {
         return { ok: false, error: '分享码校验失败，请检查是否复制完整' };
@@ -3942,6 +4266,33 @@
       }
       const tmp = new Engine.ContractManager(RULES);
       tmp.applyIds(ids);
+      return {
+        ok: true,
+        ids: Array.from(tmp.activeIds),
+        panel: tmp.computePanel()
+      };
+    }
+
+    const m3 = text.toUpperCase().match(/CC3-([0-9A-Z]{1,14})-([0-9A-Z]{2})/);
+    if (m3) {
+      const body = m3[1];
+      const chk = m3[2];
+      const expected = computeShareChecksumStr(body);
+      if (chk !== expected) {
+        return { ok: false, error: '分享码校验失败，请检查是否复制完整' };
+      }
+      const mask = parseBase36BigInt(body);
+      if (mask === null || mask < 0n) {
+        return { ok: false, error: '分享码格式无效' };
+      }
+      const ids = [];
+      for (let i = 0; i < LEGACY_CC3_CONTRACT_IDS.length; i++) {
+        if (((mask >> BigInt(i)) & 1n) === 1n) {
+          ids.push(LEGACY_CC3_CONTRACT_IDS[i]);
+        }
+      }
+      const tmp = new Engine.ContractManager(RULES);
+      tmp.applyIds(migrateLegacyContractIds(ids));
       return {
         ok: true,
         ids: Array.from(tmp.activeIds),
@@ -4169,6 +4520,8 @@
     const typeNames = {
       word_mcq: '选义',
       word_mcq_rev: '逆转',
+      context_mcq: '语境',
+      exam: '考题',
       phrase: '词组',
       spell: '默写',
       phrase_spell: '词组默写'
@@ -4182,6 +4535,28 @@
       const isSaved = Boolean(mId && savedIdSet.has(mId));
       const cls = !item.correct ? 'is-wrong' : (!item.firstTryCorrect ? 'is-retry-ok' : '');
       const statusText = item.skipped ? '⏭ 跳过' : (!item.correct ? '✗ 失误' : (item.firstTryCorrect ? '✓ 命中' : '△ 修正'));
+
+      // 所有题型统一展示错误作答（含首次试错后修正的误答）及词库一致词条对照
+      let wrongBlockHtml = '';
+      const hasFinalWrong = !item.correct;
+      const hasFirstWrong = Boolean(item.correct && !item.firstTryCorrect && item.firstWrongAnswer);
+      if (hasFinalWrong || hasFirstWrong) {
+        const wrongLabel = item.skipped
+          ? '状态：已跳过'
+          : (hasFinalWrong
+            ? `错误作答：${escapeHtml(item.userAnswer || '未作答')}`
+            : `首次误答：${escapeHtml(item.firstWrongAnswer)}`);
+        const me = item.matchedEntry || (hasFinalWrong && item.firstWrongMatchedEntry) || null;
+        const matchedHtml = me && me.word
+          ? `<div class="log-matched-entry"><span class="log-match-tag">${me.kind === 'phrase' ? '一致词组' : (me.kind === 'sense' ? '同词他义' : '一致词条')}</span><strong>${escapeHtml(me.word)}</strong>${me.phone ? ` <span class="log-match-phone">${escapeHtml(me.phone)}</span>` : ''}${me.meaning ? ` — ${escapeHtml(me.meaning)}` : ''}</div>`
+          : '';
+        wrongBlockHtml = `<div class="log-user-wrong">${wrongLabel}</div>${matchedHtml}`;
+      }
+
+      const promptSnippetHtml = (item.type === 'exam' || item.type === 'context_mcq') && item.prompt
+        ? `<div class="log-prompt-snippet">${escapeHtml(item.prompt)}</div>`
+        : '';
+
       return `
         <div class="log-item ${cls}">
           <span class="log-idx tabular">#${String(item.index).padStart(2, '0')}</span>
@@ -4190,8 +4565,9 @@
               ${escapeHtml(item.word)}
               ${item.isChase ? `<span class="chase-pill">${escapeHtml(item.chaseLabel || '追击')}</span>` : ''}
             </div>
+            ${promptSnippetHtml}
             <div class="log-meaning">${escapeHtml(item.meaning)}</div>
-            ${!item.correct ? `<div class="log-user-wrong">${item.skipped ? '状态：已跳过' : `作答：${escapeHtml(item.userAnswer)}`}</div>` : ''}
+            ${wrongBlockHtml}
           </div>
           <div class="log-right tabular">
             <div>${statusText}</div>
@@ -4247,6 +4623,8 @@
     const typeNames = {
       word_mcq: '选义',
       word_mcq_rev: '逆转',
+      context_mcq: '语境',
+      exam: '考题',
       phrase: '词组',
       spell: '默写',
       phrase_spell: '词组默写'
@@ -4405,7 +4783,7 @@
       ? `通关 ${rec.clearedCount} · 共 ${rec.totalRuns} 局`
       : '暂无对局记录';
 
-    const bestTier = normalizeRankTier(rec.bestRank || 'F');
+    const bestTier = normalizeRankTier(rec.bestRankTier || rec.bestRank || 'F');
     const head = `
       <div class="record-row is-summary" data-rank="${bestTier}">
         <div class="record-row-main">
@@ -4431,7 +4809,9 @@
       const dt = new Date(h.finishedAt || Date.now());
       const ts = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
       const scoreVal = h.victory ? h.crisisScore : h.attemptedScore;
-      const rowTier = h.victory ? normalizeRankTier(h.rankCode || Engine.getCrisisRank(scoreVal, state.manager.maxPossibleScore, true).tier) : 'fail';
+      const rowTier = h.victory
+        ? normalizeRankTier(h.rankTier || (h.isFullCombo && scoreVal < state.manager.maxPossibleScore ? 'v_fc' : '') || h.rankCode || Engine.getCrisisRank(scoreVal, state.manager.maxPossibleScore, true).tier)
+        : 'fail';
       const domainShort = compactDomainLabel(h.domainLabel);
       const metaParts = [ts, `${h.contractCount} 项`];
       if (typeof h.accuracy === 'number' && h.accuracy > 0) metaParts.push(`首答 ${h.accuracy}%`);
@@ -5173,7 +5553,7 @@
 
         if (submitBtn) {
           submitBtn.disabled = true;
-          submitBtn.textContent = '提交中...';
+          submitBtn.textContent = Bridge.isToy() ? '安全检测与提交中...' : '提交中...';
         }
         if (statusMsg) {
           statusMsg.hidden = true;
@@ -5579,48 +5959,129 @@
       }).catch(() => {});
     }
 
-    // 全局战斗与全键盘模式快捷键
+    // 全局战斗、大厅、结算页快捷键（兼容中文输入法 e.code 兜底 + Ctrl/Shift+Backspace 一键清空）
+    const resolveShortcutKey = (e) => {
+      if (e.key && e.key !== 'Process' && e.key !== 'Unidentified') return e.key;
+      const code = String(e.code || '');
+      if (/^Key([A-Z])$/.test(code)) return RegExp.$1.toLowerCase();
+      if (/^Digit([0-9])$/.test(code)) return RegExp.$1;
+      if (/^Numpad([0-9])$/.test(code)) return RegExp.$1;
+      if (code === 'Enter' || code === 'NumpadEnter') return 'Enter';
+      if (code === 'Backspace') return 'Backspace';
+      if (code === 'Delete') return 'Delete';
+      if (code === 'Escape') return 'Escape';
+      if (code === 'Space') return ' ';
+      return e.key || '';
+    };
+
+    const isEditableFieldFocused = (excludeSpellHidden = false) => {
+      const ae = document.activeElement;
+      if (!ae) return false;
+      if (excludeSpellHidden && ae.id === 'spell-hidden-input') return false;
+      const tag = String(ae.tagName || '').toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(ae.isContentEditable);
+    };
+
+    const triggerRetrySameAction = () => {
+      if (state.lastSummary && state.lastSummary.isReviewMode) {
+        if (Bridge.getMistakeBook().length > 0) {
+          startMistakeReviewSession(state.mistakeFilter, state.reviewTypeMode);
+        } else {
+          showToast('错题本已全部清空，干得漂亮！');
+          returnToLobbyWithTransition();
+        }
+        return;
+      }
+      deployOperation();
+    };
+
     document.addEventListener('keydown', (e) => {
       if (document.querySelector('dialog.md3-dialog[open]')) return;
       if (Tutorial && (Tutorial.isBattlePaused() || Tutorial.isCardVisible())) return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      // 结算页全键盘快捷操作
-      if (state.screen === 'result' && state.settings.fullKeyboardMode) {
-        const kl = e.key.toLowerCase();
-        if (kl === 'r' || e.key === 'Enter') {
+      const physKey = resolveShortcutKey(e);
+      const physLower = String(physKey || '').toLowerCase();
+
+      // 1. Ctrl / Shift + Backspace：战斗内词组搭配与默写题一键清空
+      if (state.screen === 'battle' && state.session && state.session.status === 'running' && (physKey === 'Backspace' || e.code === 'Backspace') && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+        const curQ = state.session.getCurrentQuestion();
+        if (curQ && (curQ.type === 'spell' || curQ.type === 'phrase_spell')) {
+          e.preventDefault();
+          const hi = $('spell-hidden-input');
+          if (hi) hi.value = '';
+          state.spellComposing = false;
+          state.spellComposingText = '';
+          flashVirtualKbKey('CLEAR');
+          clearSpellInput();
+          return;
+        }
+        if (curQ && curQ.type === 'phrase') {
+          e.preventDefault();
+          clearPhraseSlots();
+          return;
+        }
+      }
+
+      // 2. 大厅快捷键：S 或 Ctrl+Enter 开始行动
+      if (state.screen === 'lobby') {
+        if ((e.ctrlKey || e.metaKey) && (physKey === 'Enter' || e.code === 'Enter')) {
           e.preventDefault();
           deployOperation();
-        } else if (kl === 'l' || e.key === 'Escape') {
+          return;
+        }
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && !isEditableFieldFocused(false)) {
+          if (physLower === 's') {
+            e.preventDefault();
+            deployOperation();
+            return;
+          }
+        }
+        return;
+      }
+
+      // 3. 结算页快捷键（无需开启全键盘模式也可用）：R / Enter 再次行动，L / Esc 调整指标
+      if (state.screen === 'result') {
+        if ((e.ctrlKey || e.metaKey) && (physKey === 'Enter' || e.code === 'Enter')) {
+          e.preventDefault();
+          triggerRetrySameAction();
+          return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey || isEditableFieldFocused(false)) return;
+        const ae = document.activeElement;
+        const onInteractive = Boolean(ae && ae !== document.body && ae.closest('button, a, summary, input, textarea'));
+        if (physLower === 'r' || (physKey === 'Enter' && !onInteractive)) {
+          e.preventDefault();
+          triggerRetrySameAction();
+        } else if (physLower === 'l' || physKey === 'Escape') {
           e.preventDefault();
           returnToLobbyWithTransition();
         }
         return;
       }
 
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (state.screen !== 'battle' || !state.session || state.session.status !== 'running') return;
 
       const q = state.session.getCurrentQuestion();
       if (!q) return;
       const isFullKbd = Boolean(state.settings.fullKeyboardMode);
 
-      if (q.type === 'word_mcq' || q.type === 'word_mcq_rev') {
-        if (e.key === 'Escape' && state.mcqPendingIdx >= 0) {
+      if (q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam') {
+        if (physKey === 'Escape' && state.mcqPendingIdx >= 0) {
           e.preventDefault();
           Audio.playKeyTap();
           setMcqPendingConfirm(-1);
           return;
         }
-        const keyLower = e.key.toLowerCase();
         const numMap = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5 };
         const alphaMap = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5 };
-        const idx = keyLower in numMap ? numMap[keyLower] : (keyLower in alphaMap ? alphaMap[keyLower] : -1);
+        const idx = physLower in numMap ? numMap[physLower] : (physLower in alphaMap ? alphaMap[physLower] : -1);
         if (idx >= 0 && idx < q.options.length) {
           e.preventDefault();
           handleMcqChoice(idx);
           return;
         }
-        if ((e.key === 'Enter' || e.key === ' ') && state.settings.mcqDoubleConfirm && state.mcqPendingIdx >= 0 && state.mcqPendingIdx < q.options.length) {
+        if ((physKey === 'Enter' || physKey === ' ') && state.settings.mcqDoubleConfirm && state.mcqPendingIdx >= 0 && state.mcqPendingIdx < q.options.length) {
           e.preventDefault();
           handleMcqChoice(state.mcqPendingIdx);
           return;
@@ -5639,7 +6100,7 @@
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             updateMcqKbdFocus(state.mcqCursorIdx < 0 ? 0 : state.mcqCursorIdx - cols);
-          } else if ((e.key === 'Enter' || e.key === ' ') && state.mcqCursorIdx >= 0 && state.mcqCursorIdx < q.options.length) {
+          } else if ((physKey === 'Enter' || physKey === ' ') && state.mcqCursorIdx >= 0 && state.mcqCursorIdx < q.options.length) {
             e.preventDefault();
             handleMcqChoice(state.mcqCursorIdx);
           }
@@ -5648,27 +6109,26 @@
       }
 
       if (q.type === 'phrase') {
-        if (e.key === 'Backspace') {
+        if (physKey === 'Backspace') {
           e.preventDefault();
           popLastPhraseSlot();
           return;
         }
-        if (e.key === 'Escape') {
+        if (physKey === 'Escape') {
           e.preventDefault();
           clearPhraseSlots();
           return;
         }
-        if (e.key === 'Enter') {
+        if (physKey === 'Enter') {
           e.preventDefault();
           if (e.isComposing || e.keyCode === 229) return;
           handlePhraseSubmit();
           return;
         }
         if (isFullKbd) {
-          const keyLower = e.key.toLowerCase();
-          const numIdx = /^[1-9]$/.test(e.key) ? (parseInt(e.key, 10) - 1) : -1;
+          const numIdx = /^[1-9]$/.test(physKey) ? (parseInt(physKey, 10) - 1) : -1;
           const alphaMap = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7, i: 8 };
-          const chipIdx = numIdx >= 0 ? numIdx : (keyLower in alphaMap ? alphaMap[keyLower] : -1);
+          const chipIdx = numIdx >= 0 ? numIdx : (physLower in alphaMap ? alphaMap[physLower] : -1);
           if (chipIdx >= 0 && chipIdx < q.chips.length) {
             const chip = q.chips[chipIdx];
             if (chip && !state.phrasePlaced.includes(chip.id)) {
@@ -5689,7 +6149,7 @@
               state.phraseChipCursorIdx = avail[nextPos].i;
               paintPhraseUI();
             }
-          } else if (e.key === ' ' && state.phraseChipCursorIdx >= 0 && state.phraseChipCursorIdx < q.chips.length) {
+          } else if (physKey === ' ' && state.phraseChipCursorIdx >= 0 && state.phraseChipCursorIdx < q.chips.length) {
             const chip = q.chips[state.phraseChipCursorIdx];
             if (chip && !state.phrasePlaced.includes(chip.id)) {
               e.preventDefault();
@@ -5702,22 +6162,26 @@
 
       if (q.type === 'spell' || q.type === 'phrase_spell') {
         const hiddenInput = $('spell-hidden-input');
-        if (e.key === 'Backspace' || e.key === 'Delete') {
+        // 输入法在 hiddenInput 内组合时不触发全局按键拦截，避免与 IME 冲突
+        if (document.activeElement === hiddenInput && (state.spellComposing || e.isComposing || e.keyCode === 229)) {
+          return;
+        }
+        if (physKey === 'Backspace' || physKey === 'Delete') {
           flashVirtualKbKey('BACK');
-        } else if (e.key === 'Escape') {
+        } else if (physKey === 'Escape') {
           flashVirtualKbKey('CLEAR');
-        } else if (/^[a-zA-Z]$/.test(e.key)) {
-          flashVirtualKbKey(e.key.toLowerCase());
+        } else if (/^[a-zA-Z]$/.test(physKey)) {
+          flashVirtualKbKey(physLower);
         }
         if (document.activeElement !== hiddenInput) {
           const noBack = state.session.has('sen_noback');
-          if (e.key === 'Enter') {
+          if (physKey === 'Enter') {
             e.preventDefault();
             if (e.isComposing || e.keyCode === 229) return;
             handleSpellSubmit();
-          } else if (e.key === 'Backspace' || e.key === 'Delete') {
+          } else if (physKey === 'Backspace' || physKey === 'Delete') {
             e.preventDefault();
-            handleSpellBackspace(e.key === 'Delete');
+            handleSpellBackspace(physKey === 'Delete');
           } else if (!noBack && e.key === 'ArrowLeft') {
             e.preventDefault();
             setSpellCursor(state.spellCursor - 1);
@@ -5730,14 +6194,14 @@
           } else if (!noBack && e.key === 'End') {
             e.preventDefault();
             setSpellCursor(state.spellTargetLen);
-          } else if (e.key === 'Escape') {
+          } else if (physKey === 'Escape') {
             e.preventDefault();
             clearSpellInput();
-          } else if (q.type === 'phrase_spell' && e.key === ' ') {
+          } else if (q.type === 'phrase_spell' && physKey === ' ') {
             e.preventDefault();
-          } else if (/^[a-zA-Z'-]$/.test(e.key)) {
+          } else if (/^[a-zA-Z'-]$/.test(physKey)) {
             e.preventDefault();
-            appendSpellChar(e.key);
+            appendSpellChar(physKey);
           }
         }
       }

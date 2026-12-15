@@ -378,7 +378,8 @@ html[data-force-landscape="true"] .crisis-stage {
 .best-record-pill[data-rank="b"] { --best-accent: #A855F7; }
 .best-record-pill[data-rank="a"] { --best-accent: #FB923C; }
 .best-record-pill[data-rank="s"] { --best-accent: #FF4D5E; }
-.best-record-pill[data-rank="v"] { --best-accent: #38A3FF; }
+.best-record-pill[data-rank="v"] { --best-accent: #E2E8F0; }
+.best-record-pill[data-rank="v_fc"] { --best-accent: #38A3FF; }
 .best-record-pill[data-rank="phi"] { --best-accent: #FFE619; }
 
 .best-rank {
@@ -1362,10 +1363,44 @@ html.is-mobile-device .graph-zoom-sizer {
   gap: 12px;
 }
 
+.mode-or-stack.is-matrix {
+  gap: 14px;
+}
+
+.mode-lane-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 18px;
+}
+
 .mode-spell-row {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 24px;
+}
+
+/* 神经封锁：2×2 紧凑战术方阵，与题型改写双排高度齐平 */
+.set-branches.is-sensory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 14px 16px;
+  align-items: center;
+}
+
+/* 危机升级：上下双排紧凑排布，零容错与全域追击各自就近对齐上游 */
+.set-branches.is-hazard-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.hazard-lane-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 20px;
 }
 
 .set-branches.is-row-grid {
@@ -2418,6 +2453,8 @@ html[data-force-landscape="true"] #panel-hp-delta {
 }
 
 .mix-seg.is-mcq { background: var(--recite-primary-bright); }
+.mix-seg.is-ctx { background: #0D9488; }
+.mix-seg.is-exam { background: #6366F1; }
 .mix-seg.is-phr { background: #D97706; }
 .mix-seg.is-spl { background: var(--ak-red); }
 
@@ -2830,6 +2867,20 @@ html[data-force-landscape="true"] #panel-hp-delta {
 }
 
 .difficulty-banner[data-rank="v"] {
+  --rank-accent: #E2E8F0;
+  --rank-glow: rgba(226, 232, 240, 0.34);
+  --btn-bg-1: #F8FAFC;
+  --btn-bg-2: #CBD5E1;
+  --btn-bg-hover-1: #FFFFFF;
+  --btn-bg-hover-2: #E2E8F0;
+  --btn-fg: #0F172A;
+  --btn-rim: rgba(148, 163, 184, 0.45);
+  background:
+    repeating-linear-gradient(-45deg, rgba(226, 232, 240, 0.1) 0 6px, transparent 6px 14px),
+    linear-gradient(102deg var(--in-oklab), #1E293B 0%, #475569 100%);
+}
+
+.difficulty-banner[data-rank="v_fc"] {
   --rank-accent: #38A3FF;
   --rank-glow: rgba(56, 163, 255, 0.34);
   --btn-bg-1: #7DD3FC;
@@ -4473,6 +4524,8 @@ html[data-force-landscape="true"] #panel-hp-delta {
 }
 
 .q-type-tag.is-rev::before { background: #818CF8; }
+.q-type-tag.is-context::before { background: #14B8A6; }
+.q-type-tag.is-exam::before { background: #8B5CF6; }
 .q-type-tag.is-phrase::before { background: var(--ef-volt-bright); }
 .q-type-tag.is-spell::before { background: #FF4D52; }
 .q-type-tag.is-phrase-spell::before { background: #FB923C; }
@@ -5966,7 +6019,8 @@ html[data-force-landscape="true"] #panel-hp-delta {
 .result-hero[data-rank="b"] { --result-rank-accent: #8B5CF6; }
 .result-hero[data-rank="a"] { --result-rank-accent: #F97316; }
 .result-hero[data-rank="s"] { --result-rank-accent: #E11D48; }
-.result-hero[data-rank="v"] { --result-rank-accent: #0077FF; }
+.result-hero[data-rank="v"] { --result-rank-accent: #94A3B8; }
+.result-hero[data-rank="v_fc"] { --result-rank-accent: #0077FF; }
 .result-hero[data-rank="phi"] { --result-rank-accent: #E59800; }
 
 .result-hero.is-defeat,
@@ -5991,6 +6045,7 @@ html[data-force-landscape="true"] #panel-hp-delta {
   --rank-fail-fill: url(#rank-grad-fail-light);
   --rank-phi-fill: url(#rank-grad-phi-light);
   --rank-f-fill: url(#rank-grad-f-light);
+  --rank-v-fill: url(#rank-grad-v-light);
   position: relative;
   padding: 0;
   background: transparent;
@@ -7303,6 +7358,7 @@ html[data-force-landscape="true"] .md3-dialog.is-compact {
 .record-rank-icon {
   --rank-phi-fill: url(#rank-grad-phi-light);
   --rank-f-fill: url(#rank-grad-f-light);
+  --rank-v-fill: url(#rank-grad-v-light);
   --rank-fail-fill: url(#rank-grad-fail-light);
   display: inline-flex;
   align-items: center;
@@ -7380,6 +7436,7 @@ html[data-force-landscape="true"] .md3-dialog.is-compact {
 .preset-option-card {
   --preset-accent: #64748B;
   --rank-f-fill: url(#rank-grad-f-light);
+  --rank-v-fill: url(#rank-grad-v-light);
   position: relative;
   overflow: hidden;
   text-align: left;
@@ -7413,7 +7470,8 @@ html[data-force-landscape="true"] .md3-dialog.is-compact {
 .preset-option-card[data-rank="b"] { --preset-accent: #8B5CF6; }
 .preset-option-card[data-rank="a"] { --preset-accent: #F97316; }
 .preset-option-card[data-rank="s"] { --preset-accent: #E11D48; }
-.preset-option-card[data-rank="v"] { --preset-accent: #0077FF; }
+.preset-option-card[data-rank="v"] { --preset-accent: #94A3B8; }
+.preset-option-card[data-rank="v_fc"] { --preset-accent: #0077FF; }
 .preset-option-card[data-rank="phi"] { --preset-accent: #EAB308; }
 
 .preset-option-card:hover {
@@ -8720,6 +8778,7 @@ dialog::backdrop {
 .lb-grade-chip {
   --rank-phi-fill: url(#rank-grad-phi-light);
   --rank-f-fill: url(#rank-grad-f-light);
+  --rank-v-fill: url(#rank-grad-v-light);
   --rank-fail-fill: url(#rank-grad-fail-light);
   display: inline-flex;
   align-items: center;
@@ -9697,5 +9756,133 @@ html.is-mobile-device .mistakes-list-mount {
   .mcq-nonprimary-badge {
     border: 1px solid CanvasText;
     clip-path: none;
+  }
+}
+
+/* ==========================================================================
+   新约升级样式：语境选择题 / 考研真题 / 小结词条对照 / 蓝 V 全连 / 响应式画布优化
+   ========================================================================== */
+.prompt-panel.is-sentence-prompt .prompt-main {
+  font-size: clamp(1.06rem, 2.05vw, 1.38rem);
+  line-height: 1.62;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  max-inline-size: 64ch;
+  text-wrap: pretty;
+}
+
+.prompt-panel.is-sentence-prompt.is-long-prompt .prompt-main {
+  font-size: clamp(0.96rem, 1.72vw, 1.18rem);
+  line-height: 1.56;
+}
+
+.ctx-highlight-word {
+  display: inline-block;
+  padding: 0 7px;
+  margin: 0 1px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.2), rgba(0, 97, 164, 0.16));
+  color: #0F3E48;
+  font-weight: 800;
+  border-block-end: 2px solid #0D9488;
+}
+
+.ctx-target-chip,
+.exam-prompt-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-sub);
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.ctx-target-chip strong {
+  color: #0D9488;
+  font-weight: 800;
+}
+
+.ctx-target-phone {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.exam-blank {
+  display: inline-block;
+  min-inline-size: 3.4em;
+  padding: 0 6px;
+  margin: 0 3px;
+  text-align: center;
+  font-weight: 800;
+  color: #4F46E5;
+  border-block-end: 2.5px solid #6366F1;
+  background: rgba(99, 102, 241, 0.09);
+  border-radius: 3px 3px 0 0;
+}
+
+/* 结算页：全连蓝 V 副标题与全题型词条对照 */
+.result-subline.is-fc-subline {
+  color: #0066E6;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.log-prompt-snippet {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  margin-block: 2px 3px;
+}
+
+.log-matched-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin-block-start: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: rgba(0, 97, 164, 0.07);
+  border-inline-start: 2.5px solid var(--recite-primary-bright);
+  font-size: 0.73rem;
+  line-height: 1.42;
+  color: var(--ink-main);
+}
+
+.log-match-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--recite-primary-bright);
+  color: #FFFFFF;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.log-match-phone {
+  color: var(--ink-muted);
+  font-size: 0.7rem;
+}
+
+@media (max-width: 960px), (max-height: 600px) {
+  .mode-lane-row,
+  .hazard-lane-row {
+    gap: 12px;
+  }
+  .mode-spell-row {
+    gap: 16px;
+  }
+  .set-branches.is-sensory-grid {
+    gap: 10px 12px;
+  }
+  .set-branches.is-hazard-stack,
+  .mode-or-stack.is-matrix {
+    gap: 10px;
   }
 }

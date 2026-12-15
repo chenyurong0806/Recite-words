@@ -32,13 +32,15 @@
   const RECITE_WORDS_TOY_SLUG = 'cyr';
   // 危机合约 B站官方排行榜 board ID
   const CRISIS_BOARD_ID = 2;
-  const MAX_SCORE_CAP = 940;
+  const MAX_SCORE_CAP = 1000;
+  const MAX_SAFETY_TEXT_BYTES = 16384;
   const RANK_CACHE_TTL_MS = 60 * 1000;
 
   const DEFAULT_RECORD = {
     schemaVersion: 2,
     bestScore: 0,
     bestRank: 'F',
+    bestRankTier: 'f',
     bestActiveIds: [],
     bestAt: 0,
     clearedCount: 0,
@@ -50,13 +52,13 @@
     const s = Math.max(0, Math.round(Number(score) || 0));
     if (s <= 0) return 'F';
     if (typeof window !== 'undefined' && window.CrisisEngine && typeof window.CrisisEngine.getCrisisRank === 'function') {
-      return window.CrisisEngine.getCrisisRank(s, MAX_SCORE_CAP, true).code;
+      return window.CrisisEngine.getCrisisRank(s, MAX_SCORE_CAP, true, false).code;
     }
     if (s >= MAX_SCORE_CAP) return 'φ';
-    if (s >= 800) return 'V';
-    if (s >= 520) return 'S';
-    if (s >= 320) return 'A';
-    if (s >= 220) return 'B';
+    if (s >= 880) return 'V';
+    if (s >= 560) return 'S';
+    if (s >= 340) return 'A';
+    if (s >= 240) return 'B';
     if (s >= 80) return 'C';
     return 'F';
   }
@@ -297,7 +299,7 @@
     if (!item || !item.word) return null;
     const word = String(item.word).trim();
     if (!word) return null;
-    const allowedTypes = new Set(['word_mcq', 'word_mcq_rev', 'phrase', 'spell', 'phrase_spell']);
+    const allowedTypes = new Set(['word_mcq', 'word_mcq_rev', 'context_mcq', 'exam', 'phrase', 'spell', 'phrase_spell']);
     const type = allowedTypes.has(item.type) ? item.type : 'word_mcq';
     const id = buildMistakeId({ id: item.id, word, type });
     const now = Date.now();
@@ -440,6 +442,129 @@
   }
 
   /* ==========================================================================
+     Toy 环境玩家输入安全内容检测（toy.checkInputSafety）
+     ========================================================================== */
+  function sanitizeSafetyScene(scene) {
+    const clean = String(scene || 'crisis_input')
+      .trim()
+      .replace(/[^A-Za-z0-9_.:-]/g, '_')
+      .slice(0, 64);
+    return clean || 'crisis_input';
+  }
+
+  async function checkInputSafety(text, options = {}) {
+    const cleanText = String(text == null ? '' : text).trim();
+    if (!cleanText) {
+      return { passed: true, status: 'skipped', skipped: true, message: '' };
+    }
+
+    const inToyEnv = _isToyReady || isToyHostEnvironment();
+    const hasToyApi = typeof window !== 'undefined' && window.toy && typeof window.toy.checkInputSafety === 'function';
+
+    let shouldCheck = inToyEnv;
+    if (!shouldCheck && hasToyApi && typeof window.toy.isSupport === 'function') {
+      const supportedOutside = await window.toy.isSupport('checkInputSafety').catch(() => false);
+      if (supportedOutside) {
+        _isToyReady = true;
+        shouldCheck = true;
+      }
+    }
+
+    if (!shouldCheck) {
+      return { passed: true, status: 'skipped', skipped: true, message: '' };
+    }
+
+    if (utf8Bytes(cleanText) > MAX_SAFETY_TEXT_BYTES) {
+      return {
+        passed: false,
+        status: 'invalid_param',
+        message: '输入内容过长，请精简后再试'
+      };
+    }
+
+    if (Date.now() < _rateLimitUntil) {
+      return {
+        passed: false,
+        status: 'rate_limited',
+        message: '安全检测请求过于频繁，请稍后再试'
+      };
+    }
+
+    if (!hasToyApi) {
+      return {
+        passed: false,
+        status: 'unavailable',
+        message: '安全内容检测服务暂未就绪，请稍后再试'
+      };
+    }
+
+    if (typeof window.toy.isSupport === 'function') {
+      const supported = await window.toy.isSupport('checkInputSafety').catch(() => false);
+      if (!supported) {
+        return {
+          passed: false,
+          status: 'unavailable',
+          message: '当前环境暂不支持安全内容检测，请稍后再试'
+        };
+      }
+    }
+
+    const scene = sanitizeSafetyScene(options.scene);
+    const rejectedMsg = options.rejectedMessage || '输入内容包含不适宜内容，请修改后重试';
+
+    try {
+      const res = await window.toy.checkInputSafety({
+        text: cleanText,
+        scene
+      });
+      _isToyReady = true;
+
+      if (res && res.passed === true && (!res.status || res.status === 'ok')) {
+        _backoffStep = 0;
+        return { passed: true, status: 'ok', message: '' };
+      }
+      if (res && res.status === 'rejected') {
+        return { passed: false, status: 'rejected', message: rejectedMsg };
+      }
+      // unavailable 或非明确通过状态：绝不放行
+      return {
+        passed: false,
+        status: (res && res.status) || 'unavailable',
+        message: '安全内容检测暂时不可用，请稍后再试'
+      };
+    } catch (err) {
+      if (handleToyRateLimit(err)) {
+        return {
+          passed: false,
+          status: 'rate_limited',
+          message: '安全检测请求过于频繁，请稍后再试'
+        };
+      }
+      const errType = String((err && err.type) || '').toLowerCase();
+      const errMsg = String((err && err.message) || '');
+      if (errType === 'not_logged_in' || Number(err && err.code) === -101 || /not_logged_in|未登录/i.test(errMsg)) {
+        return {
+          passed: false,
+          status: 'not_logged_in',
+          message: '请先登录 B站账号后再提交内容'
+        };
+      }
+      if (errType === 'invalid_param') {
+        return {
+          passed: false,
+          status: 'invalid_param',
+          message: '输入内容格式不符合安全检测要求，请修改后重试'
+        };
+      }
+      return {
+        passed: false,
+        status: 'unavailable',
+        message: '安全内容检测暂时不可用，请稍后再试'
+      };
+    }
+  }
+
+  /* ==========================================================================
      用户意见反馈（发至 Supabase 统一反馈意见表 public.user_feedback）
      ========================================================================== */
   async function submitFeedback({ category, content, username = '', contextMeta = {} }) {
@@ -454,6 +579,24 @@
     const sessionToken = isLoggedIn() && _authSession ? _authSession.sessionToken : null;
     const effectiveUsername = !auth.isGuest && auth.user ? auth.user.username : (cleanUser || '游客');
     const authType = !auth.isGuest ? auth.authType : 'guest';
+
+    // Toy 环境下接入官方安全内容检测（合并游客自填用户名与反馈正文一次检测，节省配额）
+    const textToCheck = (auth.isGuest && cleanUser)
+      ? `${cleanUser}\n${cleanContent}`
+      : cleanContent;
+    const safety = await checkInputSafety(textToCheck, {
+      scene: 'crisis_feedback',
+      rejectedMessage: (auth.isGuest && cleanUser)
+        ? '反馈内容或用户名包含不适宜内容，请修改后重试'
+        : '反馈内容包含不适宜内容，请修改后重试'
+    });
+    if (!safety.passed) {
+      return {
+        ok: false,
+        safetyStatus: safety.status,
+        message: safety.message
+      };
+    }
 
     try {
       const res = await supabaseRpc('submit_user_feedback', {
@@ -1325,6 +1468,19 @@
     const cleanPwd = String(password || '').trim();
     if (!cleanName) return { ok: false, message: '请输入词迹用户名' };
     if (!cleanPwd) return { ok: false, message: '请输入词迹账号密码' };
+
+    // Toy 环境下仅对用户名进行安全内容检测（绝不上传密码）
+    const safety = await checkInputSafety(cleanName, {
+      scene: 'crisis_recite_login',
+      rejectedMessage: '该用户名包含不适宜内容，无法提交'
+    });
+    if (!safety.passed) {
+      return {
+        ok: false,
+        safetyStatus: safety.status,
+        message: safety.message
+      };
+    }
     try {
       const pwdHash = await hashRecitePassword(cleanPwd);
       const res = await supabaseRpc('crisis_login_recite_account', {
@@ -1522,13 +1678,15 @@
   async function recordRun(summary) {
     const rec = getRecord();
     const isNewBest = summary.victory && summary.crisisScore > rec.bestScore;
+    const isSameScoreBlueVUpgrade = summary.victory && summary.crisisScore > 0 && summary.crisisScore === rec.bestScore && summary.rank && summary.rank.tier === 'v_fc' && rec.bestRankTier !== 'v_fc' && rec.bestRankTier !== 'phi';
     rec.totalRuns = (Number(rec.totalRuns) || 0) + 1;
     if (summary.victory) {
       rec.clearedCount = (Number(rec.clearedCount) || 0) + 1;
     }
-    if (isNewBest) {
+    if (isNewBest || isSameScoreBlueVUpgrade) {
       rec.bestScore = summary.crisisScore;
       rec.bestRank = summary.rank.code;
+      rec.bestRankTier = summary.rank.tier || 'f';
       rec.bestActiveIds = summary.activeIds.slice();
       rec.bestAt = summary.finishedAt;
     }
@@ -1536,9 +1694,11 @@
     // 历史战绩仅保存在本机 localStorage，绝不上传至云端
     rec.history.unshift({
       victory: summary.victory,
+      isFullCombo: Boolean(summary.isFullCombo),
       crisisScore: summary.crisisScore,
       attemptedScore: summary.attemptedScore,
       rankCode: summary.rank.code,
+      rankTier: summary.rank.tier || 'f',
       domainLabel: summary.domainLabel,
       contractCount: summary.activeIds.length,
       activeIds: summary.activeIds.slice(),
@@ -2133,6 +2293,7 @@
     removeMistakeItems,
     clearMistakeBook,
     recordMistakeReviewResult,
+    checkInputSafety,
     submitFeedback,
     fetchMyFeedbackList,
     saveLastLoadout,

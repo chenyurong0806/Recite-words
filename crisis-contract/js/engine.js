@@ -1,6 +1,6 @@
 /**
  * 危机合约：溯迹行动 - 核心规则引擎与战斗状态机
- * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 940 分，考纲域必选前提）与核心规则规范。
+ * 100% 依据 scripts/lexicon_crisis_contract_rules.json（满配 1000 分，考纲域必选前提）与核心规则规范。
  * 纯逻辑模块，与 DOM 解耦，可同时在浏览器与 Node.js 中直接测试。
  */
 (function (global) {
@@ -119,8 +119,8 @@
       const options = units[idx];
       for (let i = 0; i < options.length; i++) {
         const cand = options[i];
-        if (!cand) {
-          dfs(idx + 1, curScore);
+        if (!cand || (Number(cand.scoreValue) || 0) <= 0) {
+          if (!cand) dfs(idx + 1, curScore);
           continue;
         }
         let hasConflict = false;
@@ -217,7 +217,18 @@
       const c = this.byId[contractId];
       if (!c || !Array.isArray(c.requires) || c.requires.length === 0) return '';
       const isDomainReq = c.requires.every(id => DOMAIN_IDS.includes(id));
-      if (isDomainReq) return '任意「考纲域」指标';
+      if (isDomainReq) {
+        if (c.requires.length === 1 && c.requires[0] === 'dom_3') return '「考研深渊 III」';
+        if (c.requires.length === 2 && c.requires.includes('dom_2') && c.requires.includes('dom_3')) {
+          return '「高中考纲 II」或「考研深渊 III」';
+        }
+        return '任意「考纲域」指标';
+      }
+
+      if (contractId === 'haz_chase_all') {
+        if (!this.hasRequiredDomain()) return '先选「考纲域」，再启用任意新题型指标';
+        return '任意新题型指标（词组 / 默写 / 语境 / 考题）';
+      }
 
       if (contractId === 'mode_phr_spell') {
         if (!this.hasRequiredDomain()) return '先选「考纲域」，再启用任意「默写变动」';
@@ -340,10 +351,10 @@
           return ['dom_1', 'sig_trim1'];
         case 'c':
         case 'recruit':
-          // C (135 分): 初中考纲 I + 纠缠 I + 铭刻 I + 词性失真 I + 沙漏 I + 冻结
-          return ['dom_1', 'mode_phr1', 'mode_spell1', 'sig_trim1', 'haz_time1', 'haz_mud'];
+          // C (150 分): 初中考纲 I + 纠缠 I + 铭刻 I + 词性失真 I + 沙漏 I + 脆弱 I + 冻结
+          return ['dom_1', 'mode_phr1', 'mode_spell1', 'sig_trim1', 'haz_time1', 'haz_hp1', 'haz_mud'];
         case 'b':
-          // B (275 分): 初中考纲 I + 长词纵深 + 双极映射 + 纠缠 I + 铭刻 I + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 I + 脆弱 I + 冻结
+          // B (260 分): 初中考纲 I + 长词纵深 + 双极映射 + 纠缠 I + 铭刻 I + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 I + 脆弱 I + 冻结
           return [
             'dom_1', 'dom_long',
             'mode_rev', 'mode_phr1', 'mode_spell1',
@@ -351,39 +362,36 @@
             'haz_time1', 'haz_hp1', 'haz_mud'
           ];
         case 'a':
-          // A (430 分): 高中考纲 II + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 II + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 II + 脆弱 I + 错义反噬 + 孤注一掷
+          // A (420 分): 高中考纲 II + 长词纵深 + 双极映射 + 纠缠 II + 铭刻 II + 语境辨析 + 六重回响 + 词性失真 I + 孤义孤岛 II + 沙漏 II + 脆弱 I + 错义反噬
           return [
             'dom_2', 'dom_long',
-            'mode_rev', 'mode_phr2', 'mode_spell2',
+            'mode_rev', 'mode_phr2', 'mode_spell2', 'mode_ctx1',
             'sig_opt6', 'sig_trim1', 'sig_trim2',
-            'haz_time2', 'haz_hp1', 'haz_chase2',
-            'pro_allin'
+            'haz_time2', 'haz_hp1', 'haz_chase2'
           ];
         case 's':
         case 'veteran':
-          // S (650 分): 考研深渊 III + 长词纵深 + 僻义沉降 + 双极映射 + 纠缠 II + 铭刻 II + 词组铭刻 + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 闪瞬 + 沙漏 II + 脆弱 I + 错义反噬 + 孤注一掷
+          // S (685 分): 考研深渊 III + 长词纵深 + 僻义沉降 + 双极映射 + 纠缠 II + 铭刻 II + 词组铭刻 + 语境辨析 + 真题 I + 六重回响 + 同源镜像 + 词性失真 I + 孤义孤岛 II + 弥漫 + 闪瞬 + 沙漏 II + 脆弱 II + 错义反噬
           return [
             'dom_3', 'dom_long', 'dom_rare',
-            'mode_rev', 'mode_phr2', 'mode_spell2', 'mode_phr_spell',
+            'mode_rev', 'mode_phr2', 'mode_spell2', 'mode_phr_spell', 'mode_ctx1', 'mode_exam1',
             'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
             'sen_flash',
-            'haz_time2', 'haz_hp1', 'haz_chase2',
-            'pro_allin'
+            'haz_time2', 'haz_hp2', 'haz_chase2'
           ];
         case 'v':
         case 'lockdown':
-          // V (875 分): 考研深渊 III + 近满配高危组合（仅让出黑箱键入与脆弱 III，保留脆弱 II）
+          // V (940 分): 考研深渊 III + 近满配高危组合（仅让出黑箱键入与脆弱 III，保留脆弱 II）
           return [
             'dom_3', 'dom_long', 'dom_rare',
-            'mode_rev', 'mode_phr_add', 'mode_spell_add', 'mode_phr_spell',
+            'mode_rev', 'mode_phr_add', 'mode_spell_add', 'mode_phr_spell', 'mode_ctx_add', 'mode_exam_add2',
             'sig_opt6', 'sig_confuse', 'sig_trim1', 'sig_trim2', 'sig_fog',
             'sen_noback', 'sen_flash',
-            'haz_time3', 'haz_hp2', 'haz_chase3', 'haz_zero_s',
-            'pro_siphon', 'pro_allin'
+            'haz_time3', 'haz_hp2', 'haz_chase3', 'haz_chase_all', 'haz_zero_s'
           ];
         case 'phi':
         case 'max':
-          // φ (940 分): 精确求解最高分组合（自动遵守冲突约束）
+          // φ (1000 分): 精确求解最高分组合（自动遵守冲突约束）
           return this._optimalMaxIds.slice();
         default:
           return [];
@@ -417,6 +425,8 @@
       let mcqCount = BASE_COUNT;
       let phraseCount = 0;
       let spellCount = 0;
+      let contextCount = 0;
+      let examCount = 0;
 
       if (this.activeIds.has('mode_phr1')) {
         const n = parseReplaceCountFromDesc(this.byId.mode_phr1.desc, 2);
@@ -442,6 +452,24 @@
         spellCount = parseAddCountFromContract(this.byId.mode_spell_add, 5);
       }
 
+      if (this.activeIds.has('mode_ctx1')) {
+        const n = parseReplaceCountFromDesc(this.byId.mode_ctx1.desc, 4);
+        contextCount = n;
+        mcqCount -= n;
+      } else if (this.activeIds.has('mode_ctx_add')) {
+        contextCount = parseAddCountFromContract(this.byId.mode_ctx_add, 4);
+      }
+
+      if (this.activeIds.has('mode_exam1')) {
+        const n = parseReplaceCountFromDesc(this.byId.mode_exam1.desc, 2);
+        examCount = n;
+        mcqCount -= n;
+      } else if (this.activeIds.has('mode_exam_add1')) {
+        examCount = parseAddCountFromContract(this.byId.mode_exam_add1, 2);
+      } else if (this.activeIds.has('mode_exam_add2')) {
+        examCount = parseAddCountFromContract(this.byId.mode_exam_add2, 4);
+      }
+
       mcqCount = Math.max(0, mcqCount);
       const revMcqCount = this.activeIds.has('mode_rev') ? Math.floor(mcqCount / 2) : 0;
       const normalMcqCount = mcqCount - revMcqCount;
@@ -452,7 +480,7 @@
       let domainLabel = '待选考纲域（必选）';
       if (this.activeIds.has('dom_3')) {
         domainId = 'dom_3';
-        domainLabel = '考研红宝书 · 高频词组';
+        domainLabel = '红宝书(2027) · 词组与真题';
       } else if (this.activeIds.has('dom_2')) {
         domainId = 'dom_2';
         domainLabel = '高中考纲 · 518词组';
@@ -462,7 +490,7 @@
       }
 
       const hasDomain = Boolean(domainId);
-      const rank = getCrisisRank(totalScore, this.maxPossibleScore, hasDomain);
+      const rank = getCrisisRank(totalScore, this.maxPossibleScore, hasDomain, false);
 
       return {
         hasDomain,
@@ -481,6 +509,8 @@
         mcqCount,
         normalMcqCount,
         revMcqCount,
+        contextCount,
+        examCount,
         phraseCount,
         spellCount,
         wordSpellCount,
@@ -492,15 +522,16 @@
     }
   }
 
-  function getCrisisRank(score, maxScore = 940, hasDomain = true) {
+  function getCrisisRank(score, maxScore = 1000, hasDomain = true, isFullCombo = false) {
     if (!hasDomain || score <= 0) return { code: 'F', label: '未选指标', tier: 'f' };
-    if (score >= maxScore) return { code: 'φ', label: '终末满配', tier: 'phi' };
-    if (score >= 800) return { code: 'V', label: '绝境封锁', tier: 'v' };
-    if (score >= 520) return { code: 'S', label: '高危合约', tier: 's' };
-    if (score >= 320) return { code: 'A', label: '警戒协议', tier: 'a' };
-    if (score >= 220) return { code: 'B', label: '常规试炼', tier: 'b' };
-    if (score >= 80) return { code: 'C', label: '基础演练', tier: 'c' };
-    return { code: 'F', label: '初阶试探', tier: 'f' };
+    if (score >= maxScore) return { code: 'φ', label: '终末满配', tier: 'phi', isFullCombo: Boolean(isFullCombo) };
+    if (isFullCombo) return { code: 'V', label: '全连突破', tier: 'v_fc', isFullCombo: true };
+    if (score >= 880) return { code: 'V', label: '绝境封锁', tier: 'v', isFullCombo: false };
+    if (score >= 560) return { code: 'S', label: '高危合约', tier: 's', isFullCombo: false };
+    if (score >= 340) return { code: 'A', label: '警戒协议', tier: 'a', isFullCombo: false };
+    if (score >= 240) return { code: 'B', label: '常规试炼', tier: 'b', isFullCombo: false };
+    if (score >= 80) return { code: 'C', label: '基础演练', tier: 'c', isFullCombo: false };
+    return { code: 'F', label: '初阶试探', tier: 'f', isFullCombo: false };
   }
 
   function compactLogEntry(q, panel) {
@@ -564,6 +595,8 @@
 
       this.fogObscured = false;
       this.flashObscured = false;
+      this.firstWrongAnswer = '';
+      this.firstWrongMatchedEntry = null;
       this.log = [];
     }
 
@@ -663,14 +696,59 @@
       return SIPHON_PENALTY_SEC;
     }
 
+    _isChoiceQuestion(q) {
+      return Boolean(q && (q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam'));
+    }
+
+    _lookupMatchedEntry(rawAnswer, qType) {
+      if (!this.lexicon || typeof this.lexicon.lookupLexiconMatch !== 'function') return null;
+      return this.lexicon.lookupLexiconMatch(rawAnswer, qType, this.domainData);
+    }
+
+    _tryAppendChaseQuestion(q, wrongOption = null) {
+      if (!q || q.isChase || !this.lexicon || !this.domainData) return null;
+      const isWordMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
+      const hasAllChase = this.has('haz_chase_all');
+      const hasMcqChase = this.has('haz_chase2') || this.has('haz_chase3');
+
+      if (!hasAllChase && !(isWordMcq && hasMcqChase)) return null;
+
+      let chaseQ = null;
+      if (hasAllChase && typeof this.lexicon.buildUniversalChaseQuestion === 'function') {
+        chaseQ = this.lexicon.buildUniversalChaseQuestion(q, wrongOption, this.domainData, this.activeSet);
+      } else if (isWordMcq && hasMcqChase) {
+        const chaseMode = this.has('haz_chase3') ? 'haz_chase3' : 'haz_chase2';
+        const targetOpt = wrongOption || (q.options && q.options[q.correctIdx]) || {
+          word: q.word,
+          phone: q.promptSub || '',
+          meaning: q.meaning,
+          fullMeaning: q.fullMeaning || q.meaning,
+          entry: q.entry
+        };
+        chaseQ = this.lexicon.buildChaseQuestion(
+          targetOpt,
+          chaseMode,
+          this.domainData.words,
+          this.activeSet,
+          q.word
+        );
+      }
+
+      if (chaseQ) {
+        this.queue.push(chaseQ);
+        this.chaseAddedCount++;
+      }
+      return chaseQ;
+    }
+
     /**
-     * 提交单词选择题答案
+     * 提交选择题（单词选择 / 逆转选词 / 语境选择题 / 考研真题）答案
      */
     submitMcq(optionIndex) {
       if (this.status !== 'running' || this.awaitingAdvance) return { ignored: true };
       if (this.isInputFrozen()) return { ignored: true, reason: 'frozen' };
       const q = this.getCurrentQuestion();
-      if (!q || (q.type !== 'word_mcq' && q.type !== 'word_mcq_rev')) return { ignored: true };
+      if (!this._isChoiceQuestion(q)) return { ignored: true };
 
       const chosen = q.options[optionIndex];
       if (!chosen) return { ignored: true };
@@ -679,7 +757,10 @@
       const isCorrect = optionIndex === q.correctIdx;
 
       if (isCorrect) {
-        const res = this._handleCorrect(q, chosen.word, responseMs, true);
+        const okAnswer = q.type === 'exam'
+          ? `${['A', 'B', 'C', 'D'][optionIndex] || (optionIndex + 1)}. ${chosen.word}`
+          : (q.type === 'context_mcq' ? chosen.meaning : chosen.word);
+        const res = this._handleCorrect(q, okAnswer, responseMs, true);
         return {
           ignored: false,
           correct: true,
@@ -699,14 +780,57 @@
       this.totalAnsweredCount++;
       const siphonPenaltySec = this._applySiphonWrongPenalty();
 
+      let wrongDisplay = '';
+      let matchedEntry = null;
+      if (q.type === 'word_mcq_rev') {
+        wrongDisplay = chosen.word;
+        matchedEntry = {
+          word: chosen.word,
+          phone: chosen.phone || '',
+          meaning: chosen.fullMeaning || chosen.meaning || '',
+          kind: 'word'
+        };
+      } else if (q.type === 'word_mcq') {
+        wrongDisplay = chosen.meaning;
+        matchedEntry = {
+          word: chosen.word,
+          phone: chosen.phone || '',
+          meaning: chosen.fullMeaning || chosen.meaning || '',
+          kind: 'word'
+        };
+      } else if (q.type === 'context_mcq') {
+        wrongDisplay = chosen.meaning;
+        if (chosen.isSameWordSense) {
+          matchedEntry = {
+            word: chosen.word,
+            phone: chosen.phone || '',
+            meaning: `同词他义：${chosen.meaning}`,
+            kind: 'sense'
+          };
+        } else if (chosen.word) {
+          matchedEntry = {
+            word: chosen.word,
+            phone: chosen.phone || '',
+            meaning: chosen.fullMeaning || chosen.meaning || '',
+            kind: 'word'
+          };
+        }
+      } else if (q.type === 'exam') {
+        const letter = ['A', 'B', 'C', 'D'][optionIndex] || String(optionIndex + 1);
+        wrongDisplay = `${letter}. ${chosen.word}`;
+        matchedEntry = this._lookupMatchedEntry(chosen.word, 'exam');
+      }
+
       this.log.push({
         index: this.currentIndex + 1,
         type: q.type,
         isChase: q.isChase,
         chaseLabel: q.chaseLabel,
         word: q.word,
+        prompt: q.type === 'exam' || q.type === 'context_mcq' ? q.prompt : '',
         meaning: q.fullMeaning || q.meaning,
-        userAnswer: q.type === 'word_mcq_rev' ? chosen.word : `${chosen.word}（${chosen.meaning}）`,
+        userAnswer: wrongDisplay,
+        matchedEntry,
         correct: false,
         firstTryCorrect: false,
         skipped: false,
@@ -732,30 +856,16 @@
         };
       }
 
-      // 失误追击互斥组检测：环境泥沼 / 错义反噬 / 铭刻（追击题本身不再二次触发追击）
-      let chaseAdded = null;
+      // 失误冻结与追击检测（全域追击可与环境泥沼叠加触发）
       let freezeMs = 0;
-
       if (this.has('haz_mud')) {
         freezeMs = FREEZE_DURATION_MS;
         this.freezeRemainingMs = FREEZE_DURATION_MS;
         this.freezeKind = 'mud';
         this.pendingAdvanceAfterFreeze = true;
-      } else if (!q.isChase && (this.has('haz_chase2') || this.has('haz_chase3'))) {
-        const chaseMode = this.has('haz_chase3') ? 'haz_chase3' : 'haz_chase2';
-        if (this.lexicon && this.domainData) {
-          const chaseQ = this.lexicon.buildChaseQuestion(
-            chosen,
-            chaseMode,
-            this.domainData.words,
-            this.activeSet,
-            q.word
-          );
-          this.queue.push(chaseQ);
-          this.chaseAddedCount++;
-          chaseAdded = chaseQ;
-        }
       }
+
+      const chaseAdded = this._tryAppendChaseQuestion(q, chosen);
 
       if (freezeMs === 0) {
         this.awaitingAdvance = true;
@@ -800,8 +910,10 @@
         isChase: q.isChase,
         chaseLabel: q.chaseLabel,
         word: q.word,
+        prompt: q.type === 'exam' || q.type === 'context_mcq' ? q.prompt : '',
         meaning: q.fullMeaning || q.meaning,
         userAnswer: '已跳过',
+        matchedEntry: null,
         correct: false,
         firstTryCorrect: false,
         skipped: true,
@@ -810,7 +922,7 @@
         ...compactLogEntry(q, this.panel)
       });
 
-      const isMcq = q.type === 'word_mcq' || q.type === 'word_mcq_rev';
+      const isMcq = this._isChoiceQuestion(q);
       const correctIndex = isMcq ? q.correctIdx : -1;
 
       if (!this.isReviewMode && (this.hp <= 0 || this.remainingMs <= 0)) {
@@ -830,36 +942,15 @@
         };
       }
 
-      let chaseAdded = null;
       let freezeMs = 0;
-
       if (this.has('haz_mud')) {
         freezeMs = FREEZE_DURATION_MS;
         this.freezeRemainingMs = FREEZE_DURATION_MS;
         this.freezeKind = 'mud';
         this.pendingAdvanceAfterFreeze = true;
-      } else if (isMcq && !q.isChase && (this.has('haz_chase2') || this.has('haz_chase3'))) {
-        const chaseMode = this.has('haz_chase3') ? 'haz_chase3' : 'haz_chase2';
-        if (this.lexicon && this.domainData) {
-          const fallbackTarget = (q.options && q.options[q.correctIdx]) || {
-            word: q.word,
-            phone: q.promptSub || '',
-            meaning: q.meaning,
-            fullMeaning: q.fullMeaning || q.meaning,
-            entry: q.entry
-          };
-          const chaseQ = this.lexicon.buildChaseQuestion(
-            fallbackTarget,
-            chaseMode,
-            this.domainData.words,
-            this.activeSet,
-            q.word
-          );
-          this.queue.push(chaseQ);
-          this.chaseAddedCount++;
-          chaseAdded = chaseQ;
-        }
       }
+
+      const chaseAdded = this._tryAppendChaseQuestion(q, null);
 
       if (freezeMs === 0) {
         this.awaitingAdvance = true;
@@ -980,8 +1071,11 @@
       const zeroTolerance = this.has('haz_zero_s');
 
       // 默认拥有 1 次修改缓冲（除非激活队列：零容错或已用完试错次数）
+      const matchedEntry = this._lookupMatchedEntry(userAnswerStr, q.type);
       if (!zeroTolerance && this.currentAttempt === 0) {
         this.currentAttempt = 1;
+        this.firstWrongAnswer = userAnswerStr;
+        this.firstWrongMatchedEntry = matchedEntry;
         if (this.remainingMs <= 0) {
           this.status = 'defeat';
           this.endReason = 'timeout';
@@ -992,6 +1086,7 @@
             hpDelta: 0,
             siphonPenaltySec,
             freezeMs: 0,
+            chaseAdded: null,
             defeated: true,
             endReason: 'timeout'
           };
@@ -1011,6 +1106,7 @@
           hpDelta: 0,
           siphonPenaltySec,
           freezeMs,
+          chaseAdded: null,
           defeated: false
         };
       }
@@ -1029,6 +1125,9 @@
         word: q.word,
         meaning: q.fullMeaning || q.meaning,
         userAnswer: userAnswerStr,
+        firstWrongAnswer: this.firstWrongAnswer || '',
+        matchedEntry,
+        firstWrongMatchedEntry: this.firstWrongMatchedEntry || null,
         correct: false,
         firstTryCorrect: false,
         skipped: false,
@@ -1047,6 +1146,7 @@
           hpDelta,
           siphonPenaltySec,
           freezeMs: 0,
+          chaseAdded: null,
           defeated: true,
           endReason: this.endReason
         };
@@ -1058,7 +1158,11 @@
         this.freezeRemainingMs = FREEZE_DURATION_MS;
         this.freezeKind = 'mud';
         this.pendingAdvanceAfterFreeze = true;
-      } else {
+      }
+
+      const chaseAdded = this._tryAppendChaseQuestion(q, null);
+
+      if (freezeMs === 0) {
         this.awaitingAdvance = true;
       }
 
@@ -1069,6 +1173,7 @@
         hpDelta,
         siphonPenaltySec,
         freezeMs,
+        chaseAdded,
         defeated: false,
         needsManualAdvance: freezeMs === 0
       };
@@ -1096,7 +1201,7 @@
         }
       }
 
-      // 协议：时间虹吸 —— 5 秒内答对 +3 秒
+      // 协议：时间虹吸 —— 4 秒内答对 +4 秒
       if (this.has('pro_siphon') && responseMs <= SIPHON_WINDOW_MS) {
         this.remainingMs += SIPHON_BONUS_SEC * 1000;
         this.siphonCount++;
@@ -1110,8 +1215,11 @@
         isChase: q.isChase,
         chaseLabel: q.chaseLabel,
         word: q.word,
+        prompt: q.type === 'exam' || q.type === 'context_mcq' ? q.prompt : '',
         meaning: q.fullMeaning || q.meaning,
         userAnswer: userAnswerStr,
+        firstWrongAnswer: !isFirstTry ? (this.firstWrongAnswer || '') : '',
+        matchedEntry: !isFirstTry ? (this.firstWrongMatchedEntry || null) : null,
         correct: true,
         firstTryCorrect: isFirstTry,
         skipped: false,
@@ -1142,6 +1250,8 @@
       this.currentAttempt = 0;
       this.fogObscured = false;
       this.flashObscured = false;
+      this.firstWrongAnswer = '';
+      this.firstWrongMatchedEntry = null;
       this.questionStartElapsedMs = this.elapsedMs;
 
       if (this.currentIndex >= this.queue.length) {
@@ -1169,16 +1279,27 @@
       const accuracy = this.totalAnsweredCount > 0
         ? Math.round((this.firstTryCorrectCount / this.totalAnsweredCount) * 100)
         : 0;
+      const isFullCombo = Boolean(
+        victory &&
+        !this.isReviewMode &&
+        totalQ > 0 &&
+        this.firstTryCorrectCount === totalQ &&
+        this.maxCombo === totalQ
+      );
+      const finalRank = this.isReviewMode
+        ? { code: 'REV', label: '错题复习', tier: 'review', isFullCombo: false }
+        : (victory
+          ? getCrisisRank(this.panel.totalScore, this.panel.maxPossibleScore, true, isFullCombo)
+          : { code: 'FAIL', label: '行动失败', tier: 'fail', isFullCombo: false });
       return {
         victory,
+        isFullCombo,
         isReviewMode: this.isReviewMode,
         status: this.status,
         endReason: this.endReason,
         crisisScore: (victory && !this.isReviewMode) ? this.panel.totalScore : 0,
         attemptedScore: this.isReviewMode ? 0 : this.panel.totalScore,
-        rank: this.isReviewMode
-          ? { code: 'REV', label: '错题复习', tier: 'review' }
-          : (victory ? this.panel.rank : { code: 'FAIL', label: '行动失败', tier: 'fail' }),
+        rank: finalRank,
         totalQuestions: totalQ,
         completedQuestions: Math.min(this.currentIndex, totalQ),
         answeredCount: this.totalAnsweredCount,

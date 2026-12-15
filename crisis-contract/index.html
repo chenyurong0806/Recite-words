@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>危机合约：溯迹行动 · 词迹</title>
-  <link rel="icon" type="image/png" href="./icon-transparency.png" sizes="512x512">
+  <link rel="icon" type="image/png" href="./icon-web.png" sizes="512x512">
 
   <!-- 文本字体按网络环境按需延后加载：国内 / B站 Toy 环境直接使用系统高清无衬线字体，避免访问 Google Fonts 超时拖慢首屏 -->
   <script>
@@ -162,7 +162,17 @@
         <stop offset="48%" stop-color="#F43F5E"/>
         <stop offset="100%" stop-color="#D92329"/>
       </linearGradient>
-      <linearGradient id="rank-grad-v" x1="20%" y1="0%" x2="80%" y2="100%">
+      <linearGradient id="rank-grad-v" x1="18%" y1="0%" x2="82%" y2="100%">
+        <stop offset="0%" stop-color="#FFFFFF"/>
+        <stop offset="48%" stop-color="#E6EEF7"/>
+        <stop offset="100%" stop-color="#B8C7DA"/>
+      </linearGradient>
+      <linearGradient id="rank-grad-v-light" x1="18%" y1="0%" x2="82%" y2="100%">
+        <stop offset="0%" stop-color="#F8FAFC"/>
+        <stop offset="50%" stop-color="#D7E2EE"/>
+        <stop offset="100%" stop-color="#9BAEC4"/>
+      </linearGradient>
+      <linearGradient id="rank-grad-v-fc" x1="20%" y1="0%" x2="80%" y2="100%">
         <stop offset="0%" stop-color="#0073FF"/>
         <stop offset="52%" stop-color="#1E88FF"/>
         <stop offset="100%" stop-color="#5AA8FF"/>
@@ -222,10 +232,16 @@
       <path fill="url(#rank-grad-s)" stroke="#881337" stroke-opacity="0.38" stroke-width="1.2" stroke-linejoin="round" d="M25.5 9V40.8Q25.5 42.5 27.2 42.5H74A14 14 0 0 1 88 56.5V78A14 14 0 0 1 74 92H13.7Q12 92 12 90.3V79.7Q12 78 13.7 78H72.3Q74 78 74 76.3V58.2Q74 56.5 72.3 56.5H26A14 14 0 0 1 12 42.5V22.5A13.5 13.5 0 0 1 25.5 9Z"/>
     </symbol>
 
-    <!-- V: 电光蔚蓝分体 V -->
+    <!-- V: 银白分体 V（正常 V 评级） -->
     <symbol id="rank-icon-v" viewBox="0 0 100 100">
-      <path fill="url(#rank-grad-v)" stroke="#1E40AF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M11.8 10H24.4Q25.8 10 26.3 11.3L47.4 64.2Q47.9 65.5 47.4 66.8L41.7 80.8Q40.3 84.1 38.9 80.8L10.6 11.4Q10.1 10 11.8 10Z"/>
-      <path fill="url(#rank-grad-v)" stroke="#1E40AF" stroke-opacity="0.35" stroke-width="1.2" stroke-linejoin="round" d="M75.6 10H88.2Q89.9 10 89.4 11.4L58.1 88.6Q57.5 90 56 90H44.6Q43.1 90 43.6 88.6L74.3 11.3Q74.8 10 75.6 10Z"/>
+      <path fill="var(--rank-v-fill, url(#rank-grad-v))" stroke="#64748B" stroke-opacity="0.58" stroke-width="1.6" stroke-linejoin="round" d="M11.8 10H24.4Q25.8 10 26.3 11.3L47.4 64.2Q47.9 65.5 47.4 66.8L41.7 80.8Q40.3 84.1 38.9 80.8L10.6 11.4Q10.1 10 11.8 10Z"/>
+      <path fill="var(--rank-v-fill, url(#rank-grad-v))" stroke="#64748B" stroke-opacity="0.58" stroke-width="1.6" stroke-linejoin="round" d="M75.6 10H88.2Q89.9 10 89.4 11.4L58.1 88.6Q57.5 90 56 90H44.6Q43.1 90 43.6 88.6L74.3 11.3Q74.8 10 75.6 10Z"/>
+    </symbol>
+
+    <!-- 蓝 V: 电光蔚蓝分体 V（全连 Full Combo） -->
+    <symbol id="rank-icon-v_fc" viewBox="0 0 100 100">
+      <path fill="url(#rank-grad-v-fc)" stroke="#1E40AF" stroke-opacity="0.38" stroke-width="1.3" stroke-linejoin="round" d="M11.8 10H24.4Q25.8 10 26.3 11.3L47.4 64.2Q47.9 65.5 47.4 66.8L41.7 80.8Q40.3 84.1 38.9 80.8L10.6 11.4Q10.1 10 11.8 10Z"/>
+      <path fill="url(#rank-grad-v-fc)" stroke="#1E40AF" stroke-opacity="0.38" stroke-width="1.3" stroke-linejoin="round" d="M75.6 10H88.2Q89.9 10 89.4 11.4L58.1 88.6Q57.5 90 56 90H44.6Q43.1 90 43.6 88.6L74.3 11.3Q74.8 10 75.6 10Z"/>
     </symbol>
 
     <!-- φ: 耀金几何切口 φ -->
@@ -496,7 +512,7 @@
             <!-- 底部计数状态徽章 + 右下角电脑端缩放滑动条 / 手机端视角复位 -->
             <div class="canvas-bottom-dock">
               <div class="canvas-status-pill tabular" id="canvas-selected-summary">
-                <strong>0</strong> / 34
+                <strong>0</strong> / 40
               </div>
 
               <button type="button" id="btn-mobile-canvas-reset" class="canvas-mobile-reset-btn" hidden aria-label="重置画布视角">
@@ -560,6 +576,14 @@
                   <div id="mix-col-mcq" class="mix-seg-col is-mcq" style="flex-grow:20;">
                     <span id="mix-label-mcq" class="mix-seg-label tabular">选择 20</span>
                     <div id="mix-seg-mcq" class="mix-seg is-mcq"></div>
+                  </div>
+                  <div id="mix-col-ctx" class="mix-seg-col is-ctx" style="flex-grow:0;" hidden>
+                    <span id="mix-label-ctx" class="mix-seg-label tabular">语境 0</span>
+                    <div id="mix-seg-ctx" class="mix-seg is-ctx"></div>
+                  </div>
+                  <div id="mix-col-exam" class="mix-seg-col is-exam" style="flex-grow:0;" hidden>
+                    <span id="mix-label-exam" class="mix-seg-label tabular">考题 0</span>
+                    <div id="mix-seg-exam" class="mix-seg is-exam"></div>
                   </div>
                   <div id="mix-col-phr" class="mix-seg-col is-phr" style="flex-grow:0;" hidden>
                     <span id="mix-label-phr" class="mix-seg-label tabular">词组 0</span>
@@ -630,11 +654,11 @@
                     <div class="diff-score-line">
                       <span class="diff-tri-emblem" aria-hidden="true"></span>
                       <span id="panel-score" class="diff-score tabular">0</span>
-                      <span id="panel-score-max" class="diff-score-max tabular">/ 940</span>
+                      <span id="panel-score-max" class="diff-score-max tabular">/ 1000</span>
                     </div>
                     <span id="panel-rank-next" class="diff-next-meta tabular">距 C 差 80</span>
                   </div>
-                  <button type="button" id="btn-deploy-main" class="tac-deploy-btn">
+                  <button type="button" id="btn-deploy-main" class="tac-deploy-btn" title="开始行动 (快捷键 S / Ctrl+Enter)">
                     <svg class="tac-deploy-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                       <polygon points="7,4.5 19.5,12 7,19.5" fill="currentColor"/>
                     </svg>
@@ -922,7 +946,7 @@
                   <div class="result-score-primary">
                     <div class="result-big-score-wrap">
                       <span id="result-big-score" class="result-big-score tabular">0</span>
-                      <span id="result-max-score" class="result-max-score tabular">/ 940</span>
+                      <span id="result-max-score" class="result-max-score tabular">/ 1000</span>
                     </div>
                     <span id="result-new-badge" class="result-new-badge" hidden>★ 新纪录</span>
                   </div>
@@ -934,14 +958,14 @@
             </div>
 
             <div class="result-actions">
-              <button type="button" id="btn-retry-same" class="tac-redeploy-btn">
+              <button type="button" id="btn-retry-same" class="tac-redeploy-btn" title="再次行动 (快捷键 R / Enter)">
                 <svg class="tac-redeploy-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
                   <path d="M3 3v5h5"/>
                 </svg>
                 <span class="tac-redeploy-main">再次行动</span>
               </button>
-              <button type="button" id="btn-back-lobby" class="md3-tonal-btn">
+              <button type="button" id="btn-back-lobby" class="md3-tonal-btn" title="调整指标 (快捷键 L / Esc)">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="5" cy="12" r="2.2"/><path d="M7.2 12H12M12 6.5v11M12 6.5h4M12 17.5h4"/>
                   <rect x="16" y="4.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>
@@ -1638,32 +1662,39 @@
       </form>
     </div>
     <div class="dialog-body">
-      <h2>基础配置</h2>
+      <h2>基础配置（新约）</h2>
       <ul>
-        <li>默认 <strong>20 题</strong> · <strong>180s</strong> · <strong>5 HP</strong>；34 项指标自由叠加，满配 <strong>940 分</strong>。</li>
-        <li><strong>考纲域（必选）</strong>为全部其他指标的前置起点；神经封锁与零容错需先启用 <strong>≥5 题</strong>的词组或默写变动。</li>
+        <li>默认 <strong>20 题</strong> · <strong>180s</strong> · <strong>5 HP</strong>；40 项指标自由叠加，满配 <strong>1000 分</strong>。</li>
+        <li><strong>考纲域（必选）</strong>为全部其他指标的前置起点：选择<strong>高中考纲 II / 考研深渊 III</strong>解锁<strong>语境选择题</strong>指标；选择<strong>考研深渊 III（红宝书 2027）</strong>额外解锁<strong>考研真题考题</strong>指标。</li>
+        <li><strong>神经封锁</strong>与<strong>零容错</strong>需先启用 <strong>≥5 题</strong>的词组或默写变动；<strong>全域追击</strong>需先勾选任一新题型。</li>
         <li><strong>OR 互斥组</strong>与<strong>⊘ 冲突</strong>指标点击可自动切换；箭头连线代表<strong>前置解锁</strong>条件。</li>
       </ul>
       <h2>容错与胜负</h2>
       <ul>
-        <li><strong>选择题</strong>：答错扣 <strong>1 HP</strong>；词组 / 默写默认含 <strong>1 次试错缓冲</strong>（开启「零容错」取消，且与「全盘退回」互斥）。</li>
+        <li><strong>选择题 / 语境题 / 考题</strong>：答错扣 <strong>1 HP</strong>；词组 / 默写默认含 <strong>1 次试错缓冲</strong>（开启「零容错」取消，且与「全盘退回」互斥）。</li>
+        <li><strong>全域追击</strong>：所有题型答错后末尾追加追击题——词组/默写追击该词其他释义，考题与语境题追击核心词单词选择题。</li>
         <li><strong>跳过本题</strong>：作答区右上角点击「跳过」将直接视为答错（无试错缓冲，正常结算扣血与追击）。</li>
         <li><strong>默写自由修改</strong>：未启用「落子无悔」时，可点击任意字符槽位或使用左右方向键在任意位置修改拼写。</li>
-        <li><strong>本地错题本</strong>：结算页可将本局错题一键存入本地错题本，随时在大厅开启不限时、不记分的统一复习。</li>
-        <li><strong>环境：冻结</strong>冻结操作 3 秒期间不会遮挡题目与答案，可趁机复盘；倒计时归零前完成全部题目且 <code>HP &gt; 0</code> 即通关。</li>
+        <li><strong>结算复盘与错题本</strong>：小结页全部题型均展示错误作答及词库一致词条对照，并可一键存入本地错题本不限时复习。</li>
       </ul>
-      <h2>评级区间（F – φ）</h2>
+      <h2>评级区间（F – φ · 银白 V / 蓝 V）</h2>
       <ul>
-        <li><code>F</code>：0–79 · <code>C</code>：80–219 · <code>B</code>：220–319 · <code>A</code>：320–519 · <code>S</code>：520–799 · <code>V</code>：800–939 · <code>φ</code>：940（满配）。</li>
+        <li><code>F</code>：0–79 · <code>C</code>：80–239 · <code>B</code>：240–339 · <code>A</code>：340–559 · <code>S</code>：560–879 · <strong>银白 <code>V</code></strong>：880–999 · <code>φ</code>：1000（满配）。</li>
+        <li><strong>蓝 <code>V</code>（Full Combo）</strong>：任意非满配对局若<strong>连续首答正确全部题目</strong>（零失误、零重试、零跳过），通关结算自动升级为电光<strong>蓝 V</strong>！</li>
       </ul>
-      <h2>双刃协议</h2>
+      <h2>双刃协议（0 分战术协议）</h2>
       <ul>
-        <li><strong>时间虹吸</strong>：开局 <code>-40s</code>，4 秒内答对 <code>+4s</code>，答错额外 <code>-4s</code>。</li>
+        <li>双刃协议不计危机分（<code>+0</code>），供追求竞速或翻盘体验的玩家自由选用。</li>
+        <li><strong>时间虹吸</strong>：开局 <code>-45s</code>，4 秒内答对 <code>+4s</code>，答错额外 <code>-4s</code>。</li>
         <li><strong>孤注一掷</strong>：开局扣除 <code>1 HP</code>（最低 1 HP）并隐藏进度至最后 3 题，每连续答对 5 题回复 <code>+1 HP</code>。</li>
       </ul>
-      <h2>快捷键与全键盘模式</h2>
+      <h2>全部快捷键说明</h2>
       <ul>
-        <li>可在顶部「设置」开启<strong>全键盘模式</strong>：选择题 <code>1-6</code> / <code>A-F</code> / 方向键，词组词块 <code>1-9</code> / <code>A-I</code>，默写直接键入，<code>Backspace</code> 撤回，<code>Enter</code> 提交，<code>Esc</code> 清空。</li>
+        <li><strong>大厅页面</strong>：<code>S</code> 或 <code>Ctrl + Enter</code> 开始行动；<code>Ctrl + 滚轮</code> 缩放指标画布。</li>
+        <li><strong>结算页面</strong>：<code>R</code> 或 <code>Enter</code> 再次行动；<code>L</code> 或 <code>Esc</code> 返回调整指标。</li>
+        <li><strong>选择题 / 语境题 / 考题</strong>：<code>1–6</code> 或 <code>A–F</code> 极速选答（开启二次确认时 <code>Enter</code> / <code>Space</code> 确认，<code>Esc</code> 取消预选）；全键盘模式下支持方向键移动光标。</li>
+        <li><strong>词组搭配</strong>：<code>Backspace</code> 撤回末位词块；<code>Ctrl + Backspace</code> / <code>Shift + Backspace</code> / <code>Esc</code> 一键清空；<code>Enter</code> 提交；全键盘模式下支持 <code>1–9</code> / <code>A–I</code> / 方向键 + <code>Space</code> 选词块。</li>
+        <li><strong>单词 / 词组默写</strong>：直接键入英文字母；<code>←</code> / <code>→</code> / <code>Home</code> / <code>End</code> 移动光标（未启用「落子无悔」）；<code>Backspace</code> / <code>Delete</code> 删字；<code>Ctrl + Backspace</code> / <code>Shift + Backspace</code> / <code>Esc</code> 一键清空；<code>Enter</code> 提交。</li>
       </ul>
     </div>
     <div class="dialog-foot">
@@ -1822,43 +1853,43 @@
           </span>
           <span class="preset-opt-score tabular">55</span>
         </button>
-        <button type="button" class="preset-option-card" data-preset="c" data-rank="c" aria-label="预设 C · 135 分">
+        <button type="button" class="preset-option-card" data-preset="c" data-rank="c" aria-label="预设 C · 150 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="28" height="28" aria-hidden="true"><use href="#rank-icon-c"/></svg>
           </span>
-          <span class="preset-opt-score tabular">135</span>
+          <span class="preset-opt-score tabular">150</span>
         </button>
-        <button type="button" class="preset-option-card" data-preset="b" data-rank="b" aria-label="预设 B · 275 分">
+        <button type="button" class="preset-option-card" data-preset="b" data-rank="b" aria-label="预设 B · 260 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="28" height="28" aria-hidden="true"><use href="#rank-icon-b"/></svg>
           </span>
-          <span class="preset-opt-score tabular">275</span>
+          <span class="preset-opt-score tabular">260</span>
         </button>
-        <button type="button" class="preset-option-card" data-preset="a" data-rank="a" aria-label="预设 A · 430 分">
+        <button type="button" class="preset-option-card" data-preset="a" data-rank="a" aria-label="预设 A · 420 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="28" height="28" aria-hidden="true"><use href="#rank-icon-a"/></svg>
           </span>
-          <span class="preset-opt-score tabular">430</span>
+          <span class="preset-opt-score tabular">420</span>
         </button>
-        <button type="button" class="preset-option-card" data-preset="s" data-rank="s" aria-label="预设 S · 650 分">
+        <button type="button" class="preset-option-card" data-preset="s" data-rank="s" aria-label="预设 S · 685 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="28" height="28" aria-hidden="true"><use href="#rank-icon-s"/></svg>
           </span>
-          <span class="preset-opt-score tabular">650</span>
+          <span class="preset-opt-score tabular">685</span>
         </button>
-        <button type="button" class="preset-option-card" data-preset="v" data-rank="v" aria-label="预设 V · 875 分">
+        <button type="button" class="preset-option-card" data-preset="v" data-rank="v" aria-label="预设 V · 940 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="28" height="28" aria-hidden="true"><use href="#rank-icon-v"/></svg>
           </span>
-          <span class="preset-opt-score tabular">875</span>
+          <span class="preset-opt-score tabular">940</span>
         </button>
-        <button type="button" class="preset-option-card is-max" data-preset="phi" data-rank="phi" aria-label="预设 φ · MAX 940 分">
+        <button type="button" class="preset-option-card is-max" data-preset="phi" data-rank="phi" aria-label="预设 φ · MAX 1000 分">
           <span class="preset-rank-icon" aria-hidden="true">
             <svg class="rank-glyph-svg" width="32" height="32" aria-hidden="true"><use href="#rank-icon-phi"/></svg>
           </span>
           <span class="preset-max-score-wrap">
             <span class="preset-max-tag">MAX</span>
-            <span class="preset-opt-score tabular">940</span>
+            <span class="preset-opt-score tabular">1000</span>
           </span>
         </button>
       </div>

@@ -1144,9 +1144,9 @@
 
   function buildSpellQuestion(targetEntry, opts = {}) {
     const allMeaning = formatAllSenses(targetEntry);
-    const meaning = (allMeaning && allMeaning !== '---')
-      ? allMeaning
-      : (opts.overrideMeaning || '---');
+    const meaning = (opts.forceOverride && opts.overrideMeaning)
+      ? String(opts.overrideMeaning).trim()
+      : ((allMeaning && allMeaning !== '---') ? allMeaning : (opts.overrideMeaning || '---'));
     return {
       id: `q_spell_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type: 'spell',
@@ -1154,7 +1154,7 @@
       word: targetEntry.w,
       phone: targetEntry.p || '',
       meaning,
-      fullMeaning: meaning,
+      fullMeaning: (allMeaning && allMeaning !== '---') ? allMeaning : meaning,
       entry: targetEntry,
       isChase: Boolean(opts.isChase),
       chaseLabel: opts.chaseLabel || '',
@@ -1162,23 +1162,27 @@
     };
   }
 
-  function buildPhraseQuestion(phraseEntry, fullWordPool) {
+  function buildPhraseQuestion(phraseEntry, fullWordPool, opts = {}) {
     const { targetWords, chips } = generatePhraseChips(phraseEntry, fullWordPool);
+    const promptMeaning = (opts.overrideMeaning && String(opts.overrideMeaning).trim()) || phraseEntry.m;
     return {
       id: `q_phr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type: 'phrase',
-      prompt: phraseEntry.m,
+      prompt: promptMeaning,
       word: phraseEntry.w,
-      meaning: phraseEntry.m,
+      coreWord: phraseEntry.pw || '',
+      meaning: promptMeaning,
       fullMeaning: phraseEntry.m,
+      phraseEntry,
       targetWords,
       chips,
-      isChase: false,
-      chaseLabel: ''
+      isChase: Boolean(opts.isChase),
+      chaseLabel: opts.chaseLabel || '',
+      chaseSourceWord: opts.chaseSourceWord || ''
     };
   }
 
-  function buildPhraseSpellQuestion(phraseEntry) {
+  function buildPhraseSpellQuestion(phraseEntry, opts = {}) {
     const targetWords = pickPhraseTargetWords(phraseEntry.w);
     const tokens = [];
     const fillableWords = [];
@@ -1207,21 +1211,325 @@
       }
     }
 
+    const promptMeaning = (opts.overrideMeaning && String(opts.overrideMeaning).trim()) || phraseEntry.m;
     return {
       id: `q_phrspl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       type: 'phrase_spell',
-      prompt: phraseEntry.m,
+      prompt: promptMeaning,
       word: phraseEntry.w,
-      meaning: phraseEntry.m,
+      coreWord: phraseEntry.pw || '',
+      meaning: promptMeaning,
       fullMeaning: phraseEntry.m,
+      phraseEntry,
       targetWords,
       tokens,
       fillableWords,
       chunkStarts,
       totalLetters: offset,
-      isChase: false,
-      chaseLabel: ''
+      isChase: Boolean(opts.isChase),
+      chaseLabel: opts.chaseLabel || '',
+      chaseSourceWord: opts.chaseSourceWord || ''
     };
+  }
+
+  /**
+   * 构造语境选择题（给出一句例句，高亮目标词，在 4 个选项中选出该词在此语境中的正确释义）
+   */
+  function buildContextMcqQuestion(ctxItem, wordEntry, fullWordPool, opts = {}) {
+    const noPos = Boolean(opts.noPos);
+    const useConfuse = Boolean(opts.confuse);
+    const formatCtxSense = (pos, gloss) => {
+      const g = String(gloss || '').trim();
+      const p = String(pos || '').trim();
+      if (!g) return '---';
+      return (!noPos && p) ? `${p} ${g}` : g;
+    };
+
+    const targetDisplay = formatCtxSense(ctxItem.pos, ctxItem.m);
+    const targetInfo = extractGlossSemanticInfo(ctxItem.m);
+    const targetWord = ctxItem.w;
+    const targetKey = String(targetWord || '').toLowerCase();
+    const targetFullMeaning = wordEntry ? formatFullMeaning(wordEntry) : targetDisplay;
+
+    const usedDisplay = new Set([targetDisplay]);
+    const distractorInfos = [targetInfo];
+    const distractors = [];
+
+    const overlapsExisting = (info) => distractorInfos.some(existing => areSemanticInfosOverlapping(existing, info, false));
+
+    // 1. 优先从该词其他不同释义抽取 1-2 个高辨析度同词他义干扰项
+    if (Array.isArray(ctxItem.alt) && ctxItem.alt.length > 0) {
+      const shuffledAlt = shuffle(ctxItem.alt);
+      for (const pair of shuffledAlt) {
+        if (distractors.length >= 2) break;
+        if (!Array.isArray(pair) || !pair[1]) continue;
+        const altInfo = extractGlossSemanticInfo(pair[1]);
+        if (overlapsExisting(altInfo)) continue;
+        const text = formatCtxSense(pair[0], pair[1]);
+        if (usedDisplay.has(text)) continue;
+        usedDisplay.add(text);
+        distractorInfos.push(altInfo);
+        distractors.push({
+          word: targetWord,
+          phone: (wordEntry && wordEntry.p) || '',
+          meaning: text,
+          fullMeaning: targetFullMeaning,
+          entry: wordEntry || null,
+          isCorrect: false,
+          isSameWordSense: true,
+          isConfusable: false,
+          isNonPrimary: false
+        });
+      }
+    }
+
+    // 2. 若启用同源镜像，优先混入形近词释义作为干扰项
+    const usedWords = new Set([targetKey]);
+    const fmtOpts = { rare: false, noPos, maxGlosses: 2 };
+    if (useConfuse && wordEntry && Array.isArray(fullWordPool) && fullWordPool.length > 0) {
+      const confusables = findConfusableEntries(wordEntry, fullWordPool, 5);
+      for (const cand of confusables) {
+        if (distractors.length >= 3) break;
+        const cw = cand.w.toLowerCase();
+        if (usedWords.has(cw)) continue;
+        const cd = formatWordMeaningDetail(cand, fmtOpts);
+        const cm = cd.text;
+        if (!cm || cm === '---' || usedDisplay.has(cm)) continue;
+        const cInfo = extractGlossSemanticInfo(cm);
+        if (overlapsExisting(cInfo)) continue;
+        usedWords.add(cw);
+        usedDisplay.add(cm);
+        distractorInfos.push(cInfo);
+        distractors.push({
+          word: cand.w,
+          phone: cand.p || '',
+          meaning: cm,
+          fullMeaning: formatFullMeaning(cand),
+          entry: cand,
+          isCorrect: false,
+          isSameWordSense: false,
+          isConfusable: true,
+          isNonPrimary: false
+        });
+      }
+    }
+
+    // 3. 从词库随机补足至 4 个选项（严格排除语义重叠）
+    let guard = 0;
+    const poolLen = Array.isArray(fullWordPool) ? fullWordPool.length : 0;
+    while (distractors.length < 3 && guard < 500 && poolLen > 0) {
+      guard++;
+      const cand = fullWordPool[Math.floor(Math.random() * poolLen)];
+      if (!cand) continue;
+      const cw = cand.w.toLowerCase();
+      if (usedWords.has(cw)) continue;
+      const cd = formatWordMeaningDetail(cand, fmtOpts);
+      const cm = cd.text;
+      if (!cm || cm === '---' || usedDisplay.has(cm)) continue;
+      const cInfo = extractGlossSemanticInfo(cm);
+      if (overlapsExisting(cInfo)) continue;
+      usedWords.add(cw);
+      usedDisplay.add(cm);
+      distractorInfos.push(cInfo);
+      distractors.push({
+        word: cand.w,
+        phone: cand.p || '',
+        meaning: cm,
+        fullMeaning: formatFullMeaning(cand),
+        entry: cand,
+        isCorrect: false,
+        isSameWordSense: false,
+        isConfusable: false,
+        isNonPrimary: false
+      });
+    }
+
+    const rawOptions = [
+      {
+        word: targetWord,
+        phone: (wordEntry && wordEntry.p) || '',
+        meaning: targetDisplay,
+        fullMeaning: targetFullMeaning,
+        entry: wordEntry || null,
+        isCorrect: true,
+        isSameWordSense: true,
+        isConfusable: false,
+        isNonPrimary: false
+      },
+      ...distractors
+    ];
+
+    const options = shuffle(rawOptions);
+    const correctIdx = options.findIndex(o => o.isCorrect);
+
+    return {
+      id: `q_ctx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type: 'context_mcq',
+      prompt: ctxItem.en,
+      promptSub: '',
+      highlightWord: ctxItem.hit || targetWord,
+      sentenceZh: ctxItem.zh || '',
+      word: targetWord,
+      coreWord: targetWord,
+      phone: (wordEntry && wordEntry.p) || '',
+      meaning: targetDisplay,
+      fullMeaning: targetFullMeaning,
+      entry: wordEntry || null,
+      ctxItem,
+      options,
+      correctIdx,
+      isChase: Boolean(opts.isChase),
+      chaseLabel: opts.chaseLabel || '',
+      chaseSourceWord: opts.chaseSourceWord || ''
+    };
+  }
+
+  /**
+   * 构造考研真题考题（源自红宝书(2027) itemType === 'exam'）
+   */
+  function buildExamQuestion(examItem, wordMap, opts = {}) {
+    const coreWord = String(examItem.pw || '').trim();
+    const coreEntry = (coreWord && wordMap && wordMap.get(coreWord.toLowerCase())) || null;
+    const ansIdx = Number(examItem.a) || 0;
+    const optLetters = ['A', 'B', 'C', 'D'];
+    const rawOpts = Array.isArray(examItem.o) ? examItem.o : [];
+    const options = rawOpts.map((text, idx) => ({
+      word: text,
+      meaning: text,
+      fullMeaning: text,
+      isCorrect: idx === ansIdx
+    }));
+    const correctText = rawOpts[ansIdx] || '';
+    const answerTag = `${optLetters[ansIdx] || (ansIdx + 1)}. ${correctText}`;
+    const summaryMeaning = examItem.t
+      ? `答案 ${answerTag} · ${examItem.t}`
+      : `答案 ${answerTag}`;
+
+    return {
+      id: `q_exam_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      type: 'exam',
+      prompt: examItem.q,
+      promptSub: '',
+      word: coreWord || correctText,
+      coreWord: coreWord || '',
+      phone: (coreEntry && coreEntry.p) || '',
+      meaning: summaryMeaning,
+      fullMeaning: examItem.n ? `${summaryMeaning}｜${examItem.n}` : summaryMeaning,
+      examAnswerText: answerTag,
+      examTranslation: examItem.t || '',
+      examAnalysis: examItem.n || '',
+      entry: coreEntry,
+      examItem,
+      options,
+      correctIdx: ansIdx,
+      isChase: Boolean(opts.isChase),
+      chaseLabel: opts.chaseLabel || '',
+      chaseSourceWord: opts.chaseSourceWord || ''
+    };
+  }
+
+  /**
+   * 在当前词库及已加载词库中查找与错误作答一致的词条（供小结页展示词条对照）
+   */
+  function lookupLexiconMatch(rawAnswer, qType, domainData) {
+    const raw = String(rawAnswer || '').trim();
+    if (!raw || raw === '已跳过') return null;
+
+    const clean = raw
+      .replace(/^[A-Fa-f]\s*[.．、:：)]\s*/, '')
+      .replace(/[’‘]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+    if (!clean) return null;
+
+    const domains = [];
+    if (domainData) domains.push(domainData);
+    for (const d of Object.values(lexiconStore)) {
+      if (d && d !== domainData) domains.push(d);
+    }
+
+    const searchWordExact = (token) => {
+      const t = String(token || '').trim().toLowerCase();
+      if (!t || !/^[a-zA-Z'-]{2,26}$/.test(t)) return null;
+      for (const d of domains) {
+        if (!Array.isArray(d.words)) continue;
+        const hit = d.words.find(x => x && String(x.w || '').toLowerCase() === t);
+        if (hit) {
+          return {
+            word: hit.w,
+            phone: hit.p || '',
+            meaning: formatFullMeaning(hit),
+            kind: 'word'
+          };
+        }
+      }
+      return null;
+    };
+
+    const searchPhraseExact = (phraseStr) => {
+      const p = String(phraseStr || '').trim().toLowerCase();
+      if (!p || !p.includes(' ')) return null;
+      for (const d of domains) {
+        if (!Array.isArray(d.phrases)) continue;
+        const hit = d.phrases.find(x => x && normalizePhraseApostrophe(x.w).replace(/\s+/g, ' ').trim().toLowerCase() === p);
+        if (hit) {
+          return {
+            word: hit.w,
+            phone: '',
+            meaning: hit.m || '',
+            kind: 'phrase'
+          };
+        }
+      }
+      return null;
+    };
+
+    if (qType === 'phrase' || qType === 'phrase_spell') {
+      const pHit = searchPhraseExact(clean);
+      if (pHit) return pHit;
+      if (!clean.includes(' ')) return searchWordExact(clean);
+      return null;
+    }
+
+    // 单词默写 / 考题选项等：先查精确词组或单词，再对单词屈折形式做轻量词干回退
+    if (clean.includes(' ')) {
+      const pHit = searchPhraseExact(clean);
+      if (pHit) return pHit;
+      const tokens = clean.split(/\s+/).filter(tok => /^[a-z'-]{3,}$/.test(tok) && !STOP_FUNCTION_WORDS.has(tok));
+      for (const tok of tokens) {
+        const hit = searchWordExact(tok);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    const exactWord = searchWordExact(clean);
+    if (exactWord) return exactWord;
+
+    // 对考题中出现的词形变化（如 kept / maintained / hiring）尝试轻量还原查词
+    if (qType === 'exam') {
+      const candidates = [];
+      if (clean.endsWith('ing') && clean.length > 5) {
+        candidates.push(clean.slice(0, -3), clean.slice(0, -3) + 'e');
+      }
+      if (clean.endsWith('ed') && clean.length > 4) {
+        candidates.push(clean.slice(0, -2), clean.slice(0, -1));
+      }
+      if (clean.endsWith('ies') && clean.length > 4) {
+        candidates.push(clean.slice(0, -3) + 'y');
+      } else if (clean.endsWith('es') && clean.length > 4) {
+        candidates.push(clean.slice(0, -2), clean.slice(0, -1));
+      } else if (clean.endsWith('s') && clean.length > 3) {
+        candidates.push(clean.slice(0, -1));
+      }
+      for (const c of candidates) {
+        const hit = searchWordExact(c);
+        if (hit) return hit;
+      }
+    }
+
+    return null;
   }
 
   /**
@@ -1260,7 +1568,7 @@
       noPos,
       maxGlosses,
       isChase: true,
-      chaseLabel: chaseMode === 'haz_chase3' ? '追击：铭刻' : '追击：错义反噬',
+      chaseLabel: chaseMode === 'haz_chase3' ? '追击：铭刻' : (chaseMode === 'haz_chase_all' ? '追击：全域反噬' : '追击：错义反噬'),
       chaseSourceWord: sourceWord || ''
     });
     if (wrongOption.meaning) {
@@ -1272,11 +1580,186 @@
   }
 
   /**
+   * 提取某词条的「其他释义」（优先非首位的独立释义，供全域追击用于词组/默写题）
+   */
+  function pickAlternateWordSenseText(entry, currentMeaning = '') {
+    if (!entry || !Array.isArray(entry.s) || entry.s.length === 0) return '';
+    const { rareSenses } = getRareSenses(entry);
+    if (rareSenses.length > 0) {
+      const [pos, g] = rareSenses[Math.floor(Math.random() * Math.min(2, rareSenses.length))];
+      return pos ? `${pos} ${g}` : g;
+    }
+    if (entry.s.length >= 2) {
+      const curLow = String(currentMeaning || '').toLowerCase();
+      for (let i = entry.s.length - 1; i >= 1; i--) {
+        const [pos, g] = entry.s[i];
+        if (!g || !isCleanGloss(g)) continue;
+        if (!curLow || !curLow.includes(g.toLowerCase())) {
+          return pos ? `${pos} ${g}` : g;
+        }
+      }
+      const [pos, g] = entry.s[entry.s.length - 1];
+      return pos ? `${pos} ${g}` : g;
+    }
+    return '';
+  }
+
+  /**
+   * 构造全域追击题（haz_chase_all）：
+   * - word_mcq / word_mcq_rev：沿用错义反噬/铭刻追击
+   * - exam / context_mcq：改为单词选择题（考察题目核心单词）
+   * - spell：改为该词的其他释义继续追击
+   * - phrase / phrase_spell：改为该词组/核心词的其他释义进行追击
+   */
+  function buildUniversalChaseQuestion(q, wrongOption, domainData, activeSet) {
+    const allWords = Array.isArray(domainData && domainData.words) ? domainData.words : [];
+    const wordMap = new Map(allWords.map(w => [String(w.w || '').toLowerCase(), w]));
+    const mcqOpts = {
+      opt6: activeSet.has('sig_opt6'),
+      confuse: activeSet.has('sig_confuse'),
+      rare: activeSet.has('dom_rare'),
+      noPos: activeSet.has('sig_trim1'),
+      maxGlosses: activeSet.has('sig_trim2') ? 2 : 3
+    };
+
+    // 1. 单词选择题：优先使用已选的追击模式，否则使用全域反噬（错义逆向选词）
+    if (q.type === 'word_mcq' || q.type === 'word_mcq_rev') {
+      const chaseMode = activeSet.has('haz_chase3')
+        ? 'haz_chase3'
+        : (activeSet.has('haz_chase2') ? 'haz_chase2' : 'haz_chase_all');
+      const targetOpt = wrongOption || (q.options && q.options[q.correctIdx]) || {
+        word: q.word,
+        phone: q.promptSub || '',
+        meaning: q.meaning,
+        fullMeaning: q.fullMeaning || q.meaning,
+        entry: q.entry
+      };
+      return buildChaseQuestion(targetOpt, chaseMode, allWords, activeSet, q.word);
+    }
+
+    // 2. 考题 & 语境选择题：改为单词选择题（考察题目核心单词）
+    if (q.type === 'exam' || q.type === 'context_mcq') {
+      const coreKey = String(q.coreWord || q.word || '').trim().toLowerCase();
+      const coreEntry = wordMap.get(coreKey) || q.entry || {
+        w: q.coreWord || q.word,
+        p: q.phone || '',
+        s: [['', q.meaning || '---']]
+      };
+      return buildWordMcqQuestion(coreEntry, allWords, {
+        ...mcqOpts,
+        reversed: false,
+        isChase: true,
+        chaseLabel: '追击：核心词反噬',
+        chaseSourceWord: coreEntry.w
+      });
+    }
+
+    // 3. 单词默写：改成该词的其他释义进行追击
+    if (q.type === 'spell') {
+      const entry = wordMap.get(String(q.word || '').toLowerCase()) || q.entry || {
+        w: q.word,
+        p: q.phone || '',
+        s: [['', q.meaning || '---']]
+      };
+      const altSense = pickAlternateWordSenseText(entry, '');
+      return buildSpellQuestion(entry, {
+        overrideMeaning: altSense || q.meaning,
+        forceOverride: Boolean(altSense),
+        isChase: true,
+        chaseLabel: altSense ? '追击：别义铭刻' : '追击：全域铭刻',
+        chaseSourceWord: entry.w
+      });
+    }
+
+    // 4. 词组搭配 / 词组默写：优先抽取该词组的其他释义，其次抽取核心词的其他释义
+    if (q.type === 'phrase' || q.type === 'phrase_spell') {
+      const fullM = String(q.fullMeaning || q.meaning || '');
+      const segments = fullM.split(/[；;，,]/).map(s => s.trim()).filter(Boolean);
+      const uniqueSegs = Array.from(new Set(segments));
+      const pEntry = q.phraseEntry || { w: q.word, m: fullM, pw: q.coreWord || '' };
+
+      if (uniqueSegs.length >= 2) {
+        const altMeaning = uniqueSegs[uniqueSegs.length - 1];
+        if (q.type === 'phrase_spell' && q.totalLetters) {
+          return buildPhraseSpellQuestion(pEntry, {
+            overrideMeaning: altMeaning,
+            isChase: true,
+            chaseLabel: '追击：别义词组',
+            chaseSourceWord: q.word
+          });
+        }
+        return buildPhraseQuestion(pEntry, allWords, {
+          overrideMeaning: altMeaning,
+          isChase: true,
+          chaseLabel: '追击：别义词组',
+          chaseSourceWord: q.word
+        });
+      }
+
+      // 尝试关联词组的核心单词并考察其其他释义
+      let coreEntry = q.coreWord ? wordMap.get(String(q.coreWord).toLowerCase()) : null;
+      if (!coreEntry) {
+        const tokens = extractPhraseTargetWords(q.word)
+          .map(t => String(t || '').toLowerCase().replace(/[^a-z]/g, ''))
+          .filter(t => t.length >= 3 && !STOP_FUNCTION_WORDS.has(t));
+        for (const tok of tokens) {
+          const found = wordMap.get(tok);
+          if (found) {
+            coreEntry = found;
+            break;
+          }
+        }
+      }
+
+      if (coreEntry) {
+        const altSense = pickAlternateWordSenseText(coreEntry, fullM);
+        if (q.type === 'phrase_spell' && /^[a-zA-Z]{2,16}$/.test(coreEntry.w)) {
+          return buildSpellQuestion(coreEntry, {
+            overrideMeaning: altSense || formatFullMeaning(coreEntry),
+            forceOverride: Boolean(altSense),
+            isChase: true,
+            chaseLabel: '追击：核心别义',
+            chaseSourceWord: q.word
+          });
+        }
+        const chaseMcq = buildWordMcqQuestion(coreEntry, allWords, {
+          ...mcqOpts,
+          rare: true,
+          reversed: false,
+          isChase: true,
+          chaseLabel: '追击：核心别义',
+          chaseSourceWord: q.word
+        });
+        return chaseMcq;
+      }
+
+      // 兜底：同词组追击
+      if (q.type === 'phrase_spell' && q.totalLetters) {
+        return buildPhraseSpellQuestion(pEntry, {
+          isChase: true,
+          chaseLabel: '追击：全域反噬',
+          chaseSourceWord: q.word
+        });
+      }
+      return buildPhraseQuestion(pEntry, allWords, {
+        isChase: true,
+        chaseLabel: '追击：全域反噬',
+        chaseSourceWord: q.word
+      });
+    }
+
+    return null;
+  }
+
+  /**
    * 生成开局完整题列（遵循全部词库、过滤与题型配比规则）
    */
   function generateSessionQueue(domainData, activeSet, config) {
     const allWords = Array.isArray(domainData && domainData.words) ? domainData.words : [];
     const allPhrases = Array.isArray(domainData && domainData.phrases) ? domainData.phrases : [];
+    const allContexts = Array.isArray(domainData && domainData.contexts) ? domainData.contexts : [];
+    const allExams = Array.isArray(domainData && domainData.exams) ? domainData.exams : [];
+    const wordMap = new Map(allWords.map(item => [String(item.w || '').toLowerCase(), item]));
 
     // 1. 单词选择题候选池（应用筛滤：长词纵深 + 僻义沉降优先多义词）
     const minWordLen = activeSet.has('dom_long') ? 6 : 0;
@@ -1336,6 +1819,57 @@
     }
 
     const orderedMcqItems = shuffle(pickedMcqItems);
+
+    // 1.5 考研真题考题候选池（dom_3 专属，优先避免核心词重复）
+    const examCount = Math.max(0, Number(config.examCount) || 0);
+    const pickedExams = [];
+    if (examCount > 0 && allExams.length > 0) {
+      const shuffledExams = shuffle(allExams);
+      const usedExamCore = new Set();
+      for (const ex of shuffledExams) {
+        if (pickedExams.length >= examCount) break;
+        const pwKey = String(ex.pw || '').toLowerCase();
+        if (pwKey && usedExamCore.has(pwKey)) continue;
+        if (pwKey) {
+          usedExamCore.add(pwKey);
+          usedWords.add(pwKey);
+        }
+        pickedExams.push(ex);
+      }
+      if (pickedExams.length < examCount) {
+        for (const ex of shuffledExams) {
+          if (pickedExams.length >= examCount) break;
+          if (!pickedExams.includes(ex)) pickedExams.push(ex);
+        }
+      }
+    }
+
+    // 1.6 语境选择题候选池（dom_2 / dom_3，优先多义词例句，不与已有单词重复）
+    const contextCount = Math.max(0, Number(config.contextCount) || 0);
+    const pickedContexts = [];
+    if (contextCount > 0 && allContexts.length > 0) {
+      let ctxPool = allContexts.filter(c => c && c.w && c.en && cleanAlphaLen(c.w) >= minWordLen);
+      if (ctxPool.length < contextCount + 6) {
+        ctxPool = allContexts.filter(c => c && c.w && c.en);
+      }
+      const multiSenseCtx = shuffle(ctxPool.filter(c => c.ms === 1));
+      const singleSenseCtx = shuffle(ctxPool.filter(c => c.ms !== 1));
+      const orderedCtx = [...multiSenseCtx, ...singleSenseCtx];
+
+      for (const c of orderedCtx) {
+        if (pickedContexts.length >= contextCount) break;
+        const key = String(c.w).toLowerCase();
+        if (usedWords.has(key)) continue;
+        usedWords.add(key);
+        pickedContexts.push(c);
+      }
+      if (pickedContexts.length < contextCount) {
+        for (const c of orderedCtx) {
+          if (pickedContexts.length >= contextCount) break;
+          if (!pickedContexts.includes(c)) pickedContexts.push(c);
+        }
+      }
+    }
 
     // 2. 单词默写与词组默写候选池
     const phraseSpellCount = typeof config.phraseSpellCount === 'number'
@@ -1421,6 +1955,18 @@
         rare: useRare,
         reversed: isReversed
       }));
+    });
+
+    pickedContexts.forEach(ctxItem => {
+      const wEntry = wordMap.get(String(ctxItem.w || '').toLowerCase()) || null;
+      queue.push(buildContextMcqQuestion(ctxItem, wEntry, allWords, {
+        noPos: activeSet.has('sig_trim1'),
+        confuse: activeSet.has('sig_confuse')
+      }));
+    });
+
+    pickedExams.forEach(exItem => {
+      queue.push(buildExamQuestion(exItem, wordMap));
     });
 
     pickedPhrases.forEach(pEntry => {
@@ -1606,10 +2152,14 @@
     isPhraseAnswerMatching,
     generatePhraseChips,
     buildWordMcqQuestion,
+    buildContextMcqQuestion,
+    buildExamQuestion,
     buildSpellQuestion,
     buildPhraseQuestion,
     buildPhraseSpellQuestion,
     buildChaseQuestion,
+    buildUniversalChaseQuestion,
+    lookupLexiconMatch,
     generateSessionQueue,
     buildReviewQueueFromMistakes
   };

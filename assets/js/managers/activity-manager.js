@@ -74,25 +74,25 @@ function openActivityModal() {
     // 词迹主站与危机合约独立 Toy 的 slug 配置（危机合约发布为独立 Toy 后填入 CRISIS_CONTRACT_TOY_SLUG）
     const RECITE_WORDS_TOY_SLUG = 'cyr';
     const CRISIS_CONTRACT_TOY_SLUG = 'crisis-contract';
-    const CRISIS_MAX_SCORE = 940;
+    const CRISIS_MAX_SCORE = 1000;
     const CRISIS_BOARD_ID = 2;
     const CRISIS_CONTRACT_TASKS = [
         { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 80, coins: 30, itemLabel: '' },
-        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 220, coins: 40, itemLabel: '' },
-        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 320, coins: 60, itemLabel: '' },
-        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 520, coins: 80, itemLabel: '' },
-        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 800, coins: 120, itemLabel: '' },
-        { taskId: 'cc_score_940', rankCode: 'φ', reqClear: 1, reqScore: 940, coins: 200, itemLabel: '段位保护卡 ×1' }
+        { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 240, coins: 40, itemLabel: '' },
+        { taskId: 'cc_score_340', rankCode: 'A', reqClear: 1, reqScore: 340, coins: 60, itemLabel: '' },
+        { taskId: 'cc_score_520', rankCode: 'S', reqClear: 1, reqScore: 560, coins: 80, itemLabel: '' },
+        { taskId: 'cc_score_700', rankCode: 'V', reqClear: 1, reqScore: 880, coins: 120, itemLabel: '' },
+        { taskId: 'cc_score_940', rankCode: 'φ', reqClear: 1, reqScore: 1000, coins: 200, itemLabel: '段位保护卡 ×1' }
     ];
 
     function getCrisisRankByScore(score, maxScore = CRISIS_MAX_SCORE) {
         const s = Math.max(0, Math.round(Number(score) || 0));
         const cap = Math.max(100, Math.round(Number(maxScore) || CRISIS_MAX_SCORE));
         if (s >= cap) return { code: 'φ', tier: 'phi' };
-        if (s >= 800) return { code: 'V', tier: 'v' };
-        if (s >= 520) return { code: 'S', tier: 's' };
-        if (s >= 320) return { code: 'A', tier: 'a' };
-        if (s >= 220) return { code: 'B', tier: 'b' };
+        if (s >= 880) return { code: 'V', tier: 'v' };
+        if (s >= 560) return { code: 'S', tier: 's' };
+        if (s >= 340) return { code: 'A', tier: 'a' };
+        if (s >= 240) return { code: 'B', tier: 'b' };
         if (s >= 80) return { code: 'C', tier: 'c' };
         return { code: 'F', tier: 'f' };
     }
@@ -101,6 +101,7 @@ function openActivityModal() {
         const raw = String(codeOrTier || 'f').trim();
         const low = raw.toLowerCase();
         if (raw === 'φ' || low === 'phi' || low === 'max') return 'phi';
+        if (low === 'v_fc' || low === 'v+' || low === 'blue_v') return 'v_fc';
         if (low === 'v' || low === 'sss') return 'v';
         if (low === 's' || low === 'ss') return 's';
         if (low === 'a') return 'a';
@@ -768,7 +769,7 @@ function openActivityModal() {
                     platform: 'all',
                     toySlug: CRISIS_CONTRACT_TOY_SLUG,
                     entryUrl: './crisis-contract/index.html?from=recite',
-                    rewardPreview: '满配 940',
+                    rewardPreview: '满配 1000',
                     summary: '高难词汇协议挑战',
                     tasks: []
                 },

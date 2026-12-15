@@ -21,8 +21,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build web bundle
-        run: npm run bundle
+      - name: Build web bundle & crisis lexicon
+        run: |
+          npm run bundle
+          npm run build:crisis
 
       - name: Build and Publish Electron App
         env:
