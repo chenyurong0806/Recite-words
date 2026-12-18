@@ -985,6 +985,15 @@ function updateExportFieldAvailability() {
 }
 
 const exportPhraseCache = new Map();
+const MAX_EXPORT_PHRASE_CACHE = 300;
+function setExportPhraseCache(key, val) {
+    if (exportPhraseCache.has(key)) exportPhraseCache.delete(key);
+    else if (exportPhraseCache.size >= MAX_EXPORT_PHRASE_CACHE) {
+        const oldestKey = exportPhraseCache.keys().next().value;
+        exportPhraseCache.delete(oldestKey);
+    }
+    exportPhraseCache.set(key, val);
+}
 
 function escapeRegExp(str) {
     return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1059,13 +1068,13 @@ async function findRelatedPhraseForWord(targetWord) {
     }
 
     if (localPhrase) {
-        exportPhraseCache.set(wordLower, localPhrase);
+        setExportPhraseCache(wordLower, localPhrase);
         return localPhrase;
     }
 
     // 2. 本地与云端词书无，使用有道词典相关词组 (在线且非离线模式)
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
-        exportPhraseCache.set(wordLower, null);
+        setExportPhraseCache(wordLower, null);
         return null;
     }
 
@@ -1082,7 +1091,7 @@ async function findRelatedPhraseForWord(targetWord) {
                     const eText = (entry.entry || '').trim();
                     if (eText.includes(' ') && wordRegex.test(eText) && eText.toLowerCase() !== wordLower) {
                         const res = { phrase: eText, meaning: entry.explain || '' };
-                        exportPhraseCache.set(wordLower, res);
+                        setExportPhraseCache(wordLower, res);
                         return res;
                     }
                 }
@@ -1092,7 +1101,7 @@ async function findRelatedPhraseForWord(targetWord) {
         console.warn('[export-data] youdao phrase search error', err);
     }
 
-    exportPhraseCache.set(wordLower, null);
+    setExportPhraseCache(wordLower, null);
     return null;
 }
 
@@ -2366,7 +2375,25 @@ async function exportStudyDataTxt() {
 /**
  * 根据当前选择的格式（PDF / MD / TXT）一键下载对应文件
  */
+async function _checkExportCustomTitleSafety() {
+    const inputEl = document.getElementById('export-custom-title-input');
+    const rawTitle = (inputEl ? inputEl.value : '').trim();
+    if (!rawTitle || rawTitle === '学习数据') return true;
+    if (typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(rawTitle, {
+            scene: 'export_title',
+            rejectedMessage: '导出标题包含不适宜内容，请修改后重试'
+        });
+        if (!safety.passed) {
+            if (inputEl) inputEl.focus();
+            return false;
+        }
+    }
+    return true;
+}
+
 async function handleExportDownloadClick() {
+    if (!(await _checkExportCustomTitleSafety())) return;
     const fmt = document.getElementById('export-format-select')?.value || 'pdf';
     if (fmt === 'pdf') {
         await exportStudyDataPDF();
@@ -2724,6 +2751,7 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
  * 复制到剪贴板 (仅限 Markdown 与 TXT 格式)
  */
 async function handleExportCopyClick() {
+    if (!(await _checkExportCustomTitleSafety())) return;
     const fmt = document.getElementById('export-format-select')?.value || 'pdf';
     const { docTitle } = getExportTitleAndFilename();
     const dateRangeLabel = document.getElementById('export-selected-date-desc')?.textContent || '学习数据报告';

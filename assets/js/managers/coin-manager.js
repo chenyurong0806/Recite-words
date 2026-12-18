@@ -1955,13 +1955,6 @@
                     <div class="checkin-cal-header">
                         <div class="checkin-cal-header-left">
                             <div class="detailed-chart-title">签到日历</div>
-                            <div class="checkin-cal-metrics">
-                                <span>连签 <strong>${summary.streak}</strong> 天</span>
-                                <span class="checkin-cal-metrics-sep" aria-hidden="true">·</span>
-                                <span>本月 <strong>${monthCheckinCount}</strong> 天</span>
-                                <span class="checkin-cal-metrics-sep" aria-hidden="true">·</span>
-                                <span>累计 <strong>${totalCheckinCount}</strong> 天</span>
-                            </div>
                         </div>
                         <div class="checkin-cal-header-right">
                             <div class="checkin-cal-month-nav">
@@ -1987,8 +1980,6 @@
                     <div class="checkin-cal-legend-row">
                         <div class="checkin-cal-legend-items">
                             <span><i class="legend-dot is-checked"></i>已签到</span>
-                            <span><i class="legend-dot is-bonus"></i>第7天大奖</span>
-                            <span><i class="legend-dot is-today"></i>今日</span>
                         </div>
                         ${!isOffline ? `
                             <button type="button" class="checkin-cal-link-btn" onclick="CoinManager.openDailyActivitiesFromAnywhere()">

@@ -54,11 +54,25 @@ function getSharedMobileAudio() {
     return sharedMobileAudio;
 }
 
+function cleanupMobileAudioUnlockListeners() {
+    if (typeof document === 'undefined') return;
+    document.removeEventListener('pointerdown', unlockMobileAudioOnGesture);
+    document.removeEventListener('touchstart', unlockMobileAudioOnGesture);
+    document.removeEventListener('click', unlockMobileAudioOnGesture);
+}
+
 // 在首次用户手势时解锁共享的移动端 HTMLAudioElement，确保后续点击及切题自动发音均可通过 iOS/Android 播放策略校验
 function unlockMobileAudioOnGesture() {
-    if (!isMobileAudioDevice()) return;
+    if (!isMobileAudioDevice()) {
+        cleanupMobileAudioUnlockListeners();
+        return;
+    }
     ensureMobilePlaybackAudioSession();
-    if (isMobileAudioUnlocked || isMobileAudioPlayingWord) return;
+    if (isMobileAudioUnlocked) {
+        cleanupMobileAudioUnlockListeners();
+        return;
+    }
+    if (isMobileAudioPlayingWord) return;
     try {
         const audio = getSharedMobileAudio();
         if (!audio) return;
@@ -75,12 +89,14 @@ function unlockMobileAudioOnGesture() {
                     audio.muted = false;
                 }
                 isMobileAudioUnlocked = true;
+                cleanupMobileAudioUnlockListeners();
             }).catch(() => {
                 audio.muted = false;
             });
         } else {
             audio.muted = false;
             isMobileAudioUnlocked = true;
+            cleanupMobileAudioUnlockListeners();
         }
     } catch (e) { }
 }
@@ -106,10 +122,31 @@ function stopCurrentWordPlayback() {
     }
 }
 
+function releaseAudioElement(audioEl) {
+    if (!audioEl || typeof HTMLAudioElement === 'undefined' || !(audioEl instanceof HTMLAudioElement)) return;
+    if (audioEl === currentActiveAudio || audioEl === sharedMobileAudio) return;
+    try {
+        audioEl.oncanplaythrough = null;
+        audioEl.onended = null;
+        audioEl.onerror = null;
+        if (!audioEl.paused && !audioEl.ended) {
+            audioEl.pause();
+        }
+        audioEl.removeAttribute('src');
+        audioEl.load();
+    } catch (e) { }
+}
+
 function setLruCache(map, key, value) {
-    if (map.size >= MAX_CACHE_SIZE && !map.has(key)) {
+    if (map.has(key)) {
+        const prev = map.get(key);
+        map.delete(key);
+        if (prev !== value) releaseAudioElement(prev);
+    } else if (map.size >= MAX_CACHE_SIZE) {
         const oldestKey = map.keys().next().value;
+        const oldestVal = map.get(oldestKey);
         map.delete(oldestKey);
+        releaseAudioElement(oldestVal);
     }
     map.set(key, value);
 }
@@ -546,7 +583,7 @@ function preloadWordAudio(rawText, type = null) {
     if (AudioCache.has(wordKey)) return;
 
     const audio = createWordAudioElement(`https://dict.youdao.com/dictvoice?type=${type}&audio=${encodeURIComponent(cleanText)}`);
-    AudioCache.set(wordKey, audio);
+    setLruCache(AudioCache, wordKey, audio);
 }
 
 // 兼容别名导出

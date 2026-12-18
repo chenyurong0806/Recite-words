@@ -2977,6 +2977,14 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
 function exitBookContentPage() {
     parkBookDropdownMenus();
     const target = bookContentState.previousView || 'view-manage-books';
+    // 释放当前词书内容页缓存与海量 DOM，避免内存常驻
+    bookContentState.rawWords = [];
+    bookContentState.filteredWords = [];
+    if (bookContentState.expandedItemKeys && typeof bookContentState.expandedItemKeys.clear === 'function') {
+        bookContentState.expandedItemKeys.clear();
+    }
+    const listEl = document.getElementById('book-content-list');
+    if (listEl) listEl.innerHTML = '';
     if (target === 'view-manage-books' && typeof renderManageBooksPage === 'function') {
         renderManageBooksPage();
     } else if (target === 'view-book-selector' && typeof renderBookSelectorPage === 'function') {

@@ -32,6 +32,7 @@ const loadOrder = [
   'managers/coin-manager.js',
   'managers/activity-manager.js',
   'managers/mail-manager.js',
+  'managers/feedback-manager.js',
 
   // 3. Components
   'components/virtual-keyboard.js',

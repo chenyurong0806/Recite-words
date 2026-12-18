@@ -2851,7 +2851,8 @@ const HOME_MODE_CARD_META = {
     'mode-duel': { title: '对战', icon: 'public', bg: '#D1E4FF', color: '#0061A4' },
     'mode-dictation': { title: '英语默写', icon: 'spellcheck', bg: '#D1E4FF', color: '#0061A4' },
     'mode-shici': { title: '背实词', icon: 'history_edu', bg: '#E0F2FE', color: '#006874' },
-    'mode-riddle': { title: 'Word Riddles', icon: 'grid_view', bg: '#E8DEF8', color: '#6750A4' }
+    'mode-riddle': { title: 'Word Riddles', icon: 'grid_view', bg: '#E8DEF8', color: '#6750A4' },
+    'mode-translator': { title: '中英翻译', icon: 'translate', bg: '#E0F2FE', color: '#0284C7' }
 };
 
 function renderEditHomeSettings() {

@@ -327,8 +327,8 @@ async function startLocalDuel() {
         duration: localDuelConfig.duration || 60,
         timeLeft: localDuelConfig.duration || 60,
         clockTimer: null,
-        p1: { name: p1Name, score: 0, round: 0, pool: shuffle([...matchPool]), currentIdx: 0, currentQ: null, frozenUntil: 0, freezeTimer: null, freezeTick: null, answered: false },
-        p2: { name: p2Name, score: 0, round: 0, pool: shuffle([...matchPool]), currentIdx: 0, currentQ: null, frozenUntil: 0, freezeTimer: null, freezeTick: null, answered: false }
+        p1: { name: p1Name, score: 0, round: 0, pool: shuffle([...matchPool]), currentIdx: 0, currentQ: null, frozenUntil: 0, freezeTimer: null, freezeTick: null, answered: false, mistakes: [], mistakeItems: [], answeredItems: [] },
+        p2: { name: p2Name, score: 0, round: 0, pool: shuffle([...matchPool]), currentIdx: 0, currentQ: null, frozenUntil: 0, freezeTimer: null, freezeTick: null, answered: false, mistakes: [], mistakeItems: [], answeredItems: [] }
     };
 
     localPhraseState = {
@@ -683,6 +683,72 @@ function handleLocalPhraseSlotPointerDown(e, player, slotIdx) {
     if (comp) comp.style.display = 'none';
 }
 
+function recordLocalDuelPlayerMistake(player, q, extra = {}) {
+    const pState = localDuelState[player];
+    if (!pState || !q || !q.word) return;
+    if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
+    if (!Array.isArray(pState.mistakeItems)) pState.mistakeItems = [];
+    if (!Array.isArray(pState.answeredItems)) pState.answeredItems = [];
+
+    const wordKey = String(q.word).trim().toLowerCase();
+    if (!pState.mistakes.some(w => String(w).trim().toLowerCase() === wordKey)) {
+        pState.mistakes.push(q.word);
+    }
+
+    const correctOpt = (Array.isArray(q.options) && typeof q.correctIdx === 'number') ? q.options[q.correctIdx] : null;
+    const resolvedMeaning = extra.meaning
+        || (q.isShiCi
+            ? (q.sense ? `[${q.sense.part_of_speech || ''}] ${(q.sense.meaning || '').replace(/★/g, '')}` : (correctOpt?.rawMeaning || correctOpt?.meaning || q.meaning || ''))
+            : (correctOpt?.meaning || q.meaning || ''));
+
+    const existing = pState.mistakeItems.find(it => it && String(it.word || '').trim().toLowerCase() === wordKey);
+    if (existing) {
+        existing.isCorrect = false;
+        existing.answered = true;
+        if (resolvedMeaning && !existing.meaning) existing.meaning = resolvedMeaning;
+        if (resolvedMeaning && Array.isArray(existing.mistakeMeanings) && !existing.mistakeMeanings.includes(resolvedMeaning)) {
+            existing.mistakeMeanings.push(resolvedMeaning);
+        }
+        if (Array.isArray(q.wrongPhraseAttempts) && q.wrongPhraseAttempts.length > 0) {
+            if (!Array.isArray(existing.wrongPhraseAttempts)) existing.wrongPhraseAttempts = [];
+            existing.wrongPhraseAttempts = q.wrongPhraseAttempts.slice();
+        }
+        if (extra.skipped) existing.skipped = true;
+    } else {
+        const snapshot = {
+            ...q,
+            word: q.word,
+            phone: q.phone || q.pinyin || '',
+            pinyin: q.pinyin || q.phone || '',
+            meaning: resolvedMeaning,
+            answered: true,
+            isCorrect: false,
+            mistakeMeanings: resolvedMeaning ? [resolvedMeaning] : [],
+            wrongPhraseAttempts: Array.isArray(q.wrongPhraseAttempts) ? q.wrongPhraseAttempts.slice() : [],
+            skipped: Boolean(extra.skipped)
+        };
+        pState.mistakeItems.push(snapshot);
+    }
+}
+
+function recordLocalDuelPlayerAnswered(player, q, isCorrect) {
+    const pState = localDuelState[player];
+    if (!pState || !q || !q.word) return;
+    if (!Array.isArray(pState.answeredItems)) pState.answeredItems = [];
+    const wordKey = String(q.word).trim().toLowerCase();
+    const existing = pState.answeredItems.find(it => it && String(it.word || '').trim().toLowerCase() === wordKey);
+    if (existing) {
+        existing.answered = true;
+        if (!isCorrect) existing.isCorrect = false;
+    } else {
+        pState.answeredItems.push({
+            ...q,
+            answered: true,
+            isCorrect: Boolean(isCorrect)
+        });
+    }
+}
+
 function checkLocalPhraseAnswer(player) {
     const pState = localDuelState[player];
     const phrState = localPhraseState[player];
@@ -706,6 +772,7 @@ function checkLocalPhraseAnswer(player) {
         if (phrState.q) {
             phrState.q.answered = true;
             if (phrState.q.isCorrect !== false) phrState.q.isCorrect = true;
+            recordLocalDuelPlayerAnswered(player, phrState.q, phrState.q.isCorrect !== false);
         }
 
         phrState.placed.forEach((cid, i) => {
@@ -761,8 +828,8 @@ function checkLocalPhraseAnswer(player) {
                 wrongSlotIndices: attemptWrongSlots,
                 fixedMask: attemptFixedMask
             });
-            if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
-            if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
+            recordLocalDuelPlayerMistake(player, phrState.q, { meaning: phrState.correctMeaning || phrState.q.meaning });
+            recordLocalDuelPlayerAnswered(player, phrState.q, false);
         }
         const pName = (pState && pState.name) || (player === 'p1' ? (currentUser || '红方') : (localDuelConfig.opponentName || '蓝方'));
         if (!localDuelState.isOnlineNoSave) {
@@ -886,8 +953,8 @@ function handleLocalRevealPhrase(e, player) {
     if (phrState.q) {
         phrState.q.answered = true;
         phrState.q.isCorrect = false;
-        if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
-        if (phrState.q.word && !pState.mistakes.includes(phrState.q.word)) pState.mistakes.push(phrState.q.word);
+        recordLocalDuelPlayerMistake(player, phrState.q, { meaning: phrState.correctMeaning || phrState.q.meaning, skipped: true });
+        recordLocalDuelPlayerAnswered(player, phrState.q, false);
     }
     if (!localDuelState.isOnlineNoSave) {
         recordUserMistake(pName, (phrState.q && phrState.q.word) || phrState.targetWords.join(' '), phrState.correctMeaning || phrState.q?.meaning, '');
@@ -1005,6 +1072,7 @@ function handleLocalDuelAnswer(player, optIdx) {
         pState.score++;
         q.answered = true;
         if (q.isCorrect !== false) q.isCorrect = true;
+        recordLocalDuelPlayerAnswered(player, q, q.isCorrect !== false);
         if (card) card.classList.add('correct');
         const scoreEl = document.getElementById(`local-score-${player}`);
         if (scoreEl) scoreEl.innerText = pState.score;
@@ -1025,8 +1093,8 @@ function handleLocalDuelAnswer(player, optIdx) {
     } else {
         q.answered = true;
         q.isCorrect = false;
-        if (!Array.isArray(pState.mistakes)) pState.mistakes = [];
-        if (q.word && !pState.mistakes.includes(q.word)) pState.mistakes.push(q.word);
+        recordLocalDuelPlayerMistake(player, q);
+        recordLocalDuelPlayerAnswered(player, q, false);
         if (card) card.classList.add('wrong');
         const correctCard = optContainer ? optContainer.querySelector(`[data-idx="${q.correctIdx}"]`) : null;
         if (correctCard) correctCard.classList.add('correct');
@@ -1187,6 +1255,266 @@ function checkLocalDuelWinCondition() {
     return false;
 }
 
+const LOCAL_DUEL_MISTAKES_BOOK_NAME = '同屏对决错题';
+const LOCAL_DUEL_MISTAKES_BOOK_ID = 'custom_local_duel_mistakes';
+
+async function saveLocalDuelMistakesToCustomBook(allMistakeItems) {
+    const safeItems = Array.isArray(allMistakeItems) ? allMistakeItems.filter(q => q && q.word) : [];
+    if (safeItems.length === 0) return { saved: false, addedCount: 0, totalCount: 0, bookId: null };
+
+    if (!window.customBooks) window.customBooks = [];
+    const cleanNameFn = (typeof cleanBookName === 'function')
+        ? cleanBookName
+        : (s => String(s || '').replace(/[📂📁]/g, '').trim());
+
+    let targetBook = window.customBooks.find(b =>
+        b && !b.isCloud && (
+            b.id === LOCAL_DUEL_MISTAKES_BOOK_ID ||
+            cleanNameFn(b.rawName || b.name) === LOCAL_DUEL_MISTAKES_BOOK_NAME
+        )
+    );
+
+    const isElectron = (typeof ElectronManager !== 'undefined' && ElectronManager && typeof ElectronManager.isAvailable === 'function' && ElectronManager.isAvailable());
+
+    if (!targetBook) {
+        targetBook = {
+            id: LOCAL_DUEL_MISTAKES_BOOK_ID,
+            name: LOCAL_DUEL_MISTAKES_BOOK_NAME,
+            rawName: LOCAL_DUEL_MISTAKES_BOOK_NAME,
+            category: '未分类',
+            count: 0,
+            words: [],
+            folderId: null,
+            isCloud: false,
+            isDiskBook: isElectron,
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        };
+        window.customBooks.push(targetBook);
+    }
+
+    if (!Array.isArray(targetBook.words)) targetBook.words = [];
+
+    const existingMap = new Map();
+    targetBook.words.forEach((w, idx) => {
+        if (w && (w.word || w.name)) {
+            existingMap.set(String(w.word || w.name).trim().toLowerCase(), idx);
+        }
+    });
+
+    let addedCount = 0;
+    const seenBatch = new Set();
+    safeItems.forEach(q => {
+        const wordStr = String(q.word || '').trim();
+        if (!wordStr) return;
+        const key = wordStr.toLowerCase();
+        if (seenBatch.has(key)) return;
+        seenBatch.add(key);
+
+        const meaningStr = String(
+            q.meaning ||
+            (Array.isArray(q.mistakeMeanings) && q.mistakeMeanings[0]) ||
+            (q.options && q.options[q.correctIdx] ? (q.options[q.correctIdx].meaning || q.options[q.correctIdx].rawMeaning) : '') ||
+            ''
+        ).trim();
+        const phoneStr = String(q.phone || q.pinyin || '').trim();
+
+        if (existingMap.has(key)) {
+            const idx = existingMap.get(key);
+            const ex = targetBook.words[idx];
+            if (ex && meaningStr && !ex.meaning) {
+                ex.meaning = meaningStr;
+                ex.trans = [meaningStr];
+            }
+            if (ex && phoneStr && !ex.phone) {
+                ex.phone = phoneStr;
+            }
+        } else {
+            const entry = {
+                word: wordStr,
+                phone: phoneStr,
+                meaning: meaningStr || '暂无释义',
+                trans: [meaningStr || '暂无释义'],
+                bookName: LOCAL_DUEL_MISTAKES_BOOK_NAME,
+                bookId: targetBook.id
+            };
+            if (q.isShiCi) {
+                entry.isShiCi = true;
+                entry.pinyin = q.pinyin || phoneStr;
+                if (q.sentence) entry.sentence = q.sentence;
+                if (q.source) entry.source = q.source;
+            }
+            targetBook.words.push(entry);
+            existingMap.set(key, targetBook.words.length - 1);
+            addedCount++;
+        }
+    });
+
+    targetBook.count = targetBook.words.length;
+    targetBook.updatedAt = Date.now();
+
+    try {
+        if (typeof VocabOfflineDB !== 'undefined' && typeof VocabOfflineDB.saveBook === 'function') {
+            await VocabOfflineDB.saveBook(targetBook);
+        }
+    } catch (e) {
+        console.warn('[LocalDuel] saveBook to IDB error:', e);
+    }
+
+    try {
+        if (typeof BookManager !== 'undefined' && BookManager) {
+            if (BookManager.bookCache) {
+                BookManager.bookCache[targetBook.id] = targetBook.words;
+            }
+            if (typeof BookManager.mergeCustomBooks === 'function') {
+                BookManager.mergeCustomBooks();
+            }
+        }
+    } catch (e) { }
+
+    if (isElectron && typeof ElectronManager.saveBookToDisk === 'function') {
+        try {
+            const cat = (targetBook.category && targetBook.category !== '未分类') ? targetBook.category : '';
+            const res = await ElectronManager.saveBookToDisk(LOCAL_DUEL_MISTAKES_BOOK_NAME, JSON.stringify(targetBook.words, null, 2), 'local', cat);
+            if (res && res.success && res.filePath) {
+                targetBook.path = res.filePath;
+                targetBook.isDiskBook = true;
+            }
+        } catch (e) {
+            console.warn('[LocalDuel] saveBookToDisk error:', e);
+        }
+    }
+
+    return { saved: true, addedCount, totalCount: targetBook.words.length, bookId: targetBook.id };
+}
+
+function renderLocalDuelPlayerMistakeRowsHtml(mistakeItems) {
+    const safeList = Array.isArray(mistakeItems) ? mistakeItems : [];
+    if (safeList.length === 0) {
+        return `
+            <div class="local-duel-empty-mistakes">
+                <span class="material-symbols-rounded" style="font-size:20px; color:#16a34a;">verified</span>
+                <span>本局零失误，表现太棒了！</span>
+            </div>
+        `;
+    }
+
+    return safeList.map((q, idx) => {
+        const word = q.word || '';
+        const phone = q.phone || q.pinyin || '';
+        const isShiCi = Boolean(q.isShiCi);
+        const lines = (typeof formatSettlementMeaningsLines === 'function')
+            ? formatSettlementMeaningsLines(q)
+            : [q.meaning || '暂无释义'];
+
+        const fullEntry = (typeof findWordEntryForDrawer === 'function')
+            ? findWordEntryForDrawer(word, isShiCi)
+            : null;
+        const fallbackSenses = q.senses || q.allSenses || (q.sense ? [q.sense] : undefined);
+        const wordObj = fullEntry
+            ? { ...q, ...fullEntry, phone: fullEntry.phone || phone, pinyin: fullEntry.pinyin || phone }
+            : { ...q, word, phone, pinyin: phone, senses: fallbackSenses, meaning: q.meaning || lines.join('；') };
+
+        const isPhraseItem = Boolean(q.isPhrase || (Array.isArray(q.wrongPhraseAttempts) && q.wrongPhraseAttempts.length > 0));
+        const targetMistakeMeaning = !isPhraseItem
+            ? (Array.isArray(q.mistakeMeanings) && q.mistakeMeanings.length > 0
+                ? q.mistakeMeanings
+                : (q.meaning || lines.join('；')))
+            : null;
+
+        const detail = (typeof buildUnifiedWordDetailData === 'function')
+            ? buildUnifiedWordDetailData(wordObj, isShiCi, targetMistakeMeaning)
+            : {
+                phoneDisplay: phone,
+                meaningsHtml: lines.map(line => `<div class="bc-meaning-row ${!isPhraseItem ? 'mistake-highlight' : ''}"><span class="bc-meaning-text">${escapeHtml(line)}</span></div>`).join(''),
+                extraDrawerHtml: ''
+            };
+
+        const wrongAttempts = isPhraseItem && Array.isArray(q.wrongPhraseAttempts) ? q.wrongPhraseAttempts : [];
+        const phraseWrongAttemptsHtml = wrongAttempts.length > 0
+            ? `
+                <div class="settlement-phrase-attempts">
+                    <div class="settlement-phrase-attempts-title">
+                        <span class="material-symbols-rounded" style="font-size:15px;">history</span>
+                        <span>错误尝试记录（${wrongAttempts.length}次）</span>
+                    </div>
+                    <div class="settlement-phrase-attempts-list">
+                        ${wrongAttempts.map((att, aIdx) => {
+                            const tokens = Array.isArray(att?.tokens) ? att.tokens : [];
+                            const wrongSet = new Set(Array.isArray(att?.wrongSlotIndices) ? att.wrongSlotIndices : []);
+                            const fixedMask = Array.isArray(att?.fixedMask) ? att.fixedMask : [];
+                            return `
+                                <div class="settlement-phrase-attempt-row">
+                                    <span class="settlement-phrase-attempt-idx">#${aIdx + 1}</span>
+                                    <div class="settlement-phrase-attempt-tokens">
+                                        ${tokens.map((tok, tIdx) => {
+                                            const isWrongTok = wrongSet.has(tIdx);
+                                            const isFixedTok = Boolean(fixedMask[tIdx]);
+                                            const tokCls = isWrongTok ? 'is-wrong' : (isFixedTok ? 'is-fixed' : 'is-correct');
+                                            return `<span class="settlement-phrase-token ${tokCls}">${escapeHtml(tok || '___')}</span>`;
+                                        }).join('')}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `
+            : '';
+
+        const isLast = (idx === safeList.length - 1);
+        return `
+            <div class="bc-unified-item settlement-minimal-row expanded ${isLast ? 'is-last-visible' : ''}" onclick="if (typeof toggleSettlementRowExpand === 'function') toggleSettlementRowExpand(this, event)" data-mistake="1">
+                <div class="bc-item-header">
+                    <div class="bc-item-title-meta">
+                        <span class="bc-headword settlement-summary-word is-mistake">${escapeHtml(word)}</span>
+                        ${detail.phoneDisplay ? `<span class="bc-phone">${escapeHtml(detail.phoneDisplay)}</span>` : ''}
+                        ${q.skipped ? `<span class="settlement-word-status-tag">已跳过</span>` : ''}
+                    </div>
+                    <div class="bc-item-actions" onclick="event.stopPropagation()">
+                        <button type="button" class="btn-circle-icon-action" data-word="${escapeHtml(word)}" onclick="if (typeof jumpToSearch === 'function') jumpToSearch(this.dataset.word);" title="查词" aria-label="查词">
+                            <span class="material-symbols-rounded">search</span>
+                        </button>
+                        <button type="button" class="btn-circle-icon-action" data-word="${escapeHtml(word)}" onclick="if (typeof playWordAudio === 'function') playWordAudio(this.dataset.word);" title="发音" aria-label="发音">
+                            <span class="material-symbols-rounded">volume_up</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="bc-item-drawer" style="display:block;">
+                    <div class="bc-meanings-group">
+                        ${detail.meaningsHtml}
+                    </div>
+                    ${phraseWrongAttemptsHtml}
+                    ${detail.extraDrawerHtml || ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function openLocalDuelMistakesBook() {
+    const cleanNameFn = (typeof cleanBookName === 'function')
+        ? cleanBookName
+        : (s => String(s || '').replace(/[📂📁]/g, '').trim());
+    const targetBook = (window.customBooks || []).find(b =>
+        b && !b.isCloud && (
+            b.id === LOCAL_DUEL_MISTAKES_BOOK_ID ||
+            cleanNameFn(b.rawName || b.name) === LOCAL_DUEL_MISTAKES_BOOK_NAME
+        )
+    );
+    if (!targetBook) {
+        if (typeof showToast === 'function') showToast(`未找到自建词书《${LOCAL_DUEL_MISTAKES_BOOK_NAME}》`);
+        return;
+    }
+    if (typeof openBookContentPage === 'function') {
+        openBookContentPage(targetBook.id);
+    } else if (typeof viewBookWordsInSettings === 'function') {
+        switchView('view-settings');
+        setTimeout(() => viewBookWordsInSettings(targetBook.id), 80);
+    }
+}
+window.openLocalDuelMistakesBook = openLocalDuelMistakesBook;
+
 function endLocalDuel(winner, detailText) {
     localDuelState.active = false;
     if (localDuelState.clockTimer) clearInterval(localDuelState.clockTimer);
@@ -1264,42 +1592,89 @@ function endLocalDuel(winner, detailText) {
         }
     }
 
-    let rankDetailsHtml = '';
-    // if (isRanked && rankOutcomeP1 && rankOutcomeP2) {
-    //     const p1Sign = rankOutcomeP1.deltaPoints >= 0 ? '+' : '';
-    //     const p2Sign = rankOutcomeP2.deltaPoints >= 0 ? '+' : '';
-    //     rankDetailsHtml = `
-    //         <div style="font-size:0.88rem; color:var(--md-sys-color-primary); background:var(--md-sys-color-surface-container-low); padding:10px 16px; border-radius:14px; margin:12px auto; max-width:420px; line-height:1.6;">
-    //             <div>🔴 <strong>${escapeHtml(p1Name)}</strong>：${p1Sign}${rankOutcomeP1.deltaPoints}分 (当前 ${rankOutcomeP1.newRank}段 · ${rankOutcomeP1.newRating}分)</div>
-    //             <div style="margin-top:4px;">🔵 <strong>${escapeHtml(p2Name)}</strong>：${p2Sign}${rankOutcomeP2.deltaPoints}分 (当前 ${rankOutcomeP2.newRank}段 · ${rankOutcomeP2.newRating}分)</div>
-    //         </div>
-    //     `;
-    // } else if (isOnlineNoSave) {
-    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 在线模式 · 不保存游玩数据，不计入错题 ]</div>`;
-    // } else if (!isRanked) {
-    //     rankDetailsHtml = `<div style="font-size:0.85rem; color:var(--md-sys-color-outline); margin:10px 0;">[ 友谊赛模式 · 不计排位段位积分 ]</div>`;
-    // }
-
-    const pool = (localDuelState.p1 && Array.isArray(localDuelState.p1.pool))
-        ? localDuelState.p1.pool.filter(q => q && q.answered)
+    const p1MistakeItems = (localDuelState.p1 && Array.isArray(localDuelState.p1.mistakeItems))
+        ? localDuelState.p1.mistakeItems
         : [];
-    const mistakes = [];
-    if (localDuelState.p1 && Array.isArray(localDuelState.p1.mistakes)) {
-        mistakes.push(...localDuelState.p1.mistakes);
+    const p2MistakeItems = (localDuelState.p2 && Array.isArray(localDuelState.p2.mistakeItems))
+        ? localDuelState.p2.mistakeItems
+        : [];
+    const combinedMistakeItems = [...p1MistakeItems, ...p2MistakeItems];
+    const uniqueCombinedCount = new Set(combinedMistakeItems.map(it => String(it?.word || '').trim().toLowerCase()).filter(Boolean)).size;
+
+    // 自动将双方错题添加至自建词书《同屏对决错题》
+    if (uniqueCombinedCount > 0) {
+        saveLocalDuelMistakesToCustomBook(combinedMistakeItems).then(res => {
+            const bannerText = document.getElementById('local-duel-mistakes-book-status');
+            if (bannerText && res && res.saved) {
+                bannerText.textContent = res.addedCount > 0
+                    ? `已自动将本局 ${uniqueCombinedCount} 个错题（新增 ${res.addedCount} 个）加入自建词书《${LOCAL_DUEL_MISTAKES_BOOK_NAME}》（共 ${res.totalCount} 词）`
+                    : `本局 ${uniqueCombinedCount} 个错题均已收录在自建词书《${LOCAL_DUEL_MISTAKES_BOOK_NAME}》（共 ${res.totalCount} 词）`;
+            }
+        }).catch(() => {});
     }
 
-    const localScoreboardHtml = `
-            <p style="font-size:1.15rem; font-weight:700; margin:10px 0; text-align:center;">${detailText || ''}</p>
-            <div style="display:flex; justify-content:center; gap:24px; font-size:1.25rem; font-weight:800; margin:16px 0; text-align:center;">
-                <span style="color:var(--p1-sys-color);">🔴 ${escapeHtml(p1Name)}: ${p1Final} 题</span>
-                <span style="color:var(--md-sys-color-outline);">VS</span>
-                <span style="color:var(--p2-sys-color);">🔵 ${escapeHtml(p2Name)}: ${p2Final} 题</span>
+    const savedBookBannerHtml = uniqueCombinedCount > 0
+        ? `
+            <div class="local-duel-mistakes-book-banner">
+                <div class="local-duel-mistakes-book-info">
+                    <span class="material-symbols-rounded" style="font-size:18px; color:var(--md-sys-color-primary); flex-shrink:0;">bookmark_added</span>
+                    <span id="local-duel-mistakes-book-status">正在将本局 ${uniqueCombinedCount} 个错题加入自建词书《${LOCAL_DUEL_MISTAKES_BOOK_NAME}》...</span>
+                </div>
+                <button type="button" class="btn btn-tonal btn-sm" onclick="openLocalDuelMistakesBook()" style="flex-shrink:0; height:32px; padding:0 12px;">
+                    <span class="material-symbols-rounded" style="font-size:16px;">menu_book</span>
+                    <span>查看词书</span>
+                </button>
             </div>
-            ${rankDetailsHtml}
-        `;
-    const summaryHtml = (typeof renderSingleSummaryHtml === 'function')
-        ? renderSingleSummaryHtml(pool, mistakes, { topContentHtml: localScoreboardHtml, hideExpandAll: true })
-        : localScoreboardHtml;
+        `
+        : '';
+
+    const summaryHtml = `
+        <div class="settlement-summary-page">
+            <div class="settlement-summary-header">
+                <div class="settlement-summary-title-wrap">
+                    <button type="button" class="nav-back-btn" onclick="handleResultBackToHub()" title="返回主页">
+                        <span class="material-symbols-rounded">arrow_back</span>
+                    </button>
+                    <h3 class="settlement-summary-title">同屏对决小结</h3>
+                </div>
+            </div>
+            <div class="settlement-top-extra-block">
+                <p style="font-size:1.15rem; font-weight:700; margin:10px 0; text-align:center;">${detailText || ''}</p>
+                <div style="display:flex; justify-content:center; gap:24px; font-size:1.25rem; font-weight:800; margin:16px 0; text-align:center;">
+                    <span style="color:var(--p1-sys-color);">🔴 ${escapeHtml(p1Name)}: ${p1Final} 题</span>
+                    <span style="color:var(--md-sys-color-outline);">VS</span>
+                    <span style="color:var(--p2-sys-color);">🔵 ${escapeHtml(p2Name)}: ${p2Final} 题</span>
+                </div>
+                ${savedBookBannerHtml}
+            </div>
+
+            <div class="local-duel-mistakes-grid">
+                <div class="local-duel-player-mistakes-section is-p1">
+                    <div class="local-duel-player-mistakes-header">
+                        <span class="local-duel-player-mistakes-title" style="color:var(--p1-sys-color);">🔴 ${escapeHtml(p1Name)} 的错题</span>
+                        <span class="local-duel-player-mistakes-count">${p1MistakeItems.length} 题</span>
+                    </div>
+                    <div class="book-content-unified-wrapper">
+                        <div class="book-content-unified-card settlement-summary-list">
+                            ${renderLocalDuelPlayerMistakeRowsHtml(p1MistakeItems)}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="local-duel-player-mistakes-section is-p2">
+                    <div class="local-duel-player-mistakes-header">
+                        <span class="local-duel-player-mistakes-title" style="color:var(--p2-sys-color);">🔵 ${escapeHtml(p2Name)} 的错题</span>
+                        <span class="local-duel-player-mistakes-count">${p2MistakeItems.length} 题</span>
+                    </div>
+                    <div class="book-content-unified-wrapper">
+                        <div class="book-content-unified-card settlement-summary-list">
+                            ${renderLocalDuelPlayerMistakeRowsHtml(p2MistakeItems)}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
 
     document.getElementById('result-icon').innerText = icon;
     document.getElementById('result-message').innerText = title;
@@ -1311,7 +1686,7 @@ function endLocalDuel(winner, detailText) {
     }
     const resultCard = document.querySelector('#view-result .card');
     if (resultCard) {
-        resultCard.style.maxWidth = '680px';
+        resultCard.style.maxWidth = '860px';
     }
 
     const btnBack = document.getElementById('btn-back-room');

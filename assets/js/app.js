@@ -421,6 +421,9 @@ window.addEventListener('beforeunload', () => {
             syncAllUserDataToCloud(currentUser, { keepalive: true });
         }
     }
+    if (typeof unsubscribeGlobalPresence === 'function') {
+        try { unsubscribeGlobalPresence(); } catch (e) {}
+    }
 });
 
 let lastForegroundPullAt = 0;

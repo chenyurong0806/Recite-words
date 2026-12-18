@@ -456,8 +456,36 @@ html[data-force-landscape="true"] .crisis-stage {
   padding: 0;
 }
 
-/* 顶栏自适应容器查询：宽度收窄时杜绝按钮竖排换行，best-record-pill 自动收缩为纯评级图标 */
-@container app-header (inline-size <= 940px) {
+.header-actions-sep {
+  inline-size: 1px;
+  block-size: 18px;
+  background: rgba(15, 23, 42, 0.14);
+  flex-shrink: 0;
+  margin-inline: 1px;
+}
+
+/* 顶栏空间不足（动态检测）时统一隐藏按钮文字，收缩为紧凑图标钮 */
+.app-header.is-compact-labels .header-actions .nav-tac-btn .btn-label {
+  display: none;
+}
+
+.app-header.is-compact-labels .header-actions .nav-tac-btn {
+  inline-size: 32px;
+  padding: 0;
+  gap: 0;
+}
+
+.app-header.is-compact-labels .header-actions {
+  gap: 5px;
+}
+
+.app-header.is-compact-labels .brand-kicker,
+.app-header.is-compact-labels .best-label {
+  display: none;
+}
+
+/* 顶栏自适应容器查询：宽度收窄时杜绝按钮竖排换行，空间不足时隐藏全部按钮文字 */
+@container app-header (inline-size <= 980px) {
   .brand-kicker { display: none; }
   .best-label { display: none; }
   .best-record-pill {
@@ -470,26 +498,18 @@ html[data-force-landscape="true"] .crisis-stage {
   }
 }
 
-@container app-header (inline-size <= 800px) {
-  .best-divider,
-  .best-label,
-  .best-val {
+@container app-header (inline-size <= 860px) {
+  .header-actions .nav-tac-btn .btn-label {
     display: none;
   }
-  .best-record-pill {
-    padding: 0 13px 0 16px;
+  .header-actions .nav-tac-btn {
+    inline-size: 30px;
+    min-block-size: 30px;
+    padding: 0;
     gap: 0;
-  }
-  .nav-tac-btn {
-    padding: 3px 7px;
-    font-size: 0.72rem;
-    gap: 4px;
   }
   .nav-icon-btn {
     inline-size: 30px;
-    min-block-size: 30px;
-  }
-  .nav-tac-btn {
     min-block-size: 30px;
   }
   .best-record-pill {
@@ -504,17 +524,27 @@ html[data-force-landscape="true"] .crisis-stage {
   }
 }
 
-@container app-header (inline-size <= 600px) {
-  .nav-tac-btn.is-account .btn-label,
-  .nav-tac-btn.is-leaderboard .btn-label,
-  .nav-tac-btn.is-preset-trigger .btn-label {
+@container app-header (inline-size <= 680px) {
+  .best-divider,
+  .best-label,
+  .best-val {
     display: none;
   }
-  .nav-tac-btn.is-account,
-  .nav-tac-btn.is-leaderboard,
-  .nav-tac-btn.is-preset-trigger {
-    inline-size: 30px;
+  .best-record-pill {
+    padding: 0 13px 0 16px;
+    gap: 0;
+  }
+  .header-left .nav-tac-btn .btn-label {
+    display: none;
+  }
+  .header-left .nav-tac-btn.is-back {
+    inline-size: 32px;
+    min-block-size: 30px;
     padding: 0;
+    clip-path: none;
+  }
+  .header-actions-sep {
+    display: none;
   }
 }
 
@@ -5610,6 +5640,7 @@ html[data-force-landscape="true"] #panel-hp-delta {
   inline-size: 1px;
   block-size: 1px;
   pointer-events: none;
+  ime-mode: disabled;
 }
 
 .action-submit-row {
@@ -6618,12 +6649,13 @@ html[data-force-landscape="true"] #panel-hp-delta {
 .log-item {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.82);
+  align-items: start;
+  gap: 10px 12px;
+  padding: 9px 12px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 23, 42, 0.06);
   border-inline-start: 3.5px solid var(--success-bright);
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 4px 4px 0;
   font-size: 0.8rem;
   translate: 0 0;
   transition: translate 0.24s var(--ease-spring), background-color 0.16s var(--ease-tac), box-shadow 0.18s var(--ease-tac);
@@ -6631,24 +6663,191 @@ html[data-force-landscape="true"] #panel-hp-delta {
 
 .log-item:hover {
   background: #FFFFFF;
-  translate: 7px 0;
+  translate: 5px 0;
   box-shadow: 0 5px 14px rgba(15, 23, 42, 0.09);
 }
 
-.log-item.is-wrong { border-inline-start-color: var(--ak-red); }
-.log-item.is-retry-ok { border-inline-start-color: var(--tier-2); }
+.log-item.is-wrong {
+  border-inline-start-color: var(--ak-red);
+  background: linear-gradient(90deg, rgba(217, 35, 41, 0.045) 0%, rgba(255, 255, 255, 0.9) 28%);
+}
+.log-item.is-retry-ok {
+  border-inline-start-color: var(--tier-2);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.05) 0%, rgba(255, 255, 255, 0.9) 28%);
+}
 
 .log-idx {
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
   color: var(--ink-muted);
+  padding-block-start: 2px;
 }
 
-.log-word { font-weight: 900; color: var(--ink); }
-.log-meaning { font-size: 0.75rem; color: var(--ink-sub); }
-.log-user-wrong { font-size: 0.74rem; font-weight: 700; color: var(--ak-red); margin-block-start: 2px; }
-.log-right { text-align: right; font-size: 0.72rem; font-weight: 700; color: var(--ink-sub); }
+.log-left-main {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.log-answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+}
+
+.log-word {
+  font-weight: 900;
+  font-size: 0.86rem;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+
+.log-phone {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.log-meaning {
+  font-size: 0.75rem;
+  line-height: 1.48;
+  color: var(--ink-sub);
+  word-break: break-word;
+}
+
+.log-tested-meaning {
+  font-weight: 800;
+  color: var(--ink);
+  background: rgba(0, 97, 164, 0.09);
+  padding: 0 3px;
+  border-radius: 2px;
+}
+
+.log-meaning-extra {
+  color: var(--ink-muted);
+  margin-inline-start: 2px;
+}
+
+.log-wrong-panel {
+  margin-block-start: 4px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: rgba(217, 35, 41, 0.06);
+  border: 1px solid rgba(217, 35, 41, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-user-wrong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  font-size: 0.74rem;
+  line-height: 1.42;
+  color: var(--ak-red);
+}
+
+.log-wrong-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--ak-red);
+  color: #FFFFFF;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.log-wrong-val {
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.log-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-sub);
+  flex-shrink: 0;
+}
+
+.log-right-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.log-type-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--ink);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.log-status-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.log-status-badge.is-wrong,
+.log-status-badge.is-skip { color: var(--ak-red); }
+.log-status-badge.is-retry { color: #B45309; }
+.log-status-badge.is-ok { color: #059669; }
+
+.log-time-meta {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.log-special-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.log-special-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 2px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.log-special-pill.is-chase {
+  background: var(--ak-red);
+  color: #FFFFFF;
+}
+.log-special-pill.is-siphon {
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
+.log-special-pill.is-penalty {
+  background: rgba(217, 35, 41, 0.14);
+  color: var(--ak-red);
+}
 
 .chase-pill {
   display: inline-block;
@@ -8013,11 +8212,10 @@ html[data-force-landscape="true"] .md3-dialog.is-compact {
   html:not([data-force-landscape="true"]) .nav-tac-btn .btn-label {
     display: none;
   }
-  html:not([data-force-landscape="true"]) .nav-tac-btn.is-account,
-  html:not([data-force-landscape="true"]) .nav-tac-btn.is-leaderboard,
-  html:not([data-force-landscape="true"]) .nav-tac-btn.is-preset-trigger {
+  html:not([data-force-landscape="true"]) .header-actions .nav-tac-btn {
     inline-size: 30px;
     padding: 0;
+    gap: 0;
   }
 }
 
@@ -9054,22 +9252,6 @@ dialog.md3-dialog::backdrop {
   overscroll-behavior: contain;
 }
 
-/* 顶栏错题本计数徽章 */
-.nav-count-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-inline-size: 18px;
-  block-size: 18px;
-  padding: 0 5px;
-  border-radius: 9999px;
-  background: var(--ak-red);
-  color: #FFFFFF;
-  font-size: 0.68rem;
-  font-weight: 900;
-  line-height: 1;
-}
-
 /* 作战 HUD：错题统一复习横幅与不限时计时器 */
 .review-hud-pill {
   display: inline-flex;
@@ -9787,8 +9969,7 @@ html.is-mobile-device .mistakes-list-mount {
   border-block-end: 2px solid #0D9488;
 }
 
-.ctx-target-chip,
-.exam-prompt-hint {
+.ctx-target-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;

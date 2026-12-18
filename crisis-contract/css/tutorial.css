@@ -351,9 +351,9 @@
   border: none;
   background: transparent;
   color: #F1F5F9;
-  inline-size: min(760px, calc(100dvw - 32px));
-  max-inline-size: calc(100dvw - 20px);
-  max-block-size: calc(100dvh - 28px);
+  inline-size: min(760px, calc((100dvw - 32px) / var(--page-scale, 1)));
+  max-inline-size: calc((100dvw - 20px) / var(--page-scale, 1));
+  max-block-size: calc((100dvh - 28px) / var(--page-scale, 1));
   overflow: visible;
   z-index: 260;
   opacity: 0;
@@ -371,7 +371,7 @@
 .tut-card[data-dock="center"] {
   inset: 0;
   margin: auto;
-  inline-size: min(720px, calc(100dvw - 32px));
+  inline-size: min(720px, calc((100dvw - 32px) / var(--page-scale, 1)));
   block-size: fit-content;
   transform: scale(var(--page-scale, 1));
   transform-origin: center center;
@@ -409,19 +409,30 @@
   bottom: auto;
   left: max(20px, var(--safe-left));
   right: auto;
-  inline-size: min(640px, calc(100dvw - var(--sidebar-width, 340px) - 52px));
-  transform: translateY(-50%) scale(var(--page-scale, 1));
+  inline-size: min(640px, calc((100dvw - var(--sidebar-width, 340px) - 52px) / var(--page-scale, 1)));
+  transform: translate(0, -50%) scale(var(--page-scale, 1));
   transform-origin: left center;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 960px) and (min-width: 641px) {
   .tut-card[data-dock="left"] {
-    top: auto;
-    bottom: max(14px, var(--safe-bottom));
+    top: 50%;
+    bottom: auto;
+    left: max(12px, var(--safe-left));
+    inline-size: min(560px, calc((100dvw - max(12px, var(--safe-left)) - clamp(228px, 29dvw, 284px) - 20px) / var(--page-scale, 1)));
+    transform: translate(0, -50%) scale(var(--page-scale, 1));
+    transform-origin: left center;
+  }
+}
+
+@media (max-width: 640px) {
+  .tut-card[data-dock="left"] {
+    top: max(54px, calc(var(--header-safe-top) + 46px));
+    bottom: auto;
     left: 50%;
-    inline-size: min(680px, calc(100dvw - 24px));
-    transform: translateX(-50%) scale(var(--page-scale, 1));
-    transform-origin: center bottom;
+    inline-size: min(600px, calc((100dvw - 20px) / var(--page-scale, 1)));
+    transform: translate(-50%, 0) scale(var(--page-scale, 1));
+    transform-origin: center top;
   }
 }
 
@@ -439,6 +450,11 @@
   }
   .tut-card[data-dock="left"] {
     transform: translate(-10px, -50%) scale(var(--page-scale, 1));
+  }
+  @media (max-width: 640px) {
+    .tut-card[data-dock="left"] {
+      transform: translate(-50%, -10px) scale(var(--page-scale, 1));
+    }
   }
 }
 
@@ -479,6 +495,15 @@
       transform: translate(-10px, -50%) scale(var(--page-scale, 1));
     }
   }
+  @media (max-width: 640px) {
+    :is(.tut-card[data-dock="left"]:popover-open, .tut-card[data-dock="left"].\:popover-open):where(:not([data-closing])) {
+      transform: translate(-50%, 0) scale(var(--page-scale, 1));
+
+      @starting-style {
+        transform: translate(-50%, -10px) scale(var(--page-scale, 1));
+      }
+    }
+  }
 }
 
 /* 手机竖屏强制 90° 横屏时的顶层对话面板坐标适配 */
@@ -488,30 +513,43 @@ html[data-force-landscape="true"] .tut-card {
   right: auto;
   bottom: auto;
   margin: 0;
-  inline-size: min(620px, calc(100dvh - 30px));
-  max-inline-size: calc(100dvh - 20px);
-  max-block-size: min(210px, calc(100dvw - 20px));
+  inline-size: min(620px, calc((100dvh - 30px) / var(--page-scale, 1)));
+  max-inline-size: calc((100dvh - 20px) / var(--page-scale, 1));
+  max-block-size: min(210px, calc((100dvw - 24px) / var(--page-scale, 1)));
   transform-origin: center center;
   transform: translate(-50%, -50%) rotate(90deg) scale(var(--page-scale, 1));
 }
 
 html[data-force-landscape="true"] .tut-card[data-dock="bottom"] {
-  left: max(84px, 20dvw);
+  left: max(112px, 24dvw);
 }
 
 html[data-force-landscape="true"] .tut-card[data-dock="top"],
 html[data-force-landscape="true"] .tut-card[data-dock="battle-top"] {
-  left: calc(100dvw - max(84px, 20dvw));
+  left: calc(100dvw - max(112px, 24dvw));
 }
 
 html[data-force-landscape="true"] .tut-card[data-dock="left"] {
   top: max(220px, 34dvh);
   left: 50%;
-  inline-size: min(460px, calc(100dvh - 250px));
+  inline-size: min(460px, calc((100dvh - 250px) / var(--page-scale, 1)));
 }
 
 html[data-force-landscape="true"] :is(.tut-card:popover-open, .tut-card.\:popover-open):where(:not([data-closing])) {
   transform: translate(-50%, -50%) rotate(90deg) scale(var(--page-scale, 1));
+
+  @starting-style {
+    transform: translate(-50%, -50%) rotate(90deg) scale(calc(var(--page-scale, 1) * 0.97));
+  }
+}
+
+/* 非模拟部署教程步骤锁定「开始行动」按钮 */
+.tac-deploy-btn.is-tut-deploy-locked,
+.tac-deploy-btn.is-tut-deploy-locked:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -1091,7 +1129,19 @@ html[data-force-landscape="true"] :is(.tut-card:popover-open, .tut-card.\:popove
 
 @media (max-height: 520px), (max-width: 720px) {
   .tut-card {
-    inline-size: min(640px, calc(100dvw - 20px));
+    inline-size: min(640px, calc((100dvw - 20px) / var(--page-scale, 1)));
+  }
+  .tut-card[data-dock="top"] {
+    top: max(46px, calc(var(--header-safe-top) + 42px));
+  }
+  .tut-card[data-dock="bottom"] {
+    bottom: max(10px, var(--safe-bottom));
+  }
+  .tut-body {
+    max-block-size: min(40dvh, 175px);
+    padding: 8px 12px 6px 14px;
+    font-size: 0.78rem;
+    line-height: 1.54;
   }
   .tut-avatar-frame {
     inline-size: 86px;
@@ -1122,11 +1172,6 @@ html[data-force-landscape="true"] :is(.tut-card:popover-open, .tut-card.\:popove
   }
   .tut-title {
     font-size: 0.68rem;
-  }
-  .tut-body {
-    padding: 8px 12px 6px 14px;
-    font-size: 0.78rem;
-    line-height: 1.54;
   }
   .tut-dialog-foot {
     padding: 4px 10px 6px 14px;

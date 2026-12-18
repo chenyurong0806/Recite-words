@@ -75,6 +75,34 @@ sbClient = {
             return Promise.resolve({ data: null, error: { message: 'offline' } });
         }
         return _realSbClient ? _realSbClient.rpc(fn, args) : Promise.resolve({ data: null, error: { message: 'offline' } });
+    },
+    removeChannel: (ch) => {
+        if (!ch || ch === dummyChannel) return Promise.resolve('ok');
+        try {
+            if (_realSbClient && typeof _realSbClient.removeChannel === 'function') {
+                return _realSbClient.removeChannel(ch);
+            }
+        } catch (e) {}
+        return Promise.resolve('ok');
+    },
+    removeAllChannels: () => {
+        try {
+            if (_realSbClient && typeof _realSbClient.removeAllChannels === 'function') {
+                return _realSbClient.removeAllChannels();
+            }
+        } catch (e) {}
+        return Promise.resolve([]);
+    },
+    getChannels: () => {
+        try {
+            if (_realSbClient && typeof _realSbClient.getChannels === 'function') {
+                return _realSbClient.getChannels();
+            }
+        } catch (e) {}
+        return [];
+    },
+    get realtime() {
+        return _realSbClient ? _realSbClient.realtime : null;
     }
 };
 
@@ -295,12 +323,6 @@ function sendReliableBroadcast(channel, event, payload = {}, timeout = 3000, max
             } catch (e) {}
         }
         channel._reliableAckMap[ackEvent] = onAck;
-
-        try {
-            channel.on('broadcast', { event: ackEvent }, ({ payload: p }) => {
-                onAck(p);
-            });
-        } catch (e) {}
 
         const executeSend = () => {
             if (ackReceived) return;

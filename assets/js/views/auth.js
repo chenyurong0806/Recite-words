@@ -248,6 +248,17 @@ async function handleLocalRegister() {
         return showToast(`本地账号“${username}”已存在，请直接登录`);
     }
 
+    if (typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(username, {
+            scene: 'local_username',
+            rejectedMessage: '该用户名包含不适宜内容，请更换后重试'
+        });
+        if (!safety.passed) {
+            if (nameInp) nameInp.focus();
+            return;
+        }
+    }
+
     let passwordHash = '';
     if (password) {
         passwordHash = await hashPassword(password);
@@ -657,6 +668,16 @@ async function handleCloudRegister() {
     }
 
     try {
+        if (typeof window.checkToyInputSafety === 'function') {
+            const safety = await window.checkToyInputSafety(username, {
+                scene: 'register_username',
+                rejectedMessage: '该用户名包含不适宜内容，请更换后重试'
+            });
+            if (!safety.passed) {
+                if (usernameInput) usernameInput.focus();
+                return;
+            }
+        }
         const newUser = await withAuthTimeout(supabaseRegisterUser({
             username: username,
             password: password,

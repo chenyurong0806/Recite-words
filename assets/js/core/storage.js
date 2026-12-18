@@ -454,13 +454,19 @@ const SafeStorage = {
     setItem(key, value) {
         if (!key) return;
         const strVal = String(value);
-        memoryStorageMap[key] = strVal;
+        let savedToLS = false;
         try {
             if (this.isAvailable) {
                 window.localStorage.setItem(key, strVal);
+                savedToLS = true;
             }
         } catch (e) {
             console.warn('[SafeStorage] localStorage.setItem failed, retained in memory:', key, e);
+        }
+        if (!savedToLS) {
+            memoryStorageMap[key] = strVal;
+        } else if (Object.prototype.hasOwnProperty.call(memoryStorageMap, key)) {
+            delete memoryStorageMap[key];
         }
         // 仅对精简白名单关键键写入 Cookie，确保永不超 4KB Cookie 容量导致登录态与版本已读标记被驱逐
         if (_shouldMirrorToCookie(key)) {
@@ -610,13 +616,17 @@ const VocabOfflineDB = {
                                 if (item && item.k && item.v !== undefined) {
                                     idbKeys.add(item.k);
                                     if (_shouldRestorePersistedKey(item.k, item.v)) {
-                                        memoryStorageMap[item.k] = item.v;
+                                        let restoredLS = false;
                                         try {
                                             if (SafeStorage.isAvailable) {
                                                 window.localStorage.setItem(item.k, item.v);
+                                                restoredLS = true;
                                             }
                                         } catch (err) { }
-                                    } else if (!Object.prototype.hasOwnProperty.call(memoryStorageMap, item.k)) {
+                                        if (!restoredLS) {
+                                            memoryStorageMap[item.k] = item.v;
+                                        }
+                                    } else if (!SafeStorage.isAvailable && !Object.prototype.hasOwnProperty.call(memoryStorageMap, item.k)) {
                                         memoryStorageMap[item.k] = item.v;
                                     }
                                 }
@@ -630,7 +640,6 @@ const VocabOfflineDB = {
                                             const lsVal = window.localStorage.getItem(lsKey);
                                             if (lsVal !== null && lsVal !== undefined) {
                                                 store.put({ k: lsKey, v: lsVal });
-                                                memoryStorageMap[lsKey] = lsVal;
                                             }
                                         }
                                     }

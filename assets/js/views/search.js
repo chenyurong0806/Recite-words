@@ -832,7 +832,9 @@ function getSearchConfig() {
         enableRelatedLinks: true,
         enableExamples: true,
         enableAntonyms: true,
-        enableDiscriminations: true
+        enableDiscriminations: true,
+        enableSelectionPopover: true,
+        translatePriorityMode: false
     };
     try {
         const saved = localStorage.getItem(key);
@@ -1134,6 +1136,7 @@ function openSearchSettingsModal() {
     const swExamples = document.getElementById('switch-search-enable-examples');
     const swAntonyms = document.getElementById('switch-search-enable-antonyms');
     const swDiscrim = document.getElementById('switch-search-enable-discriminations');
+    const swSelPopover = document.getElementById('switch-search-enable-selection-popover');
     const swKeyboard = document.getElementById('switch-search-enable-keyboard');
     if (swTabs) swTabs.checked = cfg.enableTabs !== false;
     if (swPhrases) swPhrases.checked = cfg.enablePhrases !== false;
@@ -1141,6 +1144,7 @@ function openSearchSettingsModal() {
     if (swExamples) swExamples.checked = cfg.enableExamples !== false;
     if (swAntonyms) swAntonyms.checked = cfg.enableAntonyms !== false;
     if (swDiscrim) swDiscrim.checked = cfg.enableDiscriminations !== false;
+    if (swSelPopover) swSelPopover.checked = cfg.enableSelectionPopover !== false;
     if (swKeyboard) swKeyboard.checked = !!cfg.enableVirtualKeyboard;
     renderSearchSettingsSourcesList();
     const modal = document.getElementById('modal-search-settings');
@@ -1159,6 +1163,9 @@ function updateSearchSetting(key, val) {
 
     if (key === 'enableVirtualKeyboard' && typeof updateSearchKeyboardButtonsVisibility === 'function') {
         updateSearchKeyboardButtonsVisibility();
+    }
+    if (key === 'enableSelectionPopover' && !val && typeof hideSearchSelectionPopover === 'function') {
+        hideSearchSelectionPopover();
     }
 
     if (key === 'enableTabs') {
@@ -1219,7 +1226,7 @@ function updateSearchSetting(key, val) {
     if (discrimBlock) {
         discrimBlock.style.display = cfg.enableDiscriminations !== false ? 'block' : 'none';
     }
-    if (typeof renderSearchExplainsList === 'function' && window._lastActiveSearchSource) {
+    if (typeof renderSearchExplainsList === 'function' && (window._lastActiveSearchSource || currentSearchExplainsData)) {
         renderSearchExplainsList();
     }
 }
@@ -1283,11 +1290,11 @@ function renderSearchHistory() {
         const m = typeof item === 'object' && item.meaning ? item.meaning : '';
         const tag = (w.includes(' ') || w.includes('-')) ? '词组' : '中英';
         return `
-                    <div class="search-history-item" onclick="executeHubSearch('${escapeHtml(w)}', true, true)">
+                    <div class="search-history-item" onclick="executeHubSearch('${escapeJsStr(w)}', true, true)">
                         <span class="search-history-tag">${tag}</span>
                         <span class="search-history-word">${escapeHtml(w)}</span>
                         ${m ? `<span class="search-history-meaning" title="${escapeHtml(m)}">${escapeHtml(m)}</span>` : ''}
-                        <button type="button" class="search-history-del-one" onclick="removeSearchHistoryItem('${escapeHtml(w)}', event)" title="删除此条">
+                        <button type="button" class="search-history-del-one" onclick="removeSearchHistoryItem('${escapeJsStr(w)}', event)" title="删除此条">
                             <span class="material-symbols-rounded" style="font-size:16px;">close</span>
                         </button>
                     </div>
@@ -1326,6 +1333,66 @@ function showSearchHistoryView() {
     tabsRows.forEach(el => el.classList.remove('has-results'));
 }
 
+function handleSearchInputAutoSelect(inputEl) {
+    if (!inputEl) return;
+    if (!inputEl.dataset.autoSelectBound) {
+        inputEl.dataset.autoSelectBound = '1';
+        inputEl.addEventListener('mouseup', function (e) {
+            if (inputEl._pendingAutoSelectMouseUp) {
+                e.preventDefault();
+                inputEl._pendingAutoSelectMouseUp = false;
+            }
+        });
+        inputEl.addEventListener('blur', function () {
+            inputEl._pendingAutoSelectMouseUp = false;
+        });
+    }
+    const val = inputEl.value || '';
+    if (!val) return;
+    inputEl._pendingAutoSelectMouseUp = true;
+    const doSelect = () => {
+        if (document.activeElement !== inputEl) return;
+        try {
+            if (typeof inputEl.select === 'function') {
+                inputEl.select();
+            } else if (typeof inputEl.setSelectionRange === 'function') {
+                inputEl.setSelectionRange(0, inputEl.value.length);
+            }
+        } catch (e) { }
+    };
+    doSelect();
+    requestAnimationFrame(doSelect);
+}
+window.handleSearchInputAutoSelect = handleSearchInputAutoSelect;
+
+function initGlobalSearchInputAutoSelect() {
+    if (typeof document === 'undefined' || window._searchAutoSelectInitialized) return;
+    window._searchAutoSelectInitialized = true;
+    document.addEventListener('focusin', (e) => {
+        const target = e.target;
+        if (!target || target.tagName !== 'INPUT' || target.readOnly) return;
+        const isSearchInput = (
+            target.id === 'search-page-input' ||
+            target.id === 'modal-search-input' ||
+            target.id === 'settings-filter-input' ||
+            target.id === 'book-selector-search-input' ||
+            target.id === 'book-content-search-input' ||
+            target.id === 'manage-books-search-input' ||
+            target.classList.contains('hub-search-input')
+        );
+        if (isSearchInput) {
+            handleSearchInputAutoSelect(target);
+        }
+    });
+}
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initGlobalSearchInputAutoSelect, { once: true });
+    } else {
+        initGlobalSearchInputAutoSelect();
+    }
+}
+
 function focusSearchInputElement(inputEl, reflowTarget = null, options = {}) {
     if (!inputEl) return;
     try {
@@ -1344,7 +1411,9 @@ function focusSearchInputElement(inputEl, reflowTarget = null, options = {}) {
     }
     try {
         const len = (inputEl.value || '').length;
-        if (typeof inputEl.setSelectionRange === 'function') {
+        if (len > 0 && options.selectAll !== false) {
+            handleSearchInputAutoSelect(inputEl);
+        } else if (typeof inputEl.setSelectionRange === 'function') {
             inputEl.setSelectionRange(len, len);
         }
     } catch (e) { }
@@ -1396,6 +1465,7 @@ function focusSearchFromHub() {
 }
 
 function openSearchPageFromHub(showKeyboard = false) {
+    if (typeof syncSearchTranslateModeUI === 'function') syncSearchTranslateModeUI();
     const searchInp = document.getElementById('search-page-input');
     const searchViewEl = document.getElementById('view-search');
     const isMobileViewport = (typeof isMobilePageTransitionViewport === 'function') && isMobilePageTransitionViewport();
@@ -1493,6 +1563,7 @@ function jumpToSearchFromSingle() {
 }
 
 function exitSearchPage() {
+    if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover();
     const suggs = document.getElementById('search-page-suggestions');
     if (suggs) suggs.style.display = 'none';
     const hubInp = document.getElementById('hub-search-input');
@@ -1710,49 +1781,89 @@ function doesWordMatchHeadword(wordStr, queryLower) {
     return false;
 }
 
-function fetchYoudaoSuggestJsonp(query, num = 8) {
+function stripWordParentheses(str) {
+    return String(str || '').replace(/\s*\([^)]*\)/g, '').replace(/\s*（[^）]*）/g, '').trim();
+}
+
+function normalizeWordLoose(str) {
+    return stripWordParentheses(str)
+        .toLowerCase()
+        .replace(/['’`]/g, "'")
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function fetchYoudaoSuggestJsonp(query, num = 10) {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        return Promise.resolve(null);
+    }
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) return Promise.resolve(null);
+
+    // 优先通过 Electron 主进程直连有道接口，彻底避免浏览器 ORB / MIME / CORS 拦截
+    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.fetchYoudaoSuggest === 'function') {
+        return window.electronAPI.fetchYoudaoSuggest(cleanQuery, num).then(res => {
+            if (res && res.success && res.data && Array.isArray(res.data.entries)) {
+                return res.data;
+            }
+            return fetchYoudaoSuggestJsonpViaScript(cleanQuery, num);
+        }).catch(() => fetchYoudaoSuggestJsonpViaScript(cleanQuery, num));
+    }
+
+    return fetchYoudaoSuggestJsonpViaScript(cleanQuery, num);
+}
+
+function fetchYoudaoSuggestJsonpViaScript(query, num = 10) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         return Promise.resolve(null);
     }
     return new Promise((resolve) => {
         if (!query) return resolve(null);
-        const cbName = 'youdao_suggest_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        const cbName = 'youdao_suggest_cb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
         const script = document.createElement('script');
         let timer = null;
+        let settled = false;
 
-        window[cbName] = function (data) {
-            cleanup();
-            if (data && data.data && Array.isArray(data.data.entries)) {
-                resolve(data.data);
-            } else {
-                resolve(null);
-            }
-        };
-
-        function cleanup() {
+        function finish(val) {
+            if (settled) return;
+            settled = true;
             if (timer) {
                 clearTimeout(timer);
                 timer = null;
             }
-            // 设为空函数，防止超时后延迟返回的 JSONP 脚本抛出 ReferenceError
-            window[cbName] = function () {};
-            setTimeout(() => {
-                try { delete window[cbName]; } catch (e) {}
-            }, 30000);
             if (script.parentNode) {
                 script.parentNode.removeChild(script);
             }
+            script.onerror = null;
+            script.onload = null;
+            // 若已成功回调则立刻清理全局函数；若超时则延迟 5s 后清理防 ReferenceError
+            if (val !== null) {
+                try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+            } else {
+                window[cbName] = function () {};
+                setTimeout(() => {
+                    try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+                }, 5000);
+            }
+            resolve(val);
         }
 
+        window[cbName] = function (data) {
+            if (data && data.data && Array.isArray(data.data.entries)) {
+                finish(data.data);
+            } else {
+                finish(null);
+            }
+        };
+
         script.onerror = function () {
-            cleanup();
-            resolve(null);
+            finish(null);
         };
 
         timer = setTimeout(() => {
-            cleanup();
-            resolve(null);
-        }, 3500);
+            finish(null);
+        }, 5000);
 
         script.src = `https://dict.youdao.com/suggest?q=${encodeURIComponent(query)}&num=${num}&doctype=json&callback=${cbName}`;
         document.head.appendChild(script);
@@ -1768,15 +1879,27 @@ async function searchYoudaoSuggest(query) {
         return null;
     }
     const clean = query.trim();
+    if (!clean) return null;
 
-    // 直接通过 JSONP 拉取有道词典建议（不请求不存在的第三方代理后端，杜绝 CORS 报错）
     try {
-        const jsonpData = await fetchYoudaoSuggestJsonp(clean, 8);
-        if (jsonpData && jsonpData.entries && jsonpData.entries.length > 0) {
+        const jsonpData = await fetchYoudaoSuggestJsonp(clean, 10);
+        if (jsonpData && Array.isArray(jsonpData.entries) && jsonpData.entries.length > 0) {
             return jsonpData;
         }
     } catch (e) { }
 
+    // 若原词含括号变体或占位符（如 "colour (color)" / "take sth. off"），自动清洗后二次检索有道
+    const simplified = stripWordParentheses(clean).replace(/\b(?:sb\.|sth\.|one's|oneself)\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (simplified && simplified.toLowerCase() !== clean.toLowerCase()) {
+        try {
+            const retryData = await fetchYoudaoSuggestJsonp(simplified, 10);
+            if (retryData && Array.isArray(retryData.entries) && retryData.entries.length > 0) {
+                return retryData;
+            }
+        } catch (e) { }
+    }
+
+    return null;
 }
 
 function searchLocalBooks(query) {
@@ -2016,6 +2139,110 @@ function findRelatedWords(searchWord, ydEntries = []) {
     return related.slice(0, 16);
 }
 
+let _searchSuggestionSeq = 0;
+
+function computeSmartSuggestionScore(item, clean, cleanLower, isChineseQuery, historySet) {
+    const word = String(item.word || '').trim();
+    const wordLower = word.toLowerCase();
+    const wordBaseLower = stripWordParentheses(word).toLowerCase();
+    const explain = String(item.explain || '').trim();
+    const explainLower = explain.toLowerCase();
+    const isPhrase = wordBaseLower.includes(' ') || wordBaseLower.includes('-');
+    const queryHasSpace = cleanLower.includes(' ') || cleanLower.includes('-');
+    let score = 0;
+
+    if (isChineseQuery) {
+        // 中文搜索智能排序：优先精确释义匹配 > 释义前缀 > 有道精确中文条目 > 靠前包含
+        const cleanExp = explain.replace(/^(?:adj|adv|prep|conj|pron|interj|abbr|art|num|aux|vi|vt|modal|ad|int|[avndc])\.\s*/i, '');
+        const meaningTokens = cleanExp.split(/[；;，,、/\s]+/).map(s => s.trim()).filter(Boolean);
+        if (meaningTokens.some(t => t === clean)) {
+            score = 1000;
+        } else if (cleanExp.startsWith(clean)) {
+            score = 860 - Math.min(80, cleanExp.length);
+        } else if (wordLower === cleanLower) {
+            score = 820;
+        } else if (explain.includes(clean)) {
+            const idx = cleanExp.indexOf(clean);
+            score = 620 - Math.min(120, Math.max(0, idx) * 4) - Math.min(60, cleanExp.length * 0.5);
+        } else {
+            score = 320;
+        }
+    } else {
+        // 英文搜索智能排序：完全匹配 > 单词前缀 > 词组前缀 > 词边界包含 > 普通子串 > 释义匹配
+        if (wordLower === cleanLower || wordBaseLower === cleanLower || doesWordMatchHeadword(word, cleanLower)) {
+            score = 1000;
+            if (word === clean) score += 20;
+        } else if (!isPhrase && (wordLower.startsWith(cleanLower) || wordBaseLower.startsWith(cleanLower))) {
+            const lenDiff = Math.max(0, wordBaseLower.length - cleanLower.length);
+            score = 840 - Math.min(140, lenDiff * 6);
+        } else if (isPhrase && (wordBaseLower.startsWith(cleanLower + ' ') || wordBaseLower.startsWith(cleanLower + '-'))) {
+            const lenDiff = Math.max(0, wordBaseLower.length - cleanLower.length);
+            score = (queryHasSpace ? 830 : 720) - Math.min(120, lenDiff * 3);
+        } else if (isPhrase && wordBaseLower.startsWith(cleanLower)) {
+            const lenDiff = Math.max(0, wordBaseLower.length - cleanLower.length);
+            score = 680 - Math.min(120, lenDiff * 3);
+        } else {
+            const boundaryIdx = wordBaseLower.search(new RegExp('(?:^|[\\s\\-/])' + escapeRegExp(cleanLower)));
+            if (boundaryIdx >= 0) {
+                score = 580 - Math.min(100, boundaryIdx * 4) - Math.min(60, wordBaseLower.length);
+            } else {
+                const subIdx = wordBaseLower.indexOf(cleanLower);
+                if (subIdx >= 0) {
+                    score = 450 - Math.min(100, subIdx * 8) - Math.min(60, wordBaseLower.length);
+                } else if (explainLower.includes(cleanLower)) {
+                    score = 260;
+                } else {
+                    score = 150;
+                }
+            }
+        }
+        // 未输入空格时，在相近层级中略微优先单词而非超长词组
+        if (!queryHasSpace && !isPhrase) score += 18;
+    }
+
+    // 来源与词频加权（同相关度层级下，考纲/核心词书与有道高频词优先）
+    if (item.isGaoKao) score += 48;
+    else if (item.isHongBaoShu2027) score += 38;
+    else if (item.isCustom) score += 32;
+    else if (item.bookName) score += 24;
+
+    if (item.inYoudao) {
+        score += Math.max(4, 24 - (item.youdaoRank || 0) * 3);
+    }
+    if (historySet && historySet.has(wordLower)) {
+        score += 16;
+    }
+    if (!explain) score -= 20;
+
+    return score;
+}
+
+function highlightSuggestionText(text, query) {
+    const raw = String(text || '');
+    const clean = String(query || '').trim();
+    if (!clean) return escapeHtml(raw);
+    try {
+        const regex = new RegExp(escapeRegExp(clean), 'ig');
+        let result = '';
+        let lastIndex = 0;
+        let match;
+        while ((match = regex.exec(raw)) !== null) {
+            if (match.index > lastIndex) {
+                result += escapeHtml(raw.slice(lastIndex, match.index));
+            }
+            result += `<mark class="suggestion-match-hl">${escapeHtml(match[0])}</mark>`;
+            lastIndex = match.index + match[0].length;
+            if (match[0].length === 0) break;
+        }
+        if (lastIndex < raw.length) {
+            result += escapeHtml(raw.slice(lastIndex));
+        }
+        return result || escapeHtml(raw);
+    } catch (e) {
+        return escapeHtml(raw);
+    }
+}
+
 async function renderHubSearchSuggestions(query) {
     const suggsHub = document.getElementById('hub-search-suggestions');
     const suggsPage = document.getElementById('search-page-suggestions');
@@ -2031,54 +2258,118 @@ async function renderHubSearchSuggestions(query) {
         return;
     }
 
+    const reqSeq = ++_searchSuggestionSeq;
+    const cleanLower = clean.toLowerCase();
+    const isChineseQuery = /[\u4e00-\u9fa5]/.test(clean);
+
     const [ydData, localMatches, localPhrases] = await Promise.all([
-        fetchYoudaoSuggestJsonp(clean, 7).catch(() => null),
-        Promise.resolve(searchLocalBooks(clean).slice(0, 8)),
-        Promise.resolve(findPhrasesContainingWord(clean).slice(0, 8))
+        fetchYoudaoSuggestJsonp(clean, 10).catch(() => null),
+        Promise.resolve(searchLocalBooks(clean).slice(0, 24)),
+        Promise.resolve(findPhrasesContainingWord(clean).slice(0, 16))
     ]);
 
-    const candidateItems = [];
-    const seenEntries = new Set();
+    // 丢弃过期异步请求，避免快速输入时建议列表闪回旧结果
+    if (reqSeq !== _searchSuggestionSeq) return;
+    const currentInputVal = ((activeSuggs === suggsPage ? inpPage?.value : inpHub?.value) || '').trim();
+    if (currentInputVal && currentInputVal.toLowerCase() !== cleanLower) return;
 
-    // 优先展示云端词书与自建词书结果（含词组），有道词典结果放在最后
-    localMatches.forEach(m => {
-        if (m && m.word && !seenEntries.has(m.word.toLowerCase())) {
-            seenEntries.add(m.word.toLowerCase());
-            candidateItems.push({
-                word: m.word,
-                explain: m.meaning || '',
-                bookName: m.bookName
+    const candidateMap = new Map();
+    const mergeCandidate = (word, patch) => {
+        const w = String(word || '').trim();
+        if (!w) return;
+        const key = w.toLowerCase();
+        const existing = candidateMap.get(key);
+        if (!existing) {
+            candidateMap.set(key, {
+                word: w,
+                explain: patch.explain || '',
+                bookName: patch.bookName || null,
+                isGaoKao: Boolean(patch.isGaoKao),
+                isHongBaoShu2027: Boolean(patch.isHongBaoShu2027),
+                isCustom: Boolean(patch.isCustom),
+                inYoudao: Boolean(patch.inYoudao),
+                youdaoRank: typeof patch.youdaoRank === 'number' ? patch.youdaoRank : 99
             });
+        } else {
+            if (patch.isGaoKao) {
+                existing.isGaoKao = true;
+                existing.bookName = patch.bookName || existing.bookName;
+                if (patch.explain) existing.explain = patch.explain;
+            } else if (patch.isHongBaoShu2027 && !existing.isGaoKao) {
+                existing.isHongBaoShu2027 = true;
+                existing.bookName = patch.bookName || existing.bookName;
+                if (patch.explain && !existing.explain) existing.explain = patch.explain;
+            } else if (patch.bookName && !existing.bookName) {
+                existing.bookName = patch.bookName;
+                existing.isCustom = existing.isCustom || Boolean(patch.isCustom);
+                if (patch.explain) existing.explain = patch.explain;
+            }
+            if (!existing.explain && patch.explain) {
+                existing.explain = patch.explain;
+            }
+            if (patch.inYoudao) {
+                existing.inYoudao = true;
+                if (typeof patch.youdaoRank === 'number') {
+                    existing.youdaoRank = Math.min(existing.youdaoRank, patch.youdaoRank);
+                }
+            }
         }
+    };
+
+    localMatches.forEach(m => {
+        if (!m || !m.word) return;
+        const isHbs = Boolean(String(m.bookId || '').includes('红宝书(2027)') || String(m.bookName || '').includes('红宝书(2027)'));
+        mergeCandidate(m.word, {
+            explain: m.meaning || '',
+            bookName: m.bookName,
+            isGaoKao: m.isGaoKao,
+            isHongBaoShu2027: isHbs,
+            isCustom: m.isCustom
+        });
     });
 
     localPhrases.forEach(p => {
-        if (p && p.phrase && !seenEntries.has(p.phrase.toLowerCase())) {
-            seenEntries.add(p.phrase.toLowerCase());
-            candidateItems.push({
-                word: p.phrase,
-                explain: p.meaning || '',
-                bookName: p.bookName
-            });
-        }
+        if (!p || !p.phrase) return;
+        const isHbs = Boolean(String(p.bookId || '').includes('红宝书(2027)') || String(p.bookName || '').includes('红宝书(2027)'));
+        mergeCandidate(p.phrase, {
+            explain: p.meaning || '',
+            bookName: p.bookName,
+            isGaoKao: p.isGaoKao,
+            isHongBaoShu2027: isHbs
+        });
     });
 
     if (ydData && Array.isArray(ydData.entries)) {
-        ydData.entries.forEach(e => {
-            if (e && e.entry && !seenEntries.has(e.entry.toLowerCase())) {
-                seenEntries.add(e.entry.toLowerCase());
-                candidateItems.push({
-                    word: e.entry,
-                    explain: e.explain || '',
-                    bookName: null
-                });
-            }
+        ydData.entries.forEach((e, idx) => {
+            if (!e || !e.entry) return;
+            mergeCandidate(e.entry, {
+                explain: e.explain || '',
+                bookName: null,
+                inYoudao: true,
+                youdaoRank: idx
+            });
         });
     }
 
+    const historySet = new Set(
+        (typeof getSearchHistory === 'function' ? getSearchHistory() : [])
+            .map(h => String(typeof h === 'string' ? h : (h && h.word) || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+
+    const candidateItems = Array.from(candidateMap.values());
+    candidateItems.forEach(it => {
+        it._smartScore = computeSmartSuggestionScore(it, clean, cleanLower, isChineseQuery, historySet);
+    });
+    candidateItems.sort((a, b) => {
+        if (b._smartScore !== a._smartScore) return b._smartScore - a._smartScore;
+        if (a.word.length !== b.word.length) return a.word.length - b.word.length;
+        return a.word.localeCompare(b.word);
+    });
+
     if (candidateItems.length === 0) {
         const emptyHtml = `
-                    <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeHtml(clean)}')">
+                    <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(clean)}')">
                         <span class="material-symbols-rounded suggestion-icon">search</span>
                         <span class="suggestion-word">${escapeHtml(clean)}</span>
                         <span class="suggestion-explain">按回车直接搜索有道词典与词库</span>
@@ -2096,12 +2387,14 @@ async function renderHubSearchSuggestions(query) {
         return;
     }
 
-    const suggHtml = candidateItems.slice(0, 9).map(it => `
-                <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeHtml(it.word)}')">
+    const suggHtml = candidateItems.slice(0, 10).map(it => `
+                <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(it.word)}')">
                     <span class="material-symbols-rounded suggestion-icon">search</span>
-                    <span class="suggestion-word">${escapeHtml(it.word)}</span>
-                    <span class="suggestion-explain" title="${escapeHtml(it.explain)}">${escapeHtml(it.explain)}</span>
-                    ${it.bookName ? `<span class="suggestion-badge" title="收录于《${escapeHtml(it.bookName)}》">《${escapeHtml(it.bookName)}》</span>` : ''}
+                    <span class="suggestion-word">${highlightSuggestionText(it.word, clean)}</span>
+                    <span class="suggestion-explain" title="${escapeHtml(it.explain)}">${isChineseQuery ? highlightSuggestionText(it.explain, clean) : escapeHtml(it.explain)}</span>
+                    ${it.bookName
+                        ? `<span class="suggestion-badge" title="收录于《${escapeHtml(it.bookName)}》">《${escapeHtml(it.bookName)}》</span>`
+                        : (it.inYoudao ? `<span class="suggestion-badge suggestion-badge-youdao" title="来自有道词典">有道</span>` : '')}
                 </div>
             `).join('');
     activeSuggs.innerHTML = suggHtml;
@@ -2361,29 +2654,39 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
             });
         }
 
-        inpageResults.innerHTML = `
+        const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
+        const chineseDictCardHtml = `
                     <div class="search-result-main-card">
-                        <!-- 1. 中文搜索词头部与中文发音 -->
+                        <!-- 1. 中文搜索词头部与中文发音 + 翻译入口 -->
                         <div class="search-word-header">
                             <div class="search-word-title-row">
                                 <h1 class="search-word-title">${escapeHtml(clean)}</h1>
-                                <div class="search-word-pron-row">
-                                    <button type="button" class="search-pron-btn" onclick="playWordAudio('${escapeHtml(clean)}')" title="点击发音 (中文朗读)">
-                                        <span style="font-weight:700;">中</span>
-                                        <span class="material-symbols-rounded" style="font-size:17px; color:#0284c7;">volume_up</span>
+                                <div class="search-word-header-right">
+                                    <div class="search-word-pron-row">
+                                        <button type="button" class="search-pron-btn" onclick="playWordAudio('${escapeJsStr(clean)}')" title="点击发音 (中文朗读)">
+                                            <span style="font-weight:700;">中</span>
+                                            <span class="material-symbols-rounded" style="font-size:17px; color:#0284c7;">volume_up</span>
+                                        </button>
+                                    </div>
+                                    <button type="button" class="btn btn-tonal btn-sm search-header-translate-pill" onclick="openTranslatorPage('${escapeJsStr(clean)}', true)" title="中英翻译">
+                                        <span class="material-symbols-rounded" style="font-size:17px;">translate</span>
+                                        <span>翻译</span>
                                     </button>
                                 </div>
                             </div>
                             <div style="font-size:0.86rem; color:var(--md-sys-color-outline); margin-top:6px;">
-                                ${chineseMatchCards.length > 0 ? `共找到 <strong>${chineseMatchCards.length}</strong> 个对应英文结果，点击结果可跳转查询详细释义：` : '暂未在词书或词典中找到对应英文条目'}
+                                ${chineseMatchCards.length > 0 ? `共找到 <strong>${chineseMatchCards.length}</strong> 个对应英文结果，点击结果可跳转查询详细释义：` : '暂未在词书或词典中找到对应英文条目：'}
                             </div>
                         </div>
+
+                        <!-- 内嵌快速翻译选项区 -->
+                        <div id="search-chinese-inline-translate-wrap" class="search-inline-translate-wrap"></div>
 
                         <!-- 2. 分开展示所有英文结果卡片列表 -->
                         ${chineseMatchCards.length > 0 ? `
                             <div class="chinese-search-results-list">
                                 ${chineseMatchCards.map(item => `
-                                    <div class="chinese-result-card" onclick="executeHubSearch('${escapeHtml(item.word)}', true, true)">
+                                    <div class="chinese-result-card" onclick="executeHubSearch('${escapeJsStr(item.word)}', true, true)">
                                         <div class="chinese-result-main">
                                             <div class="chinese-result-word-row">
                                                 <span class="chinese-result-word">${escapeHtml(item.word)}</span>
@@ -2392,20 +2695,41 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                                             </div>
                                             <div class="chinese-result-meaning">${escapeHtml(item.meaning)}</div>
                                         </div>
-                                        <button type="button" class="chinese-result-voice-btn" onclick="event.stopPropagation(); playWordAudio('${escapeHtml(item.word)}')" title="播放英文发音">
+                                        <button type="button" class="chinese-result-voice-btn" onclick="event.stopPropagation(); playWordAudio('${escapeJsStr(item.word)}')" title="播放英文发音">
                                             <span class="material-symbols-rounded" style="font-size:20px;">volume_up</span>
                                         </button>
                                     </div>
                                 `).join('')}
                             </div>
                         ` : `
-                            <div style="text-align:center; padding:36px 16px; color:var(--md-sys-color-outline);">
-                                <span class="material-symbols-rounded" style="font-size:42px; opacity:0.35;">search_off</span>
-                                <p style="margin-top:10px; font-size:0.95rem;">未检索到与“${escapeHtml(clean)}”相关的英文释义</p>
+                            <div style="text-align:center; padding:24px 16px 12px; color:var(--md-sys-color-outline);">
+                                <span class="material-symbols-rounded" style="font-size:38px; opacity:0.35;">search_off</span>
+                                <p style="margin-top:8px; font-size:0.92rem;">词书与词典暂未直接收录“${escapeHtml(clean)}”</p>
                             </div>
                         `}
                     </div>
                 `;
+
+        if (isTranslatePriority) {
+            inpageResults.innerHTML = `
+                <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
+                <details class="search-dict-collapse">
+                    <summary class="search-dict-collapse-summary">
+                        <span class="search-dict-collapse-label">查词结果</span>
+                        <span class="search-dict-collapse-meta">${chineseMatchCards.length > 0 ? `${chineseMatchCards.length} 条匹配` : '暂无收录'}</span>
+                    </summary>
+                    <div class="search-dict-collapse-body">
+                        ${chineseDictCardHtml}
+                    </div>
+                </details>
+            `;
+            renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'zh2en');
+        } else {
+            inpageResults.innerHTML = chineseDictCardHtml;
+            if (chineseMatchCards.length === 0) {
+                renderInlineSearchTranslationBox('search-chinese-inline-translate-wrap', clean, 'zh2en');
+            }
+        }
 
         if (typeof addSearchHistoryItem === 'function') {
             addSearchHistoryItem(clean, chineseMatchCards.length > 0 ? `${chineseMatchCards[0].word}: ${chineseMatchCards[0].meaning}` : '');
@@ -2436,28 +2760,51 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
             .trim();
     }
 
-    // 严格过滤有道条目并优先完全匹配大小写
+    // 智能过滤有道条目：兼容大小写（避免大写首字母仅命中人名条目被清空）与括号/占位符变体
     let exactYoudaoEntries = [];
     let youdaoPhrases = [];
+    const cleanBase = stripWordParentheses(clean).replace(/\b(?:sb\.|sth\.|one's|oneself)\b/gi, '').replace(/\s+/g, ' ').trim();
+    const cleanBaseLower = cleanBase.toLowerCase();
+    const cleanLoose = normalizeWordLoose(clean);
+
     if (ydData && Array.isArray(ydData.entries)) {
-        const hasExactCase = ydData.entries.some(e => e && e.entry && e.entry.trim() === clean);
+        const exactCaseList = [];
+        const ciMatchList = [];
+        const looseMatchList = [];
+        const seenYdExplains = new Set();
+
+        const resolveYoudaoExplain = (rawExplain, entryStr) => {
+            const cleaned = cleanMeaningText(rawExplain || '', entryStr);
+            if (cleaned) return cleaned;
+            // 若原释义非空但被清洗逻辑全量过滤（如专有名词/人名地名），保留温和裁剪后的原释义，避免有道结果丢失
+            const fallback = String(rawExplain || '').replace(/(?:\.{2,}|…|\s)+$/, '').trim();
+            return fallback;
+        };
 
         ydData.entries.forEach(e => {
             if (!e || !e.entry) return;
             const entryTrimmed = e.entry.trim();
             const entryLower = entryTrimmed.toLowerCase();
-            const isMatchedWord = hasExactCase ? (entryTrimmed === clean) : (entryLower === cleanLower);
+            const entryLoose = normalizeWordLoose(entryTrimmed);
 
-            if (isMatchedWord) {
-                const cleanedExplain = cleanMeaningText(e.explain || '', entryTrimmed);
-                if (cleanedExplain) {
-                    exactYoudaoEntries.push({
-                        entry: entryTrimmed,
-                        explain: cleanedExplain
-                    });
+            const isExactCase = (entryTrimmed === clean || (cleanBase && entryTrimmed === cleanBase));
+            const isCaseInsensitiveMatch = (entryLower === cleanLower || (cleanBaseLower && entryLower === cleanBaseLower) || doesWordMatchHeadword(entryTrimmed, cleanBaseLower || cleanLower));
+            const isLooseMatch = Boolean(cleanLoose && entryLoose && entryLoose === cleanLoose);
+
+            if (isExactCase || isCaseInsensitiveMatch || isLooseMatch) {
+                const resolvedExplain = resolveYoudaoExplain(e.explain, entryTrimmed);
+                if (resolvedExplain) {
+                    const dedupKey = `${entryLower}::${resolvedExplain}`;
+                    if (!seenYdExplains.has(dedupKey)) {
+                        seenYdExplains.add(dedupKey);
+                        const item = { entry: entryTrimmed, explain: resolvedExplain, cleanedNonPerson: Boolean(cleanMeaningText(e.explain || '', entryTrimmed)) };
+                        if (isExactCase) exactCaseList.push(item);
+                        else if (isCaseInsensitiveMatch) ciMatchList.push(item);
+                        else looseMatchList.push(item);
+                    }
                 }
             } else if (entryTrimmed.includes(' ') || entryTrimmed.includes('-')) {
-                const wholeWordRegex = new RegExp('(?:^|[;\\s,，；.。!?;:\'\"\\(\\[{/])' + escapeRegExp(cleanLower) + '(?:$|[;\\s,，；.。!?;:\'\"\\)\\]}/])', 'i');
+                const wholeWordRegex = new RegExp('(?:^|[;\\s,，；.。!?;:\'\"\\(\\[{/])' + escapeRegExp(cleanBaseLower || cleanLower) + '(?:$|[;\\s,，；.。!?;:\'\"\\)\\]}/])', 'i');
                 if (wholeWordRegex.test(entryTrimmed)) {
                     const cleanedExplain = cleanMeaningText(e.explain || '', entryTrimmed);
                     if (cleanedExplain) {
@@ -2470,12 +2817,17 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 }
             }
         });
+
+        // 优先保留非人名通用词条，避免搜索大写单词（如 Apple / May）时只显示人名或为空
+        const merged = [...exactCaseList, ...ciMatchList, ...looseMatchList];
+        const nonPerson = merged.filter(it => it.cleanedNonPerson);
+        exactYoudaoEntries = (nonPerson.length > 0 ? nonPerson : merged).map(({ entry, explain }) => ({ entry, explain }));
     }
 
     if (exactYoudaoEntries.length === 0 && ydData && Array.isArray(ydData.entries) && ydData.entries.length > 0) {
         const first = ydData.entries[0];
-        if (first && first.entry && first.entry.trim().toLowerCase() === cleanLower) {
-            const cleanedExplain = cleanMeaningText(first.explain || '', first.entry);
+        if (first && first.entry && (first.entry.trim().toLowerCase() === cleanLower || normalizeWordLoose(first.entry) === cleanLoose)) {
+            const cleanedExplain = cleanMeaningText(first.explain || '', first.entry) || String(first.explain || '').replace(/(?:\.{2,}|…|\s)+$/, '').trim();
             if (cleanedExplain) {
                 exactYoudaoEntries.push({
                     entry: first.entry,
@@ -2729,7 +3081,8 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 `;
     }
 
-    inpageResults.innerHTML = `
+    const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
+    const mainResultCardHtml = `
                 <div class="search-result-main-card">
                     <!-- 1. 单词/词组头部与发音 -->
                     <div class="search-word-header">
@@ -2799,6 +3152,24 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                     </div>
                 </div>
             `;
+
+    if (isTranslatePriority) {
+        inpageResults.innerHTML = `
+            <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
+            <details class="search-dict-collapse">
+                <summary class="search-dict-collapse-summary">
+                    <span class="search-dict-collapse-label">查词结果</span>
+                    <span class="search-dict-collapse-meta">${escapeHtml(searchWordDisplay)}</span>
+                </summary>
+                <div class="search-dict-collapse-body">
+                    ${mainResultCardHtml}
+                </div>
+            </details>
+        `;
+        renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'auto');
+    } else {
+        inpageResults.innerHTML = mainResultCardHtml;
+    }
 
     renderSearchExplainsList();
 
@@ -3532,10 +3903,28 @@ function updateGaoKaoTabSpecificSections(gaoKaoSrc) {
 
 function renderSearchExplainsList() {
     const container = document.getElementById('search-explains-dynamic-container');
+    const tabsContainer = document.getElementById('search-explains-tabs-container');
     if (!container) return;
 
     if (!currentSearchExplainsData || !currentSearchExplainsData.sources || currentSearchExplainsData.sources.length === 0) {
-        container.innerHTML = `<div style="font-size:0.9rem; color:var(--md-sys-color-outline); padding:12px 16px; background:var(--md-sys-color-surface-container-low); border-radius:12px;">有道词典与本地词书暂未收录该词具体释义</div>`;
+        const fallbackQuery = (currentSearchExplainsData && currentSearchExplainsData.word) || (document.getElementById('search-page-input')?.value || '').trim();
+        if (tabsContainer) {
+            tabsContainer.innerHTML = fallbackQuery ? `
+                <button type="button" class="search-explains-text-tab active" onclick="renderInlineSearchTranslationBox('search-inline-translate-fallback-body', '${escapeJsStr(fallbackQuery)}', 'auto')">
+                    <span class="tab-label">翻译</span>
+                    <span class="tab-indicator"></span>
+                </button>
+            ` : '';
+        }
+        container.innerHTML = `
+            <div style="font-size:0.86rem; color:var(--md-sys-color-outline); padding:10px 14px; background:var(--md-sys-color-surface-container-low); border-radius:12px;">
+                词书与有道词典暂未收录该条目，已自动为您调用智能翻译：
+            </div>
+            <div id="search-inline-translate-fallback-body" class="search-inline-translate-wrap"></div>
+        `;
+        if (fallbackQuery) {
+            renderInlineSearchTranslationBox('search-inline-translate-fallback-body', fallbackQuery, 'auto');
+        }
         updateGaoKaoTabSpecificSections(null);
         return;
     }
@@ -3550,6 +3939,7 @@ function renderSearchExplainsList() {
     const enabledSources = allSources.filter(src => isSearchSourceEnabled(src));
     const otherSources = allSources.filter(src => {
         if (enabledSources.includes(src)) return false;
+        if (src.type === 'youdao') return true;
         if (src.type === 'book') {
             return isSearchBookDownloaded(src.bookId, src.bookName);
         }
@@ -3557,6 +3947,7 @@ function renderSearchExplainsList() {
     });
 
     if (enabledSources.length === 0 && otherSources.length === 0) {
+        if (tabsContainer) tabsContainer.innerHTML = '';
         container.innerHTML = `<div style="font-size:0.9rem; color:var(--md-sys-color-outline); padding:16px; background:var(--md-sys-color-surface-container-low); border-radius:12px; text-align:center;">当前勾选的词书与本地已下载词书暂未收录该词具体释义<br><span style="font-size:0.82rem; color:var(--md-sys-color-primary); cursor:pointer; margin-top:8px; display:inline-block; font-weight:600;" onclick="openSearchSettingsModal()">点击打开“搜索设置”勾选更多词书</span></div>`;
         updateGaoKaoTabSpecificSections(null);
         return;
@@ -3576,6 +3967,13 @@ function renderSearchExplainsList() {
         });
     }
 
+    // 在搜索结果页始终提供“翻译”选项卡
+    availableTabs.push({
+        key: '__translate__',
+        label: '翻译',
+        isTranslate: true
+    });
+
     if (!activeSearchExplainsTab || !availableTabs.some(t => t.key === activeSearchExplainsTab)) {
         activeSearchExplainsTab = availableTabs[0].key;
     }
@@ -3583,6 +3981,7 @@ function renderSearchExplainsList() {
     window.currentExplainsTabs = availableTabs;
     const curTab = availableTabs.find(t => t.key === activeSearchExplainsTab);
     const curSrc = curTab ? curTab.source : enabledSources[0];
+    window._lastActiveSearchSource = curSrc || null;
     const isLocal = curSrc && curSrc.type === 'book' && isLocalCustomBook(curSrc.bookId);
 
     // 仅在切换到本地词书时显示修改释义按钮；处于编辑状态时显示取消与保存
@@ -3600,7 +3999,11 @@ function renderSearchExplainsList() {
                 </button>
             `;
         } else {
+            const activeWord = (currentSearchExplainsData && currentSearchExplainsData.word) || '';
             actionsContainer.innerHTML = `
+                <button type="button" class="search-action-icon-btn" id="btn-search-result-translate" onclick="if(typeof openTranslatorPage==='function') openTranslatorPage('${escapeJsStr(activeWord)}', true)" title="中英翻译">
+                    <span class="material-symbols-rounded">translate</span>
+                </button>
                 <button type="button" class="search-action-icon-btn ${isInlineAddToBookOpen ? 'is-active' : ''}" id="btn-toggle-inline-add-to-book" onclick="toggleInlineAddToBookPanel()" title="添加到本地词书">
                     <span class="material-symbols-rounded">bookmark_add</span>
                 </button>
@@ -3628,12 +4031,11 @@ function renderSearchExplainsList() {
     ];
 
     // 词典文本标签栏（替代胶囊容器，采用下划线指示条，无胶囊外框）
-    const tabsContainer = document.getElementById('search-explains-tabs-container');
     if (tabsContainer) {
         tabsContainer.innerHTML = availableTabs.map(tab => {
             const isActive = tab.key === activeSearchExplainsTab;
             return `
-                <button type="button" class="search-explains-text-tab ${isActive ? 'active' : ''}" onclick="switchSearchExplainsTab('${escapeHtml(tab.key)}')">
+                <button type="button" class="search-explains-text-tab ${isActive ? 'active' : ''}" onclick="switchSearchExplainsTab('${escapeJsStr(tab.key)}')">
                     <span class="tab-label">${escapeHtml(tab.label)}</span>
                     ${isActive ? '<span class="tab-indicator"></span>' : ''}
                 </button>
@@ -3645,6 +4047,8 @@ function renderSearchExplainsList() {
     let contentHtml = '';
     if (isEditingMeanings && currentLocalEditState) {
         contentHtml = renderLocalEditMeaningsContentHtml(posSelectOptions);
+    } else if (activeSearchExplainsTab === '__translate__') {
+        contentHtml = `<div id="search-inline-translate-tab-body" class="search-inline-translate-wrap"></div>`;
     } else if (activeSearchExplainsTab === '__other__') {
         contentHtml = otherSources.map(src => `
             <div class="search-explains-other-source-block" style="margin-bottom:14px;">
@@ -3667,7 +4071,13 @@ function renderSearchExplainsList() {
         </div>
     `;
 
-    updateGaoKaoTabSpecificSections(activeSearchExplainsTab !== '__other__' ? curSrc : null);
+    if (activeSearchExplainsTab === '__translate__') {
+        const activeWord = (currentSearchExplainsData && currentSearchExplainsData.word) || (document.getElementById('search-page-input')?.value || '').trim();
+        renderInlineSearchTranslationBox('search-inline-translate-tab-body', activeWord, 'auto');
+        updateGaoKaoTabSpecificSections(null);
+    } else {
+        updateGaoKaoTabSpecificSections(activeSearchExplainsTab !== '__other__' ? curSrc : null);
+    }
 }
 
 function toggleInlineSelectChip(chipId) {
@@ -3993,5 +4403,1236 @@ async function confirmEditMeaning() {
     executeHubSearch(word);
     if (settingsViewingBookId === bookId) {
         viewBookWordsInSettings(bookId);
+    }
+}
+
+// ==========================================================================
+// 中英智能翻译引擎 (批量逐行翻译 · 自动/强制中英方向 · 词书优先 + API 兜底)
+// ==========================================================================
+const SMART_TRANSLATE_CACHE_MAX = 300;
+const smartTranslateApiCache = new Map();
+let smartTranslateMode = 'auto'; // 'auto' | 'zh2en' | 'en2zh'
+let smartTranslateRunId = 0;
+let smartTranslateIsRunning = false;
+let smartTranslateLastResults = [];
+
+function setSmartTranslateCache(key, val) {
+    if (smartTranslateApiCache.has(key)) smartTranslateApiCache.delete(key);
+    else if (smartTranslateApiCache.size >= SMART_TRANSLATE_CACHE_MAX) {
+        const oldestKey = smartTranslateApiCache.keys().next().value;
+        smartTranslateApiCache.delete(oldestKey);
+    }
+    smartTranslateApiCache.set(key, val);
+}
+
+function detectSmartTranslateDirection(text, mode = 'auto') {
+    if (mode === 'zh2en' || mode === 'en2zh') return mode;
+    const clean = String(text || '').trim();
+    const zhCount = (clean.match(/[\u4e00-\u9fff]/g) || []).length;
+    const enCount = (clean.match(/[a-zA-Z]/g) || []).length;
+    if (zhCount === 0 && enCount > 0) return 'en2zh';
+    if (zhCount > 0 && enCount === 0) return 'zh2en';
+    return zhCount >= Math.ceil(enCount / 3) ? 'zh2en' : 'en2zh';
+}
+
+function getPrioritizedWordbooksForTranslate() {
+    const allBooks = (typeof getAllUniqueBooks === 'function') ? getAllUniqueBooks() : [];
+    const list = allBooks.filter(b => {
+        if (!b) return false;
+        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) return false;
+        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) return false;
+        return true;
+    });
+    const priority = (b) => {
+        const name = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '').trim();
+        if (b.id === 'books/高中/高中考纲.json' || name === '高中考纲') return 0;
+        if (String(b.id || '').includes('红宝书(2027)') || name.includes('红宝书(2027)')) return 1;
+        if (String(b.id || '').startsWith('custom_') || (typeof isLocalCustomBook === 'function' && isLocalCustomBook(b.id))) return 2;
+        return 3;
+    };
+    list.sort((a, b) => priority(a) - priority(b));
+    return list;
+}
+
+function getBookWordsArrayForTranslate(b) {
+    if (!b) return [];
+    const normId = String(b.id || '').replace(/^books\//, '').replace(/\.json$/, '').toLowerCase();
+    let words = b.words || (typeof BookManager !== 'undefined' && BookManager.bookCache ? BookManager.bookCache[b.id] : null);
+    if (!words && b.path && typeof BookManager !== 'undefined' && BookManager.bookCache) words = BookManager.bookCache[b.path];
+    if (!words && typeof BookManager !== 'undefined' && BookManager.bookCache) {
+        const aliasKey = Object.keys(BookManager.bookCache).find(k => String(k).replace(/^books\//, '').replace(/\.json$/, '').toLowerCase() === normId);
+        if (aliasKey) words = BookManager.bookCache[aliasKey];
+    }
+    if (!words && (b.id === 'books/高中/高中考纲.json' || b.id === 'builtin_default' || normId === '高中/高中考纲')) {
+        words = (typeof DEFAULT_WORDS !== 'undefined') ? DEFAULT_WORDS : [];
+    }
+    return Array.isArray(words) ? words : [];
+}
+
+function lookupSmartTranslationInBooks(rawText, direction) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return null;
+    // 过长整句通常不在词书词条中，直接跳过词书精准匹配，走翻译 API
+    if (direction === 'zh2en' && (clean.length > 16 || /[。！？!?.，,]/.test(clean))) {
+        return null;
+    }
+    if (direction === 'en2zh' && (clean.split(/\s+/).length > 8 || /[.!?。！？]/.test(clean))) {
+        return null;
+    }
+
+    let overrides = {};
+    try {
+        overrides = JSON.parse(localStorage.getItem('vocab_word_meaning_overrides') || '{}');
+    } catch (e) { }
+
+    const books = getPrioritizedWordbooksForTranslate();
+
+    if (direction === 'en2zh') {
+        const cleanLower = clean.toLowerCase();
+        const cleanLoose = normalizeWordLoose(clean);
+        for (const b of books) {
+            const bookName = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '').trim();
+            const words = getBookWordsArrayForTranslate(b);
+            for (let i = 0; i < words.length; i++) {
+                const w = words[i];
+                if (!w) continue;
+                const wRaw = String(w.word || w.name || '').trim();
+                if (!wRaw) continue;
+                if (doesWordMatchHeadword(wRaw, cleanLower) || normalizeWordLoose(wRaw) === cleanLoose) {
+                    const meaning = extractWordMeaning(w, overrides, b.id);
+                    if (meaning) {
+                        return {
+                            translated: meaning,
+                            sourceType: 'book',
+                            sourceLabel: `词书《${bookName || '词库'}》`,
+                            bookName: bookName || '词库',
+                            matchedWord: wRaw,
+                            phone: w.phone || w.pinyin || ''
+                        };
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // zh2en: 在词书中精确匹配中文词义分项（排除零碎子串误命中）
+    const matchedEntries = [];
+    const seenWords = new Set();
+    const stripPosPrefix = (s) => String(s || '')
+        .replace(/^(?:adj|adv|prep|conj|pron|interj|abbr|art|num|aux|vi|vt|modal|ad|int|[avndc])\.\s*/i, '')
+        .replace(/（[^）]*）|\([^)]*\)|【[^】]*】|\[[^\]]*\]/g, '')
+        .trim();
+
+    for (const b of books) {
+        const bookName = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '').trim();
+        const words = getBookWordsArrayForTranslate(b);
+        for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            if (!w) continue;
+            const wRaw = String(w.word || w.name || '').trim();
+            if (!wRaw || !/[a-zA-Z]/.test(wRaw)) continue;
+            const wKey = wRaw.toLowerCase();
+            if (seenWords.has(wKey)) continue;
+
+            const meaning = extractWordMeaning(w, overrides, b.id);
+            if (!meaning || !meaning.includes(clean)) continue;
+
+            const rawSegments = meaning.split(/[；;，,、]/).map(seg => stripPosPrefix(seg)).filter(Boolean);
+            const exactSegMatch = rawSegments.some(seg => seg === clean);
+            if (exactSegMatch) {
+                seenWords.add(wKey);
+                matchedEntries.push({
+                    word: wRaw,
+                    meaning,
+                    bookName: bookName || '词库',
+                    phone: w.phone || w.pinyin || ''
+                });
+                if (matchedEntries.length >= 4) break;
+            }
+        }
+        if (matchedEntries.length >= 4) break;
+    }
+
+    if (matchedEntries.length > 0) {
+        const bookNames = Array.from(new Set(matchedEntries.map(m => m.bookName))).slice(0, 2);
+        return {
+            translated: matchedEntries.map(m => m.word).join(' / '),
+            sourceType: 'book',
+            sourceLabel: `词书《${bookNames.join('》《')}》`,
+            bookName: bookNames[0],
+            matchedWord: matchedEntries[0].word,
+            matchedList: matchedEntries
+        };
+    }
+
+    return null;
+}
+
+async function requestSmartTranslationApi(rawText, direction) {
+    const clean = String(rawText || '').trim();
+    if (!clean) return { translated: '', sourceType: 'api', sourceLabel: '在线翻译', error: 'empty' };
+
+    const cacheKey = `${direction}::${clean}`;
+    if (smartTranslateApiCache.has(cacheKey)) {
+        return smartTranslateApiCache.get(cacheKey);
+    }
+
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        return {
+            translated: '',
+            sourceType: 'offline',
+            sourceLabel: '离线模式',
+            error: '当前处于离线模式且词书无匹配项，联网后可使用在线翻译'
+        };
+    }
+
+    const sl = direction === 'zh2en' ? 'zh-CN' : 'en';
+    const tl = direction === 'zh2en' ? 'en' : 'zh-CN';
+
+    // 1. Electron 主进程多通道代理（支持 Google / 有道移动翻译 / MyMemory，无 CORS 限制）
+    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.translateText === 'function') {
+        try {
+            const ipcRes = await window.electronAPI.translateText(clean, direction);
+            if (ipcRes && ipcRes.success && ipcRes.translated) {
+                const providerMap = { google: 'API · 在线翻译', youdao: 'API · 有道翻译', mymemory: 'API · MyMemory' };
+                const res = {
+                    translated: ipcRes.translated,
+                    sourceType: 'api',
+                    sourceLabel: providerMap[ipcRes.provider] || 'API · 在线翻译',
+                    provider: ipcRes.provider || 'api'
+                };
+                setSmartTranslateCache(cacheKey, res);
+                return res;
+            }
+        } catch (e) { }
+    }
+
+    // 2. 网页端直接调用支持 CORS 的 Google Translate 免费接口
+    try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 5000);
+        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
+        const resp = await fetch(gUrl, { signal: controller.signal });
+        clearTimeout(tid);
+        if (resp.ok) {
+            const data = await resp.json();
+            if (Array.isArray(data) && Array.isArray(data[0])) {
+                const joined = data[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join('').trim();
+                if (joined) {
+                    const res = { translated: joined, sourceType: 'api', sourceLabel: 'API · 在线翻译', provider: 'google' };
+                    setSmartTranslateCache(cacheKey, res);
+                    return res;
+                }
+            }
+        }
+    } catch (e) { }
+
+    // 3. 网页端兜底 1：MyMemory 开放翻译 API
+    try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 5500);
+        const langPair = direction === 'zh2en' ? 'zh-CN|en' : 'en|zh-CN';
+        const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(langPair)}`;
+        const resp = await fetch(mmUrl, { signal: controller.signal });
+        clearTimeout(tid);
+        if (resp.ok) {
+            const json = await resp.json();
+            const txt = json && json.responseData && json.responseData.translatedText ? String(json.responseData.translatedText).trim() : '';
+            if (txt) {
+                const res = { translated: txt, sourceType: 'api', sourceLabel: 'API · MyMemory', provider: 'mymemory' };
+                setSmartTranslateCache(cacheKey, res);
+                return res;
+            }
+        }
+    } catch (e) { }
+
+    // 4. 网页端兜底 2：短词/词组回退至有道词典 JSONP 建议接口（国内无 VPN 可用）
+    if (clean.length <= 45) {
+        try {
+            const ydData = await fetchYoudaoSuggestJsonp(clean, 5);
+            if (ydData && Array.isArray(ydData.entries) && ydData.entries.length > 0) {
+                const first = ydData.entries[0];
+                const candidate = (first.explain || first.entry || '').trim();
+                if (candidate) {
+                    const res = { translated: candidate, sourceType: 'api', sourceLabel: 'API · 有道词典', provider: 'youdao_suggest' };
+                    setSmartTranslateCache(cacheKey, res);
+                    return res;
+                }
+            }
+        } catch (e) { }
+    }
+
+    return {
+        translated: '',
+        sourceType: 'error',
+        sourceLabel: '请求失败',
+        error: '翻译服务暂时不可用，请检查网络连接后重试'
+    };
+}
+
+async function smartTranslateSingleItem(text, mode = 'auto', options = {}) {
+    const clean = String(text || '').trim();
+    const dir = detectSmartTranslateDirection(clean, mode);
+    if (!clean) {
+        return { source: '', translated: '', direction: dir, sourceType: 'empty', sourceLabel: '' };
+    }
+
+    if (!options.forceApi) {
+        const bookHit = lookupSmartTranslationInBooks(clean, dir);
+        if (bookHit && bookHit.translated) {
+            return {
+                source: clean,
+                direction: dir,
+                ...bookHit
+            };
+        }
+    }
+
+    const apiRes = await requestSmartTranslationApi(clean, dir);
+    return {
+        source: clean,
+        direction: dir,
+        ...apiRes
+    };
+}
+
+async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto', forceApi = false) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const clean = String(text || '').trim();
+    if (!clean) {
+        container.innerHTML = '';
+        return;
+    }
+
+    const reqToken = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    container.dataset.reqToken = reqToken;
+    container.innerHTML = `
+        <div class="search-inline-tr-card">
+            <div class="search-inline-tr-loading">
+                <span class="material-symbols-rounded" style="font-size:18px; animation:spin 1s linear infinite;">sync</span>
+                <span>正在智能翻译“${escapeHtml(clean)}”...</span>
+            </div>
+        </div>
+    `;
+
+    const res = await smartTranslateSingleItem(clean, mode, { forceApi });
+    if (container.dataset.reqToken !== reqToken) return;
+
+    const dirLabel = res.direction === 'zh2en' ? '中 → 英' : '英 → 中';
+    const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
+    const isBookHit = res.sourceType === 'book';
+    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+
+    container.innerHTML = `
+        <div class="search-inline-tr-card">
+            <div class="search-inline-tr-top">
+                <div class="search-inline-tr-badges">
+                    <span class="smart-tr-dir-badge">${dirLabel}</span>
+                    <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '智能翻译')}</span>
+                </div>
+                <div class="search-inline-tr-actions">
+                    ${isBookHit ? `
+                        <button type="button" class="btn btn-text btn-sm" onclick="renderInlineSearchTranslationBox('${escapeJsStr(containerId)}', '${escapeJsStr(clean)}', '${res.direction}', true)" style="height:28px; padding:0 8px; font-size:0.78rem;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">cloud</span>
+                            <span>在线翻译</span>
+                        </button>
+                    ` : ''}
+                    ${res.translated ? `
+                        <button type="button" class="btn-circle-icon-action" onclick="copyTextWithFeedback('${escapeJsStr(res.translated)}')" title="复制译文" aria-label="复制译文" style="width:30px; height:30px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">content_copy</span>
+                        </button>
+                    ` : ''}
+                    ${speakTarget ? `
+                        <button type="button" class="btn-circle-icon-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音" aria-label="发音" style="width:30px; height:30px;">
+                            <span class="material-symbols-rounded" style="font-size:16px;">volume_up</span>
+                        </button>
+                    ` : ''}
+                    <button type="button" class="btn btn-tonal btn-sm" onclick="openTranslatorPage('${escapeJsStr(clean)}', true)" style="height:28px; padding:0 10px; font-size:0.78rem;">
+                        <span class="material-symbols-rounded" style="font-size:15px;">open_in_new</span>
+                        <span>批量翻译</span>
+                    </button>
+                </div>
+            </div>
+            ${res.translated ? `
+                <div class="search-inline-tr-result">${escapeHtml(res.translated)}</div>
+            ` : `
+                <div class="search-inline-tr-error">${escapeHtml(res.error || '暂无翻译结果')}</div>
+            `}
+        </div>
+    `;
+}
+window.renderInlineSearchTranslationBox = renderInlineSearchTranslationBox;
+
+// ==========================================================================
+// 搜索栏翻译优先开关 (首页 & 搜索页同步) + 独立翻译页面
+// ==========================================================================
+let translatorPreviousView = null;
+
+function isSearchTranslatePriorityEnabled() {
+    const cfg = getSearchConfig();
+    return Boolean(cfg && cfg.translatePriorityMode);
+}
+window.isSearchTranslatePriorityEnabled = isSearchTranslatePriorityEnabled;
+
+function syncSearchTranslateModeUI() {
+    const enabled = isSearchTranslatePriorityEnabled();
+    const hubBtn = document.getElementById('hub-search-translate-btn');
+    const pageBtn = document.getElementById('btn-search-page-translate');
+    const titleText = enabled ? '翻译优先：已开启' : '翻译优先：已关闭';
+
+    [hubBtn, pageBtn].forEach(btn => {
+        if (!btn) return;
+        btn.classList.toggle('is-active', enabled);
+        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        btn.title = titleText;
+    });
+
+    const pageInp = document.getElementById('search-page-input');
+    const hubInp = document.getElementById('hub-search-input');
+    const ph = enabled ? '输入中文或英文进行翻译...' : '搜索单词、词组或释义...';
+    if (pageInp) pageInp.placeholder = ph;
+    if (hubInp) hubInp.placeholder = ph;
+}
+window.syncSearchTranslateModeUI = syncSearchTranslateModeUI;
+
+function toggleSearchTranslateMode(event) {
+    if (event && typeof event.stopPropagation === 'function') {
+        event.stopPropagation();
+    }
+    const cfg = getSearchConfig();
+    cfg.translatePriorityMode = !cfg.translatePriorityMode;
+    saveSearchConfig(cfg);
+    syncSearchTranslateModeUI();
+
+    const searchView = document.getElementById('view-search');
+    const resultsEl = document.getElementById('search-page-results');
+    const pageInp = document.getElementById('search-page-input');
+    const isSearchActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (searchView && searchView.classList.contains('active'));
+    if (isSearchActive && resultsEl && resultsEl.style.display !== 'none' && pageInp && pageInp.value.trim()) {
+        executeHubSearch(pageInp.value.trim(), false, false);
+    }
+}
+window.toggleSearchTranslateMode = toggleSearchTranslateMode;
+
+function updateSmartTranslatorLineCounter() {
+    const ta = document.getElementById('smart-tr-input');
+    const counter = document.getElementById('smart-tr-line-count');
+    if (!ta || !counter) return;
+    const lines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    counter.textContent = lines.length > 0 ? `${lines.length} 行` : '';
+}
+
+function setSmartTranslateMode(mode, shouldAutoRetranslate = true) {
+    if (mode !== 'auto' && mode !== 'zh2en' && mode !== 'en2zh') mode = 'auto';
+    smartTranslateMode = mode;
+    document.querySelectorAll('#smart-tr-mode-tabs .smart-tr-mode-btn').forEach(btn => {
+        const isActive = btn.dataset.mode === mode;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    const ta = document.getElementById('smart-tr-input');
+    if (shouldAutoRetranslate && ta && ta.value.trim() && smartTranslateLastResults.length > 0 && !smartTranslateIsRunning) {
+        runSmartBatchTranslation();
+    }
+}
+window.setSmartTranslateMode = setSmartTranslateMode;
+
+function openTranslatorPage(prefillText = '', autoRun = false, mode = null) {
+    hideSearchSelectionPopover();
+    const curr = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
+    if (curr !== 'view-translator') {
+        translatorPreviousView = curr;
+        if (typeof switchView === 'function') {
+            switchView('view-translator', { direction: 'forward' });
+        }
+    }
+
+    if (mode === 'auto' || mode === 'zh2en' || mode === 'en2zh') {
+        setSmartTranslateMode(mode, false);
+    }
+
+    const ta = document.getElementById('smart-tr-input');
+    if (ta) {
+        if (!ta.dataset.counterBound) {
+            ta.dataset.counterBound = '1';
+            ta.addEventListener('input', updateSmartTranslatorLineCounter);
+        }
+        if (typeof prefillText === 'string' && prefillText.trim()) {
+            ta.value = prefillText.trim();
+        }
+        updateSmartTranslatorLineCounter();
+        setTimeout(() => {
+            ta.focus();
+            if (ta.value && !autoRun) {
+                try { ta.select(); } catch (e) {}
+            }
+        }, 100);
+    }
+
+    if (autoRun && ta && ta.value.trim()) {
+        runSmartBatchTranslation();
+    }
+}
+window.openTranslatorPage = openTranslatorPage;
+window.openSmartTranslatorModal = openTranslatorPage;
+
+function exitTranslatorPage() {
+    smartTranslateRunId++;
+    smartTranslateIsRunning = false;
+    updateSmartTranslateRunButtonUI(false);
+    hideSearchSelectionPopover();
+    const targetView = (translatorPreviousView && translatorPreviousView !== 'view-translator') ? translatorPreviousView : 'view-hub';
+    translatorPreviousView = null;
+    if (typeof switchView === 'function') {
+        switchView(targetView, { direction: 'back' });
+    }
+}
+window.exitTranslatorPage = exitTranslatorPage;
+window.closeSmartTranslatorModal = exitTranslatorPage;
+
+function clearSmartTranslator() {
+    smartTranslateRunId++;
+    smartTranslateIsRunning = false;
+    smartTranslateLastResults = [];
+    updateSmartTranslateRunButtonUI(false);
+    const ta = document.getElementById('smart-tr-input');
+    if (ta) {
+        ta.value = '';
+        ta.focus();
+    }
+    updateSmartTranslatorLineCounter();
+    const toolbar = document.getElementById('smart-tr-results-toolbar');
+    if (toolbar) toolbar.style.display = 'none';
+    const listEl = document.getElementById('smart-tr-results-list');
+    if (listEl) listEl.innerHTML = '';
+}
+window.clearSmartTranslator = clearSmartTranslator;
+
+function updateSmartTranslateRunButtonUI(running) {
+    const btn = document.getElementById('btn-smart-tr-run');
+    if (!btn) return;
+    if (running) {
+        btn.innerHTML = `
+            <span class="material-symbols-rounded" style="font-size:17px;">stop</span>
+            <span>停止</span>
+        `;
+    } else {
+        btn.innerHTML = `
+            <span class="material-symbols-rounded" style="font-size:17px;">translate</span>
+            <span>翻译</span>
+        `;
+    }
+}
+
+function handleSmartTranslateRunClick() {
+    if (smartTranslateIsRunning) {
+        smartTranslateRunId++;
+        smartTranslateIsRunning = false;
+        updateSmartTranslateRunButtonUI(false);
+        return;
+    }
+    runSmartBatchTranslation();
+}
+window.handleSmartTranslateRunClick = handleSmartTranslateRunClick;
+
+function renderSmartTranslateResultsList(results, totalLines, doneCount) {
+    const listEl = document.getElementById('smart-tr-results-list');
+    const toolbar = document.getElementById('smart-tr-results-toolbar');
+    const summaryEl = document.getElementById('smart-tr-summary-text');
+    if (!listEl) return;
+
+    if (toolbar) toolbar.style.display = results.length > 0 ? 'flex' : 'none';
+    if (summaryEl) {
+        summaryEl.textContent = doneCount < totalLines
+            ? `翻译中 ${doneCount}/${totalLines}`
+            : `共 ${totalLines} 条`;
+    }
+
+    listEl.innerHTML = results.map((item, idx) => {
+        if (!item) return '';
+        const dirLabel = item.direction === 'zh2en' ? '中→英' : '英→中';
+        const isPending = item.pending;
+        const badgeClass = item.sourceType === 'book' ? 'is-book' : (item.sourceType === 'api' ? 'is-api' : 'is-warn');
+        const speakText = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
+        const searchWord = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
+
+        return `
+            <div class="smart-tr-item-card ${isPending ? 'is-pending' : ''}">
+                <div class="smart-tr-item-head">
+                    <div class="smart-tr-item-badges">
+                        <span class="smart-tr-dir-badge">${dirLabel}</span>
+                        ${isPending
+                            ? `<span class="smart-tr-source-badge is-pending">翻译中</span>`
+                            : `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(item.sourceLabel || '')}</span>`}
+                    </div>
+                    <div class="smart-tr-item-actions">
+                        ${!isPending && item.sourceType === 'book' ? `
+                            <button type="button" class="smart-tr-mini-btn" onclick="retranslateSmartItemWithApi(${idx})" title="在线翻译">
+                                <span class="material-symbols-rounded" style="font-size:15px;">cloud</span>
+                            </button>
+                        ` : ''}
+                        ${!isPending && speakText ? `
+                            <button type="button" class="smart-tr-mini-btn" onclick="playWordAudio('${escapeJsStr(speakText)}')" title="发音">
+                                <span class="material-symbols-rounded" style="font-size:15px;">volume_up</span>
+                            </button>
+                        ` : ''}
+                        ${!isPending && searchWord && searchWord.length <= 40 ? `
+                            <button type="button" class="smart-tr-mini-btn" onclick="jumpToSearch('${escapeJsStr(searchWord)}')" title="查词">
+                                <span class="material-symbols-rounded" style="font-size:15px;">search</span>
+                            </button>
+                        ` : ''}
+                        ${!isPending && item.translated ? `
+                            <button type="button" class="smart-tr-mini-btn" onclick="copyTextWithFeedback('${escapeJsStr(item.translated)}')" title="复制">
+                                <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+                            </button>
+                        ` : ''}
+                    </div>
+                </div>
+                <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
+                <div class="smart-tr-item-dst ${item.error ? 'is-error' : ''}">
+                    ${isPending
+                        ? `<span style="color:var(--md-sys-color-outline);">翻译中...</span>`
+                        : escapeHtml(item.translated || item.error || '暂无结果')}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function retranslateSmartItemWithApi(idx) {
+    const item = smartTranslateLastResults[idx];
+    if (!item || !item.source) return;
+    smartTranslateLastResults[idx] = { ...item, pending: true };
+    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, smartTranslateLastResults.length);
+    const updated = await smartTranslateSingleItem(item.source, item.direction, { forceApi: true });
+    smartTranslateLastResults[idx] = updated;
+    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, smartTranslateLastResults.length);
+}
+window.retranslateSmartItemWithApi = retranslateSmartItemWithApi;
+
+async function runSmartBatchTranslation() {
+    const ta = document.getElementById('smart-tr-input');
+    if (!ta) return;
+    const rawLines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (rawLines.length === 0) {
+        if (typeof showToast === 'function') showToast('请先输入需要翻译的内容');
+        ta.focus();
+        return;
+    }
+
+    const myRunId = ++smartTranslateRunId;
+    smartTranslateIsRunning = true;
+    updateSmartTranslateRunButtonUI(true);
+
+    // 确保《高中考纲》核心词书已载入缓存以供词书优先检索
+    if (typeof BookManager !== 'undefined' && BookManager && (!BookManager.bookCache || !BookManager.bookCache['books/高中/高中考纲.json']) && typeof BookManager.loadBookData === 'function') {
+        try { await BookManager.loadBookData('books/高中/高中考纲.json'); } catch (e) {}
+    }
+    if (myRunId !== smartTranslateRunId) return;
+
+    const results = rawLines.map(line => ({
+        source: line,
+        direction: detectSmartTranslateDirection(line, smartTranslateMode),
+        translated: '',
+        pending: true
+    }));
+    smartTranslateLastResults = results;
+
+    let doneCount = 0;
+    const apiQueueIndices = [];
+
+    // 阶段 1：同步极速检索全部本地与已下载词书
+    for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        const dir = results[i].direction;
+        const bookHit = lookupSmartTranslationInBooks(line, dir);
+        if (bookHit && bookHit.translated) {
+            results[i] = { source: line, direction: dir, ...bookHit, pending: false };
+            doneCount++;
+        } else {
+            apiQueueIndices.push(i);
+        }
+    }
+
+    renderSmartTranslateResultsList(results, rawLines.length, doneCount);
+
+    // 阶段 2：对词书未命中的条目并发限流请求翻译 API (最大并发 4)
+    if (apiQueueIndices.length > 0) {
+        let cursor = 0;
+        const concurrency = Math.min(4, apiQueueIndices.length);
+        const worker = async () => {
+            while (cursor < apiQueueIndices.length && myRunId === smartTranslateRunId) {
+                const idx = apiQueueIndices[cursor++];
+                const line = rawLines[idx];
+                const dir = results[idx].direction;
+                const apiRes = await requestSmartTranslationApi(line, dir);
+                if (myRunId !== smartTranslateRunId) return;
+                results[idx] = { source: line, direction: dir, ...apiRes, pending: false };
+                doneCount++;
+                renderSmartTranslateResultsList(results, rawLines.length, doneCount);
+            }
+        };
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+    }
+
+    if (myRunId === smartTranslateRunId) {
+        smartTranslateIsRunning = false;
+        updateSmartTranslateRunButtonUI(false);
+        renderSmartTranslateResultsList(results, rawLines.length, doneCount);
+    }
+}
+window.runSmartBatchTranslation = runSmartBatchTranslation;
+
+function legacyCopyText(text) {
+    const prevFocus = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.setAttribute('readonly', '');
+    field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(field);
+    field.select();
+    try {
+        return document.execCommand('copy');
+    } catch (e) {
+        return false;
+    } finally {
+        field.remove();
+        if (prevFocus && typeof prevFocus.focus === 'function') {
+            try { prevFocus.focus({ preventScroll: true }); } catch (e) {}
+        }
+    }
+}
+
+async function copyTextWithFeedback(text, statusEl = null) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    let ok = false;
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(clean);
+            ok = true;
+        } else {
+            ok = legacyCopyText(clean);
+        }
+    } catch (e) {
+        ok = legacyCopyText(clean);
+    }
+    if (statusEl) {
+        let msg = ok ? '已复制' : '复制失败';
+        if (msg === copyTextWithFeedback._lastMsg) msg += '\u00A0';
+        copyTextWithFeedback._lastMsg = msg;
+        statusEl.textContent = msg;
+        statusEl.classList.add('is-visible');
+        clearTimeout(copyTextWithFeedback._timer);
+        copyTextWithFeedback._timer = setTimeout(() => {
+            statusEl.classList.remove('is-visible');
+            statusEl.textContent = '';
+        }, 1600);
+    } else if (typeof showToast === 'function') {
+        showToast(ok ? '已复制到剪贴板' : '复制失败，请手动复制');
+    }
+    return ok;
+}
+window.copyTextWithFeedback = copyTextWithFeedback;
+
+function copySmartTranslationResults(format = 'translated') {
+    const valid = (smartTranslateLastResults || []).filter(r => r && !r.pending && r.translated);
+    if (valid.length === 0) {
+        if (typeof showToast === 'function') showToast('暂无可复制的翻译结果');
+        return;
+    }
+    const text = format === 'bilingual'
+        ? valid.map(r => `${r.source}\t${r.translated}`).join('\n')
+        : valid.map(r => r.translated).join('\n');
+    copyTextWithFeedback(text);
+}
+window.copySmartTranslationResults = copySmartTranslationResults;
+
+// ==========================================================================
+// 搜索页/翻译页页面内选词悬浮操作栏 + 直接悬浮显示查词/翻译结果
+// ==========================================================================
+let _searchSelectedText = '';
+let _searchSelPointerDownInPopover = false;
+let _searchSelJustSelectedAt = 0;
+let _searchSelDebounceTimer = null;
+let _searchSelPinned = false;
+let _searchSelAnchorRect = null;
+let _searchSelReqToken = '';
+
+function hideSearchSelectionPopover() {
+    const pop = document.getElementById('search-selection-popover');
+    const panel = document.getElementById('search-selection-result-panel');
+    if (pop) {
+        pop.style.display = 'none';
+        pop.classList.remove('is-visible', 'has-result');
+        pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
+    }
+    if (panel) {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+    }
+    _searchSelectedText = '';
+    _searchSelPinned = false;
+    _searchSelAnchorRect = null;
+    _searchSelReqToken = '';
+}
+window.hideSearchSelectionPopover = hideSearchSelectionPopover;
+
+function positionSearchSelectionPopover(anchorRect) {
+    const pop = document.getElementById('search-selection-popover');
+    if (!pop || !anchorRect) return;
+
+    const popRect = pop.getBoundingClientRect();
+    const popW = popRect.width || 240;
+    const popH = popRect.height || 40;
+    const margin = 10;
+
+    let left = anchorRect.left + (anchorRect.width / 2) - (popW / 2);
+    left = Math.max(margin, Math.min(window.innerWidth - popW - margin, left));
+
+    let top;
+    if (_searchSelPinned) {
+        // 展开结果浮层时优先放在选区下方，下方空间不足再翻到上方
+        top = anchorRect.bottom + 10;
+        if (top + popH > window.innerHeight - margin) {
+            const aboveTop = anchorRect.top - popH - 10;
+            if (aboveTop >= margin) {
+                top = aboveTop;
+            }
+        }
+    } else {
+        top = anchorRect.top - popH - 10;
+        if (top < 56) {
+            top = anchorRect.bottom + 10;
+        }
+    }
+    top = Math.max(margin, Math.min(window.innerHeight - popH - margin, top));
+
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+}
+
+function getSearchSelectionContainer(node) {
+    if (!node) return null;
+    const el = (node.nodeType === 3) ? node.parentElement : node;
+    if (!el || typeof el.closest !== 'function') return null;
+    if (el.closest('input, textarea, select, button, .hub-search-bar, .search-selection-popover, .hub-search-suggestions')) {
+        return null;
+    }
+    const searchView = document.getElementById('view-search');
+    if (searchView && searchView.classList.contains('active') && el.closest('#search-page-results')) {
+        return document.getElementById('search-page-results');
+    }
+    const trView = document.getElementById('view-translator');
+    if (trView && trView.classList.contains('active') && el.closest('#smart-tr-results-list')) {
+        return document.getElementById('smart-tr-results-list');
+    }
+    return null;
+}
+
+function updateSearchSelectionPopover() {
+    if (_searchSelPointerDownInPopover) return;
+    const cfg = getSearchConfig();
+    if (cfg && cfg.enableSelectionPopover === false) {
+        hideSearchSelectionPopover();
+        return;
+    }
+
+    const pop = document.getElementById('search-selection-popover');
+    if (!pop) return;
+
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        if (!_searchSelPinned) {
+            hideSearchSelectionPopover();
+        }
+        return;
+    }
+
+    const rawText = sel.toString().replace(/\s+/g, ' ').trim();
+    if (!rawText || rawText.length > 200) {
+        if (!_searchSelPinned) hideSearchSelectionPopover();
+        return;
+    }
+
+    const container = getSearchSelectionContainer(sel.anchorNode) || getSearchSelectionContainer(sel.focusNode);
+    if (!container) {
+        if (!_searchSelPinned) hideSearchSelectionPopover();
+        return;
+    }
+
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+        if (!_searchSelPinned) hideSearchSelectionPopover();
+        return;
+    }
+
+    // 若用户重新选中了不同的文本，重置已展开的结果面板
+    if (_searchSelPinned && rawText !== _searchSelectedText) {
+        _searchSelPinned = false;
+        const panel = document.getElementById('search-selection-result-panel');
+        if (panel) {
+            panel.style.display = 'none';
+            panel.innerHTML = '';
+        }
+        pop.classList.remove('has-result');
+        pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
+    }
+
+    _searchSelectedText = rawText;
+    _searchSelJustSelectedAt = Date.now();
+    _searchSelAnchorRect = {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height
+    };
+
+    pop.style.display = 'flex';
+    pop.classList.add('is-visible');
+    positionSearchSelectionPopover(_searchSelAnchorRect);
+}
+
+function setSearchSelectionActiveButton(action) {
+    const pop = document.getElementById('search-selection-popover');
+    if (!pop) return;
+    pop.querySelectorAll('.search-sel-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.dataset.action === action);
+    });
+}
+
+async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
+    const pop = document.getElementById('search-selection-popover');
+    const panel = document.getElementById('search-selection-result-panel');
+    if (!pop || !panel) return;
+
+    const clean = String(text || '').trim();
+    if (!clean) return;
+
+    const reqToken = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    _searchSelReqToken = reqToken;
+    _searchSelPinned = true;
+    setSearchSelectionActiveButton('translate');
+
+    pop.classList.add('has-result');
+    panel.style.display = 'block';
+    panel.innerHTML = `
+        <div class="search-sel-result-loading">
+            <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
+            <span>翻译中...</span>
+        </div>
+    `;
+    positionSearchSelectionPopover(_searchSelAnchorRect);
+
+    const res = await smartTranslateSingleItem(clean, 'auto', { forceApi });
+    if (_searchSelReqToken !== reqToken) return;
+
+    const dirLabel = res.direction === 'zh2en' ? '中→英' : '英→中';
+    const isBookHit = res.sourceType === 'book';
+    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+    const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
+
+    panel.innerHTML = `
+        <div class="search-sel-result-head">
+            <div class="search-sel-result-badges">
+                <span class="smart-tr-dir-badge">${dirLabel}</span>
+                <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '翻译')}</span>
+            </div>
+            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
+                <span class="material-symbols-rounded">close</span>
+            </button>
+        </div>
+        <div class="search-sel-result-body">
+            <div class="search-sel-result-src">${escapeHtml(clean)}</div>
+            ${res.translated
+                ? `<div class="search-sel-result-dst">${escapeHtml(res.translated)}</div>`
+                : `<div class="search-sel-result-error">${escapeHtml(res.error || '暂无翻译结果')}</div>`}
+        </div>
+        <div class="search-sel-result-footer">
+            <div class="search-sel-result-footer-left">
+                ${isBookHit ? `
+                    <button type="button" class="search-sel-mini-action" onclick="showSearchSelectionFloatingTranslate('${escapeJsStr(clean)}', true)">
+                        <span class="material-symbols-rounded">cloud</span>
+                        <span>在线翻译</span>
+                    </button>
+                ` : ''}
+                ${speakTarget ? `
+                    <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音">
+                        <span class="material-symbols-rounded">volume_up</span>
+                    </button>
+                ` : ''}
+                ${res.translated ? `
+                    <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(res.translated)}', document.getElementById('search-selection-status'))" title="复制译文">
+                        <span class="material-symbols-rounded">content_copy</span>
+                    </button>
+                ` : ''}
+            </div>
+            <button type="button" class="search-sel-mini-action is-primary" onclick="openTranslatorPage('${escapeJsStr(clean)}', true)">
+                <span>翻译页</span>
+                <span class="material-symbols-rounded">open_in_new</span>
+            </button>
+        </div>
+    `;
+    positionSearchSelectionPopover(_searchSelAnchorRect);
+}
+window.showSearchSelectionFloatingTranslate = showSearchSelectionFloatingTranslate;
+
+async function showSearchSelectionFloatingSearch(text) {
+    const pop = document.getElementById('search-selection-popover');
+    const panel = document.getElementById('search-selection-result-panel');
+    if (!pop || !panel) return;
+
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    const cleanLower = clean.toLowerCase();
+
+    const reqToken = `dict_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    _searchSelReqToken = reqToken;
+    _searchSelPinned = true;
+    setSearchSelectionActiveButton('search');
+
+    pop.classList.add('has-result');
+    panel.style.display = 'block';
+    panel.innerHTML = `
+        <div class="search-sel-result-loading">
+            <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
+            <span>查词中...</span>
+        </div>
+    `;
+    positionSearchSelectionPopover(_searchSelAnchorRect);
+
+    const [ydData, localResults] = await Promise.all([
+        searchYoudaoSuggest(clean),
+        Promise.resolve(searchLocalBooks(clean))
+    ]);
+    if (_searchSelReqToken !== reqToken) return;
+
+    const isChineseQuery = /[\u4e00-\u9fa5]/.test(clean);
+    let bodyHtml = '';
+
+    if (isChineseQuery) {
+        const items = [];
+        const seen = new Set();
+        (localResults || []).forEach(r => {
+            const w = (r.word || '').trim();
+            if (w && /[a-zA-Z]/.test(w) && !seen.has(w.toLowerCase())) {
+                seen.add(w.toLowerCase());
+                items.push({ word: w, meaning: r.meaning || '' });
+            }
+        });
+        if (ydData && Array.isArray(ydData.entries)) {
+            ydData.entries.forEach(e => {
+                if (!e) return;
+                const explain = (e.explain || '').trim();
+                if (explain && /[a-zA-Z]/.test(explain)) {
+                    explain.split(/[;；]/).map(s => s.trim()).filter(s => s && /[a-zA-Z]/.test(s)).forEach(cand => {
+                        const c = cand.replace(/\(.*?\)|（.*?）/g, '').trim();
+                        if (c && !seen.has(c.toLowerCase())) {
+                            seen.add(c.toLowerCase());
+                            items.push({ word: c, meaning: e.entry || clean });
+                        }
+                    });
+                }
+            });
+        }
+
+        if (items.length > 0) {
+            bodyHtml = `
+                <div class="search-sel-dict-list">
+                    ${items.slice(0, 6).map(it => `
+                        <div class="search-sel-dict-row">
+                            <span class="search-sel-dict-word" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(it.word)}', true, true)">${escapeHtml(it.word)}</span>
+                            <span class="search-sel-dict-mean">${escapeHtml(it.meaning)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        } else {
+            const trRes = await smartTranslateSingleItem(clean, 'zh2en');
+            if (_searchSelReqToken !== reqToken) return;
+            bodyHtml = trRes && trRes.translated
+                ? `<div class="search-sel-result-dst">${escapeHtml(trRes.translated)}</div>`
+                : `<div class="search-sel-result-empty">未找到相关词条</div>`;
+        }
+    } else {
+        const exactLocal = (localResults || []).filter(r => doesWordMatchHeadword(r.word, cleanLower));
+        const phoneRaw = (exactLocal[0] && exactLocal[0].phone) || (localResults[0] && localResults[0].phone) || '';
+        const phonetic = phoneRaw ? String(phoneRaw).replace(/^[\s/\[]+|[\s/\]]+$/g, '').replace(/\/+/g, '/').trim() : '';
+
+        const entries = [];
+        const seenTexts = new Set();
+        exactLocal.slice(0, 2).forEach(r => {
+            const m = String(r.meaning || '').trim();
+            if (m && !seenTexts.has(m)) {
+                seenTexts.add(m);
+                entries.push({ source: r.bookName || '词书', text: m });
+            }
+        });
+        if (ydData && Array.isArray(ydData.entries)) {
+            const ydExact = ydData.entries.filter(e => e && e.entry && doesWordMatchHeadword(e.entry, cleanLower));
+            const ydList = ydExact.length > 0 ? ydExact : ydData.entries.slice(0, 2);
+            ydList.slice(0, 2).forEach(e => {
+                const m = cleanMeaningText(e.explain || '', e.entry || clean);
+                if (m && !seenTexts.has(m)) {
+                    seenTexts.add(m);
+                    entries.push({ source: '有道词典', text: m });
+                }
+            });
+        }
+
+        if (entries.length > 0) {
+            bodyHtml = `
+                <div class="search-sel-dict-head">
+                    <span class="search-sel-dict-headword">${escapeHtml(clean)}</span>
+                    ${phonetic ? `<span class="search-sel-dict-phonetic">/${escapeHtml(phonetic)}/</span>` : ''}
+                </div>
+                <div class="search-sel-dict-list">
+                    ${entries.map(en => `
+                        <div class="search-sel-dict-entry">
+                            <span class="search-sel-dict-source">${escapeHtml(en.source)}</span>
+                            <span class="search-sel-dict-mean">${escapeHtml(en.text)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        } else {
+            const trRes = await smartTranslateSingleItem(clean, 'en2zh');
+            if (_searchSelReqToken !== reqToken) return;
+            bodyHtml = trRes && trRes.translated
+                ? `<div class="search-sel-result-dst">${escapeHtml(trRes.translated)}</div>`
+                : `<div class="search-sel-result-empty">词典暂未收录“${escapeHtml(clean)}”</div>`;
+        }
+    }
+
+    panel.innerHTML = `
+        <div class="search-sel-result-head">
+            <div class="search-sel-result-badges">
+                <span class="smart-tr-dir-badge">查词</span>
+            </div>
+            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
+                <span class="material-symbols-rounded">close</span>
+            </button>
+        </div>
+        <div class="search-sel-result-body">
+            ${bodyHtml}
+        </div>
+        <div class="search-sel-result-footer">
+            <div class="search-sel-result-footer-left">
+                <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(clean)}')" title="发音">
+                    <span class="material-symbols-rounded">volume_up</span>
+                </button>
+                <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(clean)}', document.getElementById('search-selection-status'))" title="复制">
+                    <span class="material-symbols-rounded">content_copy</span>
+                </button>
+            </div>
+            <button type="button" class="search-sel-mini-action is-primary" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(clean)}', true, true)">
+                <span>完整词条</span>
+                <span class="material-symbols-rounded">open_in_new</span>
+            </button>
+        </div>
+    `;
+    positionSearchSelectionPopover(_searchSelAnchorRect);
+}
+window.showSearchSelectionFloatingSearch = showSearchSelectionFloatingSearch;
+
+function handleSearchSelectionAction(action) {
+    const text = _searchSelectedText || (window.getSelection ? window.getSelection().toString().replace(/\s+/g, ' ').trim() : '');
+    if (!text) return;
+
+    if (action === 'search') {
+        showSearchSelectionFloatingSearch(text);
+    } else if (action === 'translate') {
+        showSearchSelectionFloatingTranslate(text, false);
+    } else if (action === 'speak') {
+        if (typeof playWordAudio === 'function') {
+            playWordAudio(text);
+        }
+    } else if (action === 'copy') {
+        const statusEl = document.getElementById('search-selection-status');
+        copyTextWithFeedback(text, statusEl);
+    }
+}
+window.handleSearchSelectionAction = handleSearchSelectionAction;
+
+function initSearchInPageSelection() {
+    if (typeof document === 'undefined' || window._searchInPageSelectionBound) return;
+    window._searchInPageSelectionBound = true;
+
+    syncSearchTranslateModeUI();
+
+    const pop = document.getElementById('search-selection-popover');
+    if (pop) {
+        pop.addEventListener('pointerdown', (e) => {
+            // 工具栏按钮点击时阻止丢失选区，但允许在结果面板内正常交互/滚动
+            if (e.target && e.target.closest && e.target.closest('.search-sel-toolbar-row')) {
+                e.preventDefault();
+            }
+            _searchSelPointerDownInPopover = true;
+            setTimeout(() => { _searchSelPointerDownInPopover = false; }, 300);
+        });
+        pop.addEventListener('pointercancel', () => {
+            _searchSelPointerDownInPopover = false;
+        });
+    }
+
+    document.addEventListener('pointerdown', (e) => {
+        if (!_searchSelPinned) return;
+        const popEl = document.getElementById('search-selection-popover');
+        if (popEl && popEl.contains(e.target)) return;
+        hideSearchSelectionPopover();
+    }, true);
+
+    const scheduleUpdate = () => {
+        if (_searchSelDebounceTimer) clearTimeout(_searchSelDebounceTimer);
+        _searchSelDebounceTimer = setTimeout(() => {
+            _searchSelDebounceTimer = null;
+            updateSearchSelectionPopover();
+        }, 40);
+    };
+
+    document.addEventListener('selectionchange', scheduleUpdate);
+    document.addEventListener('pointerup', scheduleUpdate, { passive: true });
+    document.addEventListener('keyup', (e) => {
+        if (e.key === 'Escape') {
+            hideSearchSelectionPopover();
+            return;
+        }
+        if (e.shiftKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            scheduleUpdate();
+        }
+    });
+
+    window.addEventListener('scroll', (e) => {
+        const popEl = document.getElementById('search-selection-popover');
+        if (popEl && e.target && popEl.contains(e.target)) return;
+        if (_searchSelectedText && !_searchSelPinned) hideSearchSelectionPopover();
+    }, { passive: true, capture: true });
+
+    // 在搜索结果卡片上拖拽选词时，阻止松手后触发外层卡片的 onclick 跳转
+    document.addEventListener('click', (e) => {
+        const searchResults = document.getElementById('search-page-results');
+        if (!searchResults || !searchResults.contains(e.target)) return;
+        const sel = window.getSelection ? window.getSelection() : null;
+        const hasSelection = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
+        if (hasSelection && (Date.now() - _searchSelJustSelectedAt < 800)) {
+            const clickableCard = e.target.closest('.search-phrase-item, .chinese-result-card, .gaokao-word-rel-item, .search-related-card, .gaokao-disc-word-chip, .bc-tag-chip, .gaokao-sense-meaning-underlined');
+            if (clickableCard) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }
+    }, true);
+}
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initSearchInPageSelection, { once: true });
+    } else {
+        initSearchInPageSelection();
     }
 }

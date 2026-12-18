@@ -54,9 +54,11 @@
 
     // Inbox 轮询状态
     let _inboxPollTimer = null;
+    let _inboxPollingActive = false;
     let _inboxCallbacks = null;
     let _lastInboxTagTs = 0;
     const _seenInboxTokens = new Set();
+    const MAX_USER_MAP_CACHE = 300;
 
     // 房间 & 对决同步上下文
     let _roomCtx = null;
@@ -155,8 +157,20 @@
         const cleanName = String(username || '').trim();
         const cleanUid = String(uid || '').trim();
         if (cleanName && cleanUid) {
+            if (_nameToUid.has(cleanName)) _nameToUid.delete(cleanName);
+            else if (_nameToUid.size >= MAX_USER_MAP_CACHE) {
+                const oldestName = _nameToUid.keys().next().value;
+                _nameToUid.delete(oldestName);
+            }
             _nameToUid.set(cleanName, cleanUid);
-            _uidToPlayer.set(cleanUid, Object.assign({}, _uidToPlayer.get(cleanUid) || {}, {
+
+            const prevPlayer = _uidToPlayer.get(cleanUid);
+            if (_uidToPlayer.has(cleanUid)) _uidToPlayer.delete(cleanUid);
+            else if (_uidToPlayer.size >= MAX_USER_MAP_CACHE) {
+                const oldestUid = _uidToPlayer.keys().next().value;
+                _uidToPlayer.delete(oldestUid);
+            }
+            _uidToPlayer.set(cleanUid, Object.assign({}, prevPlayer || {}, {
                 username: cleanName,
                 xmetaUid: cleanUid
             }, meta || {}));
@@ -568,10 +582,11 @@
             clearTimeout(_inboxPollTimer);
             _inboxPollTimer = null;
         }
-        if (!_inboxCallbacks) return;
+        if (!_inboxPollingActive || !_inboxCallbacks) return;
         const intervalMs = (getMode() === 'xmeta') ? 4000 : 6000;
         _inboxPollTimer = setTimeout(async () => {
             _inboxPollTimer = null;
+            if (!_inboxPollingActive || !_inboxCallbacks) return;
             await pollInboxOnce();
             scheduleNextInboxPoll();
         }, intervalMs);
@@ -579,12 +594,17 @@
 
     function startInboxPolling(callbacks) {
         _inboxCallbacks = callbacks || _inboxCallbacks;
+        _inboxPollingActive = true;
         if (!_inboxPollTimer) {
-            pollInboxOnce().finally(() => scheduleNextInboxPoll());
+            pollInboxOnce().finally(() => {
+                if (_inboxPollingActive) scheduleNextInboxPoll();
+            });
         }
     }
 
     function stopInboxPolling() {
+        _inboxPollingActive = false;
+        _inboxCallbacks = null;
         if (_inboxPollTimer) {
             clearTimeout(_inboxPollTimer);
             _inboxPollTimer = null;

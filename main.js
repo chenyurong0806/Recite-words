@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const https = require('https');
 const crypto = require('crypto');
 const { autoUpdater } = require('electron-updater');
 
@@ -63,9 +64,44 @@ function ensureAppDirectories() {
 }
 
 let mainWindow = null;
+let booksWatcher = null;
+let booksWatchDebounceTimer = null;
+let appGlobalListenersBound = false;
+
+function cleanupBooksWatcher() {
+    if (booksWatchDebounceTimer) {
+        clearTimeout(booksWatchDebounceTimer);
+        booksWatchDebounceTimer = null;
+    }
+    if (booksWatcher) {
+        try { booksWatcher.close(); } catch (e) {}
+        booksWatcher = null;
+    }
+}
+
+function bindGlobalAppListenersOnce() {
+    if (appGlobalListenersBound) return;
+    appGlobalListenersBound = true;
+
+    // 拦截 Chromium 原生下载请求，防止连续点击多次触发弹窗循环卡死（全局注册一次）
+    let isChromiumDownloading = false;
+    session.defaultSession.on('will-download', (event, item) => {
+        if (isChromiumDownloading) {
+            event.preventDefault();
+            return;
+        }
+        isChromiumDownloading = true;
+        item.once('done', () => {
+            setTimeout(() => { isChromiumDownloading = false; }, 1000);
+        });
+    });
+
+    setupAutoUpdater();
+}
 
 function createWindow() {
     ensureAppDirectories();
+    bindGlobalAppListenersOnce();
 
     const icoPath = path.join(__dirname, 'assets/images/icon.ico');
     const pngPath = path.join(__dirname, 'assets/images/icon-transparency.png');
@@ -88,19 +124,6 @@ function createWindow() {
         }
     });
 
-    // 拦截 Chromium 原生下载请求，防止连续点击多次触发弹窗循环卡死
-    let isChromiumDownloading = false;
-    mainWindow.webContents.session.on('will-download', (event, item) => {
-        if (isChromiumDownloading) {
-            event.preventDefault();
-            return;
-        }
-        isChromiumDownloading = true;
-        item.once('done', () => {
-            setTimeout(() => { isChromiumDownloading = false; }, 1000);
-        });
-    });
-
     mainWindow.loadFile('index.html');
 
     // 外部链接在默认浏览器打开
@@ -112,24 +135,28 @@ function createWindow() {
         return { action: 'allow' };
     });
 
-    setupAutoUpdater(mainWindow);
+    mainWindow.on('closed', () => {
+        cleanupBooksWatcher();
+        mainWindow = null;
+    });
 
     // 监听专属词书目录变动 (用户在文件资源管理器中新建/移动/删除/重命名文件或文件夹时立刻自动通知前端刷新)
+    cleanupBooksWatcher();
     try {
-        let debounceTimer = null;
         const notifyBooksChanged = () => {
-            if (debounceTimer) clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
+            if (booksWatchDebounceTimer) clearTimeout(booksWatchDebounceTimer);
+            booksWatchDebounceTimer = setTimeout(() => {
+                booksWatchDebounceTimer = null;
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     mainWindow.webContents.send('local-books-changed');
                 }
             }, 60);
         };
-        fs.watch(booksDir, { recursive: true }, notifyBooksChanged);
+        booksWatcher = fs.watch(booksDir, { recursive: true }, notifyBooksChanged);
     } catch (watchErr) {
         console.warn('[fs.watch booksDir]', watchErr);
         try {
-            fs.watch(localBooksDir, { recursive: true }, () => {
+            booksWatcher = fs.watch(localBooksDir, { recursive: true }, () => {
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     mainWindow.webContents.send('local-books-changed');
                 }
@@ -143,13 +170,13 @@ function createWindow() {
 // ----------------------------------------------------
 // 自动更新逻辑配置 (对接 GitHub Releases)
 // ----------------------------------------------------
-function setupAutoUpdater(win) {
+function setupAutoUpdater() {
     autoUpdater.autoDownload = false; // 用户确认后再下载
     autoUpdater.autoInstallOnAppQuit = false; // 用户确认后再安装
 
     const notifyRenderer = (status, payload = {}) => {
-        if (win && !win.isDestroyed()) {
-            win.webContents.send('updater-message', { status, ...payload });
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('updater-message', { status, ...payload });
         }
     };
 
@@ -439,12 +466,12 @@ ipcMain.handle('scan-books-folder', async (_event, options = {}) => {
             console.warn('[scan-books-folder] 读取文件夹失败:', fErr);
         }
 
-        // 统一合并
+        // 统一合并（不重复返回 cloudBooks/localBooks，避免 IPC 结构化克隆双倍内存）
         const books = [...cloudBooks, ...localBooks];
-        return { success: true, books, cloudBooks, localBooks, folders: localFolders, isOffline };
+        return { success: true, books, folders: localFolders, isOffline };
     } catch (err) {
         console.error('[IPC scan-books-folder error]:', err);
-        return { success: false, error: err.message, books: [], cloudBooks: [], localBooks: [], folders: [] };
+        return { success: false, error: err.message, books: [], folders: [] };
     }
 });
 
@@ -923,6 +950,127 @@ ipcMain.handle('quit-and-install', () => {
 });
 
 // ----------------------------------------------------
+// 5. 词典与中英智能翻译代理 (绕过浏览器 CORS / ORB / Origin 限制)
+// ----------------------------------------------------
+function httpsRequestText(urlStr, options = {}) {
+    return new Promise((resolve, reject) => {
+        const parsed = new URL(urlStr);
+        const method = options.method || 'GET';
+        const headers = Object.assign({
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+        }, options.headers || {});
+        const req = https.request({
+            hostname: parsed.hostname,
+            port: parsed.port || 443,
+            path: parsed.pathname + parsed.search,
+            method,
+            headers,
+            timeout: options.timeout || 5500
+        }, (res) => {
+            const chunks = [];
+            res.on('data', chunk => chunks.push(chunk));
+            res.on('end', () => {
+                const body = Buffer.concat(chunks).toString('utf8');
+                if (res.statusCode >= 200 && res.statusCode < 300) {
+                    resolve(body);
+                } else {
+                    reject(new Error(`HTTP ${res.statusCode}`));
+                }
+            });
+        });
+        req.on('timeout', () => {
+            req.destroy(new Error('Request timeout'));
+        });
+        req.on('error', reject);
+        if (options.body) {
+            req.write(options.body);
+        }
+        req.end();
+    });
+}
+
+ipcMain.handle('fetch-youdao-suggest', async (_event, { query, num = 10 } = {}) => {
+    try {
+        const clean = String(query || '').trim();
+        if (!clean) return { success: false, data: null };
+        const url = `https://dict.youdao.com/suggest?q=${encodeURIComponent(clean)}&num=${Math.min(20, Math.max(1, Number(num) || 10))}&doctype=json`;
+        const raw = await httpsRequestText(url, { timeout: 5000 });
+        const json = JSON.parse(raw);
+        if (json && json.data && Array.isArray(json.data.entries)) {
+            return { success: true, data: json.data };
+        }
+        return { success: false, data: null };
+    } catch (err) {
+        return { success: false, data: null, error: err.message };
+    }
+});
+
+ipcMain.handle('translate-text', async (_event, { text, direction = 'auto' } = {}) => {
+    const clean = String(text || '').trim();
+    if (!clean) return { success: false, translated: '', error: 'empty' };
+
+    const hasChinese = /[\u4e00-\u9fff]/.test(clean);
+    let targetDir = direction;
+    if (targetDir !== 'zh2en' && targetDir !== 'en2zh') {
+        targetDir = hasChinese ? 'zh2en' : 'en2zh';
+    }
+    const sl = targetDir === 'zh2en' ? 'zh-CN' : 'en';
+    const tl = targetDir === 'zh2en' ? 'en' : 'zh-CN';
+
+    // 1. 优先尝试 Google 翻译接口 (准确度高，支持整句/长文本/方向强制)
+    try {
+        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
+        const raw = await httpsRequestText(gUrl, { timeout: 4500 });
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && Array.isArray(parsed[0])) {
+            const joined = parsed[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join('').trim();
+            if (joined) {
+                return { success: true, translated: joined, direction: targetDir, provider: 'google' };
+            }
+        }
+    } catch (e) {}
+
+    // 2. 国内直连兜底：有道移动翻译接口
+    try {
+        const ydType = targetDir === 'zh2en' ? 'ZH_CN2EN' : 'AUTO';
+        const body = `inputtext=${encodeURIComponent(clean)}&type=${ydType}`;
+        const html = await httpsRequestText('https://m.youdao.com/translate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'Content-Length': Buffer.byteLength(body)
+            },
+            body,
+            timeout: 5000
+        });
+        const ulMatch = html.match(/<ul\s+id=["']translateResult["'][^>]*>([\s\S]*?)<\/ul>/i);
+        if (ulMatch) {
+            const liMatches = [...ulMatch[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
+            const lines = liMatches
+                .map(m => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim())
+                .filter(Boolean);
+            if (lines.length > 0) {
+                return { success: true, translated: lines.join('\n'), direction: targetDir, provider: 'youdao' };
+            }
+        }
+    } catch (e) {}
+
+    // 3. 第三方开放兜底：MyMemory API
+    try {
+        const langPair = targetDir === 'zh2en' ? 'zh-CN|en' : 'en|zh-CN';
+        const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(langPair)}`;
+        const raw = await httpsRequestText(mmUrl, { timeout: 5500 });
+        const json = JSON.parse(raw);
+        const translated = json && json.responseData && json.responseData.translatedText ? String(json.responseData.translatedText).trim() : '';
+        if (translated) {
+            return { success: true, translated, direction: targetDir, provider: 'mymemory' };
+        }
+    } catch (e) {}
+
+    return { success: false, translated: '', direction: targetDir, error: 'all_providers_failed' };
+});
+
+// ----------------------------------------------------
 // 应用生命周期事件
 // ----------------------------------------------------
 app.whenReady().then(() => {
@@ -933,7 +1081,12 @@ app.whenReady().then(() => {
     });
 });
 
+app.on('before-quit', () => {
+    cleanupBooksWatcher();
+});
+
 app.on('window-all-closed', () => {
+    cleanupBooksWatcher();
     if (process.platform !== 'darwin') {
         app.quit();
     }

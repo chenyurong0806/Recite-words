@@ -172,7 +172,7 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
         // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
         shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
     } else {
-        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-shop', 'view-coin-rules', 'view-mailbox'];
+        const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-translator', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-shop', 'view-coin-rules', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;
     }
 
@@ -545,6 +545,25 @@ function switchView(viewId, options = {}) {
             window.setLocalDuelLandscapeMode(viewId === 'view-local-duel').catch(() => { });
         }
 
+        // 离开 Wordle 视图时停止每日计时器，防止后台空转与持续写盘
+        if (prevViewId === 'view-riddle' && viewId !== 'view-riddle' && typeof stopDailyTimer === 'function') {
+            stopDailyTimer();
+        }
+
+        // 离开同屏对决视图时兜底清理计时器，防止后台泄露
+        if (prevViewId === 'view-local-duel' && viewId !== 'view-local-duel' && typeof localDuelState !== 'undefined' && localDuelState) {
+            if (localDuelState.clockTimer) { clearInterval(localDuelState.clockTimer); localDuelState.clockTimer = null; }
+            if (localDuelState.p1) {
+                if (localDuelState.p1.freezeTimer) { clearTimeout(localDuelState.p1.freezeTimer); localDuelState.p1.freezeTimer = null; }
+                if (localDuelState.p1.freezeTick) { clearInterval(localDuelState.p1.freezeTick); localDuelState.p1.freezeTick = null; }
+            }
+            if (localDuelState.p2) {
+                if (localDuelState.p2.freezeTimer) { clearTimeout(localDuelState.p2.freezeTimer); localDuelState.p2.freezeTimer = null; }
+                if (localDuelState.p2.freezeTick) { clearInterval(localDuelState.p2.freezeTick); localDuelState.p2.freezeTick = null; }
+            }
+            localDuelState.active = false;
+        }
+
         // 离开危机合约活动详情页时自动恢复竖屏
         if (viewId !== 'view-activity-detail' && typeof ActivityManager !== 'undefined' && ActivityManager._crisisDetailLandscapeActive && typeof ActivityManager._setCrisisDetailLandscape === 'function') {
             ActivityManager._setCrisisDetailLandscape(false);
@@ -887,7 +906,8 @@ const DEFAULT_HOME_MODE_ORDER = [
     'mode-single',
     'mode-shici',
     'mode-riddle',
-    'mode-dictation'
+    'mode-dictation',
+    'mode-translator'
 ];
 
 function getHomeLayoutConfig() {
@@ -1504,6 +1524,8 @@ function isEnglishBook(b) {
         let targetViewId = 'view-hub';
         if (currViewId === 'view-search') {
             targetViewId = (typeof searchPreviousView !== 'undefined' && searchPreviousView) ? searchPreviousView : 'view-hub';
+        } else if (currViewId === 'view-translator') {
+            targetViewId = (typeof translatorPreviousView !== 'undefined' && translatorPreviousView) ? translatorPreviousView : 'view-hub';
         } else if (currViewId === 'view-book-selector') {
             targetViewId = (typeof bookSelectorPreviousView !== 'undefined' && bookSelectorPreviousView) ? bookSelectorPreviousView : 'view-hub';
         } else if (currViewId === 'view-manage-books') {

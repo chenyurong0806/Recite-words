@@ -218,10 +218,6 @@
     spellChars: [],
     spellCursor: 0,
     spellTargetLen: 0,
-    spellComposing: false,
-    spellComposingText: '',
-    spellLastCompEndAt: null,
-    spellImeHintShown: false,
     lastSummary: null,
     lastIsNewBest: false,
     lastSaveResult: null,
@@ -231,7 +227,8 @@
     toastTimer: null,
     settings: {
       pageScale: 1, // 页面缩放比例（0.8 ~ 1.5，默认 1）
-      mcqDoubleConfirm: false,
+      mcqDoubleConfirm: true,
+      mcqConfirmDefaultV2: true,
       phraseAutoSubmit: false,
       fullKeyboardMode: false,
       autoSaveMistakes: false,
@@ -559,6 +556,28 @@
   }
 
   /* ==========================================================================
+     顶栏宽度自适应：空间不足时自动隐藏按钮文字，防止溢出或挤压
+     ========================================================================== */
+  let headerCompactRaf = 0;
+  function syncHeaderCompactMode() {
+    const header = document.querySelector('.app-header');
+    if (!header || state.screen === 'battle') return;
+    if (header.classList.contains('is-compact-labels')) {
+      header.classList.remove('is-compact-labels');
+    }
+    const overflows = header.scrollWidth > header.clientWidth + 1;
+    header.classList.toggle('is-compact-labels', overflows);
+  }
+
+  function scheduleSyncHeaderCompactMode() {
+    if (headerCompactRaf) cancelAnimationFrame(headerCompactRaf);
+    headerCompactRaf = requestAnimationFrame(() => {
+      headerCompactRaf = 0;
+      syncHeaderCompactMode();
+    });
+  }
+
+  /* ==========================================================================
      屏幕切换（同步隐藏大厅专属顶栏按钮）
      ========================================================================== */
   function setScreen(next) {
@@ -580,6 +599,7 @@
     if (next === 'lobby') {
       scheduleDrawConnectors();
     }
+    scheduleSyncHeaderCompactMode();
   }
 
   /* ==========================================================================
@@ -1527,6 +1547,14 @@
 
     const btnDeploy = $('btn-deploy-main');
     if (btnDeploy) {
+      const tutLocked = Boolean(
+        Tutorial &&
+        typeof Tutorial.isActive === 'function' &&
+        Tutorial.isActive() &&
+        !Tutorial.shouldInterceptDeployAsTutorial()
+      );
+      btnDeploy.classList.toggle('is-tut-deploy-locked', tutLocked);
+      btnDeploy.disabled = tutLocked;
       btnDeploy.classList.toggle('is-needs-domain', !p.canDeploy);
       const labelEl = btnDeploy.querySelector('.tac-deploy-main');
       if (labelEl) labelEl.textContent = p.canDeploy ? '开始行动' : '请选择指标';
@@ -1802,6 +1830,9 @@
   async function deployOperation() {
     if (Tutorial && Tutorial.shouldInterceptDeployAsTutorial()) {
       return deployTutorialOperation();
+    }
+    if (Tutorial && typeof Tutorial.isActive === 'function' && Tutorial.isActive()) {
+      return;
     }
     if (state.isDeploying) return;
     const prePanel = state.manager.computePanel();
@@ -2642,7 +2673,7 @@
           ? '<span class="exam-blank" aria-label="填空处">____</span>'
           : escapeHtml(part)
       )).join('');
-      promptSubEl.innerHTML = '<span class="exam-prompt-hint">红宝书(2027) 考研真题 · 选择最佳选项</span>';
+      promptSubEl.textContent = '';
     } else {
       promptMainEl.textContent = q.prompt;
       if (q.type === 'word_mcq' && q.promptSub) {
@@ -3252,18 +3283,25 @@
       </div>
     `).join('');
 
+    const isMob = Bridge.isMobileDevice();
+
     container.innerHTML = `
       <form id="spell-form" class="spell-arena ${isPhraseSpell ? 'is-phrase-spell' : ''}" novalidate>
         <label for="spell-hidden-input" class="visually-hidden">${isPhraseSpell ? '输入英文词组拼写' : '输入英文单词拼写'}</label>
         <input
           id="spell-hidden-input"
           class="spell-hidden-input"
-          type="text"
+          type="${isMob ? 'text' : 'password'}"
+          lang="en"
           autocomplete="off"
           autocorrect="off"
           autocapitalize="off"
           spellcheck="false"
-          inputmode="none"
+          inputmode="${isMob ? 'none' : 'latin'}"
+          data-form-type="other"
+          data-lpignore="true"
+          data-1p-ignore="true"
+          data-bwignore="true"
           aria-describedby="spell-meta-hint"
         >
         <div class="spell-top-bar">
@@ -3292,11 +3330,6 @@
 
     const hiddenInput = $('spell-hidden-input');
     const form = $('spell-form');
-    const isMob = Bridge.isMobileDevice();
-    state.spellComposing = false;
-    state.spellComposingText = '';
-    state.spellLastCompEndAt = null;
-    let suppressNextInputAfterComp = false;
 
     if (isMob) {
       // 手机端完全交给内置战术软键盘，避免唤起系统竖屏输入法导致强制横屏视口错位
@@ -3304,72 +3337,28 @@
       hiddenInput.tabIndex = -1;
     }
 
-    const commitSpellText = (rawText, fromImeEnd = false) => {
+    const commitSpellText = (rawText) => {
       if (!state.session || state.session.isInputFrozen() || state.session.awaitingAdvance) return;
-      const str = String(rawText || '');
-      const filtered = str.replace(/[^a-zA-Z'-]/g, '').toLowerCase();
+      const filtered = String(rawText || '').replace(/[^a-zA-Z'-]/g, '').toLowerCase();
       if (filtered) {
         for (const ch of filtered) appendSpellChar(ch);
-      } else if (fromImeEnd && /[\u4e00-\u9fff]/.test(str)) {
-        if (!state.spellImeHintShown) {
-          state.spellImeHintShown = true;
-          showToast('当前为中文输入法：可按 Shift 切英文，或按 Enter 直接上屏字母', 2600);
-        }
       }
     };
 
-    hiddenInput.addEventListener('compositionstart', () => {
-      state.spellComposing = true;
-      state.spellComposingText = '';
-      paintSpellDisplay();
-    });
-
-    hiddenInput.addEventListener('compositionupdate', (event) => {
-      state.spellComposing = true;
-      state.spellComposingText = String((event && event.data) || hiddenInput.value || '');
-      paintSpellDisplay();
-    });
-
-    hiddenInput.addEventListener('compositionend', (event) => {
-      state.spellComposing = false;
-      state.spellComposingText = '';
-      state.spellLastCompEndAt = event ? event.timeStamp : null;
-      const committed = hiddenInput.value || (event && event.data) || '';
-      hiddenInput.value = '';
-      suppressNextInputAfterComp = true;
-      queueMicrotask(() => { suppressNextInputAfterComp = false; });
-      commitSpellText(committed, true);
-      paintSpellDisplay();
-    });
-
     hiddenInput.addEventListener('keydown', (event) => {
       const isBack = event.key === 'Backspace' || event.code === 'Backspace';
-      // Ctrl / Shift + Backspace：任何时刻（含中文输入法组合中）一键清空
       if (isBack && (event.ctrlKey || event.metaKey || event.shiftKey)) {
         event.preventDefault();
-        state.spellComposing = false;
-        state.spellComposingText = '';
         hiddenInput.value = '';
         clearSpellInput();
         return;
       }
 
-      const composingNow = state.spellComposing || event.isComposing || event.keyCode === 229;
-      const withinPostCompWindow = state.spellLastCompEndAt !== null && Math.abs(event.timeStamp - state.spellLastCompEndAt) < 50;
-
       if (event.key === 'Enter' || event.code === 'Enter') {
-        if (composingNow || withinPostCompWindow) {
-          // 中文输入法选字/上屏英文阶段不抢占提交，同时阻止隐式提交
-          if (!composingNow) event.preventDefault();
-          return;
-        }
         event.preventDefault();
         form.requestSubmit();
         return;
       }
-
-      // 组合态中将 Backspace / 方向键 / Esc / 空格留给输入法候选框处理，避免删错槽位或卡字
-      if (composingNow) return;
 
       if (event.key === 'Backspace' || event.key === 'Delete') {
         event.preventDefault();
@@ -3406,33 +3395,18 @@
       }
     });
 
-    hiddenInput.addEventListener('input', (event) => {
+    hiddenInput.addEventListener('input', () => {
       if (!state.session || state.session.isInputFrozen() || state.session.awaitingAdvance) {
-        hiddenInput.value = '';
-        state.spellComposing = false;
-        state.spellComposingText = '';
-        return;
-      }
-      // IME 组合期间绝不清空 hiddenInput.value，防止中文输入法重复上屏或错乱
-      if (state.spellComposing || (event && event.isComposing)) {
-        state.spellComposingText = hiddenInput.value || state.spellComposingText || '';
-        paintSpellDisplay();
-        return;
-      }
-      if (suppressNextInputAfterComp) {
-        suppressNextInputAfterComp = false;
         hiddenInput.value = '';
         return;
       }
       const raw = hiddenInput.value;
       hiddenInput.value = '';
-      commitSpellText(raw, false);
+      commitSpellText(raw);
     });
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (state.spellComposing) return;
-      if (state.spellLastCompEndAt !== null && Math.abs(e.timeStamp - state.spellLastCompEndAt) < 50) return;
       handleSpellSubmit();
     });
 
@@ -3620,10 +3594,7 @@
 
       mount.innerHTML = `<div class="spell-slots-row is-phrase-groups" data-len-tier="${lenTier}">${groupsHtml}</div>`;
       const shownChunk = Math.min(totalChunks, activeChunkIdx + 1);
-      const imePreview = state.spellComposing && state.spellComposingText
-        ? ` · 输入法: ${state.spellComposingText}（Enter上屏）`
-        : '';
-      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${filledCount}/${totalLen}${imePreview || (editable ? ' · 点选任意格修改' : '')}`;
+      hint.textContent = `词块 ${shownChunk}/${totalChunks} · ${filledCount}/${totalLen}${editable ? ' · 点选任意格修改' : ''}`;
     } else {
       const len = q.word.length;
       const lenTier = len >= 13 ? 'xlong' : (len >= 10 ? 'long' : 'normal');
@@ -3632,10 +3603,7 @@
         slots.push(renderSlot(i));
       }
       mount.innerHTML = `<div class="spell-slots-row" data-len-tier="${lenTier}">${slots.join('')}</div>`;
-      const imePreview = state.spellComposing && state.spellComposingText
-        ? ` · 输入法: ${state.spellComposingText}（Enter上屏）`
-        : '';
-      hint.textContent = `${filledCount} / ${len}${imePreview || (editable ? ' · 点选任意格修改' : '')}`;
+      hint.textContent = `${filledCount} / ${len}${editable ? ' · 点选任意格修改' : ''}`;
     }
 
     const submitBtn = $('btn-spell-submit');
@@ -4082,6 +4050,11 @@
       retryBtnMain.textContent = isReviewRun ? '再复习一遍' : '再次行动';
     }
 
+    const hasFiniteRem = typeof summary.remainingMs === 'number' && Number.isFinite(summary.remainingMs);
+    const totalBudgetSec = hasFiniteRem
+      ? Math.max(0, Math.round(((summary.elapsedMs || 0) + summary.remainingMs) / 1000))
+      : Math.max(0, (summary.initialTimeSec || 0) + (summary.siphonTotalSec || 0) - (summary.siphonPenaltySec || 0));
+
     const statCards = isReviewRun
       ? [
           { label: '已复习题数', val: `${summary.answeredCount} / ${summary.totalQuestions}` },
@@ -4092,7 +4065,7 @@
       : [
           { label: '完成题数', val: `${summary.completedQuestions} / ${summary.totalQuestions}` },
           { label: '剩余血量', val: `${summary.hp} / ${summary.maxHp} HP` },
-          { label: '耗时 / 总时长', val: `${formatPrimeDuration((summary.elapsedMs || 0) / 1000)} / ${formatPrimeDuration(summary.initialTimeSec || 0)}` },
+          { label: '耗时 / 总时长', val: `${formatPrimeDuration((summary.elapsedMs || 0) / 1000)} / ${formatPrimeDuration(totalBudgetSec)}` },
           { label: '最高连击', val: `${summary.maxCombo}` }
         ];
 
@@ -4471,15 +4444,85 @@
 
   function syncMistakeHeaderBadge() {
     const count = Bridge.getMistakeBook().length;
-    const badge = $('header-mistake-count');
-    if (badge) {
-      badge.textContent = String(count);
-      badge.hidden = count <= 0;
-    }
     const totalTag = $('mistakes-total-tag');
     if (totalTag) {
       totalTag.textContent = `${count} 题`;
     }
+  }
+
+  /**
+   * 将完整释义中「本次抽查的释义」加粗高亮
+   */
+  function formatLogMeaningHtml(fullMeaning, testedMeaning) {
+    const full = String(fullMeaning || '').trim();
+    const tested = String(testedMeaning || '').trim();
+    if (!full) return '';
+    if (!tested) return escapeHtml(full);
+    if (full === tested) {
+      return `<strong class="log-tested-meaning">${escapeHtml(full)}</strong>`;
+    }
+
+    // 考题等「核心答案｜解析」格式：直接高亮前缀
+    const pipeIdx = full.indexOf('｜');
+    if (pipeIdx > 0) {
+      const head = full.slice(0, pipeIdx);
+      const tail = full.slice(pipeIdx);
+      if (head === tested || head.includes(tested) || tested.includes(head)) {
+        return `<strong class="log-tested-meaning">${escapeHtml(head)}</strong>${escapeHtml(tail)}`;
+      }
+    }
+
+    // 提取本次抽查释义中的各词条片段（去除词性前缀并按逗号/分号拆分）
+    const posRe = /^((?:[a-z]+\.\s*)+)/i;
+    const testedGlosses = new Set();
+    const testedFullSegments = new Set();
+    for (const seg of tested.split(/[；;｜|]/)) {
+      const s = seg.trim();
+      if (!s) continue;
+      testedFullSegments.add(s);
+      const body = s.replace(posRe, '').trim();
+      for (const g of body.split(/[，,]/)) {
+        const gt = g.trim();
+        if (gt) testedGlosses.add(gt);
+      }
+    }
+    const testedList = Array.from(testedGlosses);
+
+    let matchedAny = false;
+    const isGlossMatched = (gloss) => {
+      const g = String(gloss || '').trim();
+      if (!g) return false;
+      if (testedGlosses.has(g)) return true;
+      return testedList.some(t => (t.length >= 2 && g.includes(t)) || (g.length >= 2 && t.includes(g)));
+    };
+
+    const parts = full.split('；').map(rawSeg => {
+      const seg = rawSeg.trim();
+      if (!seg) return '';
+      if (testedFullSegments.has(seg)) {
+        matchedAny = true;
+        return `<strong class="log-tested-meaning">${escapeHtml(seg)}</strong>`;
+      }
+      const m = seg.match(posRe);
+      const posPrefix = m ? m[1] : '';
+      const rest = posPrefix ? seg.slice(posPrefix.length) : seg;
+      const glossItems = rest.split('，').map(rawG => {
+        const g = rawG.trim();
+        if (isGlossMatched(g)) {
+          matchedAny = true;
+          return `<strong class="log-tested-meaning">${escapeHtml(g)}</strong>`;
+        }
+        return escapeHtml(g);
+      });
+      return `${escapeHtml(posPrefix)}${glossItems.join('，')}`;
+    });
+
+    if (matchedAny) {
+      return parts.join('；');
+    }
+
+    // 兜底：若语境释义表述与词典全义字面不同，则直接加粗展示本次抽查释义并附全义
+    return `<strong class="log-tested-meaning">${escapeHtml(tested)}</strong><span class="log-meaning-extra">（${escapeHtml(full)}）</span>`;
   }
 
   function renderResultLog() {
@@ -4533,45 +4576,71 @@
       const logIdx = summary.log.indexOf(item);
       const mId = item.mistakeId || Bridge.buildMistakeId(item);
       const isSaved = Boolean(mId && savedIdSet.has(mId));
-      const cls = !item.correct ? 'is-wrong' : (!item.firstTryCorrect ? 'is-retry-ok' : '');
+      const cls = !item.correct ? 'is-wrong' : (!item.firstTryCorrect ? 'is-retry-ok' : 'is-correct');
+      const statusCls = item.skipped ? 'is-skip' : (!item.correct ? 'is-wrong' : (item.firstTryCorrect ? 'is-ok' : 'is-retry'));
       const statusText = item.skipped ? '⏭ 跳过' : (!item.correct ? '✗ 失误' : (item.firstTryCorrect ? '✓ 命中' : '△ 修正'));
 
-      // 所有题型统一展示错误作答（含首次试错后修正的误答）及词库一致词条对照
+      // 左侧：正确答案（词条 + 本次抽查释义加粗）与错误作答信息
       let wrongBlockHtml = '';
       const hasFinalWrong = !item.correct;
       const hasFirstWrong = Boolean(item.correct && !item.firstTryCorrect && item.firstWrongAnswer);
       if (hasFinalWrong || hasFirstWrong) {
-        const wrongLabel = item.skipped
-          ? '状态：已跳过'
-          : (hasFinalWrong
-            ? `错误作答：${escapeHtml(item.userAnswer || '未作答')}`
-            : `首次误答：${escapeHtml(item.firstWrongAnswer)}`);
+        const wrongTag = item.skipped ? '已跳过' : (hasFinalWrong ? '误答' : '首误');
+        const wrongVal = item.skipped
+          ? '本题未作答并跳过'
+          : escapeHtml(hasFinalWrong ? (item.userAnswer || '未作答') : item.firstWrongAnswer);
         const me = item.matchedEntry || (hasFinalWrong && item.firstWrongMatchedEntry) || null;
         const matchedHtml = me && me.word
           ? `<div class="log-matched-entry"><span class="log-match-tag">${me.kind === 'phrase' ? '一致词组' : (me.kind === 'sense' ? '同词他义' : '一致词条')}</span><strong>${escapeHtml(me.word)}</strong>${me.phone ? ` <span class="log-match-phone">${escapeHtml(me.phone)}</span>` : ''}${me.meaning ? ` — ${escapeHtml(me.meaning)}` : ''}</div>`
           : '';
-        wrongBlockHtml = `<div class="log-user-wrong">${wrongLabel}</div>${matchedHtml}`;
+        wrongBlockHtml = `
+          <div class="log-wrong-panel">
+            <div class="log-user-wrong"><span class="log-wrong-tag">${wrongTag}</span><span class="log-wrong-val">${wrongVal}</span></div>
+            ${matchedHtml}
+          </div>
+        `;
       }
 
       const promptSnippetHtml = (item.type === 'exam' || item.type === 'context_mcq') && item.prompt
         ? `<div class="log-prompt-snippet">${escapeHtml(item.prompt)}</div>`
         : '';
 
+      const meaningHtml = formatLogMeaningHtml(item.meaning, item.testedMeaning);
+
+      // 右侧：题型 + 特殊信息（追击 / 虹吸 / 罚时等）+ 操作
+      const specialBadges = [];
+      if (item.isChase) {
+        specialBadges.push(`<span class="log-special-pill is-chase">${escapeHtml(item.chaseLabel || '追击')}</span>`);
+      }
+      if (item.siphonTriggered) {
+        specialBadges.push(`<span class="log-special-pill is-siphon">虹吸 +${Engine.SIPHON_BONUS_SEC}s</span>`);
+      }
+      if (item.siphonPenaltySec > 0) {
+        specialBadges.push(`<span class="log-special-pill is-penalty">罚时 -${item.siphonPenaltySec}s</span>`);
+      }
+      const specialRowHtml = specialBadges.length > 0
+        ? `<div class="log-special-tags">${specialBadges.join('')}</div>`
+        : '';
+
       return `
         <div class="log-item ${cls}">
           <span class="log-idx tabular">#${String(item.index).padStart(2, '0')}</span>
-          <div>
-            <div class="log-word">
-              ${escapeHtml(item.word)}
-              ${item.isChase ? `<span class="chase-pill">${escapeHtml(item.chaseLabel || '追击')}</span>` : ''}
+          <div class="log-left-main">
+            <div class="log-answer-head">
+              <strong class="log-word">${escapeHtml(item.word)}</strong>
+              ${item.phone ? `<span class="log-phone">${escapeHtml(item.phone)}</span>` : ''}
             </div>
             ${promptSnippetHtml}
-            <div class="log-meaning">${escapeHtml(item.meaning)}</div>
+            <div class="log-meaning">${meaningHtml}</div>
             ${wrongBlockHtml}
           </div>
           <div class="log-right tabular">
-            <div>${statusText}</div>
-            <div>${escapeHtml(typeNames[item.type] || item.type)} · ${(item.responseMs / 1000).toFixed(1)}s${item.siphonTriggered ? ` +${Engine.SIPHON_BONUS_SEC}s` : ''}</div>
+            <div class="log-right-top">
+              <span class="log-type-badge">${escapeHtml(typeNames[item.type] || item.type)}</span>
+              <span class="log-status-badge ${statusCls}">${statusText}</span>
+            </div>
+            <div class="log-time-meta">${(item.responseMs / 1000).toFixed(1)}s</div>
+            ${specialRowHtml}
             <button type="button" class="log-mistake-toggle ${isSaved ? 'is-saved' : ''}" data-toggle-mistake-idx="${logIdx}" aria-pressed="${isSaved ? 'true' : 'false'}">
               ${isSaved ? '已入错题本 ✓' : '+ 错题本'}
             </button>
@@ -4609,13 +4678,13 @@
     if (clearBtn) clearBtn.disabled = allMistakes.length === 0;
     if (startBtn) {
       startBtn.disabled = filtered.length === 0;
-      startBtn.textContent = filtered.length > 0 ? `统一复习 (${filtered.length} 题)` : '统一复习';
+      startBtn.textContent = filtered.length > 0 ? `开始复习 (${filtered.length})` : '开始复习';
     }
 
     if (filtered.length === 0) {
       const msg = allMistakes.length === 0
-        ? '本地错题本暂无记录。行动结算后可在 PRTS记录 中一键存入错题。'
-        : '当前筛选分类下暂无错题。';
+        ? '暂无错题'
+        : '当前分类暂无错题';
       mount.innerHTML = `<div class="manifest-empty">${msg}</div>`;
       return;
     }
@@ -4640,7 +4709,7 @@
             <span class="mistake-count-chip tabular">错 ×${item.wrongCount}</span>
           </div>
           <div class="mistake-meaning">${escapeHtml(item.meaning)}</div>
-          ${item.lastWrongAnswer ? `<div class="mistake-last-wrong">最近失误：${escapeHtml(item.lastWrongAnswer)}</div>` : ''}
+          ${item.lastWrongAnswer ? `<div class="mistake-last-wrong">误答：${escapeHtml(item.lastWrongAnswer)}</div>` : ''}
         </div>
         <button type="button" class="manifest-del-btn mistake-del-btn" data-remove-mistake-id="${escapeHtml(item.id)}" aria-label="从错题本移除 ${escapeHtml(item.word)}" title="移出错题本">
           ${UI_ICONS.trash}
@@ -4705,10 +4774,10 @@
       return;
     }
     sec.hidden = false;
-    listEl.innerHTML = '<div class="manifest-empty">正在读取反馈进度...</div>';
+    listEl.innerHTML = '<div class="manifest-empty">加载中...</div>';
     const res = await Bridge.fetchMyFeedbackList(20);
     if (!res.ok || !Array.isArray(res.list) || res.list.length === 0) {
-      listEl.innerHTML = '<div class="manifest-empty">暂无已提交的反馈记录</div>';
+      listEl.innerHTML = '<div class="manifest-empty">暂无反馈记录</div>';
       return;
     }
     listEl.innerHTML = res.list.map(row => {
@@ -4744,10 +4813,10 @@
       if (!auth.isGuest && auth.user) {
         userInput.value = auth.user.username;
         userInput.readOnly = true;
-        if (userHint) userHint.textContent = `已自动绑定当前登录账号「${auth.user.username}」，官方回复后的奖励/补偿邮件将发至词迹邮箱。`;
+        if (userHint) userHint.textContent = `已绑定「${auth.user.username}」`;
       } else {
         userInput.readOnly = false;
-        if (userHint) userHint.textContent = '当前为游客状态，建议填写您的词迹用户名以便官方回复并向您的词迹邮箱发放奖励邮件。';
+        if (userHint) userHint.textContent = '选填，填写后可接收邮箱回复';
       }
     }
     if (contentEl) {
@@ -4960,6 +5029,7 @@
       showToast(syncedScore ? `已登录 B站账号「${nick}」，成绩已同步至排行榜` : `已登录 B站账号「${nick}」`, 2400);
       renderAccountDialog();
       syncAccountHeaderUI();
+      scheduleSyncHeaderCompactMode();
       renderTelemetryConsole();
       if (state.screen === 'result') renderResultLeaderboard(true);
       const lbDlg = $('dialog-leaderboard');
@@ -5306,6 +5376,7 @@
       state.leaderboardTab = 'third_party';
       renderAccountDialog();
       syncAccountHeaderUI();
+      scheduleSyncHeaderCompactMode();
       syncLeaderboardTabButtons();
       showToast('已退出账号登录');
       const lbDlg = $('dialog-leaderboard');
@@ -5374,6 +5445,7 @@
         state.leaderboardTab = 'third_party';
         renderAccountDialog();
         syncAccountHeaderUI();
+      scheduleSyncHeaderCompactMode();
         syncLeaderboardTabButtons();
         renderTelemetryConsole();
         if (state.screen === 'result') {
@@ -5413,6 +5485,7 @@
 
     window.addEventListener('crisis-auth-change', () => {
       syncAccountHeaderUI();
+      scheduleSyncHeaderCompactMode();
       renderTelemetryConsole();
       const accDlg = $('dialog-account');
       if (accDlg && accDlg.open) renderAccountDialog();
@@ -5563,7 +5636,7 @@
           const res = await Bridge.submitFeedback({ category, content, username, contextMeta });
           if (!res.ok) {
             if (statusMsg) {
-              statusMsg.textContent = res.message || '反馈提交失败，请稍后重试';
+              statusMsg.textContent = res.message || '提交失败，请稍后重试';
               statusMsg.className = 'feedback-status-msg is-error';
               statusMsg.hidden = false;
             }
@@ -5575,11 +5648,11 @@
           }
           updateFeedbackCharCounter();
           if (statusMsg) {
-            statusMsg.textContent = res.message || '反馈已提交成功！感谢您的建议，官方处理后将通过词迹邮箱回复。';
+            statusMsg.textContent = res.message || '反馈已提交，感谢支持！';
             statusMsg.className = 'feedback-status-msg is-ok';
             statusMsg.hidden = false;
           }
-          showToast('反馈已提交，感谢您的支持！', 2400);
+          showToast('反馈已提交', 2200);
           renderMyFeedbackHistory();
         } finally {
           if (submitBtn) {
@@ -5622,7 +5695,7 @@
       if (state.screen === 'battle' && state.session && state.session.status === 'running') {
         const q = state.session.getCurrentQuestion();
         const body = $('question-body');
-        if (q && body && (q.type === 'word_mcq' || q.type === 'word_mcq_rev') && !state.session.awaitingAdvance) {
+        if (q && body && (q.type === 'word_mcq' || q.type === 'word_mcq_rev' || q.type === 'context_mcq' || q.type === 'exam') && !state.session.awaitingAdvance) {
           renderMcqBody(body, q);
         }
       }
@@ -5971,6 +6044,8 @@
       if (code === 'Delete') return 'Delete';
       if (code === 'Escape') return 'Escape';
       if (code === 'Space') return ' ';
+      if (code === 'Minus') return '-';
+      if (code === 'Quote') return "'";
       return e.key || '';
     };
 
@@ -6009,8 +6084,6 @@
           e.preventDefault();
           const hi = $('spell-hidden-input');
           if (hi) hi.value = '';
-          state.spellComposing = false;
-          state.spellComposingText = '';
           flashVirtualKbKey('CLEAR');
           clearSpellInput();
           return;
@@ -6162,10 +6235,6 @@
 
       if (q.type === 'spell' || q.type === 'phrase_spell') {
         const hiddenInput = $('spell-hidden-input');
-        // 输入法在 hiddenInput 内组合时不触发全局按键拦截，避免与 IME 冲突
-        if (document.activeElement === hiddenInput && (state.spellComposing || e.isComposing || e.keyCode === 229)) {
-          return;
-        }
         if (physKey === 'Backspace' || physKey === 'Delete') {
           flashVirtualKbKey('BACK');
         } else if (physKey === 'Escape') {
@@ -6177,7 +6246,6 @@
           const noBack = state.session.has('sen_noback');
           if (physKey === 'Enter') {
             e.preventDefault();
-            if (e.isComposing || e.keyCode === 229) return;
             handleSpellSubmit();
           } else if (physKey === 'Backspace' || physKey === 'Delete') {
             e.preventDefault();
@@ -6235,7 +6303,14 @@
         state.settings.pageScale = (typeof parsed.pageScale === 'number' && !Number.isNaN(parsed.pageScale))
           ? Math.min(1.5, Math.max(0.8, parsed.pageScale))
           : 1;
-        state.settings.mcqDoubleConfirm = Boolean(parsed.mcqDoubleConfirm);
+        if (!parsed.mcqConfirmDefaultV2) {
+          state.settings.mcqDoubleConfirm = true;
+          state.settings.mcqConfirmDefaultV2 = true;
+          saveSettings();
+        } else {
+          state.settings.mcqDoubleConfirm = typeof parsed.mcqDoubleConfirm === 'boolean' ? parsed.mcqDoubleConfirm : true;
+          state.settings.mcqConfirmDefaultV2 = true;
+        }
         state.settings.phraseAutoSubmit = Boolean(parsed.phraseAutoSubmit);
         state.settings.fullKeyboardMode = Boolean(parsed.fullKeyboardMode);
         state.settings.autoSaveMistakes = Boolean(parsed.autoSaveMistakes);
@@ -6988,6 +7063,13 @@
     setupCanvasPanAndZoom();
     setupTutorialHost();
 
+    const appHeaderEl = document.querySelector('.app-header');
+    if (appHeaderEl && typeof ResizeObserver === 'function') {
+      const headerRo = new ResizeObserver(() => scheduleSyncHeaderCompactMode());
+      headerRo.observe(appHeaderEl);
+    }
+    scheduleSyncHeaderCompactMode();
+
     // 支持通过 URL 参数 ?code=CC1-XXXXXX 直接导入指标配置
     let importedFromUrl = false;
     try {
@@ -7020,6 +7102,7 @@
         state.leaderboardTab = authAfterInit.hasBili ? 'official' : 'third_party';
       }
       syncAccountHeaderUI();
+      scheduleSyncHeaderCompactMode();
       syncLeaderboardTabButtons();
       renderTelemetryConsole();
       scheduleDrawConnectors();

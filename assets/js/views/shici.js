@@ -395,11 +395,23 @@ function renderSingleSummaryHtml(pool, sessionMistakes, options = {}) {
             : '';
         const qWrongAttempts = Array.isArray(q.wrongPhraseAttempts) ? q.wrongPhraseAttempts : [];
         if (!seenWords.has(key)) {
+            const seenAttemptIds = new Set();
+            const dedupedAttempts = [];
+            qWrongAttempts.forEach(att => {
+                if (!att) return;
+                if (att._attemptId) {
+                    if (seenAttemptIds.has(att._attemptId)) return;
+                    seenAttemptIds.add(att._attemptId);
+                }
+                dedupedAttempts.push(att);
+            });
             const itemCopy = {
                 ...q,
                 isCorrect: !wasEverMistake,
                 mistakeMeanings: qMistakeMeaning ? [qMistakeMeaning] : [],
-                wrongPhraseAttempts: qWrongAttempts.slice()
+                wrongPhraseAttempts: dedupedAttempts,
+                _seenAttemptIds: seenAttemptIds,
+                _seenAttemptRefs: new Set(dedupedAttempts)
             };
             seenWords.set(key, itemCopy);
             uniquePool.push(itemCopy);
@@ -412,7 +424,16 @@ function renderSingleSummaryHtml(pool, sessionMistakes, options = {}) {
             }
             if (qWrongAttempts.length > 0) {
                 if (!Array.isArray(existing.wrongPhraseAttempts)) existing.wrongPhraseAttempts = [];
-                existing.wrongPhraseAttempts.push(...qWrongAttempts);
+                if (!(existing._seenAttemptIds instanceof Set)) existing._seenAttemptIds = new Set();
+                if (!(existing._seenAttemptRefs instanceof Set)) existing._seenAttemptRefs = new Set();
+                qWrongAttempts.forEach(att => {
+                    if (!att) return;
+                    if (existing._seenAttemptRefs.has(att)) return;
+                    if (att._attemptId && existing._seenAttemptIds.has(att._attemptId)) return;
+                    if (att._attemptId) existing._seenAttemptIds.add(att._attemptId);
+                    existing._seenAttemptRefs.add(att);
+                    existing.wrongPhraseAttempts.push(att);
+                });
             }
         }
     });
@@ -1359,10 +1380,22 @@ function updateShiCiProgressDisplay() {
 
     const isImmediateRetest = (typeof shiciConfig !== 'undefined' && shiciConfig.immediateRetest !== false);
     const targetTotal = shiciState.targetTotal || new Set(shiciState.pool.filter(q => !q._isRetest).map(q => q.word)).size || shiciState.pool.length;
+    const maxReached = (typeof shiciState.maxReachedIdx === 'number') ? shiciState.maxReachedIdx : shiciState.currentIdx;
+    const isHistoryView = shiciState.currentIdx < maxReached;
 
     let currentProgress = 0;
     if (isImmediateRetest) {
-        currentProgress = shiciState.completedWords ? shiciState.completedWords.size : 0;
+        if (isHistoryView) {
+            let nonRetestSeen = 0;
+            for (let i = 0; i <= shiciState.currentIdx && i < shiciState.pool.length; i++) {
+                if (shiciState.pool[i] && !shiciState.pool[i]._isRetest) {
+                    nonRetestSeen++;
+                }
+            }
+            currentProgress = Math.min(Math.max(1, nonRetestSeen), targetTotal);
+        } else {
+            currentProgress = shiciState.completedWords ? shiciState.completedWords.size : 0;
+        }
     } else {
         currentProgress = Math.min(shiciState.currentIdx + 1, targetTotal);
     }

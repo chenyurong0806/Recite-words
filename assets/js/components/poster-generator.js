@@ -292,6 +292,15 @@
         }
     }
 
+    let _posterBgCooldownTimer = null;
+
+    function _clearPosterBgCooldownTimer() {
+        if (_posterBgCooldownTimer) {
+            clearInterval(_posterBgCooldownTimer);
+            _posterBgCooldownTimer = null;
+        }
+    }
+
     /**
      * 换背景：从远程获取新图并重新生成当前海报 (6 秒冷却)
      */
@@ -308,15 +317,16 @@
         // 启动按钮冷却 UI
         const btn = document.getElementById('btn-poster-change-bg');
         if (btn) {
+            _clearPosterBgCooldownTimer();
             btn.disabled = true;
             btn.classList.add('poster-bg-cd');
             let cdLeft = 6;
             const cdLabel = btn.querySelector('.poster-bg-cd-label');
             if (cdLabel) cdLabel.textContent = `${cdLeft}s`;
-            const cdTimer = setInterval(() => {
+            _posterBgCooldownTimer = setInterval(() => {
                 cdLeft--;
                 if (cdLeft <= 0) {
-                    clearInterval(cdTimer);
+                    _clearPosterBgCooldownTimer();
                     btn.disabled = false;
                     btn.classList.remove('poster-bg-cd');
                     if (cdLabel) cdLabel.textContent = '';
@@ -1709,7 +1719,10 @@
         const footerY = height - footerH - 18;
         drawSimplifiedBottomBar(ctx, width, footerY, footerH, appIconImg, qrImg, isToy);
 
-        return canvas.toDataURL('image/png');
+        const outUrl = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
+        return outUrl;
     }
 
     /* ==========================================================================
@@ -2050,7 +2063,10 @@
         const footerY = height - footerH - 18;
         drawSimplifiedBottomBar(ctx, width, footerY, footerH, appIconImg, qrImg, isToy);
 
-        return canvas.toDataURL('image/png');
+        const outUrl = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
+        return outUrl;
     }
 
     /* ==========================================================================
@@ -2267,7 +2283,10 @@
         // 4. 最下方 App 信息底栏 (App真实图标+名称+Slogan，Toy显示二维码，非Toy显示网页链接)
         drawSimplifiedBottomBar(ctx, width, footerY, footerH, appIconImg, qrImg, isToy);
 
-        return canvas.toDataURL('image/png');
+        const outUrl = canvas.toDataURL('image/png');
+        canvas.width = 0;
+        canvas.height = 0;
+        return outUrl;
     }
 
     /* ==========================================================================
@@ -2314,15 +2333,16 @@
                 btnChangeBg.style.display = 'inline-flex';
                 const elapsed = Date.now() - _lastBgChangeTime;
                 if (elapsed < _BG_CHANGE_CD_MS) {
+                    _clearPosterBgCooldownTimer();
                     btnChangeBg.disabled = true;
                     btnChangeBg.classList.add('poster-bg-cd');
                     let cdLeft = Math.ceil((_BG_CHANGE_CD_MS - elapsed) / 1000);
                     const cdLabel = btnChangeBg.querySelector('.poster-bg-cd-label');
                     if (cdLabel) cdLabel.textContent = `${cdLeft}s`;
-                    const cdTimer = setInterval(() => {
+                    _posterBgCooldownTimer = setInterval(() => {
                         cdLeft--;
                         if (cdLeft <= 0) {
-                            clearInterval(cdTimer);
+                            _clearPosterBgCooldownTimer();
                             btnChangeBg.disabled = false;
                             btnChangeBg.classList.remove('poster-bg-cd');
                             if (cdLabel) cdLabel.textContent = '';
@@ -2352,6 +2372,13 @@
     }
 
     function closePosterPreviewModal() {
+        _clearPosterBgCooldownTimer();
+        currentPosterBase64 = '';
+        _currentPosterOptions = null;
+        const img = document.getElementById('poster-preview-image');
+        if (img) {
+            img.removeAttribute('src');
+        }
         const modal = document.getElementById('modal-poster-preview');
         if (modal) {
             modal.classList.remove('active');

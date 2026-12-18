@@ -759,6 +759,16 @@ async function saveRoomPreset() {
     if (!activeEditingPreset) return;
     const nameInput = document.getElementById('preset-room-name-input');
     const nameVal = (nameInput ? nameInput.value : '').trim();
+    if (nameVal && typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(nameVal, {
+            scene: 'room_name',
+            rejectedMessage: '房间名称包含不适宜内容，请修改后重试'
+        });
+        if (!safety.passed) {
+            if (nameInput) nameInput.focus();
+            return;
+        }
+    }
     activeEditingPreset.name = nameVal || `${currentUser}的房间`;
     activeEditingPreset.capacity = 2;
     const sanitized = sanitizeDuelPresetBooks(activeEditingPreset.selectedBooks, {
@@ -1737,6 +1747,15 @@ async function sendRoomChatMessage() {
     }
     _isSendingRoomChat = true;
     try {
+        if (typeof window.checkToyInputSafety === 'function') {
+            const safety = await window.checkToyInputSafety(text, {
+                scene: 'room_chat',
+                rejectedMessage: '消息包含不适宜内容，请修改后重试'
+            });
+            if (!safety.passed) {
+                return;
+            }
+        }
         const msgPayload = {
             roomCode: roomCode, // 携带当前房间码
             sender: currentUser || (isHost ? '房主' : '挑战者'),
@@ -3405,6 +3424,10 @@ function revealArenaPhraseAnswerWithPenalty() {
     }
 
     let sec = 10;
+    if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+    }
     state.timerId = setInterval(() => {
         sec--;
         const timerEl = document.getElementById('p1-timer');
@@ -4887,6 +4910,8 @@ function initGlobalPresence() {
                 intentionalLobbyClose = true;
                 if (chanToRemove) {
                     try {
+                        if (typeof chanToRemove.untrack === 'function') chanToRemove.untrack();
+                        if (typeof chanToRemove.unsubscribe === 'function') chanToRemove.unsubscribe();
                         sbClient.removeChannel(chanToRemove);
                     } catch (e) { }
                 }
@@ -4908,6 +4933,34 @@ function initGlobalPresence() {
 }
 
 let presenceHeartbeatTimer = null;
+function unsubscribeGlobalPresence() {
+    if (presenceHeartbeatTimer) {
+        clearInterval(presenceHeartbeatTimer);
+        presenceHeartbeatTimer = null;
+    }
+    if (typeof lobbyReconnectTimer !== 'undefined' && lobbyReconnectTimer) {
+        clearTimeout(lobbyReconnectTimer);
+        lobbyReconnectTimer = null;
+    }
+    if (globalLobbyChannel) {
+        const ch = globalLobbyChannel;
+        globalLobbyChannel = null;
+        intentionalLobbyClose = true;
+        try {
+            if (typeof ch.untrack === 'function') ch.untrack();
+            if (typeof ch.unsubscribe === 'function') ch.unsubscribe();
+            if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.removeChannel === 'function') {
+                sbClient.removeChannel(ch);
+            }
+        } catch (e) { }
+    }
+    isConnectingLobby = false;
+    if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.stopInboxPolling === 'function') {
+        MultiplayerTransport.stopInboxPolling();
+    }
+}
+window.unsubscribeGlobalPresence = unsubscribeGlobalPresence;
+
 function startPresenceHeartbeat() {
     if (presenceHeartbeatTimer) return;
     presenceHeartbeatTimer = setInterval(async () => {
@@ -5713,12 +5766,23 @@ async function confirmAndSendMatchInvite() {
 
     if (!checkInviteSendCooldown()) return;
 
+    const roomNameInput = document.getElementById('create-invite-room-name');
+    const customName = (roomNameInput ? roomNameInput.value : '').trim();
+    if (customName && typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(customName, {
+            scene: 'invite_room_name',
+            rejectedMessage: '房间名称包含不适宜内容，请修改后重试'
+        });
+        if (!safety.passed) {
+            if (roomNameInput) roomNameInput.focus();
+            return;
+        }
+    }
+
     const now = Date.now();
     lastGlobalInviteSentTime = now;
     lastInviteSentTimes[activeInviteTarget] = now;
 
-    const roomNameInput = document.getElementById('create-invite-room-name');
-    const customName = (roomNameInput ? roomNameInput.value : '').trim();
     if (customName) {
         activeInviteRules.name = customName;
     }
@@ -6693,9 +6757,15 @@ async function handleHostDeleteRoom(targetCode) {
 
     if (roomCode === codeToDelete) {
         if (realtimeChannel) {
-            safeBroadcast(realtimeChannel, 'room_disbanded', { code: codeToDelete, message: '房主已解散并删除该房间' });
-            realtimeChannel.unsubscribe();
+            const oldRtChan = realtimeChannel;
             realtimeChannel = null;
+            safeBroadcast(oldRtChan, 'room_disbanded', { code: codeToDelete, message: '房主已解散并删除该房间' });
+            try {
+                if (typeof oldRtChan.unsubscribe === 'function') oldRtChan.unsubscribe();
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.removeChannel === 'function') {
+                    sbClient.removeChannel(oldRtChan);
+                }
+            } catch (e) { }
         }
         if (typeof MultiplayerTransport !== 'undefined') {
             MultiplayerTransport.closeHostRoom();

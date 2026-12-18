@@ -649,6 +649,10 @@
                     this.state.userdataRatio = 1;
                     if (this.slowTimer) { clearTimeout(this.slowTimer); this.slowTimer = 0; }
                     if (this.fontTimer) { clearTimeout(this.fontTimer); this.fontTimer = 0; }
+                    if (this.rafId) {
+                        try { cancelAnimationFrame(this.rafId); } catch (e) { }
+                        this.rafId = 0;
+                    }
                     if (this._perfObserver) {
                         try { this._perfObserver.disconnect(); } catch (e) { }
                         this._perfObserver = null;
@@ -656,11 +660,16 @@
                     this._renderNow();
                     document.documentElement.classList.remove('is-app-booting');
                     var overlay = this.els.overlay || document.getElementById('app-boot-loader');
+                    var selfBoot = this;
                     if (overlay) {
                         overlay.classList.add('is-done');
                         setTimeout(function () {
                             if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                            selfBoot.els = {};
+                            window.__appBootLoader = { finish: function () {}, setUserDataProgress: function () {}, onScriptDone: function () {}, onScriptError: function () {}, markHtmlParsed: function () {}, bindDom: function () {} };
                         }, 280);
+                    } else {
+                        this.els = {};
                     }
                 }
             };
@@ -803,6 +812,7 @@
     <script src="./assets/js/managers/coin-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/activity-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/mail-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/feedback-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 共享交互组件 (Shared Components) -->
     <script src="./assets/js/components/virtual-keyboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -1392,9 +1402,9 @@
                     <span class="material-symbols-rounded">arrow_back</span>
                 </button>
                 <div class="hub-search-wrapper" id="search-page-wrapper">
-                    <div class="hub-search-bar" onclick="var inp=document.getElementById('search-page-input'); if(inp){ if(typeof focusSearchInputElement==='function'){ focusSearchInputElement(inp); } else if(document.activeElement!==inp){ try{ inp.focus({preventScroll:true}); }catch(e){ inp.focus(); } } }">
+                    <div class="hub-search-bar" onclick="var inp=document.getElementById('search-page-input'); if(inp && event.target !== inp && document.activeElement !== inp){ if(typeof focusSearchInputElement==='function'){ focusSearchInputElement(inp, null, { selectAll: true }); } else { try{ inp.focus({preventScroll:true}); inp.select(); }catch(e){ inp.focus(); } } }">
                         <span class="material-symbols-rounded hub-search-icon" style="font-size:20px; width:20px; height:20px; line-height:1; display:inline-flex; align-items:center; justify-content:center; margin-right:8px; flex-shrink:0; cursor:pointer;">search</span>
-                        <input type="text" id="search-page-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" enterkeyhint="search" oninput="handleSearchPageInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();handleSearchPageEnter(this);}">
+                        <input type="text" id="search-page-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" enterkeyhint="search" onfocus="if(typeof handleSearchInputAutoSelect==='function') handleSearchInputAutoSelect(this)" oninput="handleSearchPageInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();handleSearchPageEnter(this);}">
                         <button type="button" class="hub-search-clear-btn" id="search-page-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="clearSearchPageInput(event)">
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
                         </button>
@@ -1404,6 +1414,9 @@
                     </div>
                     <div class="hub-search-suggestions" id="search-page-suggestions" style="display:none;" onmousedown="event.preventDefault()"></div>
                 </div>
+                <button type="button" class="nav-back-btn search-page-translate-btn" id="btn-search-page-translate" onclick="if(typeof toggleSearchTranslateMode==='function') toggleSearchTranslateMode(event)" title="翻译优先：已关闭" aria-label="翻译优先开关" aria-pressed="false">
+                    <span class="material-symbols-rounded">translate</span>
+                </button>
                 <button type="button" class="nav-back-btn search-page-settings-btn" onclick="openSearchSettingsModal()" title="查词设置">
                     <span class="material-symbols-rounded">tune</span>
                 </button>
@@ -1421,6 +1434,58 @@
                     <span class="material-symbols-rounded" style="font-size:48px; opacity:0.4;">search</span>
                     <p style="margin-top:12px; font-size:0.95rem;">输入单词或词组开始搜索</p>
                 </div>
+            </div>
+        </div>
+
+        <!-- VIEW: 独立中英翻译页面 -->
+        <div id="view-translator" class="view">
+            <div class="translator-view-wrapper">
+                <div class="subview-header translator-subview-header">
+                    <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <button type="button" class="nav-back-btn" onclick="exitTranslatorPage()" title="返回" aria-label="返回">
+                            <span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+                        </button>
+                        <h3>中英翻译</h3>
+                    </div>
+                    <div class="smart-tr-mode-tabs" id="smart-tr-mode-tabs" role="tablist" aria-label="翻译方向">
+                        <button type="button" class="smart-tr-mode-btn active" data-mode="auto" role="tab" aria-selected="true" onclick="setSmartTranslateMode('auto')">自动</button>
+                        <button type="button" class="smart-tr-mode-btn" data-mode="zh2en" role="tab" aria-selected="false" onclick="setSmartTranslateMode('zh2en')">中→英</button>
+                        <button type="button" class="smart-tr-mode-btn" data-mode="en2zh" role="tab" aria-selected="false" onclick="setSmartTranslateMode('en2zh')">英→中</button>
+                    </div>
+                </div>
+
+                <div class="smart-tr-input-box">
+                    <textarea id="smart-tr-input" class="smart-tr-textarea" rows="5" placeholder="输入中文或英文，每行一条..." onkeydown="if((event.ctrlKey || event.metaKey) && event.key==='Enter'){ event.preventDefault(); runSmartBatchTranslation(); }"></textarea>
+                    <div class="smart-tr-input-footer">
+                        <span id="smart-tr-line-count" class="smart-tr-line-count"></span>
+                        <div class="smart-tr-input-actions">
+                            <button type="button" class="btn btn-text btn-sm" onclick="clearSmartTranslator()" style="height:34px;">
+                                <span class="material-symbols-rounded" style="font-size:16px;">delete_outline</span>
+                                <span>清空</span>
+                            </button>
+                            <button type="button" class="btn btn-filled btn-sm" id="btn-smart-tr-run" onclick="handleSmartTranslateRunClick()" style="height:34px; padding:0 16px;">
+                                <span class="material-symbols-rounded" style="font-size:17px;">translate</span>
+                                <span>翻译</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="smart-tr-results-toolbar" class="smart-tr-results-toolbar" style="display:none;">
+                    <span id="smart-tr-summary-text" class="smart-tr-summary-text"></span>
+                    <div class="smart-tr-copy-actions">
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="copySmartTranslationResults('translated')" style="height:30px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+                            <span>复制译文</span>
+                        </button>
+                        <button type="button" class="btn btn-outlined btn-sm" onclick="copySmartTranslationResults('bilingual')" style="height:30px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" style="font-size:15px;">view_list</span>
+                            <span>复制对照</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="smart-tr-results-list" class="smart-tr-results-list"></div>
             </div>
         </div>
 
@@ -1468,6 +1533,10 @@
                             <span class="material-symbols-rounded" aria-hidden="true">person</span>
                             <span class="hub-dd-label">个人中心</span>
                         </button>
+                        <button type="button" class="hub-dd-item offline-hide" role="menuitem" onclick="openFeedbackModal(); closeHubUserDropdown();">
+                            <span class="material-symbols-rounded" aria-hidden="true">flag</span>
+                            <span class="hub-dd-label">意见反馈</span>
+                        </button>
                         <div id="hub-dd-logged-actions" style="display:none;">
                             <button type="button" id="hub-dd-dnd-btn" class="hub-dd-item hub-dd-dnd-item offline-hide" role="menuitemcheckbox" aria-checked="false" onclick="toggleDoNotDisturbMode(event)">
                                 <span class="material-symbols-rounded" id="hub-dd-dnd-icon" aria-hidden="true">dark_mode</span>
@@ -1509,6 +1578,9 @@
                     <button type="button" class="hub-search-clear-btn" id="hub-search-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="event.stopPropagation(); clearHubSearch(event)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
                     </button>
+                    <button type="button" class="hub-search-keyboard-btn" id="hub-search-translate-btn" title="翻译优先：已关闭" aria-label="翻译优先开关" aria-pressed="false" onclick="event.stopPropagation(); if(typeof toggleSearchTranslateMode==='function') toggleSearchTranslateMode(event);">
+                        <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">translate</span>
+                    </button>
                     <button type="button" class="hub-search-keyboard-btn" id="hub-search-keyboard-btn" title="弹出虚拟键盘" onclick="event.stopPropagation(); openSearchPageFromHub(true)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
                     </button>
@@ -1518,7 +1590,7 @@
 
             <!-- 模式卡片 -->
             <div class="modes-grid-container">
-            <div class="modes-grid" data-visible-count="5">
+            <div class="modes-grid" data-visible-count="6">
                 <!-- 模式 1: 联机模式 (远程对决 / 人机对决 / 希沃同屏) -->
                 <div class="mode-card" data-home-card-id="mode-duel">
                     <div>
@@ -1625,7 +1697,7 @@
                 </div>
 
                 <!-- 模式 4: Wordle 单词谜题 -->
-                <div class="mode-card mode-card-span-3col-2" data-home-card-id="mode-riddle">
+                <div class="mode-card" data-home-card-id="mode-riddle">
                     <div>
                         <div
                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -1651,7 +1723,7 @@
                 </div>
 
                 <!-- 模式 5: 听音/看义默写 -->
-                <div class="mode-card mode-card-span-3col-2 mode-card-span-full-2col" data-home-card-id="mode-dictation">
+                <div class="mode-card" data-home-card-id="mode-dictation">
                     <div>
                         <div
                             style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -1673,6 +1745,32 @@
                             <span class="material-symbols-rounded">tune</span>
                             <span class="btn-label-text">设置</span>
                         </button>
+                    </div>
+                </div>
+
+                <!-- 模式 6: 中英翻译 -->
+                <div class="mode-card" data-home-card-id="mode-translator">
+                    <div>
+                        <div
+                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <span class="material-symbols-rounded filled"
+                                style="font-size:32px; width:32px; height:32px; color:#0284C7;">translate</span>
+                        </div>
+                        <h3>中英翻译</h3>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 16px; width: 100%;">
+                        <button class="btn btn-filled" style="width: 100%; min-height: 40px; height: 40px; background: #0284C7; color: #ffffff;" onclick="openTranslatorPage('', false)">
+                            <span class="material-symbols-rounded">translate</span>
+                            <span class="btn-label-text">开始翻译</span>
+                        </button>
+                        <div class="mode-card-btn-row">
+                            <button class="btn btn-outlined" onclick="openTranslatorPage('', false, 'zh2en')">
+                                <span class="btn-label-text">中→英</span>
+                            </button>
+                            <button class="btn btn-outlined" onclick="openTranslatorPage('', false, 'en2zh')">
+                                <span class="btn-label-text">英→中</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -3235,6 +3333,10 @@
                                 onclick="toggleCurrentWordMastered()" title="标注熟词（不再抽取）">
                                 <span class="material-symbols-rounded" style="font-size: 18px;">check_circle_outline</span>
                             </button>
+                            <button type="button" class="card-tool-btn offline-hide" id="btn-card-report"
+                                onclick="openCurrentSingleWordReport()" title="词条报错" aria-label="词条报错">
+                                <span class="material-symbols-rounded" style="font-size: 18px;">flag</span>
+                            </button>
                             <button type="button" class="card-tool-btn danger" id="btn-card-delete"
                                 onclick="deleteCurrentSingleWord()" title="从本地词书删除">
                                 <span class="material-symbols-rounded" style="font-size: 18px;">delete</span>
@@ -3749,6 +3851,10 @@
                                 onclick="toggleDictationMasteredWord()" title="标注熟词（不再抽取）">
                                 <span class="material-symbols-rounded" id="icon-dictation-tool-master" style="font-size: 18px;">check_circle_outline</span>
                             </button>
+                            <button type="button" class="card-tool-btn offline-hide" id="btn-dictation-tool-report"
+                                onclick="openCurrentDictationWordReport()" title="词条报错" aria-label="词条报错">
+                                <span class="material-symbols-rounded" style="font-size: 18px;">flag</span>
+                            </button>
                         </div>
                     </div>
 
@@ -3863,6 +3969,10 @@
                             <button type="button" class="card-tool-btn" id="btn-shici-master"
                                 onclick="toggleCurrentShiCiMastered()" title="标注熟词（不再抽取）">
                                 <span class="material-symbols-rounded" id="btn-shici-master-icon" style="font-size: 18px;">check_circle_outline</span>
+                            </button>
+                            <button type="button" class="card-tool-btn offline-hide" id="btn-shici-report"
+                                onclick="openCurrentShiCiWordReport()" title="词条报错" aria-label="词条报错">
+                                <span class="material-symbols-rounded" style="font-size: 18px;">flag</span>
                             </button>
                         </div>
                     </div>
@@ -4114,6 +4224,18 @@
                         </div>
                         <span class="material-symbols-rounded"
                             style="color:var(--md-sys-color-outline);">arrow_forward_ios</span>
+                    </div>
+                    <div class="settings-row clickable offline-hide" id="settings-row-feedback" onclick="openFeedbackModal()">
+                        <div class="settings-row-left">
+                            <div class="settings-icon-box" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-on-primary-container);">
+                                <span class="material-symbols-rounded">flag</span>
+                            </div>
+                            <div class="settings-row-text">
+                                <h4>意见反馈</h4>
+                                <p>提交 Bug、词条报错或功能改进建议，查看回复状态</p>
+                            </div>
+                        </div>
+                        <span class="material-symbols-rounded" style="color:var(--md-sys-color-outline);">arrow_forward_ios</span>
                     </div>
                     <a class="settings-row clickable" href="https://github.com/chenyurong0806/Recite-words" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
                         <div class="settings-row-left">
@@ -4969,6 +5091,19 @@
 
                 <div class="rule-group" style="display:flex; justify-content:space-between; align-items:center;">
                     <div>
+                        <span class="rule-label" style="margin:0;">显示词性</span>
+                        <p style="font-size:0.8rem; color:var(--md-sys-color-outline); margin:2px 0 0 0;">关闭后隐藏选项中的词性标注（如 n. / v.）</p>
+                    </div>
+                    <label class="md3-switch" id="switch-single-show-pos-label">
+                        <input type="checkbox" role="switch" id="switch-single-show-pos" onchange="toggleSingleShowPosSwitch(this.checked)">
+                        <span class="md3-switch-track">
+                            <span class="md3-switch-thumb"></span>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="rule-group" style="display:flex; justify-content:space-between; align-items:center;">
+                    <div>
                         <span class="rule-label" style="margin:0;">即时复习</span>
                         <p style="font-size:0.8rem; color:var(--md-sys-color-outline); margin:2px 0 0 0;">答错后过 3 题重问 + 组末再问</p>
                     </div>
@@ -5114,6 +5249,19 @@
                     </div>
                     <label class="md3-switch" id="switch-search-enable-discriminations-label">
                         <input type="checkbox" id="switch-search-enable-discriminations" onchange="updateSearchSetting('enableDiscriminations', this.checked)">
+                        <span class="md3-switch-track">
+                            <span class="md3-switch-thumb"></span>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="rule-group" style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; margin-bottom:0; padding-top:14px; border-top:1px solid var(--md-sys-color-outline-variant);">
+                    <div>
+                        <span class="rule-label" style="margin:0;">选词快捷浮层</span>
+                        <p style="font-size:0.8rem; color:var(--md-sys-color-outline); margin:2px 0 0 0;">选中文本时显示查词、翻译快捷操作栏</p>
+                    </div>
+                    <label class="md3-switch" id="switch-search-enable-selection-popover-label">
+                        <input type="checkbox" id="switch-search-enable-selection-popover" onchange="updateSearchSetting('enableSelectionPopover', this.checked)">
                         <span class="md3-switch-track">
                             <span class="md3-switch-thumb"></span>
                         </span>
@@ -6152,6 +6300,150 @@
             <div id="book-viewer-words-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;"></div>
         </div>
     </div>
+
+    <!-- 页面内选词悬浮操作栏与悬浮结果面板 (支持划词查词、翻译、发音、复制) -->
+    <div id="search-selection-popover" class="search-selection-popover" role="region" aria-label="选词快捷操作" style="display:none;">
+        <div class="search-sel-toolbar-row" role="toolbar" aria-label="选词操作">
+            <button type="button" class="search-sel-btn" data-action="search" onclick="handleSearchSelectionAction('search')" title="悬浮查词">
+                <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                <span>查词</span>
+            </button>
+            <button type="button" class="search-sel-btn" data-action="translate" onclick="handleSearchSelectionAction('translate')" title="悬浮翻译">
+                <span class="material-symbols-rounded" aria-hidden="true">translate</span>
+                <span>翻译</span>
+            </button>
+            <button type="button" class="search-sel-btn" data-action="speak" onclick="handleSearchSelectionAction('speak')" title="朗读选中内容">
+                <span class="material-symbols-rounded" aria-hidden="true">volume_up</span>
+                <span>发音</span>
+            </button>
+            <button type="button" class="search-sel-btn" data-action="copy" onclick="handleSearchSelectionAction('copy')" title="复制选中内容">
+                <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
+                <span>复制</span>
+            </button>
+            <span id="search-selection-status" class="search-sel-status" role="status" aria-live="polite"></span>
+        </div>
+        <div id="search-selection-result-panel" class="search-sel-result-panel" style="display:none;"></div>
+    </div>
+
+    <!-- 原生模态弹窗：词迹意见反馈与词条报错（接入 Supabase 统一反馈表 public.user_feedback） -->
+    <dialog id="dialog-recite-feedback" class="recite-feedback-dialog" closedby="any" aria-labelledby="dialog-recite-feedback-title">
+        <div class="recite-fb-dialog-header">
+            <div class="recite-fb-dialog-title-wrap">
+                <span class="material-symbols-rounded" aria-hidden="true" style="color:var(--md-sys-color-primary); font-size:22px;">flag</span>
+                <h2 id="dialog-recite-feedback-title" class="recite-fb-dialog-title">意见反馈</h2>
+            </div>
+            <form method="dialog" style="margin:0;">
+                <button type="submit" value="close" class="modal-close-btn" aria-label="关闭反馈弹窗">
+                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+            </form>
+        </div>
+
+        <div class="recite-fb-dialog-body">
+            <form id="form-recite-feedback" class="recite-fb-form" aria-labelledby="dialog-recite-feedback-title" novalidate>
+                <p class="recite-fb-required-note">带 <span aria-hidden="true">*</span> 的为必填项，核实采纳后将通过站内邮箱回复并发放谢礼。</p>
+
+                <!-- 词条报错上下文卡片（仅在工具栏触发词条报错时展示） -->
+                <div id="recite-feedback-entry-context" class="recite-fb-entry-card" hidden></div>
+
+                <fieldset class="recite-fb-fieldset">
+                    <legend class="recite-fb-label">反馈类型 <span aria-hidden="true">*</span></legend>
+                    <div class="recite-fb-type-grid">
+                        <label class="recite-fb-type-option">
+                            <input type="radio" name="recite_feedback_category" value="bug" checked>
+                            <span class="recite-fb-type-pill">Bug 故障</span>
+                        </label>
+                        <label class="recite-fb-type-option">
+                            <input type="radio" name="recite_feedback_category" value="lexicon">
+                            <span class="recite-fb-type-pill">词条报错</span>
+                        </label>
+                        <label class="recite-fb-type-option">
+                            <input type="radio" name="recite_feedback_category" value="feature">
+                            <span class="recite-fb-type-pill">功能改进</span>
+                        </label>
+                        <label class="recite-fb-type-option">
+                            <input type="radio" name="recite_feedback_category" value="ui">
+                            <span class="recite-fb-type-pill">界面交互</span>
+                        </label>
+                        <label class="recite-fb-type-option">
+                            <input type="radio" name="recite_feedback_category" value="other">
+                            <span class="recite-fb-type-pill">其他意见</span>
+                        </label>
+                    </div>
+                </fieldset>
+
+                <div class="recite-fb-field">
+                    <label for="recite-feedback-username" class="recite-fb-label">词迹用户名</label>
+                    <input
+                        type="text"
+                        id="recite-feedback-username"
+                        name="username"
+                        class="recite-fb-input"
+                        placeholder="词迹云端用户名（选填）"
+                        autocomplete="username"
+                        autocorrect="off"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        maxlength="64"
+                        aria-describedby="recite-feedback-username-hint"
+                    >
+                    <span id="recite-feedback-username-hint" class="recite-fb-hint">选填，填写词迹云端用户名后可接收站内邮箱回复与奖励</span>
+                </div>
+
+                <div class="recite-fb-field">
+                    <div class="recite-fb-label-row">
+                        <label for="recite-feedback-content" class="recite-fb-label">意见内容 <span aria-hidden="true">*</span></label>
+                        <span id="recite-feedback-char-count" class="recite-fb-char-count">0 / 1000</span>
+                    </div>
+                    <textarea
+                        id="recite-feedback-content"
+                        name="content"
+                        class="recite-fb-textarea"
+                        rows="4"
+                        minlength="5"
+                        maxlength="1000"
+                        required
+                        placeholder="请详细描述您遇到的问题或改进建议…"
+                        aria-invalid="false"
+                        aria-describedby="recite-feedback-content-hint"
+                        data-error="recite-feedback-content-error"
+                    ></textarea>
+                    <div id="recite-feedback-content-error" class="recite-fb-field-error">
+                        <span class="material-symbols-rounded" role="img" aria-label="错误" style="font-size:15px;">error_outline</span>
+                        <span>请至少输入 5 个字的意见内容。</span>
+                    </div>
+                    <span id="recite-feedback-content-hint" class="recite-fb-hint">5–1000 字（支持 Ctrl+Enter 快捷提交）</span>
+                </div>
+
+                <label class="recite-fb-attach-row" for="recite-feedback-attach-context">
+                    <input type="checkbox" id="recite-feedback-attach-context" name="attach_context" class="md3-checkbox" checked>
+                    <span>附带当前词条与设备环境信息，便于更快定位问题</span>
+                </label>
+
+                <div id="recite-feedback-status-msg" class="recite-feedback-status-msg" role="status" aria-live="polite" hidden></div>
+
+                <div class="recite-fb-actions">
+                    <button type="button" class="btn btn-outlined btn-sm" onclick="closeFeedbackModal()" style="border-radius:999px; padding:0 18px;">取消</button>
+                    <button type="submit" id="btn-recite-feedback-submit" class="btn btn-filled btn-sm" style="border-radius:999px; padding:0 22px;">
+                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:18px;">send</span>
+                        <span>提交反馈</span>
+                    </button>
+                </div>
+            </form>
+
+            <!-- 已登录用户反馈处理进度与官方回复记录 -->
+            <section id="recite-feedback-history-section" class="recite-fb-history-section" aria-label="我的反馈记录" hidden>
+                <div class="recite-fb-history-head">
+                    <h3>我的反馈记录</h3>
+                    <button type="button" id="btn-recite-feedback-refresh-history" class="recite-fb-refresh-btn" title="刷新反馈状态">
+                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">refresh</span>
+                        <span>刷新</span>
+                    </button>
+                </div>
+                <div id="recite-feedback-history-list" class="recite-fb-history-list"></div>
+            </section>
+        </div>
+    </dialog>
 
     <!-- 原生模态确认弹窗：词币商店道具兑换确认 -->
     <dialog id="dialog-shop-purchase" class="shop-purchase-dialog" closedby="any" aria-labelledby="dialog-shop-purchase-title">

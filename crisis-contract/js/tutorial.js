@@ -946,6 +946,7 @@
     document.querySelectorAll('.ak-node.is-tut-target').forEach(el => {
       el.classList.remove('is-tut-target');
     });
+    syncDeployButtonLock();
     if (!active || !host) return;
     const activeIds = host.getActiveIds();
 
@@ -999,6 +1000,14 @@
   /* ==========================================================================
      渲染 PRTS 战术对话面板
      ========================================================================== */
+  function syncDeployButtonLock() {
+    const btnDeploy = $('btn-deploy-main');
+    if (!btnDeploy) return;
+    const locked = Boolean(active && currentStepId !== 'deploy_drill');
+    btnDeploy.classList.toggle('is-tut-deploy-locked', locked);
+    btnDeploy.disabled = locked;
+  }
+
   function renderStepCard(step, { shouldFocus = false, replayTyping = true } = {}) {
     const card = $('tutorial-card');
     const layer = $('tutorial-stage-layer');
@@ -1059,6 +1068,7 @@
     lastSpotlightKey = '';
     applySpotlightGeometry(step);
     syncTargetNodeBeacons();
+    syncDeployButtonLock();
     showCard(card, { shouldFocus });
     startSpotlightSync();
 
@@ -1199,6 +1209,7 @@
     document.querySelectorAll('.ak-node.is-tut-target').forEach(el => {
       el.classList.remove('is-tut-target');
     });
+    syncDeployButtonLock();
 
     const card = $('tutorial-card');
     const layer = $('tutorial-stage-layer');
@@ -1389,6 +1400,7 @@
     battleReady = false;
     battlePaused = true;
     stopSpotlightSync();
+    syncDeployButtonLock();
 
     const card = $('tutorial-card');
     const layer = $('tutorial-stage-layer');

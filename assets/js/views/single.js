@@ -65,6 +65,7 @@ const DEFAULT_SINGLE_CONFIG = {
     reviewBatch: 20,
     immediateRetest: true,
     autoPlayAudio: false,
+    showPos: true,
     order: 'sequence',
     meaningMode: 'all'
 };
@@ -75,6 +76,7 @@ function normalizeSingleConfig(raw) {
     cfg.reviewBatch = parseInt(cfg.reviewBatch, 10) || 20;
     cfg.immediateRetest = (cfg.immediateRetest !== false);
     cfg.autoPlayAudio = (cfg.autoPlayAudio === true);
+    cfg.showPos = (cfg.showPos !== false);
     cfg.order = (cfg.order === 'random') ? 'random' : 'sequence';
     cfg.meaningMode = (cfg.meaningMode === 'random') ? 'random' : 'all';
     return cfg;
@@ -289,6 +291,10 @@ function updateSingleSettingsChips(cfg = null) {
         }
     }
 
+    const showPosSwitch = document.getElementById('switch-single-show-pos');
+    if (showPosSwitch) {
+        showPosSwitch.checked = (activeCfg.showPos !== false);
+    }
     const retestSwitch = document.getElementById('switch-single-retest');
     if (retestSwitch) {
         retestSwitch.checked = (activeCfg.immediateRetest !== false);
@@ -315,13 +321,10 @@ window.selectSingleOrder = selectSingleOrder;
 function applyMeaningModeToPool(pool, mode, startIdx = 0, force = false) {
     if (!Array.isArray(pool) || pool.length === 0) return false;
     const targetMode = (mode === 'random') ? 'random' : 'all';
-    let refList = (typeof dictionary !== 'undefined' && Array.isArray(dictionary) && dictionary.length >= 4) ? dictionary : [];
-    if (refList.length < 4 && typeof BookManager !== 'undefined' && BookManager.bookCache) {
-        const cached = [];
-        Object.values(BookManager.bookCache).forEach(arr => {
-            if (Array.isArray(arr) && arr.length > 0) cached.push(...arr);
-        });
-        if (cached.length >= 4) refList = cached;
+    // 优先使用已勾选词书中的全部词汇作为辨析项抽取池
+    let refList = (typeof getSelectedBooksWordsPoolSync === 'function') ? getSelectedBooksWordsPoolSync() : [];
+    if (refList.length < 4 && typeof dictionary !== 'undefined' && Array.isArray(dictionary) && dictionary.length >= 4) {
+        refList = dictionary;
     }
     if (refList.length < 4) {
         refList = (typeof DEFAULT_WORDS !== 'undefined' && Array.isArray(DEFAULT_WORDS) && DEFAULT_WORDS.length >= 4)
@@ -470,6 +473,17 @@ function selectImmediateRetest(val) {
 }
 window.selectImmediateRetest = selectImmediateRetest;
 
+function toggleSingleShowPosSwitch(checked) {
+    if (singleSettingsDraft) {
+        singleSettingsDraft.showPos = Boolean(checked);
+        return;
+    }
+    singleConfig.showPos = Boolean(checked);
+    updateSingleSettingsChips();
+    persistSingleConfig();
+}
+window.toggleSingleShowPosSwitch = toggleSingleShowPosSwitch;
+
 function toggleSingleRetestSwitch(checked) {
     if (singleSettingsDraft) {
         singleSettingsDraft.immediateRetest = Boolean(checked);
@@ -556,6 +570,7 @@ async function applyBatchSizeChangeToActiveSingleLearnSession(newBatch) {
         const words = await BookManager.loadMultipleBooks(singleSelectedBookIds);
         if (!words || words.length === 0) return;
         dictionary = words;
+        window._selectedBooksDistractorCache = words;
 
         const _normKey = (w) => typeof normalizeWordKey === 'function'
             ? normalizeWordKey(w)
@@ -583,7 +598,7 @@ async function applyBatchSizeChangeToActiveSingleLearnSession(newBatch) {
             : candidateWords.slice(0, need);
         if (extraTargets.length === 0) return;
 
-        const extraPool = generateShuffledPoolFromWords(extraTargets, extraTargets.length, singleConfig.meaningMode || 'all');
+        const extraPool = generateShuffledPoolFromWords(extraTargets, extraTargets.length, singleConfig.meaningMode || 'all', words);
         if (Array.isArray(extraPool) && extraPool.length > 0) {
             singleState.pool.push(...extraPool);
             singleState.targetTotal = recountSinglePoolBaseTargetTotal(singleState.pool);
@@ -688,7 +703,15 @@ async function applyBatchSizeChangeToActiveSingleReviewSession(newBatchSetting) 
             };
         });
 
-        const extraPool = generateShuffledPoolFromWords(wordsList, wordsList.length, singleConfig.meaningMode || 'all');
+        let selectedBookDistractors = words;
+        if (Array.isArray(singleSelectedBookIds) && singleSelectedBookIds.length > 0) {
+            const loadedSelected = await BookManager.loadMultipleBooks(singleSelectedBookIds);
+            if (Array.isArray(loadedSelected) && loadedSelected.length > 0) {
+                selectedBookDistractors = loadedSelected;
+                window._selectedBooksDistractorCache = loadedSelected;
+            }
+        }
+        const extraPool = generateShuffledPoolFromWords(wordsList, wordsList.length, singleConfig.meaningMode || 'all', selectedBookDistractors);
         if (Array.isArray(extraPool) && extraPool.length > 0) {
             singleState.pool.push(...extraPool);
             singleState.targetTotal = recountSinglePoolBaseTargetTotal(singleState.pool);
@@ -706,6 +729,8 @@ async function saveSingleSettings() {
     if (learnSlider) nextConfig.learnBatch = parseInt(learnSlider.value, 10) || nextConfig.learnBatch;
     const reviewSlider = document.getElementById('slider-single-review-batch');
     if (reviewSlider) nextConfig.reviewBatch = parseInt(reviewSlider.value, 10) || nextConfig.reviewBatch;
+    const showPosSwitch = document.getElementById('switch-single-show-pos');
+    if (showPosSwitch) nextConfig.showPos = Boolean(showPosSwitch.checked);
     const retestSwitch = document.getElementById('switch-single-retest');
     if (retestSwitch) nextConfig.immediateRetest = Boolean(retestSwitch.checked);
     const autoplaySwitch = document.getElementById('switch-single-autoplay');
@@ -721,6 +746,7 @@ async function saveSingleSettings() {
     closeSingleSettings();
 
     const meaningChanged = prevConfig.meaningMode !== singleConfig.meaningMode;
+    const showPosChanged = prevConfig.showPos !== singleConfig.showPos;
     if (meaningChanged) {
         applySingleMeaningModeToActiveAndSaved(singleConfig.meaningMode);
     }
@@ -744,7 +770,7 @@ async function saveSingleSettings() {
         if (typeof updateSingleProgressDisplay === 'function') {
             updateSingleProgressDisplay();
         }
-        if (meaningChanged && typeof renderSingleQuestion === 'function') {
+        if ((meaningChanged || showPosChanged) && typeof renderSingleQuestion === 'function') {
             renderSingleQuestion();
         } else if (!prevConfig.autoPlayAudio && singleConfig.autoPlayAudio && navigator.onLine) {
             const q = singleState.pool[singleState.currentIdx];
@@ -830,7 +856,7 @@ function scheduleRetestForCurrentQuestion() {
     if (!q || q._retestScheduled) return;
     q._retestScheduled = true;
 
-    // 创建全新未作答状态的复测题，彻底清除上一轮作答状态
+    // 创建全新未作答状态的复测题，彻底清除上一轮作答状态与错题尝试记录引用，避免同一尝试被重复累计
     const createRetestItem = () => ({
         ...q,
         _isRetest: true,
@@ -838,6 +864,10 @@ function scheduleRetestForCurrentQuestion() {
         _hasRecordedWrong: false,
         answered: false,
         userAnswerIdx: undefined,
+        wrongAnswerIdx: undefined,
+        userPlacedTokens: undefined,
+        wrongSlotIndices: undefined,
+        wrongPhraseAttempts: [],
         isCorrect: undefined,
         skipped: false,
         skippedAsMastered: false
@@ -946,6 +976,7 @@ async function startSingleLearning() {
             return;
         }
         dictionary = words;
+        window._selectedBooksDistractorCache = words;
 
         const learnedMap = EbbinghausEngine.getRecords();
         const seenCandidateKeys = new Set();
@@ -973,7 +1004,7 @@ async function startSingleLearning() {
         const targets = (singleConfig.order === 'random')
             ? [...candidateWords].sort(() => 0.5 - Math.random()).slice(0, batchSize)
             : candidateWords.slice(0, batchSize);
-        const pool = generateShuffledPoolFromWords(targets, targets.length, singleConfig.meaningMode || 'all');
+        const pool = generateShuffledPoolFromWords(targets, targets.length, singleConfig.meaningMode || 'all', words);
 
         startSinglePlayerWithPool(pool, '新词学习');
     } catch (err) {
@@ -1278,7 +1309,15 @@ async function startSingleReview(specificBookId = null) {
             };
         });
 
-        const pool = generateShuffledPoolFromWords(wordsList, wordsList.length, singleConfig.meaningMode || 'all');
+        let selectedBookDistractors = words;
+        if (Array.isArray(singleSelectedBookIds) && singleSelectedBookIds.length > 0) {
+            const loadedSelected = await BookManager.loadMultipleBooks(singleSelectedBookIds);
+            if (Array.isArray(loadedSelected) && loadedSelected.length > 0) {
+                selectedBookDistractors = loadedSelected;
+                window._selectedBooksDistractorCache = loadedSelected;
+            }
+        }
+        const pool = generateShuffledPoolFromWords(wordsList, wordsList.length, singleConfig.meaningMode || 'all', selectedBookDistractors);
         startSinglePlayerWithPool(pool, '复习');
         updateReviewPageActiveBookLabel();
     } catch (err) {
@@ -1323,11 +1362,12 @@ async function startSinglePlayerFromSelectedBooks() {
         }
 
         dictionary = words;
+        window._selectedBooksDistractorCache = words;
         const batchSize = singleConfig.learnBatch || 10;
         const targets = (singleConfig.order === 'random')
             ? [...candidateWords].sort(() => 0.5 - Math.random()).slice(0, batchSize)
             : candidateWords.slice(0, batchSize);
-        const pool = generateShuffledPoolFromWords(targets, targets.length, singleConfig.meaningMode || 'all');
+        const pool = generateShuffledPoolFromWords(targets, targets.length, singleConfig.meaningMode || 'all', words);
         startSinglePlayerWithPool(pool, '单人练习');
     } catch (err) {
         alert('加载词书失败：' + err.message);
@@ -1378,15 +1418,39 @@ function confirmExitSingle() {
 }
 
 /**
- * 在选择题选项（single-opt-btn）中强调词性标签
+ * 移除释义文本中的词性标注（用于“显示词性”关闭时）
  */
-function formatOptionMeaningWithPosHtml(meaningText) {
+function stripPosFromMeaningText(meaningText) {
     const raw = String(meaningText || '');
     if (!raw) return '';
+    const posStripPattern = /(^|[\s;；/])((?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.)(?:(?:\s*[&\/]\s*)(?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.))?)(?=\s|$|[\u4e00-\u9fa5（(【\[「“])\s*/gi;
+    const stripped = raw
+        .replace(posStripPattern, '$1')
+        .replace(/^\s*[;；]\s*/, '')
+        .replace(/([;；])\s*[;；]+/g, '$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    return stripped || raw.trim();
+}
+window.stripPosFromMeaningText = stripPosFromMeaningText;
+
+/**
+ * 在选择题选项（single-opt-btn）中强调词性标签；支持通过 options.showPos = false 隐藏词性
+ */
+function formatOptionMeaningWithPosHtml(meaningText, options = null) {
+    const raw = String(meaningText || '');
+    if (!raw) return '';
+    const shouldShowPos = !(options && options.showPos === false);
+    if (!shouldShowPos) {
+        const cleaned = stripPosFromMeaningText(raw);
+        return (typeof escapeHtml === 'function')
+            ? escapeHtml(cleaned)
+            : cleaned.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
     const escaped = (typeof escapeHtml === 'function')
         ? escapeHtml(raw)
         : raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const posPattern = /(^|[\s;；/])((?:(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.)(?:(?:&amp;|\/)(?:(?:vt|vi|adj|adv|prep|conj|pron|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.))?)(?=\s|$|[\u4e00-\u9fa5])/gi;
+    const posPattern = /(^|[\s;；/])((?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.)(?:(?:&amp;|\/)(?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.))?)(?=\s|$|[\u4e00-\u9fa5])/gi;
     return escaped.replace(posPattern, (match, prefix, posToken) => {
         return `${prefix}<span class="opt-pos-tag">${posToken}</span>`;
     });

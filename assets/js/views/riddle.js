@@ -985,6 +985,7 @@ let riddleHistoryPreviousView = 'view-riddle';
 
 function openNormalWordleHistoryModal() {
     closeRiddleSettings();
+    if (typeof stopDailyTimer === 'function') stopDailyTimer();
     riddleHistoryPreviousView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-riddle';
     renderNormalWordleHistoryList();
     switchView('view-riddle-history');

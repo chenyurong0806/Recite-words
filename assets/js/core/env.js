@@ -735,20 +735,25 @@ if (typeof window !== 'undefined') {
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round(curW));
             canvas.height = Math.max(1, Math.round(curH));
-            const ctx = canvas.getContext('2d');
-            if (!ctx) break;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            try {
+                const ctx = canvas.getContext('2d');
+                if (!ctx) break;
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-            for (let q = 0; q < qualities.length; q++) {
-                const candidate = canvas.toDataURL('image/jpeg', qualities[q]);
-                if (candidate.length < bestCandidate.length) {
-                    bestCandidate = candidate;
+                for (let q = 0; q < qualities.length; q++) {
+                    const candidate = canvas.toDataURL('image/jpeg', qualities[q]);
+                    if (candidate.length < bestCandidate.length) {
+                        bestCandidate = candidate;
+                    }
+                    if (candidate.length <= targetBytes) {
+                        return { base64Data: candidate, compressed: true, byteLength: candidate.length };
+                    }
                 }
-                if (candidate.length <= targetBytes) {
-                    return { base64Data: candidate, compressed: true, byteLength: candidate.length };
-                }
+            } finally {
+                canvas.width = 0;
+                canvas.height = 0;
             }
 
             curW *= 0.82;
@@ -763,14 +768,168 @@ if (typeof window !== 'undefined') {
         throw err;
     }
 
+    /* ==========================================================================
+       Toy 玩家输入内容安全检测（toy.checkInputSafety）
+       - 仅在 B 站 Toy 环境内生效；非 Toy 环境直接放行（skipped: true）
+       - 支持传入单个字符串或字符串数组（同一次提交的多输入框自动合并为一次调用）
+       - 严格遵循官方规范：
+         1. isSupport('checkInputSafety') 探测
+         2. text 非空且 UTF-8 <= 16384 字节；scene 仅允许 [A-Za-z0-9_.:-] 且 <= 64 字节
+         3. 只返回 ok / rejected / unavailable 三态，unavailable 绝不当作通过
+         4. 命中限流（307044）时启用指数退避冷却并提示稍后再试
+       ========================================================================== */
+    const TOY_SAFETY_MAX_UTF8_BYTES = 16384;
+    let _toySafetySupportPromise = null;
+    let _toySafetyRateLimitUntil = 0;
+    let _toySafetyRateLimitStreak = 0;
+
+    function _getUtf8ByteLength(str) {
+        try {
+            if (typeof TextEncoder !== 'undefined') {
+                return new TextEncoder().encode(str).length;
+            }
+        } catch (e) { }
+        try {
+            return unescape(encodeURIComponent(str)).length;
+        } catch (e) {
+            return str.length * 3;
+        }
+    }
+
+    function _sanitizeToySafetyScene(scene) {
+        if (!scene || typeof scene !== 'string') return '';
+        return scene.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64);
+    }
+
+    async function _isToyInputSafetySupported() {
+        if (typeof window === 'undefined' || !window.toy || typeof window.toy.checkInputSafety !== 'function') {
+            return false;
+        }
+        if (typeof window.toy.isSupport !== 'function') {
+            return true;
+        }
+        if (!_toySafetySupportPromise) {
+            _toySafetySupportPromise = Promise.resolve(window.toy.isSupport('checkInputSafety'))
+                .then(Boolean)
+                .catch(() => false);
+        }
+        return _toySafetySupportPromise;
+    }
+
+    function _notifyToySafetyBlock(message, options) {
+        if (options && options.silent) return;
+        if (message && typeof window !== 'undefined' && typeof window.showToast === 'function') {
+            window.showToast(message);
+        }
+    }
+
+    async function checkToyInputSafety(input, options = {}) {
+        const opts = options || {};
+        // 1. 仅在 Toy 环境内启用
+        const inToyEnv = (typeof isToyEnvironment === 'function' && isToyEnvironment()) ||
+            Boolean(typeof window !== 'undefined' && window.toy && typeof window.toy.checkInputSafety === 'function');
+        if (!inToyEnv) {
+            return { passed: true, status: 'skipped', skipped: true };
+        }
+
+        // 2. 合并多个输入字段，避免同一提交拆分多次请求消耗配额
+        let combined = '';
+        if (Array.isArray(input)) {
+            combined = input
+                .map(item => String(item == null ? '' : item).trim())
+                .filter(Boolean)
+                .join('\n');
+        } else {
+            combined = String(input == null ? '' : input).trim();
+        }
+        if (!combined) {
+            return { passed: true, status: 'empty', skipped: true };
+        }
+
+        // 3. 检测当前 Toy 容器是否挂载且支持 checkInputSafety
+        const supported = await _isToyInputSafetySupported();
+        if (!supported) {
+            return { passed: true, status: 'unsupported', skipped: true };
+        }
+
+        // 4. 限流退避冷却中：不重复发起请求，直接提示稍后再试
+        const now = Date.now();
+        if (_toySafetyRateLimitUntil > now) {
+            const waitSec = Math.max(1, Math.ceil((_toySafetyRateLimitUntil - now) / 1000));
+            const msg = opts.rateLimitedMessage || `内容检测请求过于频繁，请 ${waitSec} 秒后再试`;
+            _notifyToySafetyBlock(msg, opts);
+            return { passed: false, status: 'rate_limited', code: 307044, retryAfterSec: waitSec, message: msg };
+        }
+
+        // 5. UTF-8 字节数校验（官方上限 16384 字节）
+        if (_getUtf8ByteLength(combined) > TOY_SAFETY_MAX_UTF8_BYTES) {
+            const msg = opts.tooLargeMessage || '输入内容过长，请精简后再试';
+            _notifyToySafetyBlock(msg, opts);
+            return { passed: false, status: 'too_large', message: msg };
+        }
+
+        const req = { text: combined };
+        const cleanScene = _sanitizeToySafetyScene(opts.scene);
+        if (cleanScene) {
+            req.scene = cleanScene;
+        }
+
+        try {
+            const res = await window.toy.checkInputSafety(req);
+            _toySafetyRateLimitStreak = 0;
+
+            if (res && (res.passed === true || res.status === 'ok')) {
+                return { passed: true, status: 'ok', raw: res };
+            }
+            if (res && res.status === 'rejected') {
+                const msg = opts.rejectedMessage || '输入内容包含不适宜信息，请修改后重试';
+                _notifyToySafetyBlock(msg, opts);
+                return { passed: false, status: 'rejected', message: msg, raw: res };
+            }
+            // status === 'unavailable' 或未知状态：严格按官方文档要求，不放行
+            const msg = opts.unavailableMessage || '内容安全检测暂不可用，请稍后再试';
+            _notifyToySafetyBlock(msg, opts);
+            return { passed: false, status: (res && res.status) || 'unavailable', message: msg, raw: res };
+        } catch (err) {
+            const errType = err && err.type ? String(err.type) : '';
+            const errCode = err && err.code !== undefined ? Number(err.code) : NaN;
+
+            if (errCode === 307044) {
+                _toySafetyRateLimitStreak = Math.min(_toySafetyRateLimitStreak + 1, 4);
+                const backoffSec = Math.min(30, 3 * Math.pow(2, _toySafetyRateLimitStreak - 1));
+                _toySafetyRateLimitUntil = Date.now() + backoffSec * 1000;
+                const msg = opts.rateLimitedMessage || `内容检测请求过于频繁，请 ${backoffSec} 秒后再试`;
+                _notifyToySafetyBlock(msg, opts);
+                return { passed: false, status: 'rate_limited', code: 307044, retryAfterSec: backoffSec, message: msg, error: err };
+            }
+            if (errType === 'not_logged_in' || errType === 'unauthorized') {
+                const msg = opts.notLoggedInMessage || '请先登录 B 站账号后再提交内容';
+                _notifyToySafetyBlock(msg, opts);
+                return { passed: false, status: 'not_logged_in', message: msg, error: err };
+            }
+            if (errType === 'invalid_param') {
+                const msg = opts.invalidParamMessage || '输入内容格式不符合要求，请修改后重试';
+                _notifyToySafetyBlock(msg, opts);
+                return { passed: false, status: 'invalid_param', message: msg, error: err };
+            }
+
+            console.warn('[ToyInputSafety] checkInputSafety failed:', err);
+            const msg = opts.unavailableMessage || '内容安全检测暂不可用，请稍后再试';
+            _notifyToySafetyBlock(msg, opts);
+            return { passed: false, status: 'error', message: msg, error: err };
+        }
+    }
+
     window.initToySafeAreaAdapter = initToySafeAreaAdapter;
     window.refreshToySafeArea = refreshToySafeArea;
     window.cleanupToySafeAreaAdapter = cleanupToySafeAreaAdapter;
     window.requestToyContainerMode = requestToyContainerMode;
     window.setLocalDuelLandscapeMode = setLocalDuelLandscapeMode;
     window.prepareToyImageBase64 = prepareToyImageBase64;
+    window.checkToyInputSafety = checkToyInputSafety;
 
     window.addEventListener('toy-sdk-ready', () => {
+        _toySafetySupportPromise = null;
         initToySafeAreaAdapter();
     });
     window.addEventListener('DOMContentLoaded', () => {

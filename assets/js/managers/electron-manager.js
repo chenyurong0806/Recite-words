@@ -19,8 +19,17 @@ const ElectronManager = {
         downloaded: false
     },
 
+    _initialized: false,
+    _unsubLocalBooks: null,
+    _unsubUpdateMsg: null,
+    _autoBackupTimer: null,
+    _lastFocusScanAt: 0,
+    _isScanningBooks: false,
+
     async init() {
         if (!this.isAvailable()) return;
+        if (this._initialized) return;
+        this._initialized = true;
 
         console.log('[ElectronManager] Initializing Electron integration...');
         if (typeof document !== 'undefined' && document.body) {
@@ -49,18 +58,30 @@ const ElectronManager = {
         }, 800);
 
         if (window.electronAPI && typeof window.electronAPI.onLocalBooksChanged === 'function') {
-            window.electronAPI.onLocalBooksChanged(() => {
+            if (typeof this._unsubLocalBooks === 'function') {
+                try { this._unsubLocalBooks(); } catch (e) {}
+            }
+            this._unsubLocalBooks = window.electronAPI.onLocalBooksChanged(() => {
                 this.scanAndSyncLocalBooks(true);
             });
         }
-        window.addEventListener('focus', () => {
+        const throttledFocusScan = () => {
+            const now = Date.now();
+            if (now - this._lastFocusScanAt < 15000) return;
+            this._lastFocusScanAt = now;
             this.scanAndSyncLocalBooks(true);
-        });
-        document.addEventListener('visibilitychange', () => {
+        };
+        this._onFocusHandler = throttledFocusScan;
+        this._onVisibilityHandler = () => {
             if (document.visibilityState === 'visible') {
-                this.scanAndSyncLocalBooks(true);
+                throttledFocusScan();
             }
-        });
+        };
+        window.addEventListener('focus', this._onFocusHandler);
+        document.addEventListener('visibilitychange', this._onVisibilityHandler);
+        window.addEventListener('beforeunload', () => {
+            this.dispose();
+        }, { once: true });
 
         // 4. 启动自动检测更新：如果有网自动检测更新 (仅在非离线模式下检查)
         setTimeout(async () => {
@@ -80,8 +101,32 @@ const ElectronManager = {
             }
         }, 1500);
 
-        // 5. 注册自动备份机制 (每 15 分钟或学习数据变更时静默备份)
+        // 5. 注册自动备份机制 (每 20 分钟静默备份)
         this.setupAutoBackupSchedule();
+    },
+
+    dispose() {
+        if (this._autoBackupTimer) {
+            clearInterval(this._autoBackupTimer);
+            this._autoBackupTimer = null;
+        }
+        if (typeof this._unsubLocalBooks === 'function') {
+            try { this._unsubLocalBooks(); } catch (e) {}
+            this._unsubLocalBooks = null;
+        }
+        if (typeof this._unsubUpdateMsg === 'function') {
+            try { this._unsubUpdateMsg(); } catch (e) {}
+            this._unsubUpdateMsg = null;
+        }
+        if (this._onFocusHandler) {
+            window.removeEventListener('focus', this._onFocusHandler);
+            this._onFocusHandler = null;
+        }
+        if (this._onVisibilityHandler) {
+            document.removeEventListener('visibilitychange', this._onVisibilityHandler);
+            this._onVisibilityHandler = null;
+        }
+        this._initialized = false;
     },
 
     // =========================================================================
@@ -469,8 +514,12 @@ const ElectronManager = {
      * 自动定时静默备份调度
      */
     setupAutoBackupSchedule() {
+        if (this._autoBackupTimer) {
+            clearInterval(this._autoBackupTimer);
+            this._autoBackupTimer = null;
+        }
         // 每 20 分钟执行一次自动安全备份 (如果用户已登录)
-        setInterval(() => {
+        this._autoBackupTimer = setInterval(() => {
             const user = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
             if (user) {
                 this.saveLocalBackup(true, true);
@@ -640,8 +689,12 @@ const ElectronManager = {
      */
     setupUpdateListener() {
         if (!this.isAvailable()) return;
+        if (typeof this._unsubUpdateMsg === 'function') {
+            try { this._unsubUpdateMsg(); } catch (e) {}
+            this._unsubUpdateMsg = null;
+        }
 
-        window.electronAPI.onUpdateMessage((msg) => {
+        this._unsubUpdateMsg = window.electronAPI.onUpdateMessage((msg) => {
             console.log('[AutoUpdater Message]', msg);
             const status = msg.status;
 

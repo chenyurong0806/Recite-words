@@ -408,13 +408,52 @@
     const tryAdd = (w) => {
       if (!w || typeof w !== 'string') return false;
       const clean = normalizePhraseApostrophe(w).trim().toLowerCase();
-      if (!clean || isFixedPhraseToken(clean) || rawTargetSet.has(clean) || distractors.has(clean)) return false;
+      if (!clean || /\s/.test(clean) || isFixedPhraseToken(clean) || rawTargetSet.has(clean) || distractors.has(clean)) return false;
       distractors.add(clean);
       return true;
     };
 
     if (hasCustomMistakes) {
-      phraseEntry.k.forEach(m => tryAdd(m));
+      const diffBuckets = [];
+      for (const m of phraseEntry.k) {
+        if (!m || typeof m !== 'string') continue;
+        const mTokens = tokenizeSimplePhrase(m);
+        if (mTokens.length <= 1) {
+          const single = mTokens[0] || m;
+          if (single) diffBuckets.push([single]);
+          continue;
+        }
+        const diffs = [];
+        for (const tok of mTokens) {
+          const clean = normalizePhraseApostrophe(tok).trim().toLowerCase();
+          if (!clean || isFixedPhraseToken(clean)) continue;
+          if (rawTargetSet.has(clean)) continue;
+          if (clean.includes('/') && !/^[（(].*[）)]$/.test(clean)) {
+            const parts = clean.split('/').map(p => p.trim()).filter(Boolean);
+            const novelParts = parts.filter(p => p && !isFixedPhraseToken(p) && !rawTargetSet.has(p));
+            if (novelParts.length === 0) continue;
+            diffs.push(...novelParts);
+            continue;
+          }
+          diffs.push(clean);
+        }
+        if (diffs.length > 0) diffBuckets.push(diffs);
+      }
+
+      // 按轮次从每个干扰短语中抽取差异词块，确保各变体均有代表且总数受 targetTotal 约束
+      let round = 0;
+      let progressed = true;
+      while (progressed && distractors.size + nonFixed.length < targetTotal) {
+        progressed = false;
+        for (const bucket of diffBuckets) {
+          if (distractors.size + nonFixed.length >= targetTotal) break;
+          if (round < bucket.length) {
+            progressed = true;
+            tryAdd(bucket[round]);
+          }
+        }
+        round++;
+      }
     }
 
     // 补充介词搭配干扰项与形近词干扰项，确保干扰充分
@@ -1234,7 +1273,39 @@
 
   /**
    * 构造语境选择题（给出一句例句，高亮目标词，在 4 个选项中选出该词在此语境中的正确释义）
+   * - 所有选项统一显示单条完整释义（不将多个不同词性以「；」拼在同一选项内）
+   * - 干扰项优先抽取目标词以「；」隔开的其他释义或不同词性的释义，再从词库抽取单条完整释义补足
    */
+  function pickSingleSenseForContext(entry, noPos) {
+    const rawSenses = Array.isArray(entry && entry.s) ? entry.s : [];
+    const cleanSenses = rawSenses.filter(p => Array.isArray(p) && isCleanGloss(p[1]));
+    const senses = cleanSenses.length > 0 ? cleanSenses : rawSenses;
+    if (senses.length === 0) return '---';
+
+    const byPos = new Map();
+    const posOrder = [];
+    for (const pair of senses) {
+      if (!Array.isArray(pair)) continue;
+      const pos = String(pair[0] || '').trim();
+      const g = String(pair[1] || '').trim();
+      if (!g) continue;
+      if (!byPos.has(pos)) {
+        byPos.set(pos, []);
+        posOrder.push(pos);
+      }
+      if (!byPos.get(pos).includes(g)) {
+        byPos.get(pos).push(g);
+      }
+    }
+    if (posOrder.length === 0) return '---';
+
+    const chosenPos = posOrder[Math.floor(Math.random() * posOrder.length)];
+    const glossList = byPos.get(chosenPos) || [];
+    const glossText = glossList.slice(0, 3).join('，');
+    if (!glossText) return '---';
+    return (!noPos && chosenPos) ? `${chosenPos} ${glossText}` : glossText;
+  }
+
   function buildContextMcqQuestion(ctxItem, wordEntry, fullWordPool, opts = {}) {
     const noPos = Boolean(opts.noPos);
     const useConfuse = Boolean(opts.confuse);
@@ -1245,7 +1316,8 @@
       return (!noPos && p) ? `${p} ${g}` : g;
     };
 
-    const targetDisplay = formatCtxSense(ctxItem.pos, ctxItem.m);
+    const targetPos = String(ctxItem.pos || '').trim();
+    const targetDisplay = formatCtxSense(targetPos, ctxItem.m);
     const targetInfo = extractGlossSemanticInfo(ctxItem.m);
     const targetWord = ctxItem.w;
     const targetKey = String(targetWord || '').toLowerCase();
@@ -1257,16 +1329,56 @@
 
     const overlapsExisting = (info) => distractorInfos.some(existing => areSemanticInfosOverlapping(existing, info, false));
 
-    // 1. 优先从该词其他不同释义抽取 1-2 个高辨析度同词他义干扰项
+    // 1. 优先从该词其他释义与不同词性中抽取 1-2 个高辨析度同词干扰项
+    const altCandidates = [];
+    const seenAltKey = new Set();
     if (Array.isArray(ctxItem.alt) && ctxItem.alt.length > 0) {
-      const shuffledAlt = shuffle(ctxItem.alt);
-      for (const pair of shuffledAlt) {
-        if (distractors.length >= 2) break;
+      for (const pair of ctxItem.alt) {
         if (!Array.isArray(pair) || !pair[1]) continue;
-        const altInfo = extractGlossSemanticInfo(pair[1]);
-        if (overlapsExisting(altInfo)) continue;
-        const text = formatCtxSense(pair[0], pair[1]);
+        const p = String(pair[0] || '').trim();
+        const g = String(pair[1] || '').trim();
+        if (!g) continue;
+        const k = `${p}|${g}`;
+        if (!seenAltKey.has(k)) {
+          seenAltKey.add(k);
+          altCandidates.push([p, g]);
+        }
+      }
+    }
+    if (wordEntry && Array.isArray(wordEntry.s) && wordEntry.s.length > 0) {
+      const byPos = new Map();
+      for (const pair of wordEntry.s) {
+        if (!Array.isArray(pair) || !pair[1] || !isCleanGloss(pair[1])) continue;
+        const p = String(pair[0] || '').trim();
+        const g = String(pair[1] || '').trim();
+        if (!byPos.has(p)) byPos.set(p, []);
+        if (!byPos.get(p).includes(g)) byPos.get(p).push(g);
+      }
+      for (const [p, list] of byPos.entries()) {
+        const g = list.slice(0, 3).join('，');
+        const k = `${p}|${g}`;
+        if (g && !seenAltKey.has(k)) {
+          seenAltKey.add(k);
+          altCandidates.push([p, g]);
+        }
+      }
+    }
+
+    if (altCandidates.length > 0) {
+      const crossPos = shuffle(altCandidates.filter(([p]) => Boolean(targetPos && p && p !== targetPos)));
+      const samePos = shuffle(altCandidates.filter(([p]) => !targetPos || !p || p === targetPos));
+      const orderedAlt = [...crossPos, ...samePos];
+      for (const pair of orderedAlt) {
+        if (distractors.length >= 2) break;
+        const altPos = String(pair[0] || '').trim();
+        const altGloss = String(pair[1] || '').trim();
+        if (!altGloss) continue;
+        const text = formatCtxSense(altPos, altGloss);
         if (usedDisplay.has(text)) continue;
+        const altInfo = extractGlossSemanticInfo(altGloss);
+        const isDifferentPosVisible = Boolean(!noPos && targetPos && altPos && altPos !== targetPos);
+        if (!isDifferentPosVisible && overlapsExisting(altInfo)) continue;
+        if (isDifferentPosVisible && altGloss === String(ctxItem.m || '').trim()) continue;
         usedDisplay.add(text);
         distractorInfos.push(altInfo);
         distractors.push({
@@ -1283,17 +1395,15 @@
       }
     }
 
-    // 2. 若启用同源镜像，优先混入形近词释义作为干扰项
+    // 2. 若启用同源镜像，优先混入形近词单条释义作为干扰项
     const usedWords = new Set([targetKey]);
-    const fmtOpts = { rare: false, noPos, maxGlosses: 2 };
     if (useConfuse && wordEntry && Array.isArray(fullWordPool) && fullWordPool.length > 0) {
       const confusables = findConfusableEntries(wordEntry, fullWordPool, 5);
       for (const cand of confusables) {
         if (distractors.length >= 3) break;
         const cw = cand.w.toLowerCase();
         if (usedWords.has(cw)) continue;
-        const cd = formatWordMeaningDetail(cand, fmtOpts);
-        const cm = cd.text;
+        const cm = pickSingleSenseForContext(cand, noPos);
         if (!cm || cm === '---' || usedDisplay.has(cm)) continue;
         const cInfo = extractGlossSemanticInfo(cm);
         if (overlapsExisting(cInfo)) continue;
@@ -1314,7 +1424,7 @@
       }
     }
 
-    // 3. 从词库随机补足至 4 个选项（严格排除语义重叠）
+    // 3. 从词库随机补足至 4 个选项（每项仅展示单条完整释义，严格排除语义重叠）
     let guard = 0;
     const poolLen = Array.isArray(fullWordPool) ? fullWordPool.length : 0;
     while (distractors.length < 3 && guard < 500 && poolLen > 0) {
@@ -1323,8 +1433,7 @@
       if (!cand) continue;
       const cw = cand.w.toLowerCase();
       if (usedWords.has(cw)) continue;
-      const cd = formatWordMeaningDetail(cand, fmtOpts);
-      const cm = cd.text;
+      const cm = pickSingleSenseForContext(cand, noPos);
       if (!cm || cm === '---' || usedDisplay.has(cm)) continue;
       const cInfo = extractGlossSemanticInfo(cm);
       if (overlapsExisting(cInfo)) continue;

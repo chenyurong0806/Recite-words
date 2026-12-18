@@ -382,6 +382,15 @@ function updateSingleCardToolbar(q) {
         masterBtn.innerHTML = `<span class="material-symbols-rounded" style="font-size:18px;">${isMastered ? 'check_circle' : 'check_circle_outline'}</span>`;
     }
 
+    const reportBtn = document.getElementById('btn-card-report');
+    if (reportBtn) {
+        const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+        reportBtn.style.display = isOffline ? 'none' : 'inline-flex';
+        reportBtn.disabled = false;
+        reportBtn.style.opacity = '1';
+        reportBtn.style.cursor = 'pointer';
+    }
+
     const deleteBtn = document.getElementById('btn-card-delete');
     if (deleteBtn) {
         const isCustomBook = (q.bookId && String(q.bookId).startsWith('custom_')) ||
@@ -527,20 +536,33 @@ function updateSingleProgressDisplay() {
 
     const isImmediateRetest = (typeof singleConfig !== 'undefined' && singleConfig.immediateRetest !== false);
     const targetTotal = singleState.targetTotal || new Set(singleState.pool.filter(q => !q._isRetest).map(q => (q.word || '').trim().toLowerCase())).size || singleState.pool.length;
+    const maxReached = (typeof singleState.maxReachedIdx === 'number') ? singleState.maxReachedIdx : singleState.currentIdx;
+    const isHistoryView = singleState.currentIdx < maxReached;
 
-    let currentProgress = 0;
+    let displayProgress = 0;
     if (isImmediateRetest) {
-        // 开启即时复习时：当前进度按完整完成该词学习的单词数计算，答错题不增加进度和总题数
-        currentProgress = singleState.completedWords ? singleState.completedWords.size : 0;
+        if (isHistoryView) {
+            // 回看历史题（btn-card-prev / btn-card-return）时，序号随当前浏览的题目同步更新
+            let nonRetestSeen = 0;
+            for (let i = 0; i <= singleState.currentIdx && i < singleState.pool.length; i++) {
+                if (singleState.pool[i] && !singleState.pool[i]._isRetest) {
+                    nonRetestSeen++;
+                }
+            }
+            displayProgress = Math.min(Math.max(1, nonRetestSeen), targetTotal);
+        } else {
+            // 开启即时复习且位于当前最新题时：按完整完成该词学习的单词数计算，答错题不增加进度和总题数
+            displayProgress = singleState.completedWords ? singleState.completedWords.size : 0;
+        }
     } else {
-        currentProgress = Math.min(singleState.currentIdx + 1, targetTotal);
+        displayProgress = Math.min(singleState.currentIdx + 1, targetTotal);
     }
 
     if (progEl) {
-        progEl.innerText = `${currentProgress} / ${targetTotal}`;
+        progEl.innerText = `${displayProgress} / ${targetTotal}`;
     }
     if (progFillEl) {
-        const pct = Math.min(100, Math.max(0, Math.round((currentProgress / targetTotal) * 100)));
+        const pct = targetTotal > 0 ? Math.min(100, Math.max(0, Math.round((displayProgress / targetTotal) * 100))) : 0;
         progFillEl.style.width = `${pct}%`;
     }
 }
@@ -599,7 +621,10 @@ function renderSingleQuestion() {
     if (nextBtn) {
         nextBtn.style.display = 'flex';
         const isPreMastered = !alreadyAnswered && typeof isWordMastered === 'function' && isWordMastered(q.word);
-        if (alreadyAnswered || isPreMastered) {
+        if (isHistoryView) {
+            nextBtn.className = 'single-next-btn';
+            nextBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size:20px;">keyboard_return</span><span class="btn-label-text">返回</span>';
+        } else if (alreadyAnswered || isPreMastered) {
             nextBtn.className = 'single-next-btn';
             nextBtn.innerHTML = '<span class="btn-label-text">下一题</span><span class="material-symbols-rounded" style="font-size:20px;">arrow_forward</span>';
         } else {
@@ -654,10 +679,11 @@ function renderSingleQuestion() {
     const optionsContainer = document.getElementById('single-options');
     if (!optionsContainer) return;
 
+    const showPosOpt = { showPos: (typeof singleConfig === 'undefined' || singleConfig.showPos !== false) };
     let html = '';
     q.options.forEach((opt, idx) => {
         const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
-            ? formatOptionMeaningWithPosHtml(opt.meaning)
+            ? formatOptionMeaningWithPosHtml(opt.meaning, showPosOpt)
             : escapeHtml(opt.meaning);
         if (alreadyAnswered) {
             const isCorrectOpt = idx === q.correctIdx;
@@ -730,7 +756,10 @@ function renderSinglePhraseQuestion(q) {
     const optionsContainer = document.getElementById('single-options');
     if (!optionsContainer) return;
 
-    const correctMeaning = q.meaning || (q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : '');
+    const rawCorrectMeaning = q.meaning || (q.options && q.options[q.correctIdx] ? q.options[q.correctIdx].meaning : '');
+    const correctMeaning = (typeof singleConfig !== 'undefined' && singleConfig.showPos === false && typeof stripPosFromMeaningText === 'function')
+        ? stripPosFromMeaningText(rawCorrectMeaning)
+        : rawCorrectMeaning;
 
     optionsContainer.innerHTML = `
             <div class="phrase-container">
@@ -980,6 +1009,7 @@ function checkSinglePhraseAnswer() {
         q.wrongSlotIndices = attemptWrongSlots;
         if (!Array.isArray(q.wrongPhraseAttempts)) q.wrongPhraseAttempts = [];
         q.wrongPhraseAttempts.push({
+            _attemptId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             tokens: attemptTokens,
             wrongSlotIndices: attemptWrongSlots,
             fixedMask: attemptFixedMask
@@ -1126,12 +1156,13 @@ function revealSingleAnswer() {
             phoneEl.style.display = 'none';
         }
     } else {
+        const showPosOpt = { showPos: (typeof singleConfig === 'undefined' || singleConfig.showPos !== false) };
         q.options.forEach((opt, i) => {
             const btn = document.getElementById(`single-opt-${i}`);
             if (!btn) return;
             btn.disabled = true;
             const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
-                ? formatOptionMeaningWithPosHtml(opt.meaning)
+                ? formatOptionMeaningWithPosHtml(opt.meaning, showPosOpt)
                 : escapeHtml(opt.meaning);
             btn.innerHTML = isExam
                 ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
@@ -1230,12 +1261,13 @@ function handleSingleAnswer(idx) {
     saveSingleProgress();
 
     const isExam = Boolean(q.isExam || q.itemType === 'exam');
+    const showPosOpt = { showPos: (typeof singleConfig === 'undefined' || singleConfig.showPos !== false) };
     q.options.forEach((opt, i) => {
         const btn = document.getElementById(`single-opt-${i}`);
         if (!btn) return;
         btn.disabled = true;
         const formattedMeaningHtml = (typeof formatOptionMeaningWithPosHtml === 'function')
-            ? formatOptionMeaningWithPosHtml(opt.meaning)
+            ? formatOptionMeaningWithPosHtml(opt.meaning, showPosOpt)
             : escapeHtml(opt.meaning);
         btn.innerHTML = isExam
             ? `<span class="opt-trans">${escapeHtml(opt.meaning || opt.word || '')}</span>`
@@ -1276,6 +1308,12 @@ function nextSingleQuestion(forceAdvance = false) {
     if (singlePhraseTimer) {
         clearTimeout(singlePhraseTimer);
         singlePhraseTimer = null;
+    }
+    if (singleState && typeof singleState.maxReachedIdx === 'number' && singleState.currentIdx < singleState.maxReachedIdx) {
+        singleState.currentIdx = singleState.maxReachedIdx;
+        saveSingleProgress();
+        renderSingleQuestion();
+        return;
     }
     const q = (singleState && singleState.pool) ? singleState.pool[singleState.currentIdx] : null;
     const isMasteredUnanswered = Boolean(q && !singleState.answered && typeof isWordMastered === 'function' && isWordMastered(q.word));
@@ -1495,8 +1533,57 @@ function formatWordAllMeanings(w) {
 }
 window.formatWordAllMeanings = formatWordAllMeanings;
 
-function getWordDistractorMeaning(d, usedMeanings, targetForbiddenMeanings = new Set(), meaningMode = 'all') {
+function hasPosAnnotationInText(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return false;
+    const posRe = /(^|[\s;；/])((?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.)(?:(?:\s*[&\/]\s*)(?:(?:vt|vi|adj|adv|prep|conj|pron|interj|num|art|int|aux|abbr|det|modal|link-v|pl|n|v|a|ad)\.))?)(?=\s|$|[\u4e00-\u9fa5（(【\[「“])/i;
+    return posRe.test(str);
+}
+window.hasPosAnnotationInText = hasPosAnnotationInText;
+
+function isWordPosUnannotated(w) {
+    if (!w) return false;
+    const entries = getWordMeaningEntries(w);
+    if (entries.length === 0) {
+        return Boolean(w.meaning && String(w.meaning).trim() && String(w.meaning).trim() !== '---' && !hasPosAnnotationInText(w.meaning));
+    }
+    return entries.every(e => !String(e.pos || '').trim() && !hasPosAnnotationInText(e.meaning));
+}
+window.isWordPosUnannotated = isWordPosUnannotated;
+
+function getSelectedBooksWordsPoolSync() {
+    const ids = (typeof singleSelectedBookIds !== 'undefined' && Array.isArray(singleSelectedBookIds))
+        ? singleSelectedBookIds
+        : [];
+    if (ids.length === 0) return [];
+    const collected = [];
+    const customList = Array.isArray(window.customBooks) ? window.customBooks : [];
+    const cache = (typeof BookManager !== 'undefined' && BookManager && BookManager.bookCache) ? BookManager.bookCache : {};
+    ids.forEach(id => {
+        if (!id) return;
+        const customBook = customList.find(b => b && b.id === id);
+        if (customBook && Array.isArray(customBook.words) && customBook.words.length > 0) {
+            collected.push(...customBook.words);
+            return;
+        }
+        const resolvedId = (typeof BookManager !== 'undefined' && BookManager && typeof BookManager.resolveBookId === 'function')
+            ? BookManager.resolveBookId(id)
+            : id;
+        const cached = cache[id] || cache[resolvedId];
+        if (Array.isArray(cached) && cached.length > 0) {
+            collected.push(...cached);
+        }
+    });
+    if (collected.length === 0 && Array.isArray(window._selectedBooksDistractorCache) && window._selectedBooksDistractorCache.length > 0) {
+        return window._selectedBooksDistractorCache;
+    }
+    return collected;
+}
+window.getSelectedBooksWordsPoolSync = getSelectedBooksWordsPoolSync;
+
+function getWordDistractorMeaning(d, usedMeanings, targetForbiddenMeanings = new Set(), meaningMode = 'all', options = null) {
     if (!d) return null;
+    const requireNoPos = Boolean(options && options.requireNoPos);
     const candidates = [];
     if (meaningMode !== 'random') {
         const combined = formatWordAllMeanings(d);
@@ -1516,6 +1603,7 @@ function getWordDistractorMeaning(d, usedMeanings, targetForbiddenMeanings = new
     if (candidates.length === 0) return null;
 
     const available = candidates.filter(m => {
+        if (requireNoPos && hasPosAnnotationInText(m)) return false;
         const mLower = m.toLowerCase();
         const noPos = mLower.replace(/^[a-z]{1,6}\.\s*/i, '').trim();
         if (usedMeanings.has(mLower) || (noPos && usedMeanings.has(noPos))) return false;
@@ -1534,12 +1622,20 @@ function getWordDistractorMeaning(d, usedMeanings, targetForbiddenMeanings = new
 
 function getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride, meaningMode = 'all') {
     const curDict = (typeof dictionary !== 'undefined' && Array.isArray(dictionary)) ? dictionary : [];
-    let pool = (poolOverride && poolOverride.length >= 4) ? poolOverride : [...(poolOverride || []), ...curDict];
-    if (pool.length === 0) {
+    const selectedSyncPool = getSelectedBooksWordsPoolSync();
+    let pool = [];
+    if (Array.isArray(poolOverride) && poolOverride.length > 0) {
+        pool = poolOverride;
+    } else if (selectedSyncPool.length > 0) {
+        pool = selectedSyncPool;
+    } else if (curDict.length > 0) {
+        pool = curDict;
+    } else {
         pool = (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : []);
     }
     const targetLower = (targetWord || '').toLowerCase().trim();
     const isSingleWord = !targetLower.includes(' ');
+    const targetHasPos = hasPosAnnotationInText(correctMeaning);
 
     const targetForbiddenMeanings = getAllKnownMeaningsOfTargetWord(targetWord);
     const cleanCorrect = (correctMeaning || '').trim().toLowerCase();
@@ -1553,71 +1649,94 @@ function getSimilarConfusingDistractors(targetWord, correctMeaning, poolOverride
 
     const seen = new Set();
     const candidates = [];
-    for (const d of pool) {
-        if (!d || !d.word) continue;
+    const appendCandidate = (d) => {
+        if (!d || !d.word) return;
+        if (d.itemType === 'exam' || d.isShiCi) return;
         const wl = d.word.toLowerCase().trim();
-        if (wl === targetLower) continue; // 绝对不抽该单词自身
-        if (isSingleWord && wl.includes(' ')) continue;
+        if (!wl || wl === targetLower) return; // 绝对不抽该单词自身
+        if (isSingleWord && wl.includes(' ')) return;
         if (!seen.has(wl)) {
             seen.add(wl);
             candidates.push(d);
         }
+    };
+
+    for (const d of pool) appendCandidate(d);
+
+    // 仅当已选词书池中连 3 个候选词都不足时才做兜底补充，避免污染已勾选词书范围
+    if (candidates.length < 3 && selectedSyncPool.length > 0 && pool !== selectedSyncPool) {
+        for (const d of selectedSyncPool) appendCandidate(d);
+    }
+    if (candidates.length < 3 && curDict.length > 0 && pool !== curDict) {
+        for (const d of curDict) appendCandidate(d);
+    }
+    if (isSingleWord && candidates.length < 3 && typeof DEFAULT_WORDS !== 'undefined') {
+        for (const d of DEFAULT_WORDS) appendCandidate(d);
     }
 
-    if (isSingleWord && candidates.length < 10 && typeof DEFAULT_WORDS !== 'undefined') {
-        for (const d of DEFAULT_WORDS) {
-            if (!d || !d.word) continue;
-            const wl = d.word.toLowerCase().trim();
-            if (wl === targetLower) continue;
-            if (wl.includes(' ')) continue;
-            if (!seen.has(wl)) {
-                seen.add(wl);
-                candidates.push(d);
-            }
-        }
-    }
-
-    const scoredCandidates = candidates.map(d => {
-        const candLower = d.word.toLowerCase().trim();
-        const dist = calcLevenshteinDist(targetLower, candLower);
-        let prefixBonus = 0;
-        if (targetLower.slice(0, 3) === candLower.slice(0, 3)) prefixBonus = 3;
-        else if (targetLower.slice(0, 2) === candLower.slice(0, 2)) prefixBonus = 1.5;
-        const lenDiff = Math.abs(targetLower.length - candLower.length);
-        const score = (10 - dist) + prefixBonus - (lenDiff * 0.5);
-        return { item: d, score };
-    });
-
-    scoredCandidates.sort((a, b) => b.score - a.score);
-    const topCandidates = scoredCandidates.slice(0, 25).map(c => c.item).sort(() => 0.5 - Math.random());
+    const scoreAndSort = (list) => list
+        .map(d => {
+            const candLower = d.word.toLowerCase().trim();
+            const dist = calcLevenshteinDist(targetLower, candLower);
+            let prefixBonus = 0;
+            if (targetLower.slice(0, 3) === candLower.slice(0, 3)) prefixBonus = 3;
+            else if (targetLower.slice(0, 2) === candLower.slice(0, 2)) prefixBonus = 1.5;
+            const lenDiff = Math.abs(targetLower.length - candLower.length);
+            const score = (10 - dist) + prefixBonus - (lenDiff * 0.5);
+            return { item: d, score };
+        })
+        .sort((a, b) => b.score - a.score)
+        .map(c => c.item);
 
     const chosenDistractors = [];
+    const chosenWordKeys = new Set();
 
-    // 先从前置相似候选中挑选，保证释义完全不重复且不含目标词在其他词书的任何释义
-    for (const cand of topCandidates) {
-        if (chosenDistractors.length >= 3) break;
-        const meaning = getWordDistractorMeaning(cand, usedMeanings, targetForbiddenMeanings, meaningMode);
-        if (meaning) {
-            usedMeanings.add(meaning.toLowerCase());
-            const noPos = meaning.toLowerCase().replace(/^[a-z]{1,6}\.\s*/i, '').trim();
-            if (noPos) usedMeanings.add(noPos);
-            chosenDistractors.push({ word: cand.word, meaning: meaning });
-        }
-    }
-
-    // 若不足3个，从整体候选词库随机补充不重合释义
-    if (chosenDistractors.length < 3) {
-        const remaining = candidates.filter(c => !chosenDistractors.some(cd => cd.word.toLowerCase().trim() === c.word.toLowerCase().trim())).sort(() => 0.5 - Math.random());
-        for (const cand of remaining) {
+    const tryPickFromList = (list, requireNoPos = false) => {
+        if (chosenDistractors.length >= 3 || !list || list.length === 0) return;
+        const sorted = scoreAndSort(list);
+        const topCandidates = sorted.slice(0, 25).sort(() => 0.5 - Math.random());
+        for (const cand of topCandidates) {
             if (chosenDistractors.length >= 3) break;
-            const meaning = getWordDistractorMeaning(cand, usedMeanings, targetForbiddenMeanings, meaningMode);
+            const wl = cand.word.toLowerCase().trim();
+            if (chosenWordKeys.has(wl)) continue;
+            const meaning = getWordDistractorMeaning(cand, usedMeanings, targetForbiddenMeanings, meaningMode, { requireNoPos });
             if (meaning) {
                 usedMeanings.add(meaning.toLowerCase());
                 const noPos = meaning.toLowerCase().replace(/^[a-z]{1,6}\.\s*/i, '').trim();
                 if (noPos) usedMeanings.add(noPos);
+                chosenWordKeys.add(wl);
                 chosenDistractors.push({ word: cand.word, meaning: meaning });
             }
         }
+        if (chosenDistractors.length < 3) {
+            const remaining = sorted.slice(25).sort(() => 0.5 - Math.random());
+            for (const cand of remaining) {
+                if (chosenDistractors.length >= 3) break;
+                const wl = cand.word.toLowerCase().trim();
+                if (chosenWordKeys.has(wl)) continue;
+                const meaning = getWordDistractorMeaning(cand, usedMeanings, targetForbiddenMeanings, meaningMode, { requireNoPos });
+                if (meaning) {
+                    usedMeanings.add(meaning.toLowerCase());
+                    const noPos = meaning.toLowerCase().replace(/^[a-z]{1,6}\.\s*/i, '').trim();
+                    if (noPos) usedMeanings.add(noPos);
+                    chosenWordKeys.add(wl);
+                    chosenDistractors.push({ word: cand.word, meaning: meaning });
+                }
+            }
+        }
+    };
+
+    if (!targetHasPos) {
+        // 如果该词未标注词性，优先且严格从同样未标注词性的单词中抽取辨析项
+        const unannotatedCandidates = candidates.filter(d => isWordPosUnannotated(d));
+        tryPickFromList(unannotatedCandidates, true);
+        // 仅当已勾选词书中未标注词性的单词总数不足 3 个时，再从已勾选词书的其余单词中兜底补足
+        if (chosenDistractors.length < 3) {
+            const restCandidates = candidates.filter(d => !chosenWordKeys.has(d.word.toLowerCase().trim()));
+            tryPickFromList(restCandidates, false);
+        }
+    } else {
+        tryPickFromList(candidates, false);
     }
 
     // 兜底保护，若依然不够3个，且备用释义已无可挑，避免崩溃
@@ -1650,9 +1769,10 @@ function shuffle(array) {
     return arr;
 }
 
-function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all') {
+function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all', distractorPoolOverride = null) {
     const curDict = (typeof dictionary !== 'undefined' && Array.isArray(dictionary)) ? dictionary : [];
     const list = (wordsList && wordsList.length > 0) ? wordsList : (curDict.length > 0 ? curDict : (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : []));
+    const distractorPool = (Array.isArray(distractorPoolOverride) && distractorPoolOverride.length > 0) ? distractorPoolOverride : list;
     const unmastered = list.filter(w => !isWordMastered(w.word));
     const activeList = unmastered.length > 0 ? unmastered : list;
     const shuffled = shuffle(activeList);
@@ -1734,7 +1854,7 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
         } else {
             fullMeaning = formatWordAllMeanings(w);
         }
-        const optData = generateOptions(w.word, fullMeaning, list, meaningMode);
+        const optData = generateOptions(w.word, fullMeaning, distractorPool, meaningMode);
         options = optData.options;
         correctIdx = optData.correctIdx;
 
@@ -1742,7 +1862,7 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
         const phraseTargetWords = isPhrase
             ? (typeof pickPhraseTargetWords === 'function' ? pickPhraseTargetWords(w.word) : extractPhraseTargetWords(w.word))
             : null;
-        const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, list, w) : null;
+        const phraseChips = isPhrase ? generatePhraseDistractors(phraseTargetWords, distractorPool, w) : null;
         return {
             word: w.word,
             phone: w.phone || w.pinyin || '',
@@ -3489,6 +3609,17 @@ async function confirmUpdateUsername() {
         return;
     }
 
+    if (typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(newName, {
+            scene: 'update_username',
+            rejectedMessage: '该用户名包含不适宜内容，请更换后重试'
+        });
+        if (!safety.passed) {
+            if (input) input.focus();
+            return;
+        }
+    }
+
     try {
         await supabaseUpdateUsername(currentUser, newName);
         const oldName = currentUser;
@@ -3792,6 +3923,16 @@ async function confirmCreateCustomBook() {
         showToast('请输入词书名称！');
         if (nameInput) nameInput.focus();
         return;
+    }
+    if (typeof window.checkToyInputSafety === 'function') {
+        const safety = await window.checkToyInputSafety(name, {
+            scene: 'custom_book_name',
+            rejectedMessage: '词书名称包含不适宜内容，请修改后重试'
+        });
+        if (!safety.passed) {
+            if (nameInput) nameInput.focus();
+            return;
+        }
     }
     const bookId = 'custom_' + Date.now();
     const newBook = {

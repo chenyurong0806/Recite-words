@@ -35,6 +35,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
     startDownloadUpdate: () => ipcRenderer.invoke('start-download-update'),
     quitAndInstall: () => ipcRenderer.invoke('quit-and-install'),
+
+    // 词典与中英智能翻译代理 (主进程直连，无跨域/ORB限制)
+    fetchYoudaoSuggest: (query, num = 10) => ipcRenderer.invoke('fetch-youdao-suggest', { query, num }),
+    translateText: (text, direction = 'auto') => ipcRenderer.invoke('translate-text', { text, direction }),
+
     onUpdateMessage: (callback) => {
         const handler = (_event, data) => callback(data);
         ipcRenderer.on('updater-message', handler);

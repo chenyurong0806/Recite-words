@@ -782,6 +782,22 @@
         try {
             const resp = await request('POST', '/api/user/profiles', { uids: batch });
             const rawProfiles = resp.profiles || resp.items || resp.data || resp;
+            const putProfileCache = (u, entry) => {
+                if (_profileCache.has(u)) _profileCache.delete(u);
+                if (_profileCache.size >= 300) {
+                    const nowTs = Date.now();
+                    for (const [k, v] of _profileCache.entries()) {
+                        if (!v || (nowTs - (v.fetchedAt || 0) > 10 * 60 * 1000)) {
+                            _profileCache.delete(k);
+                        }
+                    }
+                    while (_profileCache.size >= 300) {
+                        const oldest = _profileCache.keys().next().value;
+                        _profileCache.delete(oldest);
+                    }
+                }
+                _profileCache.set(u, entry);
+            };
             if (Array.isArray(rawProfiles)) {
                 rawProfiles.forEach(item => {
                     if (!item || !item.uid) return;
@@ -789,7 +805,7 @@
                     let av = item.avatar || '';
                     if (av && av.startsWith('//')) av = 'https:' + av;
                     const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
-                    _profileCache.set(u, entry);
+                    putProfileCache(u, entry);
                     result[u] = { nickname: entry.nickname, avatar: entry.avatar };
                 });
             } else if (rawProfiles && typeof rawProfiles === 'object') {
@@ -799,7 +815,7 @@
                     let av = item.avatar || '';
                     if (av && av.startsWith('//')) av = 'https:' + av;
                     const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
-                    _profileCache.set(u, entry);
+                    putProfileCache(u, entry);
                     result[u] = { nickname: entry.nickname, avatar: entry.avatar };
                 });
             }

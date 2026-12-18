@@ -98,6 +98,7 @@ function updateSearchKeyboardButtonsVisibility() {
     const sc = (typeof getSearchConfig === 'function') ? getSearchConfig() : { enableVirtualKeyboard: false };
     const alwaysPopup = !!sc.enableVirtualKeyboard;
     document.querySelectorAll('.hub-search-keyboard-btn').forEach(btn => {
+        if (btn.id === 'hub-search-translate-btn') return;
         if (alwaysPopup) {
             btn.classList.add('hidden');
         } else {

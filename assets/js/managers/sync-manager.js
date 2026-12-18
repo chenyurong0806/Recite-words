@@ -33,6 +33,8 @@ const SyncManager = {
     },
 
     init() {
+        if (this._initialized) return;
+        this._initialized = true;
         this.loadQueue();
         if (typeof window !== 'undefined') {
             // 页面隐藏或关闭时利用 keepalive 发送最终批量
@@ -148,7 +150,15 @@ const SyncManager = {
             payload
         };
 
-        this.pendingQueue.push(record);
+        const existingIdx = this.pendingQueue.findIndex(item => item && item.type === type && item.user === u);
+        if (existingIdx >= 0) {
+            this.pendingQueue[existingIdx] = record;
+        } else {
+            this.pendingQueue.push(record);
+            if (this.pendingQueue.length > 30) {
+                this.pendingQueue = this.pendingQueue.slice(-30);
+            }
+        }
         this.saveQueue(u);
 
         if (typeof updateSyncButtonStatus === 'function') {
