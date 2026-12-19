@@ -9,9 +9,13 @@
 const SUPABASE_URL = 'https://mamubvgmcetepllznifl.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_HEeNPSqD75cWlnmZjcVHKA_Pw-OdL_A';
 
+function _isToyNoSupabase() {
+    return typeof isSupabaseDisabled === 'function' && isSupabaseDisabled();
+}
+
 let sbClient = null;
 try {
-    if (typeof window !== 'undefined' && window.supabase && typeof window.supabase.createClient === 'function') {
+    if (!_isToyNoSupabase() && typeof window !== 'undefined' && window.supabase && typeof window.supabase.createClient === 'function') {
         sbClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
             auth: {
                 persistSession: false,
@@ -39,12 +43,24 @@ const dummyQuery = {
     upsert: function() { return Promise.resolve({ data: null, error: { message: 'offline' } }); },
     eq: function() { return this; },
     neq: function() { return this; },
+    gt: function() { return this; },
+    gte: function() { return this; },
+    lt: function() { return this; },
+    lte: function() { return this; },
+    ilike: function() { return this; },
+    is: function() { return this; },
+    not: function() { return this; },
+    or: function() { return this; },
+    filter: function() { return this; },
+    match: function() { return this; },
+    contains: function() { return this; },
     in: function() { return this; },
     order: function() { return this; },
     limit: function() { return this; },
     range: function() { return this; },
     single: function() { return Promise.resolve({ data: null, error: { message: 'offline' } }); },
-    then: function(resolve) { return Promise.resolve({ data: null, error: { message: 'offline' } }).then(resolve); }
+    maybeSingle: function() { return Promise.resolve({ data: null, error: { message: _isToyNoSupabase() ? 'supabase_disabled_in_toy' : 'offline' } }); },
+    then: function(resolve) { return Promise.resolve({ data: null, error: { message: _isToyNoSupabase() ? 'supabase_disabled_in_toy' : 'offline' } }).then(resolve); }
 };
 
 const dummyChannel = {
@@ -59,13 +75,13 @@ const dummyChannel = {
 const _realSbClient = sbClient;
 sbClient = {
     from: (table) => {
-        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        if ((typeof isOfflineMode === 'function' && isOfflineMode()) || _isToyNoSupabase()) {
             return dummyQuery;
         }
         return _realSbClient ? _realSbClient.from(table) : dummyQuery;
     },
     channel: (name, opts) => {
-        if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        if ((typeof isOfflineMode === 'function' && isOfflineMode()) || _isToyNoSupabase()) {
             return dummyChannel;
         }
         return _realSbClient ? _realSbClient.channel(name, opts) : dummyChannel;
@@ -73,6 +89,9 @@ sbClient = {
     rpc: (fn, args) => {
         if (typeof isOfflineMode === 'function' && isOfflineMode()) {
             return Promise.resolve({ data: null, error: { message: 'offline' } });
+        }
+        if (_isToyNoSupabase()) {
+            return Promise.resolve({ data: null, error: { message: 'supabase_disabled_in_toy' } });
         }
         return _realSbClient ? _realSbClient.rpc(fn, args) : Promise.resolve({ data: null, error: { message: 'offline' } });
     },
@@ -102,7 +121,7 @@ sbClient = {
         return [];
     },
     get realtime() {
-        return _realSbClient ? _realSbClient.realtime : null;
+        return _isToyNoSupabase() ? null : (_realSbClient ? _realSbClient.realtime : null);
     }
 };
 
@@ -129,37 +148,7 @@ function updateGlobalNetworkBadge(status) {
         return;
     }
 
-    // 融合 XMETA + Supabase 双引擎通道状态
-    const mp = (typeof window !== 'undefined' && window.MultiplayerTransport) ? window.MultiplayerTransport : null;
-    const xmetaReady = Boolean(mp && typeof mp.isXMetaReady === 'function' && mp.isXMetaReady());
-    let effectiveStatus = status;
-    if (mp && typeof mp.getMode === 'function') {
-        const mode = mp.getMode();
-        if (mode === 'dual') effectiveStatus = 'dual';
-        else if (mode === 'xmeta') effectiveStatus = 'xmeta';
-    }
-
-    switch (effectiveStatus) {
-        case 'dual':
-            currentConnectionQuality = 'connected';
-            badge.className = 'network-status-badge online dual';
-            badgeText.innerText = '双通道';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '1';
-            }
-            break;
-
-        case 'xmeta':
-            currentConnectionQuality = 'connected';
-            badge.className = 'network-status-badge online xmeta';
-            badgeText.innerText = 'XMETA专线';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '1';
-            }
-            break;
-
+    switch (status) {
         case 'SUBSCRIBED':
         case 'connected':
         case 'open':
@@ -179,22 +168,12 @@ function updateGlobalNetworkBadge(status) {
         case 'reconnecting':
         case 'TIMED_OUT':
         case 'degraded':
-            if (xmetaReady) {
-                currentConnectionQuality = 'connected';
-                badge.className = 'network-status-badge online xmeta';
-                badgeText.innerText = 'XMETA专线';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '1';
-                }
-            } else {
-                currentConnectionQuality = 'degraded';
-                badge.className = 'network-status-badge connecting';
-                badgeText.innerText = '连接中...';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '0.85';
-                }
+            currentConnectionQuality = 'degraded';
+            badge.className = 'network-status-badge connecting';
+            badgeText.innerText = '连接中...';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '0.85';
             }
             break;
 
@@ -203,22 +182,12 @@ function updateGlobalNetworkBadge(status) {
         case 'disconnected':
         case 'closed':
         default:
-            if (xmetaReady) {
-                currentConnectionQuality = 'connected';
-                badge.className = 'network-status-badge online xmeta';
-                badgeText.innerText = 'XMETA专线';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '1';
-                }
-            } else {
-                currentConnectionQuality = 'disconnected';
-                badge.className = 'network-status-badge offline';
-                badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '0.7';
-                }
+            currentConnectionQuality = 'disconnected';
+            badge.className = 'network-status-badge offline';
+            badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '0.7';
             }
             break;
     }
@@ -237,14 +206,12 @@ if (sbClient && sbClient.realtime) {
         if (typeof sbClient.realtime.onClose === 'function') {
             sbClient.realtime.onClose((e) => {
                 console.warn('[Supabase Realtime] WebSocket 连接关闭', e);
-                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CLOSED');
                 updateGlobalNetworkBadge('CLOSED');
             });
         }
         if (typeof sbClient.realtime.onError === 'function') {
             sbClient.realtime.onError((err) => {
                 console.warn('[Supabase Realtime] WebSocket 连接错误', err);
-                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CHANNEL_ERROR');
                 updateGlobalNetworkBadge('CHANNEL_ERROR');
             });
         }
@@ -540,6 +507,9 @@ async function hashPassword(str) {
 }
 
 async function supabaseRegisterUser(arg1, arg2, arg3 = '') {
+    if (_isToyNoSupabase()) {
+        throw new Error('B 站 Toy 环境请使用 B 站快捷授权登录');
+    }
     let username = '';
     let password = '';
     let avatarUrl = '';
@@ -680,6 +650,9 @@ async function supabaseRegisterUser(arg1, arg2, arg3 = '') {
 }
 
 async function supabaseLoginUser(arg1, arg2) {
+    if (_isToyNoSupabase()) {
+        throw new Error('B 站 Toy 环境请使用 B 站快捷授权登录');
+    }
     let username = '';
     let password = '';
 
@@ -734,6 +707,9 @@ async function supabaseLoginUser(arg1, arg2) {
 }
 
 async function supabaseLoginWithHash(username, hashedPassword) {
+    if (_isToyNoSupabase()) {
+        throw new Error('B 站 Toy 环境请使用 B 站快捷授权登录');
+    }
     if (!username || !hashedPassword) throw new Error('缺少快速登录凭证');
     const cleanName = username.trim();
     const { data, error } = await sbClient
@@ -771,6 +747,9 @@ async function supabaseLoginWithHash(username, hashedPassword) {
 }
 
 async function supabaseVerifyAccountStatus(username) {
+    if (_isToyNoSupabase()) {
+        return { exists: true, isBanned: false, toyNoSupabase: true };
+    }
     if (!username || username.startsWith('游客')) {
         return { exists: false, isBanned: false, isGuest: true };
     }
@@ -803,6 +782,9 @@ async function supabaseVerifyAccountStatus(username) {
 window.supabaseVerifyAccountStatus = supabaseVerifyAccountStatus;
 
 async function supabaseUpdateUsername(oldUsername, newUsername) {
+    if (_isToyNoSupabase()) {
+        throw new Error('B 站 Toy 环境不支持修改云端用户名');
+    }
     if (!oldUsername || !newUsername) throw new Error('用户名不能为空');
     const cleanNew = newUsername.trim();
     if (oldUsername === cleanNew) return;
@@ -837,6 +819,9 @@ async function supabaseUpdateUsername(oldUsername, newUsername) {
 }
 
 async function supabaseUpdatePassword(username, oldPassword, newPassword) {
+    if (_isToyNoSupabase()) {
+        throw new Error('B 站 Toy 环境不支持修改密码');
+    }
     if (!username || !oldPassword || !newPassword) throw new Error('请完整填写新旧密码');
     const hashedOld = await hashPassword(oldPassword);
     const hashedNew = await hashPassword(newPassword);
@@ -861,6 +846,21 @@ async function supabaseUpdatePassword(username, oldPassword, newPassword) {
 }
 
 async function supabaseDeleteAccount(username, password = null) {
+    if (_isToyNoSupabase()) {
+        if (typeof window !== 'undefined' && window.toy && typeof window.toy.removeCloudStorage === 'function') {
+            try {
+                const keysToDel = ['rw_meta', 'rw_stats', 'rw_cfg', 'rw_coin', 'rw_act'];
+                for (let i = 0; i < 8; i++) keysToDel.push(`rw_mis_${i}`);
+                for (let i = 0; i < 4; i++) keysToDel.push(`rw_items_${i}`);
+                for (let i = 0; i < 4; i++) keysToDel.push(`rw_logs_${i}`);
+                for (let i = 0; i < 2; i++) keysToDel.push(`rw_wordle_${i}`);
+                for (let i = 0; i < 8; i++) keysToDel.push(`rw_mast_${i}`);
+                for (let i = 0; i < 20; i++) keysToDel.push(`rw_ebb_${i}`);
+                await window.toy.removeCloudStorage(keysToDel);
+            } catch (e) { }
+        }
+        return;
+    }
     if (!username) throw new Error('用户名不能为空');
     if (password) {
         const hashedOld = await hashPassword(password);
@@ -952,6 +952,7 @@ async function supabaseDeleteAccount(username, password = null) {
 window.supabaseDeleteAccount = supabaseDeleteAccount;
 
 async function supabaseUpdateAvatar(username, avatarUrl) {
+    if (_isToyNoSupabase()) return;
     if (!username) return;
     const { error } = await sbClient
         .from('user_accounts')
@@ -1060,7 +1061,7 @@ function computeCloudPayloadHash(hashPayload) {
     }
 }
 
-// 从 Supabase 云端拉取并与本地数据进行安全双向合并
+// 从 Supabase 云端拉取并与本地数据进行安全双向合并（B 站 Toy 端自动走 Toy 原生云存档）
 async function pullAndMergeUserDataFromCloud(targetUsername = null, options = {}) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         return { success: false, offline: true };
@@ -1070,6 +1071,9 @@ async function pullAndMergeUserDataFromCloud(targetUsername = null, options = {}
     if (typeof LevelManager !== 'undefined' && LevelManager.isGuestUser(u)) return { success: false, guest: true };
     if (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.type === 'local') {
         return { success: false, local: true };
+    }
+    if (_isToyNoSupabase()) {
+        return toyPullAndMergeUserDataFromCloud(u, options);
     }
     if (typeof supabaseFetchUserData !== 'function') {
         return { success: false, error: 'supabaseFetchUserData unavailable' };
@@ -1109,7 +1113,7 @@ async function pullAndMergeUserDataFromCloud(targetUsername = null, options = {}
     return job;
 }
 
-// 全量同步用户学习数据、等级与统计至 Supabase 云端
+// 全量同步用户学习数据、等级与统计至 Supabase 云端（B 站 Toy 端自动走 Toy 原生云存档）
 async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         return { success: true, offline: true };
@@ -1119,6 +1123,9 @@ async function syncAllUserDataToCloud(targetUsername = null, options = {}) {
     if (typeof LevelManager !== 'undefined' && LevelManager.isGuestUser(u)) return { success: false, guest: true, reason: 'guest' };
     if (u.startsWith('游客_') || u.startsWith('游客')) return { success: false, guest: true, reason: 'guest' };
     if (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.type === 'local') return { success: true, local: true };
+    if (_isToyNoSupabase()) {
+        return toySyncAllUserDataToCloud(u, options);
+    }
 
     // 检查是否为已登录用户 (支持云端账号与 B 站账号，本地账号不上传云端)
     const isRegisteredUser = (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.isLoggedIn && currentUserProfile.username === u && (currentUserProfile.type === 'cloud' || currentUserProfile.type === 'bilibili'));
@@ -1822,8 +1829,9 @@ function restoreUserDataFromCloud(user, options = {}) {
     return { restored: true };
 }
 
-// B 站用户登录同步至 Supabase (不使用 Toy 云储存)
+// B 站用户登录同步至 Supabase（Toy 端已切换至 Toy 原生云存档，直接返回 null）
 async function supabaseSyncBiliUser(biliProfile) {
+    if (_isToyNoSupabase()) return null;
     if (!biliProfile || !biliProfile.username || !sbClient) return null;
     const u = biliProfile.username;
     try {
@@ -1904,6 +1912,7 @@ window.pullAndMergeUserDataFromCloud = pullAndMergeUserDataFromCloud;
 window.supabaseSyncBiliUser = supabaseSyncBiliUser;
 
 async function supabaseFetchUserData(username) {
+    if (_isToyNoSupabase()) return null;
     if (!username) return null;
     try {
         const { data, error } = await sbClient
@@ -1939,7 +1948,591 @@ async function biliLogin() {
     };
 }
 
-// 依用户需求已停用 Toy 云储存，全量迁移至 Supabase
+/* ==========================================================================
+   B 站 Toy 原生云存档双向同步引擎（替代 Supabase，严格遵守 128 key × 1024B UTF-8 限制）
+   ========================================================================== */
+function _utf8ByteLen(str) {
+    const s = String(str === undefined || str === null ? '' : str);
+    try {
+        if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length;
+    } catch (e) { }
+    try {
+        return unescape(encodeURIComponent(s)).length;
+    } catch (e) {
+        return s.length * 3;
+    }
+}
+
+function _packJsonShards(prefix, items, maxShards, maxBytes = 980) {
+    const result = {};
+    const list = Array.isArray(items) ? items : [];
+    let shardIdx = 0;
+    let bucket = [];
+    for (let i = 0; i < list.length && shardIdx < maxShards; i++) {
+        const candidate = bucket.concat([list[i]]);
+        const json = JSON.stringify(candidate);
+        if (_utf8ByteLen(json) <= maxBytes) {
+            bucket = candidate;
+        } else {
+            if (bucket.length > 0) {
+                result[`${prefix}_${shardIdx}`] = JSON.stringify(bucket);
+                shardIdx += 1;
+                if (shardIdx >= maxShards) {
+                    bucket = [];
+                    break;
+                }
+            }
+            const singleJson = JSON.stringify([list[i]]);
+            if (_utf8ByteLen(singleJson) <= maxBytes) {
+                bucket = [list[i]];
+            } else {
+                bucket = [];
+            }
+        }
+    }
+    if (bucket.length > 0 && shardIdx < maxShards) {
+        result[`${prefix}_${shardIdx}`] = JSON.stringify(bucket);
+    }
+    return result;
+}
+
+function _unpackJsonShards(kvMap, prefix, maxShards) {
+    const out = [];
+    if (!kvMap || typeof kvMap !== 'object') return out;
+    for (let i = 0; i < maxShards; i++) {
+        const raw = kvMap[`${prefix}_${i}`];
+        if (!raw || typeof raw !== 'string') continue;
+        try {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) out.push(...arr);
+        } catch (e) { }
+    }
+    return out;
+}
+
+async function toySyncAllUserDataToCloud(targetUsername = null, options = {}) {
+    const u = targetUsername || (typeof currentUser !== 'undefined' ? currentUser : null);
+    if (!u || u.startsWith('游客')) return { success: false, guest: true, reason: 'guest' };
+    const isBiliLoggedIn = Boolean(
+        typeof currentUserProfile !== 'undefined' &&
+        currentUserProfile &&
+        currentUserProfile.isLoggedIn &&
+        currentUserProfile.username === u &&
+        currentUserProfile.type === 'bilibili'
+    );
+    if (!isBiliLoggedIn) {
+        return { success: false, reason: 'not_bilibili' };
+    }
+    if (typeof window === 'undefined' || !window.toy || typeof window.toy.setCloudStorage !== 'function') {
+        return { success: false, reason: 'toy_cloud_unavailable' };
+    }
+
+    const autoSyncAllowed = (typeof isAutoSyncEnabled === 'function')
+        ? isAutoSyncEnabled()
+        : (localStorage.getItem('vocab_auto_sync_enabled') !== 'false');
+    if (!options.force && !options.manual && !autoSyncAllowed) {
+        if (!options.fromSyncManager && window.SyncManager && typeof window.SyncManager.markPending === 'function') {
+            window.SyncManager.markPending('direct_sync_pending');
+        }
+        return { success: true, skipped: true, reason: 'auto_sync_disabled' };
+    }
+
+    if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+    if (!window._cloudRestoreDone[u] && !options.skipPrePull && !options.keepalive) {
+        await toyPullAndMergeUserDataFromCloud(u, { keepLocalConfigs: !autoSyncAllowed || Boolean(options.force) });
+    }
+
+    let stats = null;
+    try {
+        stats = (typeof userStats !== 'undefined' && currentUser === u && userStats)
+            ? userStats
+            : safeParseJsonStorage(`vocab_stats_${u}`, null);
+    } catch (e) { }
+    const levelData = (typeof LevelManager !== 'undefined') ? LevelManager.getLevelData(u) : null;
+    const rankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(u) : null;
+    const lbPref = safeParseJsonStorage(`vocab_leaderboard_pref_${u}`, null);
+    const ebbinghaus = safeParseJsonStorage(`vocab_ebbinghaus_db_${u}`, {}) || {};
+    const dailyLogs = safeParseJsonStorage(`vocab_daily_logs_${u}`, {}) || {};
+    const masteredWords = safeParseJsonStorage(`vocab_mastered_words_${u}`, []) || [];
+    const wordleHistory = safeParseJsonStorage(`vocab_wordle_history_${u}`, {}) || {};
+    const singleBooks = safeParseJsonStorage(`vocab_single_selected_books_${u}`, null) || safeParseJsonStorage('single_vocab_books', null);
+    const singleCfg = safeParseJsonStorage('vocab_single_config', null);
+    const dictationCfg = safeParseJsonStorage('vocab_dictation_config', null);
+    const coinWallet = safeParseJsonStorage(`vocab_coin_wallet_${u}`, null);
+    const userItems = safeParseJsonStorage(`vocab_user_items_${u}`, []) || [];
+    const activityRecords = safeParseJsonStorage(`vocab_activity_records_${u}`, {}) || {};
+
+    const nowTs = Date.now();
+    const batch = {};
+
+    // 1. 元数据 (段位 + 等级 + 更新时间)
+    const metaObj = {
+        v: 1,
+        u,
+        ts: nowTs,
+        rank: rankData ? {
+            r: Number(rankData.rank) || 1,
+            rt: Number(rankData.rating) || 0,
+            hr: Math.max(Number(rankData.rank) || 1, Number(rankData.highestRank) || 1),
+            p: rankData.isPromotionReady ? 1 : 0,
+            b: rankData.battles || { total: 0, wins: 0, losses: 0, draws: 0 }
+        } : { r: 1, rt: 0, hr: 1, p: 0, b: { total: 0, wins: 0, losses: 0, draws: 0 } },
+        exp: levelData ? { l: Number(levelData.level) || 1, s: Number(levelData.score) || 0 } : { l: 1, s: 0 }
+    };
+    if (lbPref && typeof lbPref.showOnLeaderboard === 'boolean') {
+        metaObj.lb = lbPref.showOnLeaderboard ? 1 : 0;
+    }
+    const metaStr = JSON.stringify(metaObj);
+    if (_utf8ByteLen(metaStr) <= 1024) batch.rw_meta = metaStr;
+
+    // 2. 核心统计
+    const statsCore = {
+        t: Number(stats && stats.total) || 0,
+        c: Number(stats && stats.correct) || 0,
+        s: Number(stats && stats.streak) || 0,
+        bs: Number(stats && stats.bestStreak) || 0,
+        lw: Number(stats && stats.learnedWords) || 0
+    };
+    batch.rw_stats = JSON.stringify(statsCore);
+
+    // 3. 错题本分片 (rw_mis_0..7)
+    const rawMistakes = (stats && stats.mistakes && typeof stats.mistakes === 'object') ? stats.mistakes : {};
+    const mistakeEntries = Object.keys(rawMistakes)
+        .map(w => {
+            const val = rawMistakes[w];
+            const cnt = (val && typeof val === 'object') ? (Number(val.count) || 1) : (Number(val) || 1);
+            const ts = (val && typeof val === 'object') ? (Number(val.lastWrong || val.ts || 0)) : 0;
+            const meaning = (val && typeof val === 'object' && val.meaning) ? String(val.meaning).slice(0, 24) : '';
+            return { w: String(w), cnt, ts, meaning };
+        })
+        .sort((a, b) => (b.cnt - a.cnt) || (b.ts - a.ts))
+        .map(item => (item.meaning ? [item.w, item.cnt, item.meaning] : [item.w, item.cnt]));
+    Object.assign(batch, _packJsonShards('rw_mis', mistakeEntries, 8));
+
+    // 4. 选书与学习配置 (rw_cfg)
+    const cfgObj = {
+        b: Array.isArray(singleBooks) ? singleBooks.slice(0, 20) : null,
+        sc: singleCfg || null,
+        dc: dictationCfg || null
+    };
+    let cfgStr = JSON.stringify(cfgObj);
+    if (_utf8ByteLen(cfgStr) > 980) {
+        cfgStr = JSON.stringify({ b: cfgObj.b });
+    }
+    if (_utf8ByteLen(cfgStr) <= 1024) batch.rw_cfg = cfgStr;
+
+    // 5. 词币钱包 (rw_coin)
+    if (coinWallet && typeof coinWallet === 'object') {
+        const coinCompact = {
+            b: Math.max(0, Number(coinWallet.balance) || 0),
+            e: Math.max(0, Number(coinWallet.totalEarned) || 0),
+            sp: Math.max(0, Number(coinWallet.totalSpent) || 0),
+            st: Math.max(0, Number(coinWallet.streak) || 0),
+            lc: coinWallet.lastCheckinDate || null,
+            td: coinWallet.serverToday || null,
+            tc: Array.isArray(coinWallet.todayClaimedTasks) ? coinWallet.todayClaimedTasks.slice(0, 20) : [],
+            ck: Array.isArray(coinWallet.checkins) ? coinWallet.checkins.slice(0, 30).map(c => c && c.date ? c.date : c).filter(Boolean) : []
+        };
+        let coinStr = JSON.stringify(coinCompact);
+        if (_utf8ByteLen(coinStr) > 1000) {
+            coinCompact.ck = coinCompact.ck.slice(0, 10);
+            coinStr = JSON.stringify(coinCompact);
+        }
+        if (_utf8ByteLen(coinStr) <= 1024) batch.rw_coin = coinStr;
+    }
+
+    // 6. 道具分片 (rw_items_0..3) 优先保留生效中与未使用
+    const statusPriority = { active: 0, unused: 1, used: 2, expired: 3 };
+    const compactItems = (Array.isArray(userItems) ? userItems : [])
+        .slice()
+        .sort((a, b) => (statusPriority[a && a.status] ?? 9) - (statusPriority[b && b.status] ?? 9))
+        .slice(0, 40)
+        .map(it => ({
+            id: it.id,
+            t: it.item_type,
+            n: it.item_name,
+            s: it.status,
+            oa: it.obtained_at || '',
+            ea: it.expire_at || '',
+            ua: it.used_at || '',
+            au: it.active_until || ''
+        }));
+    Object.assign(batch, _packJsonShards('rw_items', compactItems, 4));
+
+    // 7. 活动记录精简 (rw_act)
+    const compactAct = {};
+    if (activityRecords.act_bili_follow) {
+        compactAct.f = activityRecords.act_bili_follow.claimed ? 2 : (activityRecords.act_bili_follow.completed ? 1 : 0);
+    }
+    if (activityRecords.videoTasks && typeof activityRecords.videoTasks === 'object') {
+        const vt = {};
+        Object.keys(activityRecords.videoTasks).slice(0, 30).forEach(bv => {
+            const r = activityRecords.videoTasks[bv] || {};
+            const mask = (r.likeClaimed ? 1 : 0) | (r.favClaimed ? 2 : 0) | (r.coinClaimed ? 4 : 0);
+            if (mask > 0) vt[bv] = mask;
+        });
+        if (Object.keys(vt).length > 0) compactAct.v = vt;
+    }
+    if (Array.isArray(activityRecords.crisisClaimedTasks) && activityRecords.crisisClaimedTasks.length > 0) {
+        compactAct.cc = activityRecords.crisisClaimedTasks.slice(0, 20);
+    }
+    const actStr = JSON.stringify(compactAct);
+    if (_utf8ByteLen(actStr) <= 1024 && Object.keys(compactAct).length > 0) {
+        batch.rw_act = actStr;
+    }
+
+    // 8. 每日日志分片 (rw_logs_0..3，最近 90 天)
+    const logPairs = Object.keys(dailyLogs)
+        .sort()
+        .slice(-90)
+        .map(d => [d, dailyLogs[d]]);
+    Object.assign(batch, _packJsonShards('rw_logs', logPairs, 4));
+
+    // 9. Wordle 历史分片 (rw_wordle_0..1，最近 30 天)
+    const wordlePairs = Object.keys(wordleHistory)
+        .sort()
+        .slice(-30)
+        .map(d => {
+            const rec = wordleHistory[d] || {};
+            return [d, {
+                w: rec.isWon ? 1 : 0,
+                a: Number(rec.attempts || (rec.attemptDetails ? rec.attemptDetails.length : 0) || 0),
+                t: Number(rec.timeSpent) || 0
+            }];
+        });
+    Object.assign(batch, _packJsonShards('rw_wordle', wordlePairs, 2));
+
+    // 10. 熟词表分片 (rw_mast_0..7，精简单词字符串)
+    const mastList = (Array.isArray(masteredWords) ? masteredWords : [])
+        .map(it => (typeof it === 'string' ? it : (it && it.word ? String(it.word) : '')))
+        .filter(Boolean);
+    Object.assign(batch, _packJsonShards('rw_mast', mastList, 8));
+
+    // 11. 艾宾浩斯记忆库分片 (rw_ebb_0..19，按最近练习时间倒序)
+    const ebbEntries = Object.keys(ebbinghaus)
+        .map(k => {
+            const rec = ebbinghaus[k] || {};
+            return [k, Number(rec.stage) || 0, Number(rec.lastPracticed) || 0, Number(rec.nextReview) || 0];
+        })
+        .sort((a, b) => (b[2] - a[2]) || (b[1] - a[1]));
+    Object.assign(batch, _packJsonShards('rw_ebb', ebbEntries, 20));
+
+    // 指纹去重（排除时间戳 ts）
+    const hashSeed = { ...batch };
+    if (hashSeed.rw_meta) {
+        try {
+            const m = JSON.parse(hashSeed.rw_meta);
+            delete m.ts;
+            hashSeed.rw_meta = JSON.stringify(m);
+        } catch (e) { }
+    }
+    const currentHash = computeCloudPayloadHash(hashSeed);
+    if (!window._lastCloudSyncHash) window._lastCloudSyncHash = {};
+    if (!options.force && !options.manual && currentHash && window._lastCloudSyncHash[u] === currentHash) {
+        return { success: true, skipped: true, reason: 'data_unchanged', toyCloud: true };
+    }
+
+    try {
+        if (options.manual || options.force) {
+            await window.toy.setCloudStorage(batch);
+        } else if (typeof ToyCloudStorageQueue !== 'undefined' && typeof ToyCloudStorageQueue.enqueue === 'function') {
+            ToyCloudStorageQueue.enqueue(batch);
+        } else {
+            await window.toy.setCloudStorage(batch);
+        }
+        if (currentHash) window._lastCloudSyncHash[u] = currentHash;
+        window.lastCloudSyncTimestamp = nowTs;
+        if (typeof updateSyncButtonStatus === 'function') {
+            updateSyncButtonStatus(true);
+        }
+        return { success: true, toyCloud: true };
+    } catch (err) {
+        const isRateLimited = Boolean(err && err.type === 'http_error' && Number(err.code) === 307044);
+        if (isRateLimited && typeof ToyCloudStorageQueue !== 'undefined') {
+            ToyCloudStorageQueue.enqueue(batch);
+            if (typeof showToast === 'function' && options.silent === false) {
+                showToast('云存档写入较频繁，已加入队列稍后重试');
+            }
+            return { success: false, rateLimited: true, error: err };
+        }
+        console.warn('[ToyCloud] toySyncAllUserDataToCloud failed:', err);
+        return { success: false, error: err };
+    }
+}
+
+async function toyPullAndMergeUserDataFromCloud(targetUsername = null, options = {}) {
+    const u = targetUsername || (typeof currentUser !== 'undefined' ? currentUser : null);
+    if (!u || u.startsWith('游客')) return { success: false, guest: true };
+    if (typeof window === 'undefined' || !window.toy || typeof window.toy.getCloudStorage !== 'function') {
+        if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+        window._cloudRestoreDone[u] = true;
+        return { success: false, reason: 'toy_cloud_unavailable' };
+    }
+    if (!window._cloudRestoreInFlight) window._cloudRestoreInFlight = {};
+    if (window._cloudRestoreInFlight[u]) {
+        return window._cloudRestoreInFlight[u];
+    }
+
+    const job = (async () => {
+        try {
+            const kv = await window.toy.getCloudStorage();
+            if (!kv || typeof kv !== 'object') {
+                if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+                window._cloudRestoreDone[u] = true;
+                return { success: true, empty: true, toyCloud: true };
+            }
+
+            let meta = null;
+            if (kv.rw_meta) {
+                try { meta = JSON.parse(kv.rw_meta); } catch (e) { }
+            }
+            // 若存档属于其他用户名，避免误合并污染当前账号
+            if (meta && meta.u && meta.u !== u) {
+                if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+                window._cloudRestoreDone[u] = true;
+                return { success: true, empty: true, toyCloud: true };
+            }
+
+            const hasAnyRw = Object.keys(kv).some(k => k.startsWith('rw_'));
+            if (!hasAnyRw) {
+                if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+                window._cloudRestoreDone[u] = true;
+                return { success: true, empty: true, toyCloud: true };
+            }
+
+            const ud = {
+                updated_at: (meta && meta.ts) ? new Date(meta.ts).toISOString() : new Date().toISOString()
+            };
+
+            if (kv.rw_stats || Object.keys(kv).some(k => k.startsWith('rw_mis_'))) {
+                let s = {};
+                try { if (kv.rw_stats) s = JSON.parse(kv.rw_stats) || {}; } catch (e) { }
+                const misArr = _unpackJsonShards(kv, 'rw_mis', 8);
+                const mistakes = {};
+                misArr.forEach(entry => {
+                    if (Array.isArray(entry) && entry[0]) {
+                        mistakes[entry[0]] = entry[2]
+                            ? { count: Number(entry[1]) || 1, meaning: entry[2] }
+                            : (Number(entry[1]) || 1);
+                    }
+                });
+                ud.stats = {
+                    total: Number(s.t) || 0,
+                    correct: Number(s.c) || 0,
+                    streak: Number(s.s) || 0,
+                    bestStreak: Number(s.bs) || 0,
+                    learnedWords: Number(s.lw) || 0,
+                    mistakes
+                };
+            }
+
+            if (meta && meta.rank) {
+                ud.rank_data = {
+                    rank: Number(meta.rank.r) || 1,
+                    rating: Number(meta.rank.rt) || 0,
+                    highestRank: Math.max(Number(meta.rank.r) || 1, Number(meta.rank.hr) || 1),
+                    isPromotionReady: Boolean(meta.rank.p),
+                    battles: meta.rank.b || { total: 0, wins: 0, losses: 0, draws: 0 }
+                };
+                ud.level = ud.rank_data.rank;
+                ud.score = ud.rank_data.rating;
+            }
+            if (meta && meta.exp) {
+                ud.exp_level = Number(meta.exp.l) || 1;
+                ud.exp_score = Number(meta.exp.s) || 0;
+            }
+
+            if (kv.rw_cfg) {
+                try {
+                    const cfg = JSON.parse(kv.rw_cfg);
+                    if (cfg && Array.isArray(cfg.b)) ud.single_selected_books = cfg.b;
+                    if (cfg && cfg.sc) ud.single_config = cfg.sc;
+                    if (cfg && cfg.dc) ud.dictation_config = cfg.dc;
+                } catch (e) { }
+            }
+
+            const logPairs = _unpackJsonShards(kv, 'rw_logs', 4);
+            if (logPairs.length > 0) {
+                ud.daily_logs = {};
+                logPairs.forEach(pair => {
+                    if (Array.isArray(pair) && pair[0] && pair[1]) {
+                        ud.daily_logs[pair[0]] = pair[1];
+                    }
+                });
+            }
+
+            const wordlePairs = _unpackJsonShards(kv, 'rw_wordle', 2);
+            if (wordlePairs.length > 0) {
+                ud.wordle_history = {};
+                wordlePairs.forEach(pair => {
+                    if (Array.isArray(pair) && pair[0] && pair[1]) {
+                        ud.wordle_history[pair[0]] = {
+                            isWon: Boolean(pair[1].w),
+                            attempts: Number(pair[1].a) || 0,
+                            timeSpent: Number(pair[1].t) || 0
+                        };
+                    }
+                });
+            }
+
+            const mastArr = _unpackJsonShards(kv, 'rw_mast', 8);
+            if (mastArr.length > 0) {
+                ud.mastered_words = mastArr;
+            }
+
+            const ebbArr = _unpackJsonShards(kv, 'rw_ebb', 20);
+            if (ebbArr.length > 0) {
+                ud.ebbinghaus = {};
+                ebbArr.forEach(row => {
+                    if (Array.isArray(row) && row[0]) {
+                        ud.ebbinghaus[row[0]] = {
+                            stage: Number(row[1]) || 0,
+                            lastPracticed: Number(row[2]) || 0,
+                            nextReview: Number(row[3]) || 0
+                        };
+                    }
+                });
+            }
+
+            if (kv.rw_act) {
+                try {
+                    const a = JSON.parse(kv.rw_act);
+                    const actRec = {};
+                    if (a && a.f) {
+                        actRec.act_bili_follow = {
+                            completed: a.f >= 1,
+                            claimed: a.f >= 2
+                        };
+                    }
+                    if (a && a.v && typeof a.v === 'object') {
+                        actRec.videoTasks = {};
+                        Object.keys(a.v).forEach(bv => {
+                            const mask = Number(a.v[bv]) || 0;
+                            actRec.videoTasks[bv] = {
+                                likeCompleted: Boolean(mask & 1),
+                                likeClaimed: Boolean(mask & 1),
+                                favCompleted: Boolean(mask & 2),
+                                favClaimed: Boolean(mask & 2),
+                                coinCompleted: Boolean(mask & 4),
+                                coinClaimed: Boolean(mask & 4)
+                            };
+                        });
+                    }
+                    if (a && Array.isArray(a.cc)) {
+                        actRec.crisisClaimedTasks = a.cc;
+                    }
+                    ud.activity_records = actRec;
+                } catch (e) { }
+            }
+
+            // 恢复学习主数据（复用现有单调合并逻辑）
+            const mergeRes = restoreUserDataFromCloud({ username: u, user_data: ud, updated_at: ud.updated_at }, options);
+
+            // 恢复词币钱包（仅在云端累计收入/余额更高或本地为空时合并）
+            if (kv.rw_coin) {
+                try {
+                    const c = JSON.parse(kv.rw_coin);
+                    if (c && typeof c === 'object') {
+                        const localWallet = safeParseJsonStorage(`vocab_coin_wallet_${u}`, null);
+                        const cloudEarned = Number(c.e) || 0;
+                        const localEarned = Number(localWallet && localWallet.totalEarned) || 0;
+                        if (!localWallet || cloudEarned > localEarned || (cloudEarned === localEarned && (Number(c.b) || 0) > (Number(localWallet.balance) || 0))) {
+                            const restoredWallet = {
+                                ...(localWallet || {}),
+                                balance: Math.max(0, Number(c.b) || 0),
+                                totalEarned: Math.max(0, cloudEarned),
+                                totalSpent: Math.max(0, Number(c.sp) || 0),
+                                streak: Math.max(0, Number(c.st) || 0),
+                                lastCheckinDate: c.lc || null,
+                                serverToday: c.td || null,
+                                todayClaimedTasks: Array.isArray(c.tc) ? c.tc : [],
+                                checkins: Array.isArray(c.ck) ? c.ck.map(d => (typeof d === 'string' ? { date: d } : d)) : [],
+                                ledger: Array.isArray(localWallet && localWallet.ledger) ? localWallet.ledger : [],
+                                syncedAt: Date.now()
+                            };
+                            safeWriteJsonStorage(`vocab_coin_wallet_${u}`, restoredWallet);
+                            if (typeof CoinManager !== 'undefined' && typeof CoinManager._loadLocalState === 'function') {
+                                CoinManager._loadLocalState(u);
+                                CoinManager.updateAllBadges();
+                                if (typeof CoinManager._rerenderActiveViews === 'function') CoinManager._rerenderActiveViews();
+                            }
+                        }
+                    }
+                } catch (e) { }
+            }
+
+            // 恢复道具列表（按 id 并集去重合并）
+            const cloudItems = _unpackJsonShards(kv, 'rw_items', 4);
+            if (cloudItems.length > 0) {
+                const localItems = safeParseJsonStorage(`vocab_user_items_${u}`, []) || [];
+                const byId = new Map();
+                const pushIt = (it) => {
+                    if (!it || it.id === undefined || it.id === null) return;
+                    const key = String(it.id);
+                    const prev = byId.get(key);
+                    if (!prev) {
+                        byId.set(key, it);
+                    } else if (prev.status !== 'used' && it.status === 'used') {
+                        byId.set(key, it);
+                    } else if (prev.status === 'unused' && it.status === 'active') {
+                        byId.set(key, it);
+                    }
+                };
+                localItems.forEach(pushIt);
+                cloudItems.forEach(c => {
+                    pushIt({
+                        id: c.id,
+                        username: u,
+                        item_type: c.t,
+                        item_name: c.n,
+                        status: c.s,
+                        obtained_at: c.oa || '',
+                        expire_at: c.ea || '',
+                        used_at: c.ua || '',
+                        active_until: c.au || '',
+                        created_at: c.oa || ''
+                    });
+                });
+                const mergedItems = Array.from(byId.values());
+                safeWriteJsonStorage(`vocab_user_items_${u}`, mergedItems);
+                if (typeof ItemManager !== 'undefined' && typeof ItemManager.fetchUserItems === 'function') {
+                    ItemManager.fetchUserItems(true).catch(() => { });
+                }
+            }
+
+            // 单独合并危机合约已领取任务数组
+            if (ud.activity_records && Array.isArray(ud.activity_records.crisisClaimedTasks)) {
+                const localAct = safeParseJsonStorage(`vocab_activity_records_${u}`, {}) || {};
+                const mergedCc = Array.from(new Set([
+                    ...(Array.isArray(localAct.crisisClaimedTasks) ? localAct.crisisClaimedTasks : []),
+                    ...ud.activity_records.crisisClaimedTasks
+                ]));
+                localAct.crisisClaimedTasks = mergedCc;
+                safeWriteJsonStorage(`vocab_activity_records_${u}`, localAct);
+                if (typeof ActivityManager !== 'undefined' && ActivityManager._records) {
+                    ActivityManager._records.crisisClaimedTasks = mergedCc;
+                }
+            }
+
+            return { success: true, toyCloud: true, ...(mergeRes || {}) };
+        } catch (e) {
+            console.warn('[ToyCloud] toyPullAndMergeUserDataFromCloud failed:', e);
+            if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+            window._cloudRestoreDone[u] = true;
+            return { success: false, error: e };
+        } finally {
+            delete window._cloudRestoreInFlight[u];
+        }
+    })();
+
+    window._cloudRestoreInFlight[u] = job;
+    return job;
+}
+
+window.toySyncAllUserDataToCloud = toySyncAllUserDataToCloud;
+window.toyPullAndMergeUserDataFromCloud = toyPullAndMergeUserDataFromCloud;
+
+// B 站 Toy 环境下同步至原生 Toy 云存档，非 Toy 环境下沿用 Supabase
 async function biliSaveCloudData(data) {
     if (typeof syncAllUserDataToCloud === 'function' && typeof currentUser !== 'undefined') {
         syncAllUserDataToCloud(currentUser);
@@ -1947,6 +2540,13 @@ async function biliSaveCloudData(data) {
 }
 
 async function biliLoadCloudData() {
+    if (_isToyNoSupabase() && typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function') {
+        try {
+            return await window.toy.getCloudStorage();
+        } catch (e) {
+            return null;
+        }
+    }
     return null;
 }
 
@@ -2023,6 +2623,9 @@ function verifyDorisPassword(inputPassword) {
 }
 
 async function fetchDorisBooksFromSupabase() {
+    if (_isToyNoSupabase()) {
+        return getCachedDorisBooks();
+    }
     if (!isDorisUnlocked()) {
         throw new Error('未授权访问内部资源');
     }

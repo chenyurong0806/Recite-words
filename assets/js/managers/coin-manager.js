@@ -449,11 +449,20 @@
         // =========================================================================
         async syncFromCloud({ force = false, username = null } = {}) {
             if (!this.isAvailable()) return false;
-            if (typeof sbClient === 'undefined' || !sbClient) return false;
-
             const u = (username && !String(username).startsWith('游客'))
                 ? String(username).trim()
                 : this.getCurrentUsername();
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                if (u) {
+                    this._loadLocalState(u);
+                    this._syncedUser = u;
+                }
+                this._recomputeCheckinDerivedFields();
+                this.updateAllBadges();
+                this._rerenderActiveViews();
+                return true;
+            }
+            if (typeof sbClient === 'undefined' || !sbClient) return false;
             if (!force && u && this._syncedUser === u && (Date.now() - (this._wallet.syncedAt || 0)) < 15000) {
                 return true;
             }
@@ -593,6 +602,69 @@
                 return { status: 'error', message: '云端保存失败，请稍后重试' };
             }
             return result;
+        },
+
+        _persistToyLocalEconomy(u, mutatorFn) {
+            if (u) this._loadLocalState(u);
+            const eco = {
+                balance: Math.max(0, Number(this._wallet.balance) || 0),
+                totalEarned: Math.max(0, Number(this._wallet.totalEarned) || 0),
+                totalSpent: Math.max(0, Number(this._wallet.totalSpent) || 0),
+                streak: Math.max(0, Number(this._wallet.streak) || 0),
+                lastCheckinDate: this._wallet.lastCheckinDate || null,
+                checkins: Array.isArray(this._wallet.checkins) ? [...this._wallet.checkins] : [],
+                daily_claims: {},
+                ledger: Array.isArray(this._wallet.ledger) ? [...this._wallet.ledger] : []
+            };
+            const today = getBeijingTodayKey();
+            eco.daily_claims[today] = Array.isArray(this._wallet.todayClaimedTasks) ? [...this._wallet.todayClaimedTasks] : [];
+            const result = mutatorFn(eco);
+            if (!result || result._abort) {
+                return result || { status: 'error', message: '操作失败' };
+            }
+            this._wallet = {
+                ...this._wallet,
+                balance: Math.max(0, Number(eco.balance) || 0),
+                totalEarned: Math.max(0, Number(eco.totalEarned) || 0),
+                totalSpent: Math.max(0, Number(eco.totalSpent) || 0),
+                streak: Math.max(0, Number(eco.streak) || 0),
+                lastCheckinDate: eco.lastCheckinDate || null,
+                serverToday: today,
+                todayClaimedTasks: Array.isArray(eco.daily_claims[today]) ? eco.daily_claims[today] : [],
+                checkins: Array.isArray(eco.checkins) ? eco.checkins : [],
+                ledger: Array.isArray(eco.ledger) ? eco.ledger.slice(0, 40) : [],
+                syncedAt: Date.now()
+            };
+            this._recomputeCheckinDerivedFields();
+            this._syncClaimedIntoLocalDailyProgress(today, this._wallet.todayClaimedTasks);
+            this._saveLocalState(u);
+            this.updateAllBadges();
+            this._rerenderActiveViews();
+            if (typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+                window.SyncManager.enqueue('coin_update', { ts: Date.now() }, false);
+            }
+            return result;
+        },
+
+        grantCoinsLocally(username, amount, title = '活动奖励', sourceType = 'activity_reward') {
+            const u = username || this.getCurrentUsername();
+            const delta = Math.max(0, Math.round(Number(amount) || 0));
+            if (!u || this.isGuest() || delta <= 0) return null;
+            return this._persistToyLocalEconomy(u, (eco) => {
+                eco.balance = (Number(eco.balance) || 0) + delta;
+                eco.totalEarned = (Number(eco.totalEarned) || 0) + delta;
+                if (!Array.isArray(eco.ledger)) eco.ledger = [];
+                eco.ledger.unshift({
+                    id: Date.now() + Math.floor(Math.random() * 1000),
+                    delta,
+                    balance_after: eco.balance,
+                    source_type: sourceType,
+                    title,
+                    created_at: new Date().toISOString()
+                });
+                eco.ledger = eco.ledger.slice(0, 40);
+                return { status: 'ok', coins_rewarded: delta, balance: eco.balance };
+            });
         },
 
         _syncClaimedIntoLocalDailyProgress(todayStr, claimedIds) {
@@ -755,7 +827,9 @@
                 return { status: 'offline' };
             }
             if (this.isGuest()) {
-                if (typeof showToast === 'function') showToast('请先登录云端账号后再签到！');
+                if (typeof showToast === 'function') {
+                    showToast((typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) ? '请先使用 B 站快捷授权登录！' : '请先登录云端账号后再签到！');
+                }
                 return { status: 'guest' };
             }
             const u = this.getCurrentUsername();
@@ -769,7 +843,8 @@
                 let res = null;
                 let useFallback = false;
 
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+                if (!toyNoSb && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
                     const { data, error } = await sbClient.rpc('perform_daily_checkin', { p_username: u });
                     if (!error && data && typeof data === 'object') {
                         res = data;
@@ -787,7 +862,7 @@
                 if (useFallback) {
                     const today = getBeijingTodayKey();
                     const yesterday = addDaysToDateKey(today, -1);
-                    res = await this._persistUserDataFallback(u, (eco) => {
+                    const checkinMutator = (eco) => {
                         if (eco.lastCheckinDate === today) {
                             return { _abort: true, status: 'already_checked_in', message: '今日已完成签到，明天再来吧！' };
                         }
@@ -826,7 +901,10 @@
                                 ? '连续签到满 7 天！恭喜获得 30 枚词币超级奖励！'
                                 : `签到成功！获得 5 枚词币（已连续签到 ${newStreak} 天）`
                         };
-                    });
+                    };
+                    res = toyNoSb
+                        ? this._persistToyLocalEconomy(u, checkinMutator)
+                        : await this._persistUserDataFallback(u, checkinMutator);
                 }
 
                 if (!res) {
@@ -907,7 +985,9 @@
                 return { status: 'offline' };
             }
             if (this.isGuest()) {
-                if (typeof showToast === 'function') showToast('请先登录云端账号后再领取词币！');
+                if (typeof showToast === 'function') {
+                    showToast((typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) ? '请先使用 B 站快捷授权登录！' : '请先登录云端账号后再领取词币！');
+                }
                 return { status: 'guest' };
             }
             const u = this.getCurrentUsername();
@@ -933,7 +1013,8 @@
                 let res = null;
                 let useFallback = false;
 
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+                if (!toyNoSb && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
                     const { data, error } = await sbClient.rpc('claim_daily_task_reward', {
                         p_username: u,
                         p_task_id: taskId
@@ -953,7 +1034,7 @@
 
                 if (useFallback) {
                     const today = getBeijingTodayKey();
-                    res = await this._persistUserDataFallback(u, (eco) => {
+                    const taskMutator = (eco) => {
                         if (!eco.daily_claims || typeof eco.daily_claims !== 'object') eco.daily_claims = {};
                         if (!Array.isArray(eco.daily_claims[today])) eco.daily_claims[today] = [];
                         if (eco.daily_claims[today].includes(taskId)) {
@@ -980,7 +1061,10 @@
                             balance: eco.balance,
                             message: `领取成功！获得 ${def.rewardCoins} 枚词币`
                         };
-                    });
+                    };
+                    res = toyNoSb
+                        ? this._persistToyLocalEconomy(u, taskMutator)
+                        : await this._persistUserDataFallback(u, taskMutator);
                 }
 
                 if (!res) {
@@ -1540,7 +1624,9 @@
 
         async purchaseShopItem(itemCode, quantity = 1) {
             if (!this.isAvailable() || this.isGuest()) {
-                if (typeof showToast === 'function') showToast('请先登录云端账号后再兑换道具');
+                if (typeof showToast === 'function') {
+                    showToast((typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) ? '请先使用 B 站快捷授权登录！' : '请先登录云端账号后再兑换道具');
+                }
                 return { status: 'guest' };
             }
             const u = this.getCurrentUsername();
@@ -1565,7 +1651,8 @@
                 let res = null;
                 let useFallback = false;
 
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+                if (!toyNoSb && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
                     const { data, error } = await sbClient.rpc('purchase_shop_item', {
                         p_username: u,
                         p_item_code: itemCode,
@@ -1586,7 +1673,7 @@
 
                 if (useFallback) {
                     const totalCost = (Number(targetItem.price_coins) || 0) * qty;
-                    res = await this._persistUserDataFallback(u, (eco) => {
+                    const shopMutator = (eco) => {
                         const bal = Number(eco.balance) || 0;
                         if (bal < totalCost) {
                             return { _abort: true, status: 'insufficient_coins', balance: bal, required: totalCost, message: '词币余额不足' };
@@ -1615,7 +1702,10 @@
                             _fallbackGrantNeeded: true,
                             message: `兑换成功！已发放【${targetItem.name} ×${qty}】至我的道具`
                         };
-                    });
+                    };
+                    res = toyNoSb
+                        ? this._persistToyLocalEconomy(u, shopMutator)
+                        : await this._persistUserDataFallback(u, shopMutator);
 
                     if (res && res.status === 'purchased' && res._fallbackGrantNeeded && typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
                         const granted = [];

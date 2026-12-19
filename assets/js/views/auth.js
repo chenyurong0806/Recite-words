@@ -22,14 +22,17 @@ function renderAuthView() {
     }
 
     if (offlineContainer) offlineContainer.style.display = 'none';
+    const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
     if (isBilibiliToy) {
         if (toyContainer) toyContainer.style.display = 'block';
-        if (webContainer) webContainer.style.display = 'block';
+        if (webContainer) webContainer.style.display = toyNoSupabase ? 'none' : 'block';
     } else {
         if (toyContainer) toyContainer.style.display = 'none';
         if (webContainer) webContainer.style.display = 'block';
     }
-    switchAuthTab(authActiveTab);
+    if (!toyNoSupabase) {
+        switchAuthTab(authActiveTab);
+    }
 }
 
 /* ==========================================================================
@@ -356,7 +359,8 @@ function renderSavedDeviceAccounts() {
 
     if (manualForm) manualForm.style.display = 'flex';
 
-    const accounts = getSavedDeviceAccounts();
+    const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    const accounts = getSavedDeviceAccounts().filter(a => !toyNoSupabase || (a && a.type === 'bilibili'));
     if (accounts.length === 0) {
         section.style.display = 'none';
         return;
@@ -462,6 +466,10 @@ function withAuthTimeout(promise, ms = 5000, timeoutMsg = '登录请求超时（
 }
 
 async function selectSavedAccountToLogin(username) {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        showToast('B 站 Toy 环境请使用 B 站快捷授权登录');
+        return;
+    }
     const list = getSavedDeviceAccounts();
     const acc = list.find(a => a.username === username);
     if (!acc) return;
@@ -567,6 +575,10 @@ function handleRegAvatarChange(event) {
 }
 
 async function handleCloudLogin() {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        showToast('B 站 Toy 环境请使用 B 站快捷授权登录');
+        return;
+    }
     const usernameInput = document.getElementById('auth-login-username');
     const passwordInput = document.getElementById('auth-login-password');
     const loginBtn = document.getElementById('btn-auth-cloud-login');
@@ -631,6 +643,10 @@ async function handleCloudLogin() {
 }
 
 async function handleCloudRegister() {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        showToast('B 站 Toy 环境请使用 B 站快捷授权登录');
+        return;
+    }
     const usernameInput = document.getElementById('auth-reg-username');
     const passwordInput = document.getElementById('auth-reg-password');
     const password2Input = document.getElementById('auth-reg-password2');
@@ -741,20 +757,35 @@ async function handleBiliToyLogin() {
         };
         recordDeviceAccount(biliProfile.username, biliProfile.avatar || '', 'bilibili', '');
 
-        // 从 Supabase 恢复/同步 B 站用户学习记录、词书掌握度与段位（不使用 Toy 云储存）
-        if (typeof supabaseSyncBiliUser === 'function') {
-            const cloudUser = await supabaseSyncBiliUser(biliProfile);
-            if (cloudUser && typeof restoreUserDataFromCloud === 'function') {
-                restoreUserDataFromCloud(cloudUser);
+        const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+        if (toyNoSupabase) {
+            // B 站 Toy 端使用原生 Toy 云存档恢复与同步，不连接 Supabase
+            loadUserData(biliProfile.username, profile);
+            if (typeof pullAndMergeUserDataFromCloud === 'function') {
+                await pullAndMergeUserDataFromCloud(biliProfile.username).catch(() => { });
             }
-        }
+            if (typeof syncAllUserDataToCloud === 'function') {
+                syncAllUserDataToCloud(biliProfile.username, { force: false, silent: true }).catch(() => { });
+            }
+            if (typeof syncOfficialLeaderboardNow === 'function') {
+                try { syncOfficialLeaderboardNow(); } catch (e) { }
+            }
+        } else {
+            // 非 Toy 端保留原有 Supabase 同步逻辑
+            if (typeof supabaseSyncBiliUser === 'function') {
+                const cloudUser = await supabaseSyncBiliUser(biliProfile);
+                if (cloudUser && typeof restoreUserDataFromCloud === 'function') {
+                    restoreUserDataFromCloud(cloudUser);
+                }
+            }
 
-        loadUserData(biliProfile.username, profile);
-        if (typeof initGlobalPresence === 'function') {
-            try { initGlobalPresence(); } catch (e) { console.warn('[Auth] Presence init warning:', e); }
-        }
-        if (typeof syncAllUserDataToCloud === 'function') {
-            syncAllUserDataToCloud(biliProfile.username);
+            loadUserData(biliProfile.username, profile);
+            if (typeof initGlobalPresence === 'function') {
+                try { initGlobalPresence(); } catch (e) { console.warn('[Auth] Presence init warning:', e); }
+            }
+            if (typeof syncAllUserDataToCloud === 'function') {
+                syncAllUserDataToCloud(biliProfile.username);
+            }
         }
         showToast(`登录成功：${biliProfile.username}`);
         switchView('view-hub');

@@ -73,7 +73,9 @@ function createZip(entries, zipPath) {
     for (const entry of entries) {
         const posixName = entry.relPath.replace(/\\/g, '/').replace(/^\/+/, '');
         const nameBuf = Buffer.from(posixName, 'utf8');
-        const rawBuf = fs.readFileSync(entry.absPath);
+        const rawBuf = Buffer.isBuffer(entry.contentBuf)
+            ? entry.contentBuf
+            : fs.readFileSync(entry.absPath);
         const stat = fs.statSync(entry.absPath);
         const { dosTime, dosDate } = toDosTimeDate(stat.mtime);
 
@@ -255,14 +257,45 @@ function writeStageAndZip(bundleName, entries) {
     fs.mkdirSync(stageDir, { recursive: true });
 
     let totalBytes = 0;
+    const isReciteMainBundle = bundleName.startsWith('recite-words-toy');
+    const stagedEntries = [];
     for (const entry of entries) {
         const dest = path.join(stageDir, entry.relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.copyFileSync(entry.absPath, dest);
-        totalBytes += fs.statSync(entry.absPath).size;
+        if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.client.js') {
+            // Toy 包内剔除 Supabase JS SDK，仅保留空占位文件确保首屏 script onload 正常完成
+            const stub = Buffer.from('/* Bilibili Toy build: Supabase SDK omitted */\n', 'utf8');
+            fs.writeFileSync(dest, stub);
+            totalBytes += stub.length;
+            stagedEntries.push({ ...entry, absPath: dest, contentBuf: stub });
+        } else if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.js') {
+            // Toy 包内清空 Supabase URL 与 KEY，确保打包产物零 supabase.co 域名残留
+            const orig = fs.readFileSync(entry.absPath, 'utf8');
+            const stripped = orig
+                .replace(/const SUPABASE_URL\s*=\s*['"][^'"]*['"];/, "const SUPABASE_URL = '';")
+                .replace(/const SUPABASE_KEY\s*=\s*['"][^'"]*['"];/, "const SUPABASE_KEY = '';");
+            const outBuf = Buffer.from(stripped, 'utf8');
+            fs.writeFileSync(dest, outBuf);
+            totalBytes += outBuf.length;
+            stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
+        } else if (bundleName === 'crisis-contract-toy' && entry.relPath === 'js/toy-bridge.js') {
+            // 危机合约 Toy 包内清空 Supabase URL 与 KEY，确保打包产物零 supabase.co 域名残留
+            const orig = fs.readFileSync(entry.absPath, 'utf8');
+            const stripped = orig
+                .replace(/const SUPABASE_URL\s*=\s*['"][^'"]*['"];/, "const SUPABASE_URL = '';")
+                .replace(/const SUPABASE_KEY\s*=\s*['"][^'"]*['"];/, "const SUPABASE_KEY = '';");
+            const outBuf = Buffer.from(stripped, 'utf8');
+            fs.writeFileSync(dest, outBuf);
+            totalBytes += outBuf.length;
+            stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
+        } else {
+            fs.copyFileSync(entry.absPath, dest);
+            totalBytes += fs.statSync(entry.absPath).size;
+            stagedEntries.push(entry);
+        }
     }
 
-    createZip(entries, zipPath);
+    createZip(stagedEntries, zipPath);
     const zipBytes = fs.statSync(zipPath).size;
 
     console.log('');

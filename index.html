@@ -100,6 +100,37 @@
         body:not(.is-offline-mode) #auth-offline-container {
             display: none !important;
         }
+        /* B 站 Toy 环境移除 Supabase 相关入口（保留查词、读音、词书、Wordle、活动、官方榜与 B 站授权登录） */
+        html.is-toy-no-supabase #btn-enter-online,
+        body.is-toy-no-supabase #btn-enter-online,
+        html.is-toy-no-supabase #hub-online-players-card,
+        body.is-toy-no-supabase #hub-online-players-card,
+        html.is-toy-no-supabase #hub-online-offline-badge,
+        body.is-toy-no-supabase #hub-online-offline-badge,
+        html.is-toy-no-supabase #auth-web-container,
+        body.is-toy-no-supabase #auth-web-container,
+        html.is-toy-no-supabase #btn-hub-mailbox,
+        body.is-toy-no-supabase #btn-hub-mailbox,
+        html.is-toy-no-supabase #tab-lb-source-thirdparty,
+        body.is-toy-no-supabase #tab-lb-source-thirdparty,
+        html.is-toy-no-supabase #lb-source-thirdparty-panel,
+        body.is-toy-no-supabase #lb-source-thirdparty-panel,
+        html.is-toy-no-supabase #settings-row-feedback,
+        body.is-toy-no-supabase #settings-row-feedback,
+        html.is-toy-no-supabase .hub-dd-feedback-item,
+        body.is-toy-no-supabase .hub-dd-feedback-item,
+        html.is-toy-no-supabase #hub-dd-dnd-btn,
+        body.is-toy-no-supabase #hub-dd-dnd-btn,
+        html.is-toy-no-supabase #btn-card-report,
+        body.is-toy-no-supabase #btn-card-report,
+        html.is-toy-no-supabase #btn-dictation-tool-report,
+        body.is-toy-no-supabase #btn-dictation-tool-report,
+        html.is-toy-no-supabase #btn-shici-report,
+        body.is-toy-no-supabase #btn-shici-report,
+        html.is-toy-no-supabase .toy-no-supabase-hide,
+        body.is-toy-no-supabase .toy-no-supabase-hide {
+            display: none !important;
+        }
     </style>
     <!-- 首屏实时加载进度遮罩样式（内联零依赖，先于 style.css 与 JS 渲染，防止脚本未就绪时点击无响应） -->
     <style id="app-boot-loader-style">
@@ -794,7 +825,6 @@
     <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
     <script src="./assets/js/core/env.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/xmeta.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/supabase.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -802,7 +832,6 @@
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
     <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/managers/multiplayer-transport.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/book-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/electron-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/tracker.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -892,17 +921,6 @@
     <script>
         if (window.__appBootLoader) window.__appBootLoader.bindDom();
     </script>
-    <!-- XMETA 授权码待兑换确认条（非阻塞单行浮条，位于 .view 之外防止进入 inert DOM） -->
-    <div id="xmeta-code-ready-bar" class="xmeta-code-ready-bar" role="status" aria-live="polite" hidden>
-        <div class="xmeta-code-ready-inner">
-            <span class="material-symbols-rounded xmeta-code-ready-icon" aria-hidden="true">verified_user</span>
-            <span class="xmeta-code-ready-text">已获取 XMETA 授权码，请点击完成联机授权</span>
-            <div class="xmeta-code-ready-actions">
-                <button type="button" id="btn-xmeta-complete-code" class="btn btn-filled btn-sm" onclick="handleXMetaCompleteLoginClick()">完成联机授权</button>
-                <button type="button" class="btn btn-text btn-sm" aria-label="稍后处理" onclick="handleXMetaDismissCodeClick()">关闭</button>
-            </div>
-        </div>
-    </div>
     <!-- Google MD3 左侧导航栏 (桌面端) -->
     <nav id="app-nav-rail" class="md3-nav-rail">
         <div class="md3-nav-rail-menu">
@@ -1414,9 +1432,6 @@
                     </div>
                     <div class="hub-search-suggestions" id="search-page-suggestions" style="display:none;" onmousedown="event.preventDefault()"></div>
                 </div>
-                <button type="button" class="nav-back-btn search-page-translate-btn" id="btn-search-page-translate" onclick="if(typeof toggleSearchTranslateMode==='function') toggleSearchTranslateMode(event)" title="翻译优先：已关闭" aria-label="翻译优先开关" aria-pressed="false">
-                    <span class="material-symbols-rounded">translate</span>
-                </button>
                 <button type="button" class="nav-back-btn search-page-settings-btn" onclick="openSearchSettingsModal()" title="查词设置">
                     <span class="material-symbols-rounded">tune</span>
                 </button>
@@ -1447,17 +1462,20 @@
                         </button>
                         <h3>中英翻译</h3>
                     </div>
-                    <div class="smart-tr-mode-tabs" id="smart-tr-mode-tabs" role="tablist" aria-label="翻译方向">
-                        <button type="button" class="smart-tr-mode-btn active" data-mode="auto" role="tab" aria-selected="true" onclick="setSmartTranslateMode('auto')">自动</button>
-                        <button type="button" class="smart-tr-mode-btn" data-mode="zh2en" role="tab" aria-selected="false" onclick="setSmartTranslateMode('zh2en')">中→英</button>
-                        <button type="button" class="smart-tr-mode-btn" data-mode="en2zh" role="tab" aria-selected="false" onclick="setSmartTranslateMode('en2zh')">英→中</button>
+                    <div class="settings-category-tabs bc-type-tabs" id="translator-mode-tabs" role="tablist" aria-label="翻译方向">
+                        <button type="button" class="settings-cat-tab active" data-mode="auto" role="tab" aria-selected="true" onclick="setSmartTranslateMode('auto')">自动</button>
+                        <button type="button" class="settings-cat-tab" data-mode="zh2en" role="tab" aria-selected="false" onclick="setSmartTranslateMode('zh2en')">中→英</button>
+                        <button type="button" class="settings-cat-tab" data-mode="en2zh" role="tab" aria-selected="false" onclick="setSmartTranslateMode('en2zh')">英→中</button>
                     </div>
                 </div>
 
                 <div class="smart-tr-input-box">
                     <textarea id="smart-tr-input" class="smart-tr-textarea" rows="5" placeholder="输入中文或英文，每行一条..." onkeydown="if((event.ctrlKey || event.metaKey) && event.key==='Enter'){ event.preventDefault(); runSmartBatchTranslation(); }"></textarea>
                     <div class="smart-tr-input-footer">
-                        <span id="smart-tr-line-count" class="smart-tr-line-count"></span>
+                        <div class="smart-tr-input-meta">
+                            <span id="smart-tr-line-count" class="smart-tr-line-count"></span>
+                            <span class="smart-tr-shortcut-hint">Ctrl+Enter 翻译</span>
+                        </div>
                         <div class="smart-tr-input-actions">
                             <button type="button" class="btn btn-text btn-sm" onclick="clearSmartTranslator()" style="height:34px;">
                                 <span class="material-symbols-rounded" style="font-size:16px;">delete_outline</span>
@@ -1533,7 +1551,7 @@
                             <span class="material-symbols-rounded" aria-hidden="true">person</span>
                             <span class="hub-dd-label">个人中心</span>
                         </button>
-                        <button type="button" class="hub-dd-item offline-hide" role="menuitem" onclick="openFeedbackModal(); closeHubUserDropdown();">
+                        <button type="button" class="hub-dd-item offline-hide hub-dd-feedback-item" role="menuitem" onclick="openFeedbackModal(); closeHubUserDropdown();">
                             <span class="material-symbols-rounded" aria-hidden="true">flag</span>
                             <span class="hub-dd-label">意见反馈</span>
                         </button>
@@ -1577,9 +1595,6 @@
                     <input type="text" id="hub-search-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" tabindex="-1" style="pointer-events: none;" readonly>
                     <button type="button" class="hub-search-clear-btn" id="hub-search-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="event.stopPropagation(); clearHubSearch(event)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
-                    </button>
-                    <button type="button" class="hub-search-keyboard-btn" id="hub-search-translate-btn" title="翻译优先：已关闭" aria-label="翻译优先开关" aria-pressed="false" onclick="event.stopPropagation(); if(typeof toggleSearchTranslateMode==='function') toggleSearchTranslateMode(event);">
-                        <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">translate</span>
                     </button>
                     <button type="button" class="hub-search-keyboard-btn" id="hub-search-keyboard-btn" title="弹出虚拟键盘" onclick="event.stopPropagation(); openSearchPageFromHub(true)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
@@ -1797,7 +1812,6 @@
                         <span class="btn-label-text online-refresh-label">刷新</span>
                     </button>
                 </div>
-                <div id="hub-xmeta-status-bar" class="xmeta-mini-bar" hidden></div>
                 <div id="hub-online-players-list" class="online-players-grid">
                     <div
                         style="grid-column: 1 / -1; text-align: center; padding: 18px; color: var(--md-sys-color-outline); font-size: 0.85rem;">
@@ -2111,8 +2125,8 @@
             </div>
             <div class="crisis-dlg-body">
                 <div class="crisis-dlg-tabs" role="tablist" aria-label="排行榜通道">
-                    <button type="button" role="tab" class="crisis-dlg-tab is-active" data-main-cc-lb-tab="third_party" aria-selected="true" onclick="ActivityManager.switchCrisisLeaderboardTab('third_party')">第三方榜</button>
-                    <button type="button" role="tab" class="crisis-dlg-tab" data-main-cc-lb-tab="official" aria-selected="false" onclick="ActivityManager.switchCrisisLeaderboardTab('official')">官方榜</button>
+                    <button type="button" role="tab" class="crisis-dlg-tab" data-main-cc-lb-tab="third_party" aria-selected="false" style="display:none;" onclick="ActivityManager.switchCrisisLeaderboardTab('official')">第三方榜</button>
+                    <button type="button" role="tab" class="crisis-dlg-tab is-active" data-main-cc-lb-tab="official" aria-selected="true" onclick="ActivityManager.switchCrisisLeaderboardTab('official')">官方榜</button>
                 </div>
                 <div id="main-cc-lb-my-rank" class="crisis-dlg-my-rank" hidden></div>
                 <div id="main-cc-lb-list" class="crisis-dlg-list"></div>
@@ -3031,10 +3045,6 @@
 
                 <div class="card" style="width: 100%;">
                 <div id="online-pre-join" style="display: flex; flex-direction: column; gap: 20px;">
-                    <!-- XMETA 国内联机专线状态条（仅 B站 Toy 环境或已授权时显示） -->
-                    <div id="online-xmeta-banner" class="xmeta-channel-banner" hidden></div>
-
-
                     <!-- 仅列出有玩家在线的房间 -->
                     <div>
                         <div
@@ -3386,10 +3396,6 @@
                     </div>
 
                     <div class="arena-center-gauge" id="arena-center-gauge">
-                        <div id="arena-reconnect-banner" class="arena-reconnect-banner" role="alert" aria-live="assertive" hidden>
-                            <span class="material-symbols-rounded" aria-hidden="true">wifi_off</span>
-                            <span id="arena-reconnect-text">对手网络波动，等待重连中 (15s)...</span>
-                        </div>
                         <div id="arena-gauge-tug-wrap" class="local-duel-gauge" style="display: flex; width: 100%; max-width: 100%; margin: 0;">
                             <div style="display:flex; justify-content:space-between; align-items:center; width:100%; margin-bottom: 6px;">
                                 <span style="color:var(--md-sys-color-outline); font-size:0.82rem; font-weight:600;" id="arena-tug-rule-summary">领先 6 题胜出</span>
@@ -6301,7 +6307,7 @@
         </div>
     </div>
 
-    <!-- 页面内选词悬浮操作栏与悬浮结果面板 (支持划词查词、翻译、发音、复制) -->
+    <!-- 页面内选词悬浮操作栏与悬浮结果面板 (支持划词查词、翻译、复制) -->
     <div id="search-selection-popover" class="search-selection-popover" role="region" aria-label="选词快捷操作" style="display:none;">
         <div class="search-sel-toolbar-row" role="toolbar" aria-label="选词操作">
             <button type="button" class="search-sel-btn" data-action="search" onclick="handleSearchSelectionAction('search')" title="悬浮查词">
@@ -6312,15 +6318,13 @@
                 <span class="material-symbols-rounded" aria-hidden="true">translate</span>
                 <span>翻译</span>
             </button>
-            <button type="button" class="search-sel-btn" data-action="speak" onclick="handleSearchSelectionAction('speak')" title="朗读选中内容">
-                <span class="material-symbols-rounded" aria-hidden="true">volume_up</span>
-                <span>发音</span>
-            </button>
             <button type="button" class="search-sel-btn" data-action="copy" onclick="handleSearchSelectionAction('copy')" title="复制选中内容">
                 <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                 <span>复制</span>
             </button>
-            <span id="search-selection-status" class="search-sel-status" role="status" aria-live="polite"></span>
+            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover(true)" title="关闭" aria-label="关闭">
+                <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
         </div>
         <div id="search-selection-result-panel" class="search-sel-result-panel" style="display:none;"></div>
     </div>

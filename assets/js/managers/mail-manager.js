@@ -119,9 +119,10 @@
             return 0;
         },
 
-        // 检查环境是否允许邮件系统（离线模式不显示）
+        // 检查环境是否允许邮件系统（离线模式与 B 站 Toy 无 Supabase 模式不显示）
         isAvailable() {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return false;
             return true;
         },
 

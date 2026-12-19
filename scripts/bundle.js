@@ -14,7 +14,6 @@ const jsBase = path.join(rootDir, 'assets/js');
 const loadOrder = [
   // 1. Core
   'core/env.js',
-  'core/xmeta.js',
   'core/supabase.js',
   'core/storage.js',
   'core/audio.js',
@@ -22,7 +21,6 @@ const loadOrder = [
 
   // 2. Managers
   'managers/sync-manager.js',
-  'managers/multiplayer-transport.js',
   'managers/book-manager.js',
   'managers/electron-manager.js',
   'managers/tracker.js',

@@ -76,6 +76,15 @@ function openActivityModal() {
     const CRISIS_CONTRACT_TOY_SLUG = 'crisis-contract';
     const CRISIS_MAX_SCORE = 1000;
     const CRISIS_BOARD_ID = 2;
+    // B站创作中心「共享存档」ID（创建后填入，形如 st_xxxxxxxxxxxxxxxx；支持通过 window.TOY_SHARED_STORAGE_ID 覆盖）
+    const CRISIS_SHARED_STORAGE_ID = 'st_dq7p922f2kwuwjre';
+    const CRISIS_SHARED_STORAGE_KEYS = ['cc_best_score', 'cc_best_rank', 'cc_best_tier', 'cc_best_at', 'cc_cleared_count', 'cc_total_runs'];
+    function getCrisisSharedStorageId() {
+        const raw = (typeof window !== 'undefined' && window.TOY_SHARED_STORAGE_ID)
+            ? window.TOY_SHARED_STORAGE_ID
+            : CRISIS_SHARED_STORAGE_ID;
+        return String(raw || '').trim();
+    }
     const CRISIS_CONTRACT_TASKS = [
         { taskId: 'cc_first_clear', rankCode: 'C', reqClear: 1, reqScore: 80, coins: 30, itemLabel: '' },
         { taskId: 'cc_score_100', rankCode: 'B', reqClear: 1, reqScore: 240, coins: 40, itemLabel: '' },
@@ -532,7 +541,12 @@ function openActivityModal() {
         async syncClaimsFromCloud({ force = false } = {}) {
             if (!this.isAvailable() || this.isGuest()) return false;
             const u = this.getCurrentUsername();
-            if (!u || typeof sbClient === 'undefined' || !sbClient) return false;
+            if (!u) return false;
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                this._cloudClaimsSyncedForUser = u;
+                return true;
+            }
+            if (typeof sbClient === 'undefined' || !sbClient) return false;
 
             if (!force && this._cloudClaimsSyncedForUser === u) {
                 return true;
@@ -631,6 +645,21 @@ function openActivityModal() {
             const u = this.getCurrentUsername();
             if (!u || this.isGuest()) {
                 return { status: 'error', message: '登录账号才可以领取奖励！' };
+            }
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                if (this._isClaimKeyInRecords(this._records, claimKey)) {
+                    return { status: 'already_claimed', message: '该奖励已经领取过了' };
+                }
+                this._applyClaimKeyToRecords(claimKey);
+                this.saveState();
+                let grantedItem = null;
+                if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                    grantedItem = await ItemManager.grantItem(u, itemType, durationDays);
+                }
+                if (typeof syncAllUserDataToCloud === 'function') {
+                    syncAllUserDataToCloud(u, { force: true, silent: true }).catch(() => { });
+                }
+                return { status: 'claimed', item: grantedItem };
             }
             if (typeof sbClient === 'undefined' || !sbClient) {
                 return { status: 'error', message: '云端连接未就绪，请稍后重试' };
@@ -1729,10 +1758,29 @@ function openActivityModal() {
                 }
 
                 // 2. 危机合约里程碑任务
-                if (availActivities.some(a => a.id === 'act_crisis_contract') && typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                if (availActivities.some(a => a.id === 'act_crisis_contract')) {
+                    const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
                     const rec = this._getCrisisContractRecord();
                     const claimedSet = this._getCrisisClaimedTaskSet();
-                    if (rec && rec.source === 'cloud') {
+                    if (toyNoSb) {
+                        for (const task of CRISIS_CONTRACT_TASKS) {
+                            if (claimedSet.has(task.taskId)) continue;
+                            if (rec.clearedCount < task.reqClear || rec.bestScore < task.reqScore) continue;
+                            try {
+                                const res = await this._claimCrisisContractTaskToyLocal(u, task);
+                                if (res && res.status === 'claimed') {
+                                    claimedCount++;
+                                    totalCoins += Number(res.coins_rewarded) || 0;
+                                    needSyncCoins = true;
+                                    needSyncCrisis = true;
+                                    if (res.item) {
+                                        totalItems++;
+                                        needSyncItems = true;
+                                    }
+                                }
+                            } catch (e) { }
+                        }
+                    } else if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function' && rec && rec.source === 'cloud') {
                         for (const task of CRISIS_CONTRACT_TASKS) {
                             if (claimedSet.has(task.taskId)) continue;
                             if (rec.clearedCount < task.reqClear || rec.bestScore < task.reqScore) continue;
@@ -3137,6 +3185,15 @@ function openActivityModal() {
         _getCrisisClaimedTaskSet() {
             const username = this.getCurrentUsername();
             if (!username || this.isGuest()) return new Set();
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                const localClaimed = (this._records && Array.isArray(this._records.crisisClaimedTasks))
+                    ? this._records.crisisClaimedTasks
+                    : [];
+                const profileClaimed = (this._crisisCloudProfile && this._crisisCloudUser === username && Array.isArray(this._crisisCloudProfile.claimedTasks))
+                    ? this._crisisCloudProfile.claimedTasks
+                    : [];
+                return new Set([...localClaimed, ...profileClaimed]);
+            }
             if (this._crisisCloudProfile && this._crisisCloudUser === username && Array.isArray(this._crisisCloudProfile.claimedTasks)) {
                 return new Set(this._crisisCloudProfile.claimedTasks);
             }
@@ -3171,9 +3228,116 @@ function openActivityModal() {
             };
         },
 
+        async _claimCrisisContractTaskToyLocal(username, task) {
+            const claimedSet = this._getCrisisClaimedTaskSet();
+            if (claimedSet.has(task.taskId)) {
+                return { status: 'already_claimed', message: '该奖励已经领取过了' };
+            }
+            const nextClaimed = Array.from(new Set([...claimedSet, task.taskId]));
+            if (!this._records || typeof this._records !== 'object') this._records = {};
+            this._records.crisisClaimedTasks = nextClaimed;
+            if (this._crisisCloudProfile && this._crisisCloudUser === username) {
+                this._crisisCloudProfile.claimedTasks = nextClaimed;
+            }
+            this.saveState();
+            const coinsRewarded = Number(task.coins) || 0;
+            if (coinsRewarded > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.grantCoinsLocally === 'function') {
+                CoinManager.grantCoinsLocally(username, coinsRewarded, `危机合约里程碑（${task.rankCode}）`, 'crisis_contract');
+            }
+            let grantedItem = null;
+            if (task.itemLabel && typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                grantedItem = await ItemManager.grantItem(username, 'tier_protect', 30);
+            }
+            if (typeof syncAllUserDataToCloud === 'function') {
+                syncAllUserDataToCloud(username, { force: true, silent: true }).catch(() => { });
+            }
+            return { status: 'claimed', coins_rewarded: coinsRewarded, item: grantedItem };
+        },
+
         async syncCrisisContractFromCloud({ force = false } = {}) {
             const username = this.getCurrentUsername();
             if (!username || this.isGuest()) return null;
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                let bestScore = 0;
+                let bestRank = 'F';
+                let bestRankTier = 'f';
+                let bestAt = 0;
+                let clearedCount = 0;
+                let totalRuns = 0;
+                try {
+                    const rawRec = localStorage.getItem('crisis_trace_records_v1');
+                    if (rawRec) {
+                        const parsed = JSON.parse(rawRec);
+                        if (parsed && typeof parsed === 'object') {
+                            bestScore = Math.max(bestScore, Number(parsed.bestScore) || 0);
+                            if (parsed.bestRank) bestRank = String(parsed.bestRank);
+                            if (parsed.bestRankTier) bestRankTier = String(parsed.bestRankTier);
+                            bestAt = Math.max(bestAt, Number(parsed.bestAt) || 0);
+                            clearedCount = Math.max(clearedCount, Number(parsed.clearedCount) || 0);
+                            totalRuns = Math.max(totalRuns, Number(parsed.totalRuns) || 0);
+                        }
+                    }
+                } catch (e) { }
+                // 通过 B站 Toy 共享存档读取危机合约同步成绩
+                const sharedId = getCrisisSharedStorageId();
+                if (sharedId && typeof window.toy !== 'undefined' && typeof window.toy.getSharedStorage === 'function') {
+                    try {
+                        const canRead = typeof window.toy.isSupport === 'function'
+                            ? await window.toy.isSupport('getSharedStorage').catch(() => false)
+                            : true;
+                        if (canRead) {
+                            const shared = await window.toy.getSharedStorage(sharedId, CRISIS_SHARED_STORAGE_KEYS);
+                            if (shared && typeof shared === 'object') {
+                                const sBest = Math.max(0, Math.round(Number(shared.cc_best_score) || 0));
+                                if (sBest >= bestScore && sBest > 0) {
+                                    bestScore = sBest;
+                                    if (shared.cc_best_rank) bestRank = String(shared.cc_best_rank);
+                                    if (shared.cc_best_tier) bestRankTier = String(shared.cc_best_tier);
+                                    bestAt = Math.max(bestAt, Number(shared.cc_best_at) || 0);
+                                }
+                                clearedCount = Math.max(clearedCount, Number(shared.cc_cleared_count) || 0);
+                                totalRuns = Math.max(totalRuns, Number(shared.cc_total_runs) || 0);
+                            }
+                        }
+                    } catch (e) {
+                        const errType = e && e.type ? String(e.type) : '';
+                        if (errType === 'no_permission' || errType === 'not_found') {
+                            console.warn('[ActivityManager] getSharedStorage stopped:', errType, e && e.message);
+                        }
+                    }
+                }
+                if (bestScore > 0 && bestRank === 'F') {
+                    const rankMeta = getCrisisRankByScore(bestScore, CRISIS_MAX_SCORE);
+                    bestRank = rankMeta.code;
+                    bestRankTier = rankMeta.tier;
+                }
+                const claimedTasks = Array.from(this._getCrisisClaimedTaskSet());
+                this._crisisCloudProfile = {
+                    status: 'ok',
+                    record: {
+                        bestScore,
+                        bestRank,
+                        bestRankTier,
+                        bestAt,
+                        clearedCount,
+                        totalRuns
+                    },
+                    maxScoreCap: CRISIS_MAX_SCORE,
+                    myRank: 0,
+                    claimedTasks
+                };
+                this._crisisCloudUser = username;
+                this._crisisCloudSyncedAt = Date.now();
+                const actView = document.getElementById('view-activity');
+                if (actView && actView.classList.contains('active')) {
+                    this.renderActivitiesView();
+                }
+                if (this._activeDetailId === 'act_crisis_contract') {
+                    this._patchCrisisDetailLiveNumbers();
+                }
+                this.updateBadge();
+                return this._crisisCloudProfile;
+            }
             if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') return null;
             const now = Date.now();
             if (!force && this._crisisCloudUser === username && this._crisisCloudProfile && (now - this._crisisCloudSyncedAt) < 15000) {
@@ -3240,6 +3404,7 @@ function openActivityModal() {
         },
 
         async prepareCrisisHandoffToken() {
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return '';
             const username = this.getCurrentUsername();
             if (!username || this.isGuest()) {
                 this._crisisHandoffToken = '';
@@ -3303,7 +3468,11 @@ function openActivityModal() {
             this._ensureCrisisDialogsSetup();
             const dlg = document.getElementById('dialog-crisis-leaderboard');
             if (!dlg) return;
-            this._crisisLeaderboardTab = 'third_party';
+            const thirdTabBtn = dlg.querySelector('[data-main-cc-lb-tab="third_party"]');
+            if (thirdTabBtn) {
+                thirdTabBtn.style.display = 'none';
+            }
+            this._crisisLeaderboardTab = 'official';
             this._syncCrisisMainLbTabs();
             if (!dlg.open) dlg.showModal();
             const focusTarget = dlg.querySelector('[data-dialog-focus]');
@@ -3321,9 +3490,8 @@ function openActivityModal() {
             });
         },
 
-        switchCrisisLeaderboardTab(tab) {
-            if (tab !== 'official' && tab !== 'third_party') return;
-            this._crisisLeaderboardTab = tab;
+        switchCrisisLeaderboardTab() {
+            this._crisisLeaderboardTab = 'official';
             this._syncCrisisMainLbTabs();
             this.refreshCrisisLeaderboard(false);
         },
@@ -3368,7 +3536,7 @@ function openActivityModal() {
                     } catch (e) { }
                 }
 
-                if (!Array.isArray(officialList) && typeof sbClient !== 'undefined' && sbClient) {
+                if (!Array.isArray(officialList) && !(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof sbClient !== 'undefined' && sbClient) {
                     try {
                         const [recRes, biliRes] = await Promise.all([
                             sbClient
@@ -3460,8 +3628,8 @@ function openActivityModal() {
             }
 
             // 第三方全端榜（Supabase）
-            if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
-                listEl.innerHTML = '<div class="crisis-dlg-empty">离线模式不可用</div>';
+            if ((typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) || typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {
+                listEl.innerHTML = `<div class="crisis-dlg-empty">${(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) ? 'B 站 Toy 环境仅展示官方榜' : '离线模式不可用'}</div>`;
                 return;
             }
             try {
@@ -3618,7 +3786,30 @@ function openActivityModal() {
         async claimCrisisContractTask(taskId, btnEl = null) {
             const username = this.getCurrentUsername();
             if (!username || this.isGuest()) {
-                if (typeof showToast === 'function') showToast('请先登录词迹云端账号');
+                if (typeof showToast === 'function') {
+                    showToast((typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) ? '请先使用 B 站快捷授权登录' : '请先登录词迹云端账号');
+                }
+                return;
+            }
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                const task = CRISIS_CONTRACT_TASKS.find(t => t.taskId === taskId);
+                if (!task) return;
+                const rec = this._getCrisisContractRecord();
+                if (rec.clearedCount < task.reqClear || rec.bestScore < task.reqScore) {
+                    if (typeof showToast === 'function') showToast('暂不满足领取条件');
+                    return;
+                }
+                const res = await this._claimCrisisContractTaskToyLocal(username, task);
+                if (res && res.status === 'claimed') {
+                    const msg = res.item
+                        ? `领取成功！获得 +${res.coins_rewarded} 词币 与 ${res.item.item_name || '道具'}`
+                        : `领取成功！获得 +${res.coins_rewarded} 词币`;
+                    if (typeof showToast === 'function') showToast(msg);
+                } else if (res && res.message && typeof showToast === 'function') {
+                    showToast(res.message);
+                }
+                this._renderCrisisTasksModalContent();
+                this._patchCrisisDetailLiveNumbers();
                 return;
             }
             if (typeof sbClient === 'undefined' || !sbClient || typeof sbClient.rpc !== 'function') {

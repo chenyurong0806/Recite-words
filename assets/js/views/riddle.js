@@ -1566,7 +1566,7 @@ async function getDailyWordForDate(dateStr) {
     }
 
     // 1. 优先从 Supabase 云端拉取当日已锁定的每日词（云端优先，动态更新，带超时防止阻塞点击）
-    if (typeof sbClient !== 'undefined' && sbClient && !(typeof isOfflineMode === 'function' && isOfflineMode())) {
+    if (!(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof sbClient !== 'undefined' && sbClient && !(typeof isOfflineMode === 'function' && isOfflineMode())) {
         try {
             const { data, error } = await withRiddleTimeout(
                 sbClient
@@ -1678,7 +1678,7 @@ async function getDailyWordForDate(dateStr) {
     } catch (e) { }
 
     // 异步同步至 Supabase 云端，使全网后续玩家完全统一
-    if (typeof sbClient !== 'undefined' && sbClient) {
+    if (!(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof sbClient !== 'undefined' && sbClient) {
         try {
             sbClient.from('daily_wordle_words').upsert({
                 date: dateStr,
@@ -1733,7 +1733,7 @@ async function startDailyWordleGame() {
         }
 
         // 若本地没有或者本地记录尚未完结，向 Supabase 云端检查今日是否已经挑战过
-        if ((!hasRestored || !restoreData?.gameOver) && userKey && userKey !== 'guest' && !userKey.startsWith('游客') && typeof sbClient !== 'undefined' && sbClient && !(typeof isOfflineMode === 'function' && isOfflineMode())) {
+        if (!(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && (!hasRestored || !restoreData?.gameOver) && userKey && userKey !== 'guest' && !userKey.startsWith('游客') && typeof sbClient !== 'undefined' && sbClient && !(typeof isOfflineMode === 'function' && isOfflineMode())) {
             try {
                 const { data: userRow } = await withRiddleTimeout(
                     sbClient
@@ -1931,9 +1931,13 @@ async function recordDailyWordleFinish(isWon) {
         console.warn('Failed to save wordle history locally:', e);
     }
 
-    // 2. 同步到 Supabase 专用表 daily_wordle_records 与 user_accounts（仅限已登录真实用户）
+    // 2. 同步到 Supabase 专用表 daily_wordle_records 与 user_accounts（仅限已登录真实用户；Toy 端走 Toy 原生云存档）
     const isGuest = !userKey || userKey === 'guest' || userKey.startsWith('游客');
-    if (!isGuest && typeof sbClient !== 'undefined' && sbClient) {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        if (!isGuest && typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+            window.SyncManager.enqueue('wordle_update', { date: todayStr, ts: Date.now() }, false);
+        }
+    } else if (!isGuest && typeof sbClient !== 'undefined' && sbClient) {
         try {
             const userAvatar = (typeof currentUserProfile !== 'undefined' && currentUserProfile && currentUserProfile.avatar)
                 ? currentUserProfile.avatar

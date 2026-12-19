@@ -948,948 +948,6 @@ if (typeof window !== 'undefined') {
 
 /* --- End: core/env.js --- */
 
-/* --- Begin: core/xmeta.js --- */
-/**
- * XMETA 联机身份与 KV 客户端管理模块
- * Module: assets/js/core/xmeta.js
- *
- * 严格遵循 XMETA 官方协议与 xmeta-client.js SDK 规范：
- * - 国内低延迟 HTTPS 服务：https://www.oxth.com:8443
- * - 固定仅使用 4 个合法 Scope：online / inbox / room / duel（远低于 128 行/用户限额）
- * - login() 严格在用户点击手势中同步调用（绝不跨 await）
- * - onCodeReady() 不自动静默兑换，通知 UI 展示明确按钮由用户点击触发 completeLogin()
- * - 统一处理 429 retryAfter 退避、401 失效提示、409 自动清理、POST /api/user/profiles 批量缓存
- */
-
-(function (global) {
-    'use strict';
-
-    const CONFIG = {
-        apiBase: 'https://www.oxth.com:8443',
-        centerToySlug: 'xmeta',
-        centerToyId: '39945062320128',
-        clientId: 'xmeta_P7ljsmD1IB4evRlByjZ4TA',
-        sdkUrl: 'https://www.oxth.com:8443/xmeta-client.js',
-        requestTimeoutMs: 8000,
-        profileCacheTtlMs: 10 * 60 * 1000
-    };
-
-    const SCOPES = Object.freeze({
-        ONLINE: 'online',
-        INBOX: 'inbox',
-        ROOM: 'room',
-        DUEL: 'duel'
-    });
-
-    const SESSION_STORAGE_KEY = 'xmeta:sess:' + CONFIG.clientId;
-    const CODE_STORAGE_KEY = 'xmeta:code';
-    const REQ_STORAGE_KEY = 'xmeta:req';
-
-    let _sdkState = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed' | 'unsupported'
-    let _sdkConfigured = false;
-    let _session = null; // { jwt, uid, expiresAt, nickname, avatar }
-    let _pendingCode = null; // { code, returnSlug, detectedAt }
-    let _inboxInitializedUid = '';
-    let _backoffUntilTs = 0;
-    let _lastSuccessTs = 0;
-    let _consecutiveErrors = 0;
-    let _isCompletingLogin = false;
-    let _expiryCheckTimer = null;
-
-    const _sessionListeners = new Set();
-    const _codeReadyListeners = new Set();
-    const _statusListeners = new Set();
-    const _profileCache = new Map(); // uid -> { nickname, avatar, fetchedAt }
-    const _inflightProfileUids = new Set();
-
-    function isOffline() {
-        return (typeof global.isOfflineMode === 'function' && global.isOfflineMode()) ||
-            (typeof navigator !== 'undefined' && navigator.onLine === false);
-    }
-
-    function isToyEnv() {
-        try {
-            if (typeof global.isToyEnvironment === 'function' && global.isToyEnvironment()) return true;
-            if (typeof global.isBilibiliToy !== 'undefined' && global.isBilibiliToy) return true;
-            if (global.toy && typeof global.toy.navigate === 'function') return true;
-            const host = (global.location && global.location.hostname || '').toLowerCase();
-            if (/bilibili\.com$|bilibilitoy\.com$/i.test(host)) return true;
-        } catch (e) { }
-        return false;
-    }
-
-    function canUseXMeta() {
-        if (isOffline()) return false;
-        if (typeof global.location !== 'undefined' && global.location.protocol === 'file:') return false;
-        return isToyEnv() || Boolean(global.XMETA);
-    }
-
-    function parseJwtPayload(jwt) {
-        if (!jwt || typeof jwt !== 'string') return null;
-        try {
-            const parts = jwt.split('.');
-            if (parts.length < 2) return null;
-            let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-            while (b64.length % 4) b64 += '=';
-            const binary = atob(b64);
-            let jsonStr = binary;
-            try {
-                const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
-                jsonStr = new TextDecoder().decode(bytes);
-            } catch (e) { }
-            return JSON.parse(jsonStr);
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function normalizeSession(raw) {
-        if (!raw || !raw.jwt) return null;
-        const payload = parseJwtPayload(raw.jwt);
-        const expMs = raw.expiresAt
-            ? Number(raw.expiresAt)
-            : (payload && payload.exp ? Number(payload.exp) * 1000 : 0);
-        if (!expMs || expMs <= Date.now() + 5000) return null;
-        const uid = String(raw.uid || (payload && (payload.sub || payload.uid)) || '');
-        if (!uid) return null;
-        let avatar = raw.avatar || '';
-        if (avatar && avatar.startsWith('//')) avatar = 'https:' + avatar;
-        return {
-            jwt: String(raw.jwt),
-            uid: uid,
-            expiresAt: expMs,
-            nickname: raw.nickname || '',
-            avatar: avatar
-        };
-    }
-
-    function readLocalSessionFallback() {
-        try {
-            const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-            if (!raw) return null;
-            return normalizeSession(JSON.parse(raw));
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function emitStatus(eventType, detail) {
-        _statusListeners.forEach(fn => {
-            try { fn(eventType, detail); } catch (e) { }
-        });
-    }
-
-    function emitSession(sess) {
-        _sessionListeners.forEach(fn => {
-            try { fn(sess); } catch (e) { }
-        });
-        emitStatus('session_change', sess);
-    }
-
-    function emitCodeReady(info) {
-        _codeReadyListeners.forEach(fn => {
-            try { fn(info); } catch (e) { }
-        });
-        emitStatus('code_ready', info);
-    }
-
-    function applySession(rawSess) {
-        const next = normalizeSession(rawSess);
-        const prevJwt = _session ? _session.jwt : '';
-        const nextJwt = next ? next.jwt : '';
-        _session = next;
-
-        if (next) {
-            _pendingCode = null;
-            _consecutiveErrors = 0;
-            if (next.uid && (next.nickname || next.avatar)) {
-                _profileCache.set(next.uid, {
-                    nickname: next.nickname || '',
-                    avatar: next.avatar || '',
-                    fetchedAt: Date.now()
-                });
-            }
-            scheduleExpiryWatch();
-        } else {
-            _inboxInitializedUid = '';
-            clearExpiryWatch();
-        }
-
-        if (prevJwt !== nextJwt) {
-            emitSession(next);
-        }
-        return next;
-    }
-
-    function clearExpiryWatch() {
-        if (_expiryCheckTimer) {
-            clearInterval(_expiryCheckTimer);
-            _expiryCheckTimer = null;
-        }
-    }
-
-    function scheduleExpiryWatch() {
-        clearExpiryWatch();
-        _expiryCheckTimer = setInterval(() => {
-            if (!_session) {
-                clearExpiryWatch();
-                return;
-            }
-            if (_session.expiresAt <= Date.now() + 5000) {
-                const expiredUid = _session.uid;
-                applySession(null);
-                emitStatus('session_expired', { uid: expiredUid });
-            } else {
-                emitStatus('session_tick', { remainingMs: getRemainingMs() });
-            }
-        }, 30000);
-    }
-
-    function getSession() {
-        if (global.XMETA && typeof global.XMETA.getSession === 'function') {
-            try {
-                const sdkSess = normalizeSession(global.XMETA.getSession());
-                if (sdkSess) {
-                    if (!_session || _session.jwt !== sdkSess.jwt) {
-                        _session = sdkSess;
-                    }
-                    return _session;
-                }
-            } catch (e) { }
-        }
-        if (_session && _session.expiresAt > Date.now() + 5000) {
-            return _session;
-        }
-        const localSess = readLocalSessionFallback();
-        if (localSess) {
-            _session = localSess;
-            return _session;
-        }
-        if (_session) {
-            applySession(null);
-        }
-        return null;
-    }
-
-    function isAuthorized() {
-        return Boolean(getSession());
-    }
-
-    function getUid() {
-        const s = getSession();
-        return s ? s.uid : '';
-    }
-
-    function getRemainingMs() {
-        if (global.XMETA && typeof global.XMETA.getRemainingMs === 'function') {
-            try {
-                const ms = Number(global.XMETA.getRemainingMs());
-                if (!isNaN(ms) && ms > 0) return ms;
-            } catch (e) { }
-        }
-        const s = getSession();
-        return s ? Math.max(0, s.expiresAt - Date.now()) : 0;
-    }
-
-    function formatRemainingText(ms) {
-        const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
-        if (totalSec <= 0) return '已过期';
-        const hrs = Math.floor(totalSec / 3600);
-        const mins = Math.floor((totalSec % 3600) / 60);
-        if (hrs > 0) return `${hrs}小时${mins}分`;
-        if (mins > 0) return `${mins}分钟`;
-        return `${totalSec}秒`;
-    }
-
-    function readPendingCodeFallback() {
-        try {
-            const raw = localStorage.getItem(CODE_STORAGE_KEY);
-            if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && parsed.code && parsed.clientId === CONFIG.clientId && Number(parsed.expiresAt || 0) >= Date.now()) {
-                    return { code: String(parsed.code), returnSlug: parsed.returnSlug || '', detectedAt: Date.now() };
-                }
-            }
-        } catch (e) { }
-        try {
-            const urlCode = new URLSearchParams(global.location ? global.location.search : '').get('code');
-            if (urlCode) {
-                return { code: String(urlCode), returnSlug: '', detectedAt: Date.now() };
-            }
-        } catch (e) { }
-        return null;
-    }
-
-    function wireOfficialSdk() {
-        if (_sdkConfigured || !global.XMETA) return;
-        _sdkConfigured = true;
-        _sdkState = 'ready';
-
-        try {
-            global.XMETA.configure({
-                apiBase: CONFIG.apiBase,
-                centerToySlug: CONFIG.centerToySlug,
-                centerToyId: CONFIG.centerToyId,
-                clientId: CONFIG.clientId
-            });
-        } catch (e) {
-            console.warn('[XMETA] configure error:', e);
-        }
-
-        try {
-            if (typeof global.XMETA.onSession === 'function') {
-                global.XMETA.onSession((sess) => {
-                    applySession(sess);
-                });
-            }
-        } catch (e) {
-            console.warn('[XMETA] onSession bind error:', e);
-        }
-
-        try {
-            if (typeof global.XMETA.onCodeReady === 'function') {
-                global.XMETA.onCodeReady((info) => {
-                    // 严格遵循官方 SDK 规范：不自动调用 completeLogin()，交由 UI 展示按钮让用户手势触发
-                    _pendingCode = {
-                        code: info && info.code ? String(info.code) : '',
-                        returnSlug: (info && info.returnSlug) || '',
-                        detectedAt: Date.now()
-                    };
-                    emitCodeReady(_pendingCode);
-                });
-            }
-        } catch (e) {
-            console.warn('[XMETA] onCodeReady bind error:', e);
-        }
-
-        try {
-            if (typeof global.XMETA.handleRedirect === 'function') {
-                global.XMETA.handleRedirect();
-            }
-        } catch (e) { }
-
-        const current = getSession();
-        if (current) {
-            emitSession(current);
-        } else {
-            const fallbackCode = readPendingCodeFallback();
-            if (fallbackCode && !_pendingCode) {
-                _pendingCode = fallbackCode;
-                emitCodeReady(_pendingCode);
-            }
-        }
-        emitStatus('sdk_ready', { configured: true });
-    }
-
-    function loadSdkScript() {
-        if (_sdkState === 'loading' || _sdkState === 'ready') return;
-        if (!canUseXMeta()) {
-            _sdkState = 'unsupported';
-            emitStatus('sdk_unsupported', {});
-            return;
-        }
-        if (global.XMETA) {
-            wireOfficialSdk();
-            return;
-        }
-        if (typeof document === 'undefined' || !document.head) return;
-
-        _sdkState = 'loading';
-        const script = document.createElement('script');
-        script.async = true;
-        script.src = CONFIG.sdkUrl;
-        script.onload = () => {
-            if (global.XMETA) {
-                wireOfficialSdk();
-            } else {
-                _sdkState = 'failed';
-                emitStatus('sdk_failed', { reason: 'global_missing' });
-            }
-        };
-        script.onerror = () => {
-            _sdkState = 'failed';
-            console.warn('[XMETA] 无法加载官方 SDK，已启用内置轻量 OAuth/KV 兜底');
-            // 即使脚本加载失败，也检查是否已有本地有效会话或待兑换授权码
-            const localSess = readLocalSessionFallback();
-            if (localSess) applySession(localSess);
-            const fallbackCode = readPendingCodeFallback();
-            if (fallbackCode) {
-                _pendingCode = fallbackCode;
-                emitCodeReady(_pendingCode);
-            }
-            emitStatus('sdk_failed', { reason: 'script_error' });
-        };
-        document.head.appendChild(script);
-    }
-
-    function init() {
-        if (!canUseXMeta()) {
-            _sdkState = 'unsupported';
-            return;
-        }
-        // 先恢复已有本地会话，避免首屏闪烁
-        const existing = readLocalSessionFallback();
-        if (existing) {
-            _session = existing;
-            scheduleExpiryWatch();
-        }
-        if (global.XMETA) {
-            wireOfficialSdk();
-            return;
-        }
-        if (global.toy) {
-            loadSdkScript();
-        } else {
-            global.addEventListener('toy-sdk-ready', () => {
-                loadSdkScript();
-            }, { once: true });
-            // 兜底：若 1.5s 后仍未收到 toy-sdk-ready 但在 Toy 域名下，也尝试加载
-            setTimeout(() => {
-                if (_sdkState === 'idle' && canUseXMeta()) {
-                    loadSdkScript();
-                }
-            }, 1500);
-        }
-    }
-
-    /**
-     * 启动 XMETA 授权跳转
-     * 重要：必须在用户 click 手势回调中同步调用，中间不能跨 await！
-     */
-    function startLogin() {
-        if (!isToyEnv() && !global.XMETA) {
-            if (typeof global.showToast === 'function') {
-                global.showToast('XMETA 联机专线仅在 B 站 Toy 环境内可用');
-            }
-            return false;
-        }
-        if (global.XMETA && typeof global.XMETA.login === 'function') {
-            try {
-                global.XMETA.login();
-                return true;
-            } catch (e) {
-                console.warn('[XMETA] SDK login() error:', e);
-            }
-        }
-        // 同步兜底：严格按照官方教程二第一步实现（绝不跨 await）
-        if (global.toy && typeof global.toy.navigate === 'function') {
-            try {
-                localStorage.setItem(REQ_STORAGE_KEY, JSON.stringify({
-                    cid: CONFIG.clientId,
-                    ts: Date.now(),
-                    claimed: false
-                }));
-            } catch (e) { }
-            try {
-                global.toy.navigate({
-                    type: 'toy',
-                    id: CONFIG.centerToySlug,
-                    extra: { cid: CONFIG.clientId }
-                }).catch(err => {
-                    console.warn('[XMETA] toy.navigate error:', err);
-                    if (typeof global.showToast === 'function') {
-                        global.showToast('跳转 XMETA 授权页失败，请检查是否在 B 站 Toy 内打开');
-                    }
-                });
-                return true;
-            } catch (e) {
-                console.warn('[XMETA] sync navigate exception:', e);
-            }
-        }
-        if (typeof global.showToast === 'function') {
-            global.showToast('当前环境暂不支持跳转 XMETA 授权中心');
-        }
-        return false;
-    }
-
-    /**
-     * 完成授权码兑换（由用户点击“完成联机授权”按钮触发）
-     */
-    async function completeLogin() {
-        if (_isCompletingLogin) return getSession();
-        _isCompletingLogin = true;
-        emitStatus('completing_login', {});
-
-        try {
-            if (global.XMETA && typeof global.XMETA.completeLogin === 'function') {
-                const res = await global.XMETA.completeLogin();
-                const sess = applySession(res || global.XMETA.getSession());
-                if (sess) {
-                    _pendingCode = null;
-                    emitStatus('login_success', sess);
-                    return sess;
-                }
-            }
-
-            // 兜底直连兑换：当 SDK 未加载完成但本地存在有效 code 时使用
-            const pending = _pendingCode || readPendingCodeFallback();
-            if (!pending || !pending.code) {
-                throw new Error('没有待兑换的授权码，请重新点击开启 XMETA 专线');
-            }
-
-            const resp = await fetch(CONFIG.apiBase + '/api/oauth/token', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    grant_type: 'authorization_code',
-                    code: pending.code,
-                    client_id: CONFIG.clientId
-                })
-            });
-            const data = await resp.json().catch(() => null);
-            if (!resp.ok || !data || !data.access_token) {
-                const errCode = data && data.error && data.error.code;
-                if (errCode === 'code_used' || errCode === 'code_expired' || errCode === 'invalid_code') {
-                    try { localStorage.removeItem(CODE_STORAGE_KEY); } catch (e) { }
-                    _pendingCode = null;
-                    emitCodeReady(null);
-                }
-                throw new Error((data && data.error && data.error.message) || `授权兑换失败 (${resp.status})`);
-            }
-
-            const payload = parseJwtPayload(data.access_token);
-            const expiresAt = data.expires_in
-                ? Date.now() + Number(data.expires_in) * 1000
-                : (payload && payload.exp ? Number(payload.exp) * 1000 : Date.now() + 6 * 3600 * 1000);
-            const sessObj = {
-                jwt: data.access_token,
-                uid: String(data.uid || (payload && (payload.sub || payload.uid)) || ''),
-                expiresAt: expiresAt,
-                nickname: data.nickname || '',
-                avatar: data.avatar || ''
-            };
-
-            try {
-                localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessObj));
-                localStorage.removeItem(CODE_STORAGE_KEY);
-                if (global.location && global.location.search && global.location.search.includes('code=')) {
-                    const cleanUrl = new URL(global.location.href);
-                    cleanUrl.searchParams.delete('code');
-                    global.history.replaceState(null, '', cleanUrl.pathname + (cleanUrl.search || '') + (cleanUrl.hash || ''));
-                }
-            } catch (e) { }
-
-            const sess = applySession(sessObj);
-            if (sess) {
-                _pendingCode = null;
-                emitStatus('login_success', sess);
-                return sess;
-            }
-            throw new Error('凭证解析失败，请重新授权');
-        } finally {
-            _isCompletingLogin = false;
-        }
-    }
-
-    function dismissPendingCode() {
-        _pendingCode = null;
-        emitCodeReady(null);
-    }
-
-    async function logout(cleanupRemote = true) {
-        const sess = getSession();
-        if (cleanupRemote && sess && sess.uid) {
-            try {
-                await Promise.allSettled([
-                    deleteRow(SCOPES.ONLINE, sess.uid),
-                    deleteRow(SCOPES.ROOM, sess.uid),
-                    deleteRow(SCOPES.DUEL, sess.uid)
-                ]);
-            } catch (e) { }
-        }
-        try {
-            if (global.XMETA && typeof global.XMETA.logout === 'function') {
-                global.XMETA.logout();
-            } else {
-                localStorage.removeItem(REQ_STORAGE_KEY);
-                localStorage.removeItem(CODE_STORAGE_KEY);
-                localStorage.removeItem(SESSION_STORAGE_KEY);
-            }
-        } catch (e) { }
-        _pendingCode = null;
-        _inboxInitializedUid = '';
-        applySession(null);
-        emitCodeReady(null);
-    }
-
-    /**
-     * 字节长度安全的字符串截断（UTF-8）
-     */
-    function truncateUtf8(str, maxChars) {
-        const s = String(str || '');
-        if (s.length <= maxChars) return s;
-        return s.slice(0, maxChars);
-    }
-
-    function fitJsonString(obj, maxChars) {
-        try {
-            const raw = JSON.stringify(obj);
-            if (raw.length <= maxChars) return raw;
-        } catch (e) { }
-        return '';
-    }
-
-    /**
-     * 核心 KV HTTP 客户端（内置超时、限流退避、401/409 处理与健康度统计）
-     */
-    async function request(method, path, body, options = {}) {
-        if (isOffline()) {
-            const err = new Error('当前处于离线状态');
-            err.code = 'offline';
-            throw err;
-        }
-        const sess = getSession();
-        if (!sess || !sess.jwt) {
-            const err = new Error('尚未获取 XMETA 联机凭证');
-            err.code = 'no_session';
-            throw err;
-        }
-        const now = Date.now();
-        if (!options.bypassBackoff && _backoffUntilTs > now) {
-            const retryAfter = Math.ceil((_backoffUntilTs - now) / 1000);
-            const err = new Error(`请求频率受限，请在 ${retryAfter} 秒后重试`);
-            err.code = 'rate_limited';
-            err.retryAfter = retryAfter;
-            throw err;
-        }
-
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timeoutMs = options.timeoutMs || CONFIG.requestTimeoutMs;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-
-        try {
-            const headers = {
-                'Authorization': 'Bearer ' + sess.jwt
-            };
-            let bodyStr = undefined;
-            if (body !== undefined) {
-                headers['Content-Type'] = 'application/json';
-                bodyStr = JSON.stringify(body);
-                if (bodyStr.length > 62000) {
-                    const err = new Error('请求体超过 XMETA 64KB 限制');
-                    err.code = 'payload_too_large';
-                    throw err;
-                }
-            }
-
-            const res = await fetch(CONFIG.apiBase + path, {
-                method,
-                headers,
-                body: bodyStr,
-                signal: controller ? controller.signal : undefined
-            });
-            const json = await res.json().catch(() => null);
-
-            if (!res.ok) {
-                const errCode = (json && json.error && json.error.code) || `http_${res.status}`;
-                const errMsg = (json && json.error && json.error.message) || `HTTP ${res.status}`;
-                const err = new Error(`${errCode}: ${errMsg}`);
-                err.code = errCode;
-                err.status = res.status;
-                err.detail = (json && json.detail) || (json && json.error && json.error.detail) || null;
-
-                if (res.status === 401 || errCode === 'unauthorized') {
-                    try {
-                        if (global.XMETA && typeof global.XMETA.logout === 'function') {
-                            global.XMETA.logout();
-                        } else {
-                            localStorage.removeItem(SESSION_STORAGE_KEY);
-                        }
-                    } catch (e) { }
-                    applySession(null);
-                    emitStatus('session_expired', { reason: '401' });
-                } else if (res.status === 429 || errCode === 'rate_limited') {
-                    const retryAfter = Number((err.detail && err.detail.retryAfter) || 12);
-                    _backoffUntilTs = Date.now() + Math.max(3, Math.min(60, retryAfter)) * 1000;
-                    err.retryAfter = retryAfter;
-                    emitStatus('rate_limited', { retryAfter });
-                } else if (res.status === 409 || errCode === 'quota_exceeded') {
-                    emitStatus('quota_exceeded', {});
-                } else {
-                    _consecutiveErrors++;
-                }
-                throw err;
-            }
-
-            _lastSuccessTs = Date.now();
-            _consecutiveErrors = 0;
-            return json || {};
-        } catch (err) {
-            if (err && err.name === 'AbortError') {
-                _consecutiveErrors++;
-                const tErr = new Error('XMETA 请求超时');
-                tErr.code = 'timeout';
-                throw tErr;
-            }
-            if (!err.code) {
-                _consecutiveErrors++;
-                err.code = 'network_error';
-            }
-            throw err;
-        } finally {
-            if (timer) clearTimeout(timer);
-        }
-    }
-
-    function getRow(scope, targetUid) {
-        const qs = targetUid ? `?uid=${encodeURIComponent(String(targetUid))}` : '';
-        return request('GET', `/api/kv/${scope}${qs}`);
-    }
-
-    function listScope(scope, params = {}) {
-        const sp = new URLSearchParams();
-        Object.keys(params).forEach(k => {
-            if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
-                sp.set(k, String(params[k]));
-            }
-        });
-        const qs = sp.toString();
-        return request('GET', `/api/kv/${scope}/list${qs ? '?' + qs : ''}`);
-    }
-
-    function putRow(scope, body) {
-        return request('PUT', `/api/kv/${scope}`, body);
-    }
-
-    function patchRow(scope, body, targetUid) {
-        const qs = targetUid ? `?uid=${encodeURIComponent(String(targetUid))}` : '';
-        return request('PATCH', `/api/kv/${scope}${qs}`, body);
-    }
-
-    function deleteRow(scope, targetUid) {
-        const uid = String(targetUid || getUid() || '');
-        if (!uid) return Promise.resolve({ ok: true });
-        return request('DELETE', `/api/kv/${scope}/${encodeURIComponent(uid)}`);
-    }
-
-    function getRowLog(scope, targetUid, params = {}) {
-        const uid = String(targetUid || getUid() || '');
-        if (!uid) return Promise.resolve({ items: [] });
-        const sp = new URLSearchParams();
-        Object.keys(params).forEach(k => {
-            if (params[k] !== undefined && params[k] !== null && params[k] !== '') {
-                sp.set(k, String(params[k]));
-            }
-        });
-        const qs = sp.toString();
-        return request('GET', `/api/kv/${scope}/${encodeURIComponent(uid)}/log${qs ? '?' + qs : ''}`);
-    }
-
-    async function ensureInboxInitialized() {
-        const uid = getUid();
-        if (!uid) return false;
-        if (_inboxInitializedUid === uid) return true;
-        try {
-            const existing = await getRow(SCOPES.INBOX);
-            if (existing && existing.data && Array.isArray(existing.data.openEdit) && existing.data.openEdit.includes('textLong') && existing.data.openEdit.includes('text2')) {
-                _inboxInitializedUid = uid;
-                // 续期一次避免接近 7 天过期
-                patchRow(SCOPES.INBOX, { ttl: 86400 }).catch(() => { });
-                return true;
-            }
-            await putRow(SCOPES.INBOX, {
-                ttl: 86400,
-                isPublic: true,
-                openEdit: ['text1', 'text2', 'textLong', 'tagBigint'],
-                tagBigint: String(Date.now()),
-                text1: 'ready',
-                text2: '',
-                textLong: ''
-            });
-            _inboxInitializedUid = uid;
-            return true;
-        } catch (e) {
-            console.warn('[XMETA] ensureInboxInitialized failed:', e && e.message);
-            return false;
-        }
-    }
-
-    /**
-     * 批量解析 uid -> { nickname, avatar }（官方接口上限 100/次，内存缓存 10 分钟）
-     */
-    async function fetchProfiles(uids) {
-        const result = {};
-        if (!Array.isArray(uids) || uids.length === 0) return result;
-        const now = Date.now();
-        const missing = [];
-
-        uids.forEach(rawUid => {
-            const u = String(rawUid || '').trim();
-            if (!u) return;
-            const cached = _profileCache.get(u);
-            if (cached && (now - cached.fetchedAt) < CONFIG.profileCacheTtlMs) {
-                result[u] = { nickname: cached.nickname, avatar: cached.avatar };
-            } else if (!_inflightProfileUids.has(u) && !missing.includes(u)) {
-                missing.push(u);
-            }
-        });
-
-        if (missing.length === 0 || !isAuthorized()) {
-            return result;
-        }
-
-        const batch = missing.slice(0, 100);
-        batch.forEach(u => _inflightProfileUids.add(u));
-        try {
-            const resp = await request('POST', '/api/user/profiles', { uids: batch });
-            const rawProfiles = resp.profiles || resp.items || resp.data || resp;
-            const putProfileCache = (u, entry) => {
-                if (_profileCache.has(u)) _profileCache.delete(u);
-                if (_profileCache.size >= 300) {
-                    const nowTs = Date.now();
-                    for (const [k, v] of _profileCache.entries()) {
-                        if (!v || (nowTs - (v.fetchedAt || 0) > 10 * 60 * 1000)) {
-                            _profileCache.delete(k);
-                        }
-                    }
-                    while (_profileCache.size >= 300) {
-                        const oldest = _profileCache.keys().next().value;
-                        _profileCache.delete(oldest);
-                    }
-                }
-                _profileCache.set(u, entry);
-            };
-            if (Array.isArray(rawProfiles)) {
-                rawProfiles.forEach(item => {
-                    if (!item || !item.uid) return;
-                    const u = String(item.uid);
-                    let av = item.avatar || '';
-                    if (av && av.startsWith('//')) av = 'https:' + av;
-                    const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
-                    putProfileCache(u, entry);
-                    result[u] = { nickname: entry.nickname, avatar: entry.avatar };
-                });
-            } else if (rawProfiles && typeof rawProfiles === 'object') {
-                Object.keys(rawProfiles).forEach(u => {
-                    const item = rawProfiles[u];
-                    if (!item || typeof item !== 'object') return;
-                    let av = item.avatar || '';
-                    if (av && av.startsWith('//')) av = 'https:' + av;
-                    const entry = { nickname: item.nickname || '', avatar: av, fetchedAt: Date.now() };
-                    putProfileCache(u, entry);
-                    result[u] = { nickname: entry.nickname, avatar: entry.avatar };
-                });
-            }
-        } catch (e) {
-            console.warn('[XMETA] fetchProfiles failed:', e && e.message);
-        } finally {
-            batch.forEach(u => _inflightProfileUids.delete(u));
-        }
-
-        return result;
-    }
-
-    function getCachedProfile(uid) {
-        const u = String(uid || '').trim();
-        if (!u) return null;
-        return _profileCache.get(u) || null;
-    }
-
-    function isHealthy() {
-        if (!isAuthorized()) return false;
-        if (_backoffUntilTs > Date.now()) return false;
-        return _consecutiveErrors < 3;
-    }
-
-    function getPendingCode() {
-        return _pendingCode;
-    }
-
-    function getSdkState() {
-        return _sdkState;
-    }
-
-    function onSessionChange(fn) {
-        if (typeof fn !== 'function') return () => { };
-        _sessionListeners.add(fn);
-        return () => _sessionListeners.delete(fn);
-    }
-
-    function onCodeReady(fn) {
-        if (typeof fn !== 'function') return () => { };
-        _codeReadyListeners.add(fn);
-        if (_pendingCode) {
-            try { fn(_pendingCode); } catch (e) { }
-        }
-        return () => _codeReadyListeners.delete(fn);
-    }
-
-    function onStatus(fn) {
-        if (typeof fn !== 'function') return () => { };
-        _statusListeners.add(fn);
-        return () => _statusListeners.delete(fn);
-    }
-
-    // 页面从后台切回（例如从中心 Toy 返回当前页面）时主动重新检测授权码与会话
-    if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-                try {
-                    if (global.XMETA && typeof global.XMETA.handleRedirect === 'function') {
-                        global.XMETA.handleRedirect();
-                    }
-                    const sess = getSession();
-                    if (!sess) {
-                        const codeInfo = readPendingCodeFallback();
-                        if (codeInfo && (!_pendingCode || _pendingCode.code !== codeInfo.code)) {
-                            _pendingCode = codeInfo;
-                            emitCodeReady(_pendingCode);
-                        }
-                    }
-                } catch (e) { }
-            }
-        });
-    }
-
-    const XMetaManager = {
-        CONFIG,
-        SCOPES,
-        init,
-        isToyEnv,
-        canUseXMeta,
-        isAuthorized,
-        isHealthy,
-        getSession,
-        getUid,
-        getRemainingMs,
-        formatRemainingText,
-        getPendingCode,
-        getSdkState,
-        startLogin,
-        completeLogin,
-        dismissPendingCode,
-        logout,
-        request,
-        getRow,
-        listScope,
-        putRow,
-        patchRow,
-        deleteRow,
-        getRowLog,
-        ensureInboxInitialized,
-        fetchProfiles,
-        getCachedProfile,
-        truncateUtf8,
-        fitJsonString,
-        onSessionChange,
-        onCodeReady,
-        onStatus
-    };
-
-    global.XMetaManager = XMetaManager;
-
-    // 延迟启动 SDK 检测，避免阻塞首屏关键渲染路径
-    if (typeof document !== 'undefined') {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => init(), { once: true });
-        } else {
-            setTimeout(() => init(), 0);
-        }
-    }
-})(typeof window !== 'undefined' ? window : globalThis);
-
-/* --- End: core/xmeta.js --- */
-
 /* --- Begin: core/supabase.js --- */
 /**
  * Supabase 客户端与默认离线词库
@@ -2022,37 +1080,7 @@ function updateGlobalNetworkBadge(status) {
         return;
     }
 
-    // 融合 XMETA + Supabase 双引擎通道状态
-    const mp = (typeof window !== 'undefined' && window.MultiplayerTransport) ? window.MultiplayerTransport : null;
-    const xmetaReady = Boolean(mp && typeof mp.isXMetaReady === 'function' && mp.isXMetaReady());
-    let effectiveStatus = status;
-    if (mp && typeof mp.getMode === 'function') {
-        const mode = mp.getMode();
-        if (mode === 'dual') effectiveStatus = 'dual';
-        else if (mode === 'xmeta') effectiveStatus = 'xmeta';
-    }
-
-    switch (effectiveStatus) {
-        case 'dual':
-            currentConnectionQuality = 'connected';
-            badge.className = 'network-status-badge online dual';
-            badgeText.innerText = '双通道';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '1';
-            }
-            break;
-
-        case 'xmeta':
-            currentConnectionQuality = 'connected';
-            badge.className = 'network-status-badge online xmeta';
-            badgeText.innerText = 'XMETA专线';
-            if (btnOnline) {
-                btnOnline.disabled = false;
-                btnOnline.style.opacity = '1';
-            }
-            break;
-
+    switch (status) {
         case 'SUBSCRIBED':
         case 'connected':
         case 'open':
@@ -2072,22 +1100,12 @@ function updateGlobalNetworkBadge(status) {
         case 'reconnecting':
         case 'TIMED_OUT':
         case 'degraded':
-            if (xmetaReady) {
-                currentConnectionQuality = 'connected';
-                badge.className = 'network-status-badge online xmeta';
-                badgeText.innerText = 'XMETA专线';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '1';
-                }
-            } else {
-                currentConnectionQuality = 'degraded';
-                badge.className = 'network-status-badge connecting';
-                badgeText.innerText = '连接中...';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '0.85';
-                }
+            currentConnectionQuality = 'degraded';
+            badge.className = 'network-status-badge connecting';
+            badgeText.innerText = '连接中...';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '0.85';
             }
             break;
 
@@ -2096,22 +1114,12 @@ function updateGlobalNetworkBadge(status) {
         case 'disconnected':
         case 'closed':
         default:
-            if (xmetaReady) {
-                currentConnectionQuality = 'connected';
-                badge.className = 'network-status-badge online xmeta';
-                badgeText.innerText = 'XMETA专线';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '1';
-                }
-            } else {
-                currentConnectionQuality = 'disconnected';
-                badge.className = 'network-status-badge offline';
-                badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
-                if (btnOnline) {
-                    btnOnline.disabled = false;
-                    btnOnline.style.opacity = '0.7';
-                }
+            currentConnectionQuality = 'disconnected';
+            badge.className = 'network-status-badge offline';
+            badgeText.innerText = status === 'CHANNEL_ERROR' ? '异常' : '未连接';
+            if (btnOnline) {
+                btnOnline.disabled = false;
+                btnOnline.style.opacity = '0.7';
             }
             break;
     }
@@ -2130,14 +1138,12 @@ if (sbClient && sbClient.realtime) {
         if (typeof sbClient.realtime.onClose === 'function') {
             sbClient.realtime.onClose((e) => {
                 console.warn('[Supabase Realtime] WebSocket 连接关闭', e);
-                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CLOSED');
                 updateGlobalNetworkBadge('CLOSED');
             });
         }
         if (typeof sbClient.realtime.onError === 'function') {
             sbClient.realtime.onError((err) => {
                 console.warn('[Supabase Realtime] WebSocket 连接错误', err);
-                if (window.MultiplayerTransport) window.MultiplayerTransport.setSupabaseLobbyStatus('CHANNEL_ERROR');
                 updateGlobalNetworkBadge('CHANNEL_ERROR');
             });
         }
@@ -6316,1448 +5322,6 @@ if (typeof document !== 'undefined') {
 
 
 /* --- End: managers/sync-manager.js --- */
-
-/* --- Begin: managers/multiplayer-transport.js --- */
-/**
- * 词迹双引擎联机传输层 (XMETA 国内专线 × Supabase Realtime 融合)
- * Module: assets/js/managers/multiplayer-transport.js
- *
- * 架构职责：
- * 1. 自动识别并切换三种联机通道模式：dual (双通道加速) / xmeta (国内专线容灾) / supabase (跨端兼容) / offline
- * 2. 统一管理 XMETA 4 个固定 Scope (online / inbox / room / duel) 的读写与自适应限流轮询
- * 3. 实现对称双行无竞争房间与对决同步 (Host 写 Host 行，Guest 写 Guest 行，仅进房一次握手)
- * 4. 统一管理 15 秒断线重连宽限机制，杜绝单通道抖动或瞬断误判负
- */
-
-(function (global) {
-    'use strict';
-
-    const STATE_CODE = Object.freeze({
-        IDLE: 0,
-        NOT_READY: 1,
-        READY: 2,
-        PLAYING: 3,
-        FINISHED: 4,
-        FORFEIT: 5
-    });
-
-    const PRESENCE_CODE = Object.freeze({
-        INVISIBLE: 0,
-        IDLE: 1,
-        IN_ROOM: 2,
-        PLAYING: 3
-    });
-
-    const ONLINE_FRESH_MS = 90 * 1000;
-    const ROOM_FRESH_MS = 120 * 1000;
-    const LIST_CACHE_MS = 25 * 1000;
-    const GRACE_SECONDS = 15;
-
-    let _sbLobbyConnected = false;
-    let _sbRoomConnected = false;
-    let _lastMode = '';
-
-    // 在线与房间缓存（对齐 XMETA 30s /list 缓存）
-    let _cachedXMetaOnline = [];
-    let _cachedXMetaOnlineTs = 0;
-    let _cachedXMetaRooms = [];
-    let _cachedXMetaRoomsTs = 0;
-
-    // username <-> xmetaUid 动态映射表
-    const _nameToUid = new Map();
-    const _uidToPlayer = new Map();
-
-    // Presence 写入节流
-    let _lastOnlinePushTs = 0;
-    let _lastOnlineStatus = -1;
-    let _onlineInitialized = false;
-
-    // Inbox 轮询状态
-    let _inboxPollTimer = null;
-    let _inboxPollingActive = false;
-    let _inboxCallbacks = null;
-    let _lastInboxTagTs = 0;
-    const _seenInboxTokens = new Set();
-    const MAX_USER_MAP_CACHE = 300;
-
-    // 房间 & 对决同步上下文
-    let _roomCtx = null;
-    let _roomPollTimer = null;
-    let _roomHeartbeatTimer = null;
-    let _roomRowInitialized = false;
-    let _duelRowInitialized = false;
-    let _lastDuelPushTs = 0;
-    let _pendingDuelPush = null;
-    let _pendingDuelTimer = null;
-    let _lastHandledChatSeq = 0;
-    let _lastHandledRuleVer = 0;
-    let _lastHandledStartSeq = 0;
-    let _lastHandledBackSeq = 0;
-    let _lastPeerScore = -1;
-    let _localChatSeq = 0;
-    let _localRuleVer = 0;
-    let _localStartSeq = 0;
-    let _localBackSeq = 0;
-
-    // 对手存活与 15 秒断线宽限状态
-    let _lastPeerAliveTs = 0;
-    let _graceInterval = null;
-    let _graceSecondsLeft = 0;
-    let _graceActive = false;
-
-    const _modeListeners = new Set();
-
-    function xm() {
-        return global.XMetaManager || null;
-    }
-
-    function isXMetaReady() {
-        const m = xm();
-        return Boolean(m && m.isAuthorized() && m.isHealthy());
-    }
-
-    function isOffline() {
-        return (typeof global.isOfflineMode === 'function' && global.isOfflineMode()) ||
-            (typeof navigator !== 'undefined' && navigator.onLine === false);
-    }
-
-    function isSupabaseHealthy() {
-        if (isOffline()) return false;
-        return Boolean(_sbLobbyConnected || _sbRoomConnected);
-    }
-
-    function getMode() {
-        if (isOffline()) return 'offline';
-        const xOk = isXMetaReady();
-        const sOk = isSupabaseHealthy();
-        if (xOk && sOk) return 'dual';
-        if (xOk) return 'xmeta';
-        if (sOk) return 'supabase';
-        return (typeof global.sbClient !== 'undefined' && global.sbClient) ? 'degraded' : 'offline';
-    }
-
-    function getModeLabel(mode) {
-        const m = mode || getMode();
-        switch (m) {
-            case 'dual': return '双通道加速';
-            case 'xmeta': return 'XMETA专线';
-            case 'supabase': return '在线';
-            case 'degraded': return '连接中...';
-            default: return '离线';
-        }
-    }
-
-    function notifyModeChange() {
-        const mode = getMode();
-        if (mode !== _lastMode) {
-            _lastMode = mode;
-            _modeListeners.forEach(fn => {
-                try { fn(mode); } catch (e) { }
-            });
-        }
-        if (typeof global.updateGlobalNetworkBadge === 'function') {
-            global.updateGlobalNetworkBadge(mode);
-        }
-        if (typeof global.renderXMetaAuthBanner === 'function') {
-            global.renderXMetaAuthBanner();
-        }
-    }
-
-    function setSupabaseLobbyStatus(status) {
-        _sbLobbyConnected = (status === 'SUBSCRIBED' || status === 'connected' || status === 'online');
-        notifyModeChange();
-    }
-
-    function setSupabaseRoomStatus(status) {
-        _sbRoomConnected = (status === 'SUBSCRIBED' || status === 'connected' || status === 'online');
-        notifyModeChange();
-    }
-
-    function registerUserUidMapping(username, uid, meta) {
-        const cleanName = String(username || '').trim();
-        const cleanUid = String(uid || '').trim();
-        if (cleanName && cleanUid) {
-            if (_nameToUid.has(cleanName)) _nameToUid.delete(cleanName);
-            else if (_nameToUid.size >= MAX_USER_MAP_CACHE) {
-                const oldestName = _nameToUid.keys().next().value;
-                _nameToUid.delete(oldestName);
-            }
-            _nameToUid.set(cleanName, cleanUid);
-
-            const prevPlayer = _uidToPlayer.get(cleanUid);
-            if (_uidToPlayer.has(cleanUid)) _uidToPlayer.delete(cleanUid);
-            else if (_uidToPlayer.size >= MAX_USER_MAP_CACHE) {
-                const oldestUid = _uidToPlayer.keys().next().value;
-                _uidToPlayer.delete(oldestUid);
-            }
-            _uidToPlayer.set(cleanUid, Object.assign({}, prevPlayer || {}, {
-                username: cleanName,
-                xmetaUid: cleanUid
-            }, meta || {}));
-        }
-    }
-
-    function getUidByUsername(username) {
-        if (!username) return '';
-        return _nameToUid.get(String(username).trim()) || '';
-    }
-
-    function getPlayerByUid(uid) {
-        if (!uid) return null;
-        return _uidToPlayer.get(String(uid).trim()) || null;
-    }
-
-    function mapPresenceStatusToCode(statusStr) {
-        if (statusStr === 'invisible') return PRESENCE_CODE.INVISIBLE;
-        if (statusStr === 'playing') return PRESENCE_CODE.PLAYING;
-        if (statusStr === 'in_room') return PRESENCE_CODE.IN_ROOM;
-        return PRESENCE_CODE.IDLE;
-    }
-
-    function mapPresenceCodeToStatus(code) {
-        const n = Number(code);
-        if (n === PRESENCE_CODE.INVISIBLE) return 'invisible';
-        if (n === PRESENCE_CODE.PLAYING) return 'playing';
-        if (n === PRESENCE_CODE.IN_ROOM) return 'idle';
-        return 'idle';
-    }
-
-    /* ==========================================================================
-       1. XMETA 在线状态与玩家发现 (Scope: online)
-       ========================================================================== */
-    async function publishPresence(info, force = false) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const statusCode = mapPresenceStatusToCode(info && info.status);
-        const now = Date.now();
-        if (!force && statusCode === _lastOnlineStatus && (now - _lastOnlinePushTs) < 25000) {
-            return true;
-        }
-        _lastOnlinePushTs = now;
-        _lastOnlineStatus = statusCode;
-
-        const payload = {
-            ttl: 3600,
-            isPublic: true,
-            openEdit: [],
-            tagTinyint: statusCode,
-            tagInt1: Math.max(1, Math.min(9, Number(info.rank || 1))),
-            tagInt2: Math.max(0, Math.min(2000000000, Number(info.rating || 0))),
-            tagBigint: String(now),
-            text1: m.truncateUtf8(info.username || '', 120),
-            text2: m.truncateUtf8(info.roomCode || '', 64),
-            extra: {
-                accountKey: m.truncateUtf8(info.username || '', 80),
-                isBili: Boolean(info.isBili),
-                engine: 'xmeta',
-                roomCode: info.roomCode || '',
-                ver: global.APP_VERSION || '2.18.0'
-            }
-        };
-
-        try {
-            if (!_onlineInitialized) {
-                await m.putRow(m.SCOPES.ONLINE, payload);
-                _onlineInitialized = true;
-            } else {
-                await m.patchRow(m.SCOPES.ONLINE, payload);
-            }
-            // 确保收件箱已初始化以供他人投递邀请
-            m.ensureInboxInitialized().catch(() => { });
-            notifyModeChange();
-            return true;
-        } catch (e) {
-            if (e && e.status === 404) {
-                _onlineInitialized = false;
-                try {
-                    await m.putRow(m.SCOPES.ONLINE, payload);
-                    _onlineInitialized = true;
-                    return true;
-                } catch (e2) { }
-            }
-            console.warn('[MPTransport] publishPresence error:', e && e.message);
-            notifyModeChange();
-            return false;
-        }
-    }
-
-    async function fetchXMetaOnlinePlayers(force = false) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return [];
-        const now = Date.now();
-        if (!force && (now - _cachedXMetaOnlineTs) < LIST_CACHE_MS && _cachedXMetaOnline.length > 0) {
-            return _cachedXMetaOnline;
-        }
-        try {
-            const resp = await m.listScope(m.SCOPES.ONLINE, {
-                size: 100,
-                sort: 'updatedAt',
-                order: 'desc'
-            });
-            const items = Array.isArray(resp.items) ? resp.items : [];
-            const myUid = m.getUid();
-            const freshRows = items.filter(it => {
-                if (!it || !it.uid) return false;
-                if (String(it.uid) === myUid) return false;
-                if (Number(it.tagTinyint) === PRESENCE_CODE.INVISIBLE) return false;
-                const hbTs = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
-                if (!hbTs || (now - hbTs) > ONLINE_FRESH_MS) return false;
-                return true;
-            });
-
-            const uids = freshRows.map(r => String(r.uid));
-            const profiles = uids.length > 0 ? await m.fetchProfiles(uids) : {};
-
-            const users = freshRows.map(r => {
-                const uid = String(r.uid);
-                const prof = profiles[uid] || m.getCachedProfile(uid) || {};
-                const extra = (r.extra && typeof r.extra === 'object') ? r.extra : {};
-                const displayName = r.text1 || extra.accountKey || prof.nickname || `玩家_${uid}`;
-                let avatar = prof.avatar || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(displayName) : '');
-                if (avatar && avatar.startsWith('//')) avatar = 'https:' + avatar;
-                const rankVal = Math.max(1, Math.min(9, Number(r.tagInt1 || 1)));
-                const ratingVal = Number(r.tagInt2 || 0);
-                const statusStr = mapPresenceCodeToStatus(r.tagTinyint);
-                const joinedAt = Number(r.tagBigint || 0) || now;
-
-                const userObj = {
-                    username: displayName,
-                    xmetaUid: uid,
-                    avatar: avatar,
-                    status: statusStr,
-                    level: rankVal,
-                    rank: rankVal,
-                    rating: ratingVal,
-                    isBili: Boolean(extra.isBili || prof.nickname),
-                    engine: 'xmeta',
-                    joinedAt: joinedAt
-                };
-                registerUserUidMapping(displayName, uid, userObj);
-                return userObj;
-            });
-
-            _cachedXMetaOnline = users;
-            _cachedXMetaOnlineTs = now;
-            return users;
-        } catch (e) {
-            console.warn('[MPTransport] fetchXMetaOnlinePlayers error:', e && e.message);
-            return _cachedXMetaOnline;
-        }
-    }
-
-    /* ==========================================================================
-       2. XMETA 可靠收件箱：邀请、回执与双向互邀仲裁 (Scope: inbox)
-       ========================================================================== */
-    function compactConfig(cfg) {
-        if (!cfg || typeof cfg !== 'object') return {};
-        return {
-            mt: cfg.matchType || 'ranked',
-            md: cfg.mode || 'lead',
-            dur: Number(cfg.duration || 120),
-            lead: Number(cfg.winLead || 6),
-            mm: cfg.meaningMode || 'all',
-            books: Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.slice(0, 12) : []
-        };
-    }
-
-    function expandConfig(c, roomName) {
-        if (!c || typeof c !== 'object') return {};
-        return {
-            name: roomName || '对决房间',
-            capacity: 2,
-            matchType: c.mt || c.matchType || 'ranked',
-            mode: c.md || c.mode || 'lead',
-            duration: Number(c.dur || c.duration || 120),
-            winLead: Number(c.lead || c.winLead || 6),
-            meaningMode: c.mm || c.meaningMode || 'all',
-            selectedBooks: Array.isArray(c.books) ? c.books : (Array.isArray(c.selectedBooks) ? c.selectedBooks : [])
-        };
-    }
-
-    async function sendXMetaInvite(targetUser, invitePayload) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const targetUid = invitePayload.targetUid || getUidByUsername(targetUser);
-        if (!targetUid) return false;
-
-        const now = Date.now();
-        const compact = {
-            id: invitePayload.inviteId || invitePayload.msgId || ('inv_' + now),
-            fUid: m.getUid(),
-            fName: m.truncateUtf8(invitePayload.from || '', 48),
-            rc: invitePayload.roomCode || '',
-            rn: m.truncateUtf8(invitePayload.roomName || '', 48),
-            cfg: compactConfig(invitePayload.config),
-            ts: now
-        };
-        const textLong = m.fitJsonString(compact, 1020);
-        if (!textLong) return false;
-
-        try {
-            await m.patchRow(m.SCOPES.INBOX, {
-                text1: m.truncateUtf8('inv:' + compact.id, 120),
-                textLong: textLong,
-                tagBigint: String(now)
-            }, targetUid);
-            return true;
-        } catch (e) {
-            console.warn('[MPTransport] sendXMetaInvite error:', e && e.message);
-            return false;
-        }
-    }
-
-    async function sendXMetaInviteResponse(targetUser, respPayload) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const targetUid = respPayload.targetUid || getUidByUsername(targetUser);
-        if (!targetUid) return false;
-
-        const now = Date.now();
-        const compact = {
-            t: 'resp',
-            id: respPayload.inviteId || respPayload.msgId || ('res_' + now),
-            fUid: m.getUid(),
-            fName: m.truncateUtf8(respPayload.from || '', 48),
-            acc: Boolean(respPayload.accepted),
-            rc: respPayload.roomCode || '',
-            rn: m.truncateUtf8(respPayload.roomName || '', 48),
-            dnd: respPayload.isDnd ? 1 : 0,
-            lrn: respPayload.isLearning ? 1 : 0,
-            inv: respPayload.isInvisible ? 1 : 0,
-            bsy: respPayload.isBusy ? 1 : 0,
-            tmo: respPayload.isTimeout ? 1 : 0,
-            ts: now
-        };
-        const text2 = m.fitJsonString(compact, 508);
-        if (!text2) return false;
-
-        try {
-            await m.patchRow(m.SCOPES.INBOX, {
-                text1: m.truncateUtf8('res:' + compact.id, 120),
-                text2: text2,
-                tagBigint: String(now)
-            }, targetUid);
-            return true;
-        } catch (e) {
-            console.warn('[MPTransport] sendXMetaInviteResponse error:', e && e.message);
-            return false;
-        }
-    }
-
-    async function sendXMetaMutualResolve(targetUser, resolvePayload) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const targetUid = resolvePayload.targetUid || getUidByUsername(targetUser);
-        if (!targetUid) return false;
-
-        const now = Date.now();
-        const compact = {
-            t: 'mutual',
-            hUid: m.getUid(),
-            hName: m.truncateUtf8(resolvePayload.host || '', 48),
-            gName: m.truncateUtf8(resolvePayload.guest || '', 48),
-            rc: resolvePayload.roomCode || '',
-            rn: m.truncateUtf8(resolvePayload.roomName || '', 48),
-            cfg: compactConfig(resolvePayload.config),
-            ts: now
-        };
-        const text2 = m.fitJsonString(compact, 508);
-        if (!text2) return false;
-
-        try {
-            await m.patchRow(m.SCOPES.INBOX, {
-                text1: m.truncateUtf8('mut:' + compact.rc, 120),
-                text2: text2,
-                tagBigint: String(now)
-            }, targetUid);
-            return true;
-        } catch (e) {
-            console.warn('[MPTransport] sendXMetaMutualResolve error:', e && e.message);
-            return false;
-        }
-    }
-
-    function processInboxPayload(rawTextLong, rawText2) {
-        if (!_inboxCallbacks) return;
-        const now = Date.now();
-
-        if (rawTextLong && typeof rawTextLong === 'string' && rawTextLong.startsWith('{')) {
-            try {
-                const inv = JSON.parse(rawTextLong);
-                const token = 'inv:' + (inv.id || '') + ':' + (inv.ts || '');
-                if (inv && inv.id && inv.rc && (now - Number(inv.ts || 0)) < 40000 && !_seenInboxTokens.has(token)) {
-                    _seenInboxTokens.add(token);
-                    if (inv.fName && inv.fUid) registerUserUidMapping(inv.fName, inv.fUid);
-                    const prof = xm() ? xm().getCachedProfile(inv.fUid) : null;
-                    const cfg = expandConfig(inv.cfg, inv.rn);
-                    if (typeof _inboxCallbacks.onInvite === 'function') {
-                        _inboxCallbacks.onInvite({
-                            inviteId: inv.id,
-                            msgId: inv.id,
-                            from: inv.fName,
-                            fromUid: String(inv.fUid || ''),
-                            fromAvatar: (prof && prof.avatar) || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(inv.fName) : ''),
-                            to: global.currentUser,
-                            roomCode: inv.rc,
-                            roomName: inv.rn || `${inv.fName}的房间`,
-                            config: cfg,
-                            bookNames: (typeof global.getBookNamesSummary === 'function') ? global.getBookNamesSummary(cfg.selectedBooks) : '',
-                            source: 'xmeta'
-                        });
-                    }
-                }
-            } catch (e) { }
-        }
-
-        if (rawText2 && typeof rawText2 === 'string' && rawText2.startsWith('{')) {
-            try {
-                const msg = JSON.parse(rawText2);
-                const token = (msg.t || 'res') + ':' + (msg.id || msg.rc || '') + ':' + (msg.ts || '');
-                if (msg && (now - Number(msg.ts || 0)) < 40000 && !_seenInboxTokens.has(token)) {
-                    _seenInboxTokens.add(token);
-                    if (msg.t === 'mutual') {
-                        if (msg.hName && msg.hUid) registerUserUidMapping(msg.hName, msg.hUid);
-                        if (typeof _inboxCallbacks.onMutualResolve === 'function') {
-                            _inboxCallbacks.onMutualResolve({
-                                host: msg.hName,
-                                hostUid: String(msg.hUid || ''),
-                                guest: msg.gName || global.currentUser,
-                                roomCode: msg.rc,
-                                roomName: msg.rn,
-                                config: expandConfig(msg.cfg, msg.rn),
-                                source: 'xmeta'
-                            });
-                        }
-                    } else if (msg.t === 'resp') {
-                        if (msg.fName && msg.fUid) registerUserUidMapping(msg.fName, msg.fUid);
-                        const prof = xm() ? xm().getCachedProfile(msg.fUid) : null;
-                        if (typeof _inboxCallbacks.onInviteResponse === 'function') {
-                            _inboxCallbacks.onInviteResponse({
-                                inviteId: msg.id,
-                                msgId: msg.id,
-                                from: msg.fName,
-                                fromUid: String(msg.fUid || ''),
-                                fromAvatar: (prof && prof.avatar) || (typeof global.getUserAvatar === 'function' ? global.getUserAvatar(msg.fName) : ''),
-                                to: global.currentUser,
-                                accepted: Boolean(msg.acc),
-                                roomCode: msg.rc,
-                                roomName: msg.rn,
-                                isDnd: Boolean(msg.dnd),
-                                isLearning: Boolean(msg.lrn),
-                                isInvisible: Boolean(msg.inv),
-                                isBusy: Boolean(msg.bsy),
-                                isTimeout: Boolean(msg.tmo),
-                                source: 'xmeta'
-                            });
-                        }
-                    }
-                }
-            } catch (e) { }
-        }
-
-        // 防止去重集合无限增长
-        if (_seenInboxTokens.size > 200) {
-            const arr = Array.from(_seenInboxTokens).slice(-100);
-            _seenInboxTokens.clear();
-            arr.forEach(t => _seenInboxTokens.add(t));
-        }
-    }
-
-    async function pollInboxOnce() {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return;
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-        if (global.isPlayingMatch && !(typeof global.isInActiveAiDuel === 'function' && global.isInActiveAiDuel())) return;
-
-        try {
-            const ok = await m.ensureInboxInitialized();
-            if (!ok) return;
-            const resp = await m.getRow(m.SCOPES.INBOX);
-            const row = resp && resp.data;
-            if (!row) return;
-            const tagTs = Number(row.tagBigint || 0);
-            if (tagTs > _lastInboxTagTs) {
-                const prevTs = _lastInboxTagTs;
-                _lastInboxTagTs = tagTs;
-                processInboxPayload(row.textLong, row.text2);
-                // 若短时间内可能发生并发投递，补读最近 4 条日志防覆盖漏单
-                if (prevTs > 0 && (tagTs - prevTs) < 8000) {
-                    m.getRowLog(m.SCOPES.INBOX, m.getUid(), { size: 4 }).then(logResp => {
-                        const logs = Array.isArray(logResp && logResp.items) ? logResp.items : [];
-                        logs.forEach(lg => {
-                            if (lg && lg.after) {
-                                processInboxPayload(lg.after.textLong, lg.after.text2);
-                            }
-                        });
-                    }).catch(() => { });
-                }
-            }
-        } catch (e) {
-            // 限流或网络抖动静默忽略，由下轮自动重试
-        }
-    }
-
-    function scheduleNextInboxPoll() {
-        if (_inboxPollTimer) {
-            clearTimeout(_inboxPollTimer);
-            _inboxPollTimer = null;
-        }
-        if (!_inboxPollingActive || !_inboxCallbacks) return;
-        const intervalMs = (getMode() === 'xmeta') ? 4000 : 6000;
-        _inboxPollTimer = setTimeout(async () => {
-            _inboxPollTimer = null;
-            if (!_inboxPollingActive || !_inboxCallbacks) return;
-            await pollInboxOnce();
-            scheduleNextInboxPoll();
-        }, intervalMs);
-    }
-
-    function startInboxPolling(callbacks) {
-        _inboxCallbacks = callbacks || _inboxCallbacks;
-        _inboxPollingActive = true;
-        if (!_inboxPollTimer) {
-            pollInboxOnce().finally(() => {
-                if (_inboxPollingActive) scheduleNextInboxPoll();
-            });
-        }
-    }
-
-    function stopInboxPolling() {
-        _inboxPollingActive = false;
-        _inboxCallbacks = null;
-        if (_inboxPollTimer) {
-            clearTimeout(_inboxPollTimer);
-            _inboxPollTimer = null;
-        }
-    }
-
-    /* ==========================================================================
-       3. XMETA 房间发布、列表发现与码查房 (Scope: room)
-       ========================================================================== */
-    async function publishHostRoom(params) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const now = Date.now();
-        const statusNum = params.status === 'playing' ? 2 : (params.status === 'waiting' ? 1 : 0);
-        const cfg = params.config || {};
-        const extra = {
-            code: params.roomCode || '',
-            name: m.truncateUtf8(params.roomName || '', 48),
-            hostName: m.truncateUtf8(params.hostName || '', 48),
-            hostUid: m.getUid(),
-            hostRank: Number(params.hostRank || 1),
-            hostRating: Number(params.hostRating || 0),
-            guestUid: params.guestUid || '',
-            guestName: m.truncateUtf8(params.guestName || '', 48),
-            config: {
-                name: m.truncateUtf8(cfg.name || params.roomName || '', 48),
-                capacity: 2,
-                matchType: cfg.matchType || 'ranked',
-                mode: cfg.mode || 'lead',
-                duration: Number(cfg.duration || 120),
-                winLead: Number(cfg.winLead || 6),
-                meaningMode: cfg.meaningMode || 'all',
-                selectedBooks: Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.slice(0, 15) : [],
-                selectedBookNames: Array.isArray(cfg.selectedBookNames) ? cfg.selectedBookNames.slice(0, 8) : []
-            },
-            matchSeed: params.matchSeed || 0,
-            poolDigest: params.poolDigest || '',
-            startSeq: Number(params.startSeq || _localStartSeq || 0),
-            gameStartTs: Number(params.gameStartTs || 0),
-            kickUid: params.kickUid || '',
-            backToRoomSeq: Number(params.backToRoomSeq || _localBackSeq || 0),
-            lastChat: params.lastChat || null
-        };
-
-        const body = {
-            ttl: 7200,
-            isPublic: true,
-            openEdit: ['text1', 'tagInt1'],
-            tagTinyint: statusNum,
-            tagInt2: Number(params.ruleVer !== undefined ? params.ruleVer : _localRuleVer),
-            tagBigint: String(now),
-            text2: m.truncateUtf8(`${params.roomCode || ''} ${params.roomName || ''}`.trim(), 120),
-            extra: extra
-        };
-
-        if (params.clearHandshake) {
-            body.text1 = '';
-            body.tagInt1 = 0;
-        }
-
-        try {
-            if (!_roomRowInitialized || params.forcePut) {
-                if (body.text1 === undefined) body.text1 = '';
-                if (body.tagInt1 === undefined) body.tagInt1 = 0;
-                await m.putRow(m.SCOPES.ROOM, body);
-                _roomRowInitialized = true;
-            } else {
-                await m.patchRow(m.SCOPES.ROOM, body);
-            }
-            return true;
-        } catch (e) {
-            if (e && e.status === 404) {
-                _roomRowInitialized = false;
-                try {
-                    body.text1 = body.text1 || '';
-                    body.tagInt1 = body.tagInt1 || 0;
-                    await m.putRow(m.SCOPES.ROOM, body);
-                    _roomRowInitialized = true;
-                    return true;
-                } catch (e2) { }
-            }
-            console.warn('[MPTransport] publishHostRoom error:', e && e.message);
-            return false;
-        }
-    }
-
-    async function closeHostRoom() {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return;
-        _roomRowInitialized = false;
-        try {
-            await m.deleteRow(m.SCOPES.ROOM);
-        } catch (e) {
-            try {
-                await m.patchRow(m.SCOPES.ROOM, { tagTinyint: 0, tagBigint: String(Date.now()) });
-            } catch (e2) { }
-        }
-    }
-
-    async function fetchXMetaRooms(force = false) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return [];
-        const now = Date.now();
-        if (!force && (now - _cachedXMetaRoomsTs) < LIST_CACHE_MS && _cachedXMetaRooms.length > 0) {
-            return _cachedXMetaRooms;
-        }
-        try {
-            const resp = await m.listScope(m.SCOPES.ROOM, {
-                size: 50,
-                tagTinyint: 1,
-                sort: 'updatedAt',
-                order: 'desc'
-            });
-            const items = Array.isArray(resp.items) ? resp.items : [];
-            const rooms = [];
-            items.forEach(it => {
-                if (!it || !it.extra || !it.extra.code) return;
-                const hb = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
-                if (!hb || (now - hb) > ROOM_FRESH_MS) return;
-                const ex = it.extra;
-                const hostUid = String(it.uid || ex.hostUid || '');
-                if (ex.hostName && hostUid) registerUserUidMapping(ex.hostName, hostUid);
-                rooms.push({
-                    code: String(ex.code).toUpperCase(),
-                    name: ex.name || `${ex.hostName || '玩家'}的房间`,
-                    host: ex.hostName || `玩家_${hostUid}`,
-                    hostUid: hostUid,
-                    capacity: 2,
-                    playerCount: ex.guestName ? 2 : 1,
-                    status: Number(it.tagTinyint) === 1 ? 'waiting' : 'playing',
-                    is_temporary: false,
-                    config: ex.config || {},
-                    engine: 'xmeta',
-                    createdAt: hb
-                });
-            });
-            _cachedXMetaRooms = rooms;
-            _cachedXMetaRoomsTs = now;
-            return rooms;
-        } catch (e) {
-            console.warn('[MPTransport] fetchXMetaRooms error:', e && e.message);
-            return _cachedXMetaRooms;
-        }
-    }
-
-    async function findXMetaRoomByCode(code) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline() || !code) return null;
-        const target = String(code).trim().toUpperCase();
-        try {
-            const resp = await m.listScope(m.SCOPES.ROOM, { q: target, size: 10 });
-            const items = Array.isArray(resp.items) ? resp.items : [];
-            const now = Date.now();
-            const found = items.find(it => {
-                if (!it || !it.extra || String(it.extra.code || '').toUpperCase() !== target) return false;
-                if (Number(it.tagTinyint) !== 1) return false;
-                const hb = Number(it.tagBigint || 0) || (it.updatedAt ? new Date(it.updatedAt).getTime() : 0);
-                return hb && (now - hb) <= ROOM_FRESH_MS;
-            });
-            if (!found) return null;
-            const ex = found.extra;
-            const hostUid = String(found.uid || ex.hostUid || '');
-            if (ex.hostName && hostUid) registerUserUidMapping(ex.hostName, hostUid);
-            return {
-                code: target,
-                name: ex.name || `${ex.hostName}的房间`,
-                host: ex.hostName,
-                hostUid: hostUid,
-                hostRank: ex.hostRank || 1,
-                hostRating: ex.hostRating || 0,
-                config: ex.config || {}
-            };
-        } catch (e) {
-            console.warn('[MPTransport] findXMetaRoomByCode error:', e && e.message);
-            return null;
-        }
-    }
-
-    /* ==========================================================================
-       4. 对称双行房间 & 对决同步 (Scope: duel + room handshake)
-       ========================================================================== */
-    async function guestHandshakeJoin(hostUid, info) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline() || !hostUid) return false;
-        const now = Date.now();
-        const hs = m.fitJsonString({
-            gUid: m.getUid(),
-            gName: m.truncateUtf8(info.guestName || '', 48),
-            gRank: Number(info.guestRank || 1),
-            gRating: Number(info.guestRating || 0),
-            rc: info.roomCode || '',
-            ts: now
-        }, 126);
-        if (!hs) return false;
-        try {
-            await m.patchRow(m.SCOPES.ROOM, {
-                text1: hs,
-                inc: { tagInt1: 1 }
-            }, hostUid);
-            return true;
-        } catch (e) {
-            console.warn('[MPTransport] guestHandshakeJoin error:', e && e.message);
-            return false;
-        }
-    }
-
-    async function executeDuelWrite(payload) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return false;
-        const now = Date.now();
-        const body = {
-            ttl: 3600,
-            isPublic: true,
-            openEdit: [],
-            tagTinyint: Number(payload.stateCode !== undefined ? payload.stateCode : STATE_CODE.NOT_READY),
-            tagInt1: Math.max(0, Math.min(32000, Number(payload.score || 0))),
-            tagInt2: Math.max(0, Math.min(2000000000, Number(payload.seq || 0))),
-            tagBigint: String(now),
-            extra: {
-                rc: payload.roomCode || '',
-                role: payload.role || 'guest',
-                peerUid: payload.peerUid || '',
-                name: m.truncateUtf8(payload.name || '', 48),
-                rank: Number(payload.rank || 1),
-                rating: Number(payload.rating || 0),
-                score: Number(payload.score || 0),
-                total: Number(payload.total || 0),
-                gameOverMsg: payload.gameOverMsg ? m.truncateUtf8(payload.gameOverMsg, 120) : '',
-                finishTs: Number(payload.finishTs || 0)
-            }
-        };
-        if (payload.chatPacket) {
-            body.text1 = m.truncateUtf8(payload.chatPacket, 126);
-        }
-        try {
-            if (!_duelRowInitialized || payload.forcePut) {
-                if (body.text1 === undefined) body.text1 = '';
-                await m.putRow(m.SCOPES.DUEL, body);
-                _duelRowInitialized = true;
-            } else {
-                await m.patchRow(m.SCOPES.DUEL, body);
-            }
-            _lastDuelPushTs = Date.now();
-            return true;
-        } catch (e) {
-            if (e && e.status === 404) {
-                _duelRowInitialized = false;
-                try {
-                    body.text1 = body.text1 || '';
-                    await m.putRow(m.SCOPES.DUEL, body);
-                    _duelRowInitialized = true;
-                    _lastDuelPushTs = Date.now();
-                    return true;
-                } catch (e2) { }
-            }
-            console.warn('[MPTransport] executeDuelWrite error:', e && e.message);
-            return false;
-        }
-    }
-
-    function pushDuelState(payload, immediate = false) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline()) return Promise.resolve(false);
-        _pendingDuelPush = Object.assign({}, _pendingDuelPush || {}, payload);
-
-        const minGap = (getMode() === 'xmeta') ? 1400 : 2200;
-        const elapsed = Date.now() - _lastDuelPushTs;
-        if (immediate || elapsed >= minGap) {
-            if (_pendingDuelTimer) {
-                clearTimeout(_pendingDuelTimer);
-                _pendingDuelTimer = null;
-            }
-            const toSend = _pendingDuelPush;
-            _pendingDuelPush = null;
-            return executeDuelWrite(toSend);
-        }
-
-        if (!_pendingDuelTimer) {
-            _pendingDuelTimer = setTimeout(() => {
-                _pendingDuelTimer = null;
-                if (_pendingDuelPush) {
-                    const toSend = _pendingDuelPush;
-                    _pendingDuelPush = null;
-                    executeDuelWrite(toSend);
-                }
-            }, minGap - elapsed);
-        }
-        return Promise.resolve(true);
-    }
-
-    async function sendXMetaChatMessage(roomCode, text) {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline() || !_roomCtx) return false;
-        _localChatSeq++;
-        const packet = `${roomCode}|${_localChatSeq}|${text}`;
-        if (_roomCtx.isHost) {
-            _roomCtx.lastHostChat = { seq: _localChatSeq, text, sender: global.currentUser, ts: Date.now() };
-            publishHostRoom({
-                roomCode: _roomCtx.roomCode,
-                roomName: _roomCtx.roomName,
-                hostName: global.currentUser,
-                hostRank: global.hostRank || 1,
-                hostRating: global.hostRating || 0,
-                status: global.isPlayingMatch ? 'playing' : 'waiting',
-                config: global.roomConfig || {},
-                guestUid: _roomCtx.peerUid || '',
-                guestName: global.guestName || '',
-                lastChat: _roomCtx.lastHostChat
-            }).catch(() => { });
-        }
-        return pushDuelState({
-            roomCode: roomCode,
-            role: _roomCtx.isHost ? 'host' : 'guest',
-            peerUid: _roomCtx.peerUid || '',
-            stateCode: global.isPlayingMatch ? STATE_CODE.PLAYING : (_roomCtx.isHost ? STATE_CODE.READY : (global.guestReady ? STATE_CODE.READY : STATE_CODE.NOT_READY)),
-            score: (global.p1State && global.p1State.score) || 0,
-            total: (global.p1State && global.p1State.total) || 0,
-            seq: _localChatSeq,
-            name: global.currentUser,
-            rank: _roomCtx.isHost ? (global.hostRank || 1) : (global.guestRank || 1),
-            rating: _roomCtx.isHost ? (global.hostRating || 0) : (global.guestRating || 0),
-            chatPacket: packet
-        }, true);
-    }
-
-    function parseChatPacket(raw, expectedRoomCode, senderName, isHostSender) {
-        if (!raw || typeof raw !== 'string') return null;
-        const idx1 = raw.indexOf('|');
-        if (idx1 <= 0) return null;
-        const idx2 = raw.indexOf('|', idx1 + 1);
-        if (idx2 <= idx1) return null;
-        const rc = raw.slice(0, idx1);
-        const seq = Number(raw.slice(idx1 + 1, idx2));
-        const text = raw.slice(idx2 + 1);
-        if (rc !== expectedRoomCode || !seq || !text) return null;
-        return {
-            roomCode: rc,
-            seq: seq,
-            sender: senderName || (isHostSender ? '房主' : '挑战者'),
-            text: text,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            isHost: Boolean(isHostSender)
-        };
-    }
-
-    function computeRoomPollInterval() {
-        const mode = getMode();
-        const playing = Boolean(global.isPlayingMatch);
-        if (mode === 'xmeta') {
-            return playing ? 1500 : 2200;
-        }
-        return playing ? 3000 : 4000;
-    }
-
-    async function pollRoomSyncOnce() {
-        const m = xm();
-        if (!m || !m.isAuthorized() || isOffline() || !_roomCtx) return;
-        const ctx = _roomCtx;
-        const cb = ctx.callbacks || {};
-        const myUid = m.getUid();
-
-        try {
-            if (ctx.isHost) {
-                // 1. 尚无访客 UID 时，读取房主自己的 room 握手槽 text1
-                if (!ctx.peerUid) {
-                    const roomResp = await m.getRow(m.SCOPES.ROOM);
-                    const row = roomResp && roomResp.data;
-                    if (row && row.text1 && row.text1.startsWith('{')) {
-                        try {
-                            const hs = JSON.parse(row.text1);
-                            if (hs && hs.gUid && String(hs.gUid) !== myUid && hs.rc === ctx.roomCode && (Date.now() - Number(hs.ts || 0)) < 60000) {
-                                ctx.peerUid = String(hs.gUid);
-                                registerUserUidMapping(hs.gName, ctx.peerUid);
-                                markPeerAlive('xmeta');
-                                if (typeof cb.onGuestJoined === 'function') {
-                                    cb.onGuestJoined({
-                                        name: hs.gName,
-                                        uid: ctx.peerUid,
-                                        rank: hs.gRank || 1,
-                                        rating: hs.gRating || 0
-                                    });
-                                }
-                            }
-                        } catch (e) { }
-                    }
-                    return;
-                }
-
-                // 2. 已有访客 UID：直接单行读取访客的 duel 行（无 30s 列表缓存）
-                const peerResp = await m.getRow(m.SCOPES.DUEL, ctx.peerUid);
-                const pRow = peerResp && peerResp.data;
-                if (!pRow) return;
-                const ex = pRow.extra || {};
-                if (ex.rc && ex.rc !== ctx.roomCode) return;
-
-                const hbTs = Number(pRow.tagBigint || 0);
-                if (hbTs && (Date.now() - hbTs) < 20000) {
-                    markPeerAlive('xmeta');
-                }
-
-                const st = Number(pRow.tagTinyint || 0);
-
-                // 访客聊天消息
-                if (pRow.text1) {
-                    const chat = parseChatPacket(pRow.text1, ctx.roomCode, ex.name || global.guestName, false);
-                    if (chat && chat.seq > _lastHandledChatSeq) {
-                        _lastHandledChatSeq = chat.seq;
-                        if (typeof cb.onChat === 'function') cb.onChat(chat);
-                    }
-                }
-
-                if (!global.isPlayingMatch) {
-                    if (st === STATE_CODE.READY || st === STATE_CODE.NOT_READY) {
-                        const isReady = (st === STATE_CODE.READY);
-                        if (typeof cb.onGuestReady === 'function') {
-                            cb.onGuestReady({ isReady, username: ex.name || global.guestName });
-                        }
-                    } else if (st === STATE_CODE.IDLE || st === STATE_CODE.FORFEIT) {
-                        if (hbTs && (Date.now() - hbTs) < 15000 && typeof cb.onGuestLeft === 'function') {
-                            cb.onGuestLeft({ name: ex.name || global.guestName });
-                        }
-                    }
-                } else {
-                    const pScore = Number(pRow.tagInt1 || ex.score || 0);
-                    if (pScore !== _lastPeerScore) {
-                        _lastPeerScore = pScore;
-                        if (typeof cb.onPeerScore === 'function') {
-                            cb.onPeerScore({ score: pScore, total: Number(ex.total || 0), user: ex.name || global.guestName });
-                        }
-                    }
-                    if ((st === STATE_CODE.FINISHED || st === STATE_CODE.FORFEIT) && ex.gameOverMsg) {
-                        if (typeof cb.onPeerGameOver === 'function') {
-                            cb.onPeerGameOver({ msg: ex.gameOverMsg, forfeit: st === STATE_CODE.FORFEIT });
-                        }
-                    }
-                }
-            } else {
-                // Guest 侧：需要知道 hostUid
-                if (!ctx.hostUid) {
-                    const resolved = getUidByUsername(global.hostName);
-                    if (resolved) {
-                        ctx.hostUid = resolved;
-                        ctx.peerUid = resolved;
-                    } else {
-                        return;
-                    }
-                }
-
-                if (!global.isPlayingMatch) {
-                    // 房间等待阶段：单行读取房主 room 行（含规则、聊天、开局种子、踢人、返回房间）
-                    const rResp = await m.getRow(m.SCOPES.ROOM, ctx.hostUid);
-                    const row = rResp && rResp.data;
-                    if (!row || Number(row.tagTinyint) === 0) {
-                        if (typeof cb.onRoomClosed === 'function') {
-                            cb.onRoomClosed({ reason: 'host_closed' });
-                        }
-                        return;
-                    }
-                    const ex = row.extra || {};
-                    if (ex.code && ex.code !== ctx.roomCode) return;
-
-                    const hbTs = Number(row.tagBigint || 0);
-                    if (hbTs && (Date.now() - hbTs) < 25000) {
-                        markPeerAlive('xmeta');
-                    }
-
-                    // 检查是否被踢出
-                    if (ex.kickUid && String(ex.kickUid) === myUid) {
-                        if (typeof cb.onKicked === 'function') cb.onKicked({ reason: '您已被房主移出房间' });
-                        return;
-                    }
-
-                    // 规则同步
-                    const rVer = Number(row.tagInt2 || 0);
-                    if (rVer > _lastHandledRuleVer && ex.config) {
-                        _lastHandledRuleVer = rVer;
-                        if (typeof cb.onRuleUpdate === 'function') cb.onRuleUpdate(ex.config, ex);
-                    }
-
-                    // 房主聊天同步
-                    if (ex.lastChat && ex.lastChat.seq && ex.lastChat.seq > _lastHandledChatSeq) {
-                        _lastHandledChatSeq = ex.lastChat.seq;
-                        if (typeof cb.onChat === 'function') {
-                            cb.onChat({
-                                roomCode: ctx.roomCode,
-                                sender: ex.lastChat.sender || ex.hostName || global.hostName,
-                                text: ex.lastChat.text,
-                                time: new Date(ex.lastChat.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                                isHost: true
-                            });
-                        }
-                    }
-
-                    // 返回房间同步
-                    if (ex.backToRoomSeq && Number(ex.backToRoomSeq) > _lastHandledBackSeq) {
-                        _lastHandledBackSeq = Number(ex.backToRoomSeq);
-                        if (typeof cb.onBackToRoom === 'function') cb.onBackToRoom();
-                    }
-
-                    // 开局检测（matchSeed 轻量极速开局）
-                    if (Number(row.tagTinyint) === 2 && ex.matchSeed && Number(ex.startSeq || 0) > _lastHandledStartSeq) {
-                        _lastHandledStartSeq = Number(ex.startSeq || 1);
-                        if (typeof cb.onSeedGameStart === 'function') {
-                            cb.onSeedGameStart({
-                                matchSeed: ex.matchSeed,
-                                poolDigest: ex.poolDigest || '',
-                                hostName: ex.hostName || global.hostName,
-                                hostRank: ex.hostRank || 1,
-                                hostRating: ex.hostRating || 0,
-                                guestName: global.currentUser,
-                                config: ex.config || global.roomConfig,
-                                source: 'xmeta'
-                            });
-                        }
-                    }
-                } else {
-                    // 对局进行中：单行读取房主 duel 行（比分、心跳、结束）
-                    const hResp = await m.getRow(m.SCOPES.DUEL, ctx.hostUid);
-                    const hRow = hResp && hResp.data;
-                    if (!hRow) return;
-                    const ex = hRow.extra || {};
-                    if (ex.rc && ex.rc !== ctx.roomCode) return;
-
-                    const hbTs = Number(hRow.tagBigint || 0);
-                    if (hbTs && (Date.now() - hbTs) < 20000) {
-                        markPeerAlive('xmeta');
-                    }
-
-                    const hScore = Number(hRow.tagInt1 || ex.score || 0);
-                    if (hScore !== _lastPeerScore) {
-                        _lastPeerScore = hScore;
-                        if (typeof cb.onPeerScore === 'function') {
-                            cb.onPeerScore({ score: hScore, total: Number(ex.total || 0), user: ex.name || global.hostName });
-                        }
-                    }
-                    const st = Number(hRow.tagTinyint || 0);
-                    if ((st === STATE_CODE.FINISHED || st === STATE_CODE.FORFEIT) && ex.gameOverMsg) {
-                        if (typeof cb.onPeerGameOver === 'function') {
-                            cb.onPeerGameOver({ msg: ex.gameOverMsg, forfeit: st === STATE_CODE.FORFEIT });
-                        }
-                    }
-                }
-            }
-        } catch (e) {
-            // 单次轮询错误不中断循环
-        }
-    }
-
-    function scheduleNextRoomPoll() {
-        if (_roomPollTimer) {
-            clearTimeout(_roomPollTimer);
-            _roomPollTimer = null;
-        }
-        if (!_roomCtx) return;
-        const delay = computeRoomPollInterval();
-        _roomPollTimer = setTimeout(async () => {
-            _roomPollTimer = null;
-            await pollRoomSyncOnce();
-            // 检查是否长时间无任何通道心跳（纯 XMETA 模式下断线检测）
-            checkPeerHeartbeatTimeout();
-            scheduleNextRoomPoll();
-        }, delay);
-    }
-
-    function startRoomSync(ctx) {
-        stopRoomSync();
-        _roomCtx = Object.assign({
-            isHost: false,
-            roomCode: '',
-            roomName: '',
-            hostUid: '',
-            peerUid: '',
-            callbacks: {}
-        }, ctx || {});
-        _lastHandledChatSeq = 0;
-        _lastHandledRuleVer = 0;
-        _lastHandledStartSeq = 0;
-        _lastHandledBackSeq = 0;
-        _lastPeerScore = -1;
-        _localChatSeq = 0;
-        _lastPeerAliveTs = Date.now();
-        clearReconnectGrace();
-
-        if (!_roomCtx.isHost && !_roomCtx.hostUid && global.hostName) {
-            _roomCtx.hostUid = getUidByUsername(global.hostName);
-            _roomCtx.peerUid = _roomCtx.hostUid;
-        }
-        if (_roomCtx.isHost && !_roomCtx.peerUid && global.guestName) {
-            _roomCtx.peerUid = getUidByUsername(global.guestName);
-        }
-
-        // 房主等待期间每 18 秒维持一次 room 心跳，防止被大厅列表判超时
-        if (_roomCtx.isHost) {
-            _roomHeartbeatTimer = setInterval(() => {
-                if (!_roomCtx || !_roomCtx.isHost || !isXMetaReady()) return;
-                const m = xm();
-                if (!global.isPlayingMatch) {
-                    m.patchRow(m.SCOPES.ROOM, { tagBigint: String(Date.now()) }).catch(() => { });
-                } else {
-                    m.patchRow(m.SCOPES.DUEL, { tagBigint: String(Date.now()) }).catch(() => { });
-                }
-            }, 18000);
-        } else {
-            // 访客每 12 秒维持自己 duel 行心跳
-            _roomHeartbeatTimer = setInterval(() => {
-                if (!_roomCtx || _roomCtx.isHost || !isXMetaReady()) return;
-                const m = xm();
-                m.patchRow(m.SCOPES.DUEL, { tagBigint: String(Date.now()) }).catch(() => { });
-            }, 12000);
-        }
-
-        pollRoomSyncOnce().finally(() => scheduleNextRoomPoll());
-    }
-
-    function updateRoomPeerUid(uid) {
-        if (_roomCtx && uid) {
-            _roomCtx.peerUid = String(uid);
-            if (!_roomCtx.isHost) _roomCtx.hostUid = String(uid);
-        }
-    }
-
-    function bumpRuleVersion() {
-        _localRuleVer++;
-        return _localRuleVer;
-    }
-
-    function bumpStartSeq() {
-        _localStartSeq++;
-        return _localStartSeq;
-    }
-
-    function bumpBackToRoomSeq() {
-        _localBackSeq++;
-        return _localBackSeq;
-    }
-
-    function resetBattleSyncCounters() {
-        _lastPeerScore = -1;
-        _lastPeerAliveTs = Date.now();
-        clearReconnectGrace();
-    }
-
-    function stopRoomSync() {
-        if (_roomPollTimer) {
-            clearTimeout(_roomPollTimer);
-            _roomPollTimer = null;
-        }
-        if (_roomHeartbeatTimer) {
-            clearInterval(_roomHeartbeatTimer);
-            _roomHeartbeatTimer = null;
-        }
-        if (_pendingDuelTimer) {
-            clearTimeout(_pendingDuelTimer);
-            _pendingDuelTimer = null;
-        }
-        _pendingDuelPush = null;
-        _roomCtx = null;
-        clearReconnectGrace();
-    }
-
-    /* ==========================================================================
-       5. 15 秒断线重连宽限机制（防单通道抖动误判负）
-       ========================================================================== */
-    function renderReconnectBanner(visible, secondsLeft, customMsg) {
-        const banner = document.getElementById('arena-reconnect-banner');
-        const textEl = document.getElementById('arena-reconnect-text');
-        if (!banner) return;
-        if (visible) {
-            banner.hidden = false;
-            if (textEl) {
-                textEl.textContent = customMsg || `对手网络波动，等待重连中 (${secondsLeft}s)...`;
-            }
-        } else {
-            banner.hidden = true;
-        }
-    }
-
-    function clearReconnectGrace(notifyRecovered = false) {
-        const wasActive = _graceActive;
-        if (_graceInterval) {
-            clearInterval(_graceInterval);
-            _graceInterval = null;
-        }
-        _graceActive = false;
-        _graceSecondsLeft = 0;
-        renderReconnectBanner(false, 0);
-        if (wasActive && notifyRecovered && typeof global.showToast === 'function') {
-            global.showToast('对手已恢复连接，继续对决！');
-        }
-    }
-
-    function markPeerAlive(source) {
-        _lastPeerAliveTs = Date.now();
-        if (_graceActive) {
-            clearReconnectGrace(true);
-        }
-    }
-
-    function triggerPeerDisconnectGrace(options = {}) {
-        // 如果对局尚未开始，按原有逻辑处理（或宽限等待）
-        if (!global.isPlayingMatch) {
-            if (typeof options.onImmediateLobbyLeave === 'function') {
-                options.onImmediateLobbyLeave();
-            }
-            return;
-        }
-
-        // 若另一条通道在 8 秒内仍收到对手存活心跳，则静默忽略单通道抖动！
-        if (options.source === 'supabase' && isXMetaReady() && _roomCtx && _roomCtx.peerUid) {
-            if ((Date.now() - _lastPeerAliveTs) < 8000) {
-                console.log('[MPTransport] Supabase 抖动已被 XMETA 专线平滑接管，忽略误判');
-                return;
-            }
-        }
-
-        if (_graceActive) return;
-        _graceActive = true;
-        _graceSecondsLeft = GRACE_SECONDS;
-        renderReconnectBanner(true, _graceSecondsLeft);
-
-        _graceInterval = setInterval(() => {
-            if (!global.isPlayingMatch) {
-                clearReconnectGrace(false);
-                return;
-            }
-            // 检查是否已被另一通道的心跳救活
-            if ((Date.now() - _lastPeerAliveTs) < 4000) {
-                clearReconnectGrace(true);
-                return;
-            }
-            _graceSecondsLeft--;
-            if (_graceSecondsLeft <= 0) {
-                clearReconnectGrace(false);
-                if (typeof options.onGraceExpired === 'function') {
-                    options.onGraceExpired();
-                }
-            } else {
-                renderReconnectBanner(true, _graceSecondsLeft);
-            }
-        }, 1000);
-    }
-
-    function checkPeerHeartbeatTimeout() {
-        if (!global.isPlayingMatch || !_roomCtx || !_roomCtx.peerUid) return;
-        if (getMode() !== 'xmeta') return;
-        // 纯 XMETA 模式下超过 12 秒无对手心跳时启动 15 秒宽限倒计时
-        if (_lastPeerAliveTs > 0 && (Date.now() - _lastPeerAliveTs) > 12000 && !_graceActive) {
-            triggerPeerDisconnectGrace({
-                source: 'xmeta',
-                onGraceExpired: () => {
-                    if (global.isPlayingMatch && typeof global.endGame === 'function') {
-                        global.endGame('🎉 对手长时间断开连接，你获得了胜利！', false);
-                    }
-                }
-            });
-        }
-    }
-
-    function onModeChange(fn) {
-        if (typeof fn !== 'function') return () => { };
-        _modeListeners.add(fn);
-        return () => _modeListeners.delete(fn);
-    }
-
-    // 监听 XMETA 状态变化自动刷新通道模式
-    if (global.XMetaManager) {
-        global.XMetaManager.onStatus((ev) => {
-            notifyModeChange();
-            if (ev === 'login_success' || ev === 'session_change') {
-                if (global.XMetaManager.isAuthorized()) {
-                    global.XMetaManager.ensureInboxInitialized().catch(() => { });
-                    if (typeof global.updateMyLobbyPresence === 'function') {
-                        global.updateMyLobbyPresence(true);
-                    }
-                    if (typeof global.syncGlobalPresenceState === 'function') {
-                        global.syncGlobalPresenceState();
-                    }
-                    if (typeof global.fetchOnlineRoomsList === 'function') {
-                        global.fetchOnlineRoomsList();
-                    }
-                }
-            } else if (ev === 'session_expired') {
-                if (typeof global.showToast === 'function') {
-                    global.showToast('XMETA 联机凭证已过期，已自动回退至兼容通道，可随时重新授权', 4500);
-                }
-            }
-        });
-    }
-
-    const MultiplayerTransport = {
-        STATE_CODE,
-        PRESENCE_CODE,
-        getMode,
-        getModeLabel,
-        isXMetaReady,
-        isSupabaseHealthy,
-        setSupabaseLobbyStatus,
-        setSupabaseRoomStatus,
-        registerUserUidMapping,
-        getUidByUsername,
-        getPlayerByUid,
-        publishPresence,
-        fetchXMetaOnlinePlayers,
-        sendXMetaInvite,
-        sendXMetaInviteResponse,
-        sendXMetaMutualResolve,
-        startInboxPolling,
-        stopInboxPolling,
-        publishHostRoom,
-        closeHostRoom,
-        fetchXMetaRooms,
-        findXMetaRoomByCode,
-        guestHandshakeJoin,
-        pushDuelState,
-        sendXMetaChatMessage,
-        startRoomSync,
-        stopRoomSync,
-        updateRoomPeerUid,
-        bumpRuleVersion,
-        bumpStartSeq,
-        bumpBackToRoomSeq,
-        resetBattleSyncCounters,
-        markPeerAlive,
-        triggerPeerDisconnectGrace,
-        clearReconnectGrace,
-        onModeChange,
-        notifyModeChange
-    };
-
-    global.MultiplayerTransport = MultiplayerTransport;
-})(typeof window !== 'undefined' ? window : globalThis);
-
-/* --- End: managers/multiplayer-transport.js --- */
 
 /* --- Begin: managers/book-manager.js --- */
 /**
@@ -26915,9 +24479,6 @@ function switchView(viewId, options = {}) {
             } else if (typeof initGlobalPresence === 'function') {
                 initGlobalPresence();
             }
-            if (typeof renderXMetaAuthBanner === 'function') {
-                renderXMetaAuthBanner();
-            }
         });
 
         if (isBackIntent) {
@@ -26970,8 +24531,6 @@ function checkNetworkStatus(explicitState) {
     if (typeof updateGlobalNetworkBadge === 'function') {
         if (!isNetworkOnline) {
             updateGlobalNetworkBadge('CLOSED');
-        } else if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.getMode === 'function') {
-            updateGlobalNetworkBadge(MultiplayerTransport.getMode());
         } else if (typeof currentConnectionQuality !== 'undefined' && (currentConnectionQuality === 'connected' || currentConnectionQuality === 'connecting' || currentConnectionQuality === 'degraded')) {
             updateGlobalNetworkBadge(currentConnectionQuality);
         } else {
@@ -42558,7 +40117,7 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
 /**
  * 确定性种子题库生成器（Mulberry32）：
  * 仅传 32 位整数 matchSeed 即可让房主与对手本地生成 100% 一致的 80 题序列与选项，
- * 将开局载荷从 ~25KB 瘦身至 ~200B，适配 XMETA 2048B extra 限制并消除排位赛本地熟词偏差。
+ * 将开局载荷从 ~25KB 瘦身至 ~200B，并消除排位赛本地熟词偏差。
  */
 function createMulberry32Prng(seed) {
     let a = (Number(seed) >>> 0) || 0x12345678;
@@ -44635,12 +42194,12 @@ async function confirmCreateCustomBook() {
 
 /* --- Begin: views/duel.js --- */
 /**
- * 联机大厅与实时对战引擎 (XMETA 国内专线 × Supabase Realtime 双引擎融合)
+ * 联机大厅与实时对战引擎 (Supabase Realtime)
  * Module: assets/js/views/duel.js
  */
 
 /* ==========================================================================
-   6. 联机大厅与房间设置 (专属房间、房间预设、双通道实时对战与高并发保护)
+   6. 联机大厅与房间设置 (专属房间、房间预设、实时对战与高并发保护)
    ========================================================================== */
 let userExclusiveRoomPreset = null;
 let userExclusiveRoomPresetOwner = '';
@@ -44656,222 +42215,9 @@ let hostRank = 1, hostRating = 0;
 let guestRank = 1, guestRating = 0;
 let currentMatchOppoRank = 1, currentMatchOppoRating = 50;
 let isPlayingMatch = false;
-let activeRoomHostUid = '';
-let activeRoomPeerUid = '';
 let _activeMatchStartKey = '';
 let _isStartingRemoteMatch = false;
 const _recentRoomChatDedup = new Map();
-
-/* ==========================================================================
-   6.1 XMETA 授权状态条与用户手势交互控制
-   ========================================================================== */
-function handleXMetaLoginClick() {
-    // 严格遵守 XMETA SDK 规范：同步直调，绝不跨 await
-    if (typeof XMetaManager !== 'undefined' && typeof XMetaManager.startLogin === 'function') {
-        XMetaManager.startLogin();
-    } else if (typeof showToast === 'function') {
-        showToast('XMETA 模块尚未就绪，请稍后再试');
-    }
-}
-window.handleXMetaLoginClick = handleXMetaLoginClick;
-
-async function handleXMetaCompleteLoginClick() {
-    if (typeof XMetaManager === 'undefined') return;
-    const btn = document.getElementById('btn-xmeta-complete-code');
-    const origText = btn ? btn.textContent : '完成联机授权';
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = '兑换凭证中...';
-    }
-    try {
-        const sess = await XMetaManager.completeLogin();
-        if (sess) {
-            if (typeof showToast === 'function') {
-                showToast(`XMETA 国内联机专线已开启（有效期约 ${XMetaManager.formatRemainingText(XMetaManager.getRemainingMs())}）`);
-            }
-            renderXMetaAuthBanner();
-            if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence(true);
-            if (typeof syncGlobalPresenceState === 'function') syncGlobalPresenceState();
-            if (typeof fetchOnlineRoomsList === 'function') fetchOnlineRoomsList();
-        }
-    } catch (err) {
-        if (typeof showToast === 'function') {
-            showToast(err && err.message ? err.message : '授权兑换失败，请重新点击开启专线', 4000);
-        }
-        renderXMetaAuthBanner();
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = origText;
-        }
-    }
-}
-window.handleXMetaCompleteLoginClick = handleXMetaCompleteLoginClick;
-
-function handleXMetaDismissCodeClick() {
-    if (typeof XMetaManager !== 'undefined') {
-        XMetaManager.dismissPendingCode();
-    }
-    renderXMetaAuthBanner();
-}
-window.handleXMetaDismissCodeClick = handleXMetaDismissCodeClick;
-
-async function handleXMetaLogoutClick() {
-    if (typeof XMetaManager === 'undefined') return;
-    await XMetaManager.logout(true);
-    if (typeof showToast === 'function') {
-        showToast('已断开 XMETA 联机专线，当前使用兼容通道');
-    }
-    renderXMetaAuthBanner();
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.notifyModeChange();
-    }
-}
-window.handleXMetaLogoutClick = handleXMetaLogoutClick;
-
-function renderXMetaAuthBanner() {
-    const xm = (typeof XMetaManager !== 'undefined') ? XMetaManager : null;
-    const mp = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport : null;
-    const offline = (typeof isOfflineMode === 'function' && isOfflineMode());
-
-    // 1. 顶部非阻塞「完成联机授权」确认条（仅检测到授权码时显示）
-    const codeBar = document.getElementById('xmeta-code-ready-bar');
-    const pendingCode = (!offline && xm) ? xm.getPendingCode() : null;
-    if (codeBar) {
-        codeBar.hidden = !pendingCode;
-    }
-
-    // 2. 联机大厅顶部通道状态条 & 首页紧凑状态条（仅在 B站 Toy 环境或已授权 XMETA 时显示）
-    const shouldShowStrip = !offline && Boolean(xm && (xm.isToyEnv() || xm.isAuthorized() || pendingCode));
-    const onlineBanner = document.getElementById('online-xmeta-banner');
-    const hubBar = document.getElementById('hub-xmeta-status-bar');
-
-    if (!shouldShowStrip) {
-        if (onlineBanner) onlineBanner.hidden = true;
-        if (hubBar) hubBar.hidden = true;
-        return;
-    }
-
-    const isAuthed = xm.isAuthorized();
-    const mode = mp ? mp.getMode() : (isAuthed ? 'xmeta' : 'supabase');
-    const modeText = mp ? mp.getModeLabel(mode) : '在线';
-    const remText = isAuthed ? xm.formatRemainingText(xm.getRemainingMs()) : '';
-
-    if (onlineBanner) {
-        onlineBanner.hidden = false;
-        onlineBanner.className = 'xmeta-channel-banner ' + (isAuthed ? 'is-connected' : (pendingCode ? 'is-pending' : 'is-unauthed'));
-        if (pendingCode) {
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">verified_user</span>
-                    <div class="xmeta-banner-text">
-                        <strong>已从 XMETA 返回授权码</strong>
-                        <span>点击右侧按钮完成兑换，开启低延迟国内联机专线</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaCompleteLoginClick()">完成联机授权</button>
-                </div>
-            `;
-        } else if (isAuthed) {
-            const subDesc = mode === 'dual'
-                ? `双引擎加速中 · 剩余 ${remText}`
-                : (mode === 'xmeta' ? `Supabase 波动已自动切换纯 XMETA 专线 · 剩余 ${remText}` : `凭证有效 · 剩余 ${remText}`);
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">bolt</span>
-                    <div class="xmeta-banner-text">
-                        <strong>XMETA 联机专线（${escapeHtml(modeText)}）</strong>
-                        <span>${escapeHtml(subDesc)}</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-outlined btn-sm" onclick="handleXMetaLoginClick()">续期</button>
-                    <button type="button" class="btn btn-text btn-sm" onclick="handleXMetaLogoutClick()">断开</button>
-                </div>
-            `;
-        } else {
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">rocket_launch</span>
-                    <div class="xmeta-banner-text">
-                        <strong>开启 XMETA 国内联机专线</strong>
-                        <span>降低 B 站 App 联机延迟、防止弱网掉线与邀请丢失（不强制）</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaLoginClick()">一键开启</button>
-                </div>
-            `;
-        }
-    }
-
-    if (hubBar) {
-        hubBar.hidden = false;
-        if (pendingCode) {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label">已收到 XMETA 授权码</span>
-                <button type="button" class="btn btn-filled btn-sm xmeta-mini-btn" onclick="handleXMetaCompleteLoginClick()">点击完成授权</button>
-            `;
-        } else if (isAuthed) {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label is-ok"><span class="xmeta-mini-dot" aria-hidden="true"></span>${escapeHtml(modeText)} · 剩 ${escapeHtml(remText)}</span>
-                <button type="button" class="btn btn-text btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">续期</button>
-            `;
-        } else {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label">开启 XMETA 国内专线，联机更稳不掉线</span>
-                <button type="button" class="btn btn-tonal btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">开启专线</button>
-            `;
-        }
-    }
-}
-window.renderXMetaAuthBanner = renderXMetaAuthBanner;
-
-if (typeof XMetaManager !== 'undefined') {
-    XMetaManager.onCodeReady(() => renderXMetaAuthBanner());
-    XMetaManager.onSessionChange(() => renderXMetaAuthBanner());
-    XMetaManager.onStatus(() => renderXMetaAuthBanner());
-}
-
-function pushMyXMetaDuelState(stateCode, extraOpts = {}, immediate = false) {
-    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
-    if (!roomCode) return;
-    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-        ? LevelManager.getUserRankData(currentUser)
-        : { rank: isHost ? hostRank : guestRank, rating: isHost ? hostRating : guestRating };
-    MultiplayerTransport.pushDuelState(Object.assign({
-        roomCode: roomCode,
-        role: isHost ? 'host' : 'guest',
-        peerUid: activeRoomPeerUid || (isHost ? MultiplayerTransport.getUidByUsername(guestName) : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName))),
-        stateCode: stateCode,
-        score: (p1State && p1State.score) || 0,
-        total: (p1State && p1State.total) || 0,
-        seq: (p1State && p1State.total) || 0,
-        name: currentUser,
-        rank: myRankData.rank || 1,
-        rating: myRankData.rating || 0
-    }, extraOpts || {}), immediate);
-}
-
-function syncHostXMetaRoomSnapshot(overrides = {}) {
-    if (!isHost || !roomCode) return;
-    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
-    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-        ? LevelManager.getUserRankData(currentUser)
-        : { rank: hostRank || 1, rating: hostRating || 0 };
-    MultiplayerTransport.publishHostRoom(Object.assign({
-        roomCode: roomCode,
-        roomName: customRoomName || `${currentUser}的房间`,
-        hostName: currentUser,
-        hostRank: myRankData.rank || 1,
-        hostRating: myRankData.rating || 0,
-        status: isPlayingMatch ? 'playing' : 'waiting',
-        config: roomConfig || {},
-        guestUid: activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '',
-        guestName: guestName || ''
-    }, overrides || {}));
-}
 
 function safeBroadcast(channel, event, payload) {
     if (!channel) return;
@@ -44892,21 +42238,13 @@ function safeBroadcast(channel, event, payload) {
 window.safeBroadcast = safeBroadcast;
 
 /* ==========================================================================
-   对决比分同步节流器 (Supabase 200ms 极速推送 + XMETA 双引擎自适应同步)
+   对决比分同步节流器 (Supabase 200ms 极速推送)
    ========================================================================== */
 let lastScoreSyncTimestamp = 0;
 let pendingScoreSyncPayload = null;
 let scoreSyncThrottleTimer = null;
 
 function sendThrottledScoreSync(channel, scorePayload) {
-    // 同步推送至 XMETA 专线槽位（内部自带 1.4s / 2.2s 自适应节流）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, {
-            score: scorePayload && scorePayload.score !== undefined ? scorePayload.score : ((p1State && p1State.score) || 0),
-            total: (p1State && p1State.total) || 0
-        }, false);
-    }
-
     if (!channel) return;
     pendingScoreSyncPayload = scorePayload;
     const now = Date.now();
@@ -44979,13 +42317,6 @@ function toggleGuestReady(ready) {
             isReady: guestReady,
             username: currentUser
         });
-    }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        pushMyXMetaDuelState(
-            guestReady ? MultiplayerTransport.STATE_CODE.READY : MultiplayerTransport.STATE_CODE.NOT_READY,
-            {},
-            true
-        );
     }
     refreshRoomPlayerCards();
 }
@@ -45459,14 +42790,11 @@ async function enterMyExclusiveRoom() {
     isHost = true;
     hostName = currentUser;
     guestName = '';
-    activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
-    activeRoomPeerUid = '';
     customRoomName = myPreset.name || `${currentUser}的房间`;
     roomConfig = { ...myPreset };
 
     setupRoomLobbyUI(roomCode, customRoomName);
-    syncHostXMetaRoomSnapshot({ status: 'waiting', forcePut: true, clearHandshake: true, guestUid: '', guestName: '' });
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
 
     try {
         await sbClient.from('rooms').upsert({
@@ -45588,8 +42916,7 @@ function renderRoomInvitePlayersList() {
 }
 
 function invitePlayerFromRoom(targetUser) {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!targetUser || (!globalLobbyChannel && !hasXMeta) || !roomCode) return;
+    if (!targetUser || !globalLobbyChannel || !roomCode) return;
     if (!checkInviteSendCooldown()) return;
     const now = Date.now();
     lastGlobalInviteSentTime = now;
@@ -45621,28 +42948,18 @@ function invitePlayerFromRoom(targetUser) {
     if (globalLobbyChannel) {
         safeBroadcast(globalLobbyChannel, 'invite_match', payload);
     }
-    if (hasXMeta) {
-        syncHostXMetaRoomSnapshot({ status: 'waiting' });
-        MultiplayerTransport.sendXMetaInvite(targetUser, payload).catch(() => { });
-    }
 
     closeRoomInvitePlayersModal();
     showToast(`已向【${targetUser}】发送对决邀请，等待对方接受...`);
 }
 
 function kickPlayerFromRoom(targetUser) {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!isHost || (!realtimeChannel && !hasXMeta) || !targetUser) return;
+    if (!isHost || !realtimeChannel || !targetUser) return;
     if (realtimeChannel) {
         safeBroadcast(realtimeChannel, 'kick_player', { target: targetUser, reason: '您已被房主移出房间' });
     }
-    const kickedUid = activeRoomPeerUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(targetUser) : '');
-    if (hasXMeta && kickedUid) {
-        syncHostXMetaRoomSnapshot({ kickUid: kickedUid, guestUid: '', guestName: '', clearHandshake: true });
-    }
     guestName = '';
     guestAvatar = '';
-    activeRoomPeerUid = '';
     refreshRoomPlayerCards();
     updateRoomBookSummaryUI();
     showToast(`已将玩家【${targetUser}】移出房间`);
@@ -45997,8 +43314,7 @@ function renderRuleChips() {
 }
 
 function broadcastRuleChange() {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!isHost || (!realtimeChannel && !hasXMeta)) return;
+    if (!isHost || !realtimeChannel) return;
     const allBooks = (BookManager.availableBooks && BookManager.availableBooks.length > 0)
         ? BookManager.availableBooks
         : BookManager.fallbackBooks;
@@ -46016,10 +43332,6 @@ function broadcastRuleChange() {
     if (realtimeChannel) {
         safeBroadcast(realtimeChannel, 'rule_update', { config: roomConfig });
     }
-    if (hasXMeta) {
-        const nextVer = MultiplayerTransport.bumpRuleVersion();
-        syncHostXMetaRoomSnapshot({ ruleVer: nextVer });
-    }
     refreshRoomPlayerCards();
 }
 
@@ -46031,7 +43343,7 @@ async function createOnlineRoom() {
     }
 }
 
-async function joinOnlineRoom(explicitCode, explicitHostUid) {
+async function joinOnlineRoom(explicitCode) {
     const btnJoin = document.getElementById('btn-join-room');
     const codeInputEl = document.getElementById('join-room-code');
     const codeInput = String(explicitCode || (codeInputEl ? codeInputEl.value : '') || '').trim().toUpperCase();
@@ -46047,8 +43359,6 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
         roomCode = codeInput;
         hostName = info.hostName || info.host || '房主';
         guestName = currentUser;
-        activeRoomHostUid = info.hostUid || explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(hostName) : '') || '';
-        activeRoomPeerUid = activeRoomHostUid;
         if (info.hostRank) hostRank = info.hostRank;
         if (info.hostRating !== undefined) hostRating = info.hostRating;
         if (info.roomName || info.name) customRoomName = info.roomName || info.name;
@@ -46059,48 +43369,21 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
             btnJoin.innerText = '加入房间';
         }
 
-        // 若目标房间支持 XMETA，立即执行握手写入并初始化访客 duel 行
-        if (activeRoomHostUid && typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-                ? LevelManager.getUserRankData(currentUser)
-                : { rank: 1, rating: 0 };
-            guestRank = myRankData.rank;
-            guestRating = myRankData.rating;
-            await MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
-                roomCode: roomCode,
-                guestName: currentUser,
-                guestRank: guestRank,
-                guestRating: guestRating
-            });
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
-        }
-
         setupRoomLobbyUI(roomCode, customRoomName);
-        connectSupabaseChannel(roomCode, activeRoomHostUid);
+        connectSupabaseChannel(roomCode);
     };
 
-    // 1. 双引擎并行快速查房：XMETA 国内专线 + Supabase rooms 表（无需依赖 2.6s WS 赌博式 Ping）
+    // 1. 快速查房：优先查询 Supabase rooms 表
     try {
-        const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-        const xmetaLookup = hasXMeta
-            ? MultiplayerTransport.findXMetaRoomByCode(codeInput).catch(() => null)
-            : Promise.resolve(null);
-        const sbLookup = (typeof sbClient !== 'undefined' && sbClient)
-            ? sbClient.from('rooms').select('*').eq('code', codeInput).eq('status', 'waiting').maybeSingle().then(r => r && r.data ? r.data : null).catch(() => null)
-            : Promise.resolve(null);
+        const sbRoom = (typeof sbClient !== 'undefined' && sbClient)
+            ? await sbClient.from('rooms').select('*').eq('code', codeInput).eq('status', 'waiting').maybeSingle().then(r => r && r.data ? r.data : null).catch(() => null)
+            : null;
 
-        const [xRoom, sbRoom] = await Promise.all([xmetaLookup, sbLookup]);
-
-        if (xRoom) {
-            await enterVerifiedRoom(xRoom);
-            return;
-        }
         if (sbRoom && sbRoom.host) {
             const ageMs = Date.now() - new Date(sbRoom.updated_at || sbRoom.created_at || Date.now()).getTime();
             if (ageMs < 150000) {
                 await enterVerifiedRoom({
                     hostName: sbRoom.host,
-                    hostUid: explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(sbRoom.host) : ''),
                     roomName: sbRoom.name,
                     config: sbRoom.config || {}
                 });
@@ -46109,7 +43392,7 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
         }
     } catch (e) { }
 
-    // 2. 兜底：若数据库与 XMETA 列表缓存均未命中，回落至 Supabase Realtime Ping 探测
+    // 2. 兜底：若数据库未命中，回落至 Supabase Realtime Ping 探测
     if (typeof sbClient === 'undefined' || !sbClient) {
         if (btnJoin) {
             btnJoin.disabled = false;
@@ -46368,7 +43651,7 @@ function refreshRoomPlayerCards() {
     }
 }
 
-// 修复：发送聊天消息时严格附带 roomCode，接入 Toy 文本安全合规拦截并双通道投递
+// 发送聊天消息时严格附带 roomCode，接入 Toy 文本安全合规拦截
 let _isSendingRoomChat = false;
 async function sendRoomChatMessage() {
     if (_isSendingRoomChat) return;
@@ -46376,8 +43659,7 @@ async function sendRoomChatMessage() {
     if (!input) return;
     const text = (input.value || '').trim();
     if (!text) return;
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if ((!realtimeChannel && !hasXMeta) || !roomCode) {
+    if (!realtimeChannel || !roomCode) {
         showToast('未连接到房间');
         return;
     }
@@ -46401,9 +43683,6 @@ async function sendRoomChatMessage() {
         };
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
-        }
-        if (hasXMeta) {
-            MultiplayerTransport.sendXMetaChatMessage(roomCode, text).catch(() => { });
         }
         appendRoomChatMessage(msgPayload, true);
         input.value = '';
@@ -46452,148 +43731,12 @@ function appendRoomChatMessage(data, isMine) {
     container.scrollTop = container.scrollHeight;
 }
 
-function connectSupabaseChannel(code, hostUidOpt) {
+function connectSupabaseChannel(code) {
     // 双方接受邀请后离开大厅 presence，加入独立的对战频道
     if (globalLobbyChannel) {
         try {
             globalLobbyChannel.untrack().catch(() => {});
         } catch (e) {}
-    }
-
-    if (hostUidOpt) {
-        activeRoomHostUid = String(hostUidOpt);
-        if (!isHost) activeRoomPeerUid = activeRoomHostUid;
-    } else if (isHost && typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) {
-        activeRoomHostUid = XMetaManager.getUid();
-    } else if (!isHost && !activeRoomHostUid && hostName && typeof MultiplayerTransport !== 'undefined') {
-        activeRoomHostUid = MultiplayerTransport.getUidByUsername(hostName) || '';
-        activeRoomPeerUid = activeRoomHostUid;
-    }
-
-    // 启动 XMETA 对称双行房间/对局同步（国内专线高可靠同步 + 容灾）
-    if (typeof MultiplayerTransport !== 'undefined') {
-        const initialPeerUid = isHost
-            ? (activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '')
-            : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName) || '');
-        if (initialPeerUid) activeRoomPeerUid = initialPeerUid;
-
-        MultiplayerTransport.startRoomSync({
-            isHost: isHost,
-            roomCode: code,
-            roomName: customRoomName || `${hostName || currentUser}的房间`,
-            hostUid: activeRoomHostUid,
-            peerUid: activeRoomPeerUid,
-            callbacks: {
-                onGuestJoined: (g) => {
-                    if (!isHost || !g || !g.name) return;
-                    const isNewGuest = (guestName !== g.name);
-                    guestName = g.name;
-                    guestAvatar = getUserAvatar(guestName);
-                    if (g.uid) {
-                        activeRoomPeerUid = String(g.uid);
-                        MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-                    }
-                    if (g.rank) guestRank = g.rank;
-                    if (g.rating !== undefined) guestRating = g.rating;
-                    if (isNewGuest) {
-                        guestReady = false;
-                        showToast(`玩家${guestName}已就位！`);
-                    }
-                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onGuestReady: ({ isReady, username }) => {
-                    if (!isHost) return;
-                    if (guestReady !== Boolean(isReady)) {
-                        guestReady = Boolean(isReady);
-                        refreshRoomPlayerCards();
-                        showToast(guestReady ? `对手 [${username || guestName}] 已准备！` : `对手取消了准备`);
-                    }
-                },
-                onGuestLeft: ({ name }) => {
-                    if (!isHost || !guestName) return;
-                    showToast(`玩家${name || guestName}已退出房间`);
-                    guestName = '';
-                    guestReady = false;
-                    activeRoomPeerUid = '';
-                    syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onRuleUpdate: (cfg, ex) => {
-                    if (isHost || !cfg) return;
-                    roomConfig = cfg;
-                    if (ex && ex.name) {
-                        customRoomName = ex.name;
-                        const titleEl = document.getElementById('display-room-name');
-                        if (titleEl) titleEl.innerText = customRoomName;
-                    }
-                    if (ex && ex.hostRank) hostRank = ex.hostRank;
-                    if (ex && ex.hostRating !== undefined) hostRating = ex.hostRating;
-                    if (guestReady) {
-                        toggleGuestReady(false);
-                        showToast('房主更新了规则，已重置准备状态');
-                    } else {
-                        showToast('规则已更新');
-                    }
-                    renderRuleChips();
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onChat: (chatPayload) => {
-                    handleReceiveRoomChatMessage(chatPayload);
-                },
-                onSeedGameStart: (payload) => {
-                    handleRemoteGameStart(payload);
-                },
-                onPeerScore: (payload) => {
-                    handleRemoteScoreUpdate(Object.assign({ source: 'xmeta' }, payload));
-                },
-                onPeerGameOver: (payload) => {
-                    if (isPlayingMatch && payload && payload.msg) {
-                        endGame(payload.msg, false);
-                    }
-                },
-                onKicked: (payload) => {
-                    if (!isHost) {
-                        alert((payload && payload.reason) || '您已被房主移出房间');
-                        cleanUpAndBackToHub();
-                    }
-                },
-                onRoomClosed: () => {
-                    if (!isHost && !isPlayingMatch) {
-                        alert('房主已离开房间，房间已解散。');
-                        cleanUpAndBackToHub();
-                    }
-                },
-                onBackToRoom: () => {
-                    if (!isHost && !isPlayingMatch) {
-                        setupRoomLobbyUI(roomCode, customRoomName);
-                        switchView('view-online');
-                        showToast('已返回房间');
-                    }
-                }
-            }
-        });
-
-        // 访客加入房间后，立刻在 XMETA 写入自己的初始 duel 行与握手包
-        if (!isHost && MultiplayerTransport.isXMetaReady()) {
-            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-                ? LevelManager.getUserRankData(currentUser)
-                : { rank: 1, rating: 0 };
-            guestRank = myRankData.rank;
-            guestRating = myRankData.rating;
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
-            if (activeRoomHostUid) {
-                MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
-                    roomCode: code,
-                    guestName: currentUser,
-                    guestRank: guestRank,
-                    guestRating: guestRating
-                }).catch(() => { });
-            }
-        }
     }
 
     if (realtimeChannel) {
@@ -46617,13 +43760,11 @@ function connectSupabaseChannel(code, hostUidOpt) {
                 safeBroadcast(realtimeChannel, 'room_ack', {
                     isHost: true,
                     hostName: currentUser,
-                    hostUid: activeRoomHostUid || '',
                     config: roomConfig
                 });
             }
         })
         .on('broadcast', { event: 'player_ready_state' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (isHost && payload) {
                 guestReady = Boolean(payload.isReady);
                 refreshRoomPlayerCards();
@@ -46631,16 +43772,10 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'player_joined' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (payload.role === 'guest') {
                 const isNewGuest = (guestName !== payload.name);
                 guestName = payload.name;
                 guestAvatar = payload.avatar || (guestName ? getUserAvatar(guestName) : '');
-                if (payload.xmetaUid && typeof MultiplayerTransport !== 'undefined') {
-                    activeRoomPeerUid = String(payload.xmetaUid);
-                    MultiplayerTransport.registerUserUidMapping(guestName, activeRoomPeerUid);
-                    MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-                }
                 if (payload.rank) guestRank = payload.rank;
                 if (payload.rating !== undefined) guestRating = payload.rating;
                 if (isNewGuest) {
@@ -46653,10 +43788,8 @@ function connectSupabaseChannel(code, hostUidOpt) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     hostRank = myRankData.rank;
                     hostRating = myRankData.rating;
-                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
                     safeBroadcast(realtimeChannel, 'room_sync', {
                         hostName: currentUser,
-                        hostUid: activeRoomHostUid || '',
                         hostAvatar: getUserAvatar(currentUser),
                         hostRank: hostRank,
                         hostRating: hostRating,
@@ -46670,15 +43803,8 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'room_sync' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             hostName = payload.hostName;
             guestName = payload.guestName;
-            if (payload.hostUid && typeof MultiplayerTransport !== 'undefined') {
-                activeRoomHostUid = String(payload.hostUid);
-                activeRoomPeerUid = activeRoomHostUid;
-                MultiplayerTransport.registerUserUidMapping(hostName, activeRoomHostUid);
-                MultiplayerTransport.updateRoomPeerUid(activeRoomHostUid);
-            }
             if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
             if (payload.guestAvatar) guestAvatar = payload.guestAvatar;
             if (payload.hostRank) hostRank = payload.hostRank;
@@ -46696,7 +43822,6 @@ function connectSupabaseChannel(code, hostUidOpt) {
             updateRoomBookSummaryUI();
         })
         .on('broadcast', { event: 'rule_update' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (!isHost && payload.config) {
                 roomConfig = payload.config;
                 if (guestReady) {
@@ -46721,8 +43846,6 @@ function connectSupabaseChannel(code, hostUidOpt) {
                 showToast(`玩家${guestName}已退出房间`);
                 guestName = '';
                 guestReady = false;
-                activeRoomPeerUid = '';
-                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
                 refreshRoomPlayerCards();
                 updateRoomBookSummaryUI();
             }
@@ -46752,11 +43875,9 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'room_chat' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             handleReceiveRoomChatMessage(payload);
         })
         .on('broadcast', { event: 'game_start' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             // 接收方收到开局与词库种子广播，立即回传 ACK
             if (payload && payload.msgId && realtimeChannel) {
                 safeBroadcast(realtimeChannel, `ack_${payload.msgId}`, {
@@ -46776,72 +43897,42 @@ function connectSupabaseChannel(code, hostUidOpt) {
         .on('broadcast', { event: 'game_over' }, ({ payload }) => {
             endGame(payload.msg, false);
         })
-        // === 防瞬断判负：对局中采用 15 秒断线重连宽限 + XMETA 专线存活兜底 ===
         .on('presence', { event: 'leave' }, ({ leftPresences }) => {
             leftPresences.forEach(p => {
                 const isRelevantPeer = (isHost && p.key === guestName) || (!isHost && p.key === hostName);
                 if (!isRelevantPeer) return;
 
-                if (typeof MultiplayerTransport !== 'undefined') {
-                    MultiplayerTransport.triggerPeerDisconnectGrace({
-                        source: 'supabase',
-                        onImmediateLobbyLeave: () => {
-                            if (isHost && p.key === guestName) {
-                                showToast(`玩家${guestName}已断开连接`);
-                                guestName = '';
-                                guestReady = false;
-                                activeRoomPeerUid = '';
-                                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
-                                refreshRoomPlayerCards();
-                                updateRoomBookSummaryUI();
-                            } else if (!isHost && p.key === hostName) {
-                                alert('房主已断开连接并离开房间，您已被移出房间。');
-                                cleanUpAndBackToHub();
-                            }
-                        },
-                        onGraceExpired: () => {
-                            if (isPlayingMatch) {
-                                const winText = isHost
-                                    ? '🎉 对手断开连接超时退出，你获得了胜利！'
-                                    : '🎉 房主断开连接超时退出，你获得了胜利！';
-                                endGame(winText, false);
-                            }
-                        }
-                    });
-                } else if (isPlayingMatch) {
+                if (isPlayingMatch) {
                     if (isHost && p.key === guestName) {
                         endGame('🎉 对手断开连接退出房间，你获得了胜利！', false);
                     } else if (!isHost && p.key === hostName) {
                         endGame('🎉 房主断开连接退出房间，你获得了胜利！', false);
                     }
+                } else {
+                    if (isHost && p.key === guestName) {
+                        showToast(`玩家${guestName}已断开连接`);
+                        guestName = '';
+                        guestReady = false;
+                        refreshRoomPlayerCards();
+                        updateRoomBookSummaryUI();
+                    } else if (!isHost && p.key === hostName) {
+                        alert('房主已断开连接并离开房间，您已被移出房间。');
+                        cleanUpAndBackToHub();
+                    }
                 }
             });
         })
-        .on('presence', { event: 'join' }, ({ newPresences }) => {
-            if (typeof MultiplayerTransport !== 'undefined' && Array.isArray(newPresences)) {
-                newPresences.forEach(p => {
-                    if ((isHost && p.key === guestName) || (!isHost && p.key === hostName)) {
-                        MultiplayerTransport.markPeerAlive('supabase');
-                    }
-                });
-            }
-        })
         .subscribe(async (status) => {
-            if (typeof MultiplayerTransport !== 'undefined') {
-                MultiplayerTransport.setSupabaseRoomStatus(status);
-            }
             if (status === 'SUBSCRIBED') {
                 await realtimeChannel.track({ name: currentUser, isHost });
                 if (!isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     guestRank = myRankData.rank;
                     guestRating = myRankData.rating;
-                    const myXMetaUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
                     safeBroadcast(realtimeChannel, 'player_joined', {
                         name: currentUser,
                         avatar: getUserAvatar(currentUser),
                         role: 'guest',
-                        xmetaUid: myXMetaUid,
                         rank: myRankData.rank,
                         rating: myRankData.rating
                     });
@@ -46867,15 +43958,6 @@ async function leaveOnlineLobby(confirmNeeded = false) {
         } else {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
         }
-    }
-
-    if (typeof MultiplayerTransport !== 'undefined') {
-        if (wasHost) {
-            MultiplayerTransport.closeHostRoom();
-        } else {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
-        }
-        MultiplayerTransport.stopRoomSync();
     }
 
     // 如果是房主退出具体房间：
@@ -46921,16 +44003,10 @@ function cleanUpAndBackToHub() {
         } catch (e) { }
         realtimeChannel = null;
     }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.stopRoomSync();
-        MultiplayerTransport.setSupabaseRoomStatus('CLOSED');
-    }
     roomCode = null;
     isHost = false;
     hostName = '';
     guestName = '';
-    activeRoomHostUid = '';
-    activeRoomPeerUid = '';
     _activeMatchStartKey = '';
     _isStartingRemoteMatch = false;
     isPlayingMatch = false;
@@ -46994,7 +44070,7 @@ async function startOnlineGame() {
             : generateShuffledPoolFromWords(words, poolCount, meaningMode);
         const poolDigest = (typeof computeDuelPoolDigest === 'function') ? computeDuelPoolDigest(sharedPool) : '';
         const hasCustomLocalBook = (roomConfig.selectedBooks || []).some(id => String(id).startsWith('custom_'));
-        const startSeq = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport.bumpStartSeq() : Date.now();
+        const startSeq = Date.now();
         const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
         hostRank = myRankData.rank;
         hostRating = myRankData.rating;
@@ -47008,7 +44084,6 @@ async function startOnlineGame() {
             selectedBooks: roomConfig.selectedBooks,
             meaningMode: meaningMode,
             hostName: currentUser,
-            hostUid: activeRoomHostUid || '',
             hostAvatar: getUserAvatar(currentUser),
             hostRank: hostRank,
             hostRating: hostRating,
@@ -47022,19 +44097,7 @@ async function startOnlineGame() {
             compactStartPayload.pool = sharedPool;
         }
 
-        // 1. XMETA 国内专线开局同步（写入房主 room 行与初始 duel 行，2048B 内极速送达）
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            syncHostXMetaRoomSnapshot({
-                status: 'playing',
-                matchSeed: matchSeed,
-                poolDigest: poolDigest,
-                startSeq: startSeq,
-                gameStartTs: Date.now()
-            });
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0, forcePut: true }, true);
-        }
-
-        // 2. Supabase Realtime ACK 广播（约 300B，不再发送 25KB 大包）
+        // 1. Supabase Realtime ACK 广播（约 300B，不再发送 25KB 大包）
         if (realtimeChannel) {
             if (typeof sendReliableBroadcast === 'function') {
                 sendReliableBroadcast(realtimeChannel, 'game_start', compactStartPayload, 3000, 3)
@@ -47048,7 +44111,7 @@ async function startOnlineGame() {
             safeBroadcast(realtimeChannel, 'game_start', compactStartPayload);
         }
 
-        // 3. 双保险：在云端 rooms 表写入 playing 状态与 matchSeed（大幅缩减 DB 带宽占用）
+        // 2. 双保险：在云端 rooms 表写入 playing 状态与 matchSeed（大幅缩减 DB 带宽占用）
         if (sbClient && roomCode) {
             const dbConfig = {
                 ...roomConfig,
@@ -47162,10 +44225,6 @@ async function handleRemoteGameStart(payload) {
             clearInterval(guestRoomPollTimer);
             guestRoomPollTimer = null;
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            MultiplayerTransport.resetBattleSyncCounters();
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0 }, true);
-        }
         if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
         if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
@@ -47232,9 +44291,6 @@ async function handleRemoteGameStart(payload) {
                         peerMsg = "🎉 恭喜获胜！";
                     }
                     safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
-                    if (typeof MultiplayerTransport !== 'undefined') {
-                        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, { gameOverMsg: peerMsg, finishTs: Date.now() }, true);
-                    }
                     endGame(myMsg, false);
                 }
             }, 1000);
@@ -47251,9 +44307,6 @@ async function handleRemoteGameStart(payload) {
 
 function handleRemoteScoreUpdate(payload) {
     if (!payload) return;
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.markPeerAlive(payload.source || 'supabase');
-    }
     const nextScore = Number(payload.score);
     if (isNaN(nextScore) || nextScore < p2State.score) return;
     p2State.score = nextScore;
@@ -48460,9 +45513,6 @@ function endGame(msg, broadcastToPeer) {
     if (typeof aiDuelTimer !== 'undefined' && aiDuelTimer) clearTimeout(aiDuelTimer);
     if (typeof window.aiDuelTimer !== 'undefined' && window.aiDuelTimer) clearTimeout(window.aiDuelTimer);
     flushPendingScoreSync(realtimeChannel);
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.clearReconnectGrace(false);
-    }
     if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
     if (broadcastToPeer && gameMode === 'online') {
@@ -48479,14 +45529,6 @@ function endGame(msg, broadcastToPeer) {
         }
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
-        }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, {
-                score: p1State.score,
-                total: p1State.total,
-                gameOverMsg: peerMsg,
-                finishTs: Date.now()
-            }, true);
         }
     }
 
@@ -48755,10 +45797,6 @@ function handleBackToRoom() {
             if (realtimeChannel) {
                 safeBroadcast(realtimeChannel, 'sync_back_to_room', {});
             }
-            if (typeof MultiplayerTransport !== 'undefined') {
-                const backSeq = MultiplayerTransport.bumpBackToRoomSeq();
-                syncHostXMetaRoomSnapshot({ status: 'waiting', backToRoomSeq: backSeq });
-            }
             setupRoomLobbyUI(roomCode);
             switchView('view-online', { direction: 'back' });
         }
@@ -48776,14 +45814,6 @@ async function handleResultBackToHub() {
             safeBroadcast(realtimeChannel, 'room_closed', { reason: 'host_left' });
         } else if (!wasHost && realtimeChannel) {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
-        }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            if (wasHost) {
-                MultiplayerTransport.closeHostRoom();
-            } else {
-                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
-            }
-            MultiplayerTransport.stopRoomSync();
         }
 
         // 房主从对决结算页面退出，彻底删除房间
@@ -48873,12 +45903,6 @@ async function applyForfeitPenalty() {
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
-                gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
-                finishTs: Date.now()
-            }, true);
-        }
     }
 }
 window.applyForfeitPenalty = applyForfeitPenalty;
@@ -48922,12 +45946,6 @@ async function confirmExitGame() {
         } else if (!isAi) {
             if (realtimeChannel) {
                 safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
-            }
-            if (typeof MultiplayerTransport !== 'undefined') {
-                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
-                    gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
-                    finishTs: Date.now()
-                }, true);
             }
         }
     }
@@ -49215,9 +46233,6 @@ function setDoNotDisturbEnabled(enabled, options = {}) {
         if (globalLobbyChannel) {
             safeBroadcast(globalLobbyChannel, 'invite_response', dndResp);
         }
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            MultiplayerTransport.sendXMetaInviteResponse(inviteToDecline.from, dndResp).catch(() => { });
-        }
         currentIncomingInvite = null;
     }
 
@@ -49277,19 +46292,6 @@ async function updateMyLobbyPresence(forceRestSync = false) {
     if (forceRestSync || statusChanged) {
         pushRestOnlineBeacon(status, true);
     }
-
-    // 同步推送至 XMETA 国内专线 online Scope（状态变化立即写，常规心跳 25s 节流）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        const xmStatus = (roomCode && status !== 'playing' && status !== 'invisible') ? 'in_room' : status;
-        MultiplayerTransport.publishPresence({
-            username: currentUser,
-            status: xmStatus,
-            rank: myRank,
-            rating: myRating,
-            isBili: isBili,
-            roomCode: roomCode || ''
-        }, Boolean(forceRestSync || statusChanged)).catch(() => { });
-    }
 }
 window.updateMyLobbyPresence = updateMyLobbyPresence;
 
@@ -49316,17 +46318,6 @@ function initGlobalPresence() {
     if (!currentUser) return;
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return;
 
-    // 无论 Supabase WS 是否就绪，先启动 XMETA 收件箱轮询并刷新授权状态条
-    if (typeof renderXMetaAuthBanner === 'function') {
-        renderXMetaAuthBanner();
-    }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.startInboxPolling({
-            onInvite: (inv) => handleReceivedMatchInvite(inv),
-            onInviteResponse: (resp) => handleMatchInviteResponse(resp),
-            onMutualResolve: (res) => handleMutualInviteResolved(res)
-        });
-    }
     if (!sbClient) {
         startPresenceHeartbeat();
         return;
@@ -49491,9 +46482,6 @@ function initGlobalPresence() {
         .subscribe(async (status) => {
             if (chan !== globalLobbyChannel) return;
             isConnectingLobby = false;
-            if (typeof MultiplayerTransport !== 'undefined') {
-                MultiplayerTransport.setSupabaseLobbyStatus(status);
-            }
             if (typeof updateGlobalNetworkBadge === 'function') {
                 updateGlobalNetworkBadge(status);
             }
@@ -49524,16 +46512,6 @@ function initGlobalPresence() {
                     }
                 }
                 pushRestOnlineBeacon(liveStatus, true);
-                if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                    MultiplayerTransport.publishPresence({
-                        username: currentUser,
-                        status: liveStatus,
-                        rank: myRank,
-                        rating: myRating,
-                        isBili: isBili,
-                        roomCode: roomCode || ''
-                    }, true).catch(() => { });
-                }
                 fetchOnlineRoomsList();
                 syncGlobalPresenceState();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -49591,9 +46569,6 @@ function unsubscribeGlobalPresence() {
         } catch (e) { }
     }
     isConnectingLobby = false;
-    if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.stopInboxPolling === 'function') {
-        MultiplayerTransport.stopInboxPolling();
-    }
 }
 window.unsubscribeGlobalPresence = unsubscribeGlobalPresence;
 
@@ -49643,35 +46618,17 @@ function startPresenceHeartbeat() {
             initGlobalPresence();
         }
 
-        // 2. REST & XMETA 在线信标更新（XMETA 心跳 25s 节流，REST 45s 节流，对决中严格跳过）
+        // 2. REST 在线信标更新（45s 节流，对决中严格跳过）
         if (!isPlayingMatch) {
             pushRestOnlineBeacon(currentStatus, false);
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                let xmRank = 1, xmRating = 0;
-                if (typeof LevelManager !== 'undefined' && !currentUser.startsWith('游客')) {
-                    const rd = LevelManager.getUserRankData(currentUser);
-                    xmRank = rd.rank;
-                    xmRating = rd.rating;
-                }
-                const isBiliFlag = (typeof currentUserProfile !== 'undefined' && currentUserProfile && (currentUserProfile.type === 'bilibili' || currentUserProfile.isBili)) || false;
-                MultiplayerTransport.publishPresence({
-                    username: currentUser,
-                    status: (roomCode && currentStatus !== 'invisible') ? 'in_room' : currentStatus,
-                    rank: xmRank,
-                    rating: xmRating,
-                    isBili: isBiliFlag,
-                    roomCode: roomCode || ''
-                }, false).catch(() => { });
-            }
         }
 
-        // 3. 跨网络对战邀请监听兜底：若已启用 XMETA 收件箱且 Supabase 正常，减少无谓全表扫描
+        // 3. 跨网络对战邀请监听兜底
         try {
-            const xmetaInboxActive = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
             const canReceiveInviteNow = !isDoNotDisturbEnabled() &&
                 !isInLearningView() &&
                 !isInHumanDuelOrRoom();
-            if (sbClient && !xmetaInboxActive && currentUser && !currentIncomingInvite && canReceiveInviteNow) {
+            if (sbClient && currentUser && !currentIncomingInvite && canReceiveInviteNow) {
                 {
                     const recentInviteThreshold = new Date(Date.now() - 40 * 1000).toISOString();
                     const { data: invRooms } = await sbClient
@@ -49783,32 +46740,6 @@ async function syncGlobalPresenceState() {
     const isLogged = isCurrentUserLoggedIn();
     const savedGuestName = (typeof SafeStorage !== 'undefined') ? SafeStorage.getItem('vocab_guest_name') : null;
 
-    // 0. 融合 XMETA 国内专线实时在线玩家（含 B站昵称头像与 xmetaUid 映射）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        try {
-            const xUsers = await MultiplayerTransport.fetchXMetaOnlinePlayers(false);
-            (xUsers || []).forEach(xu => {
-                const uName = xu.username;
-                if (!uName || uName === currentUser) return;
-                if (recentlySwitchedAccounts.has(uName)) return;
-                if (isLogged && savedGuestName && uName === savedGuestName) return;
-                if (invisibleUsers.has(uName)) return;
-                onlineUsersMap.set(uName, {
-                    username: uName,
-                    xmetaUid: xu.xmetaUid || '',
-                    avatar: xu.avatar || (typeof getUserAvatar === 'function' ? getUserAvatar(uName) : ''),
-                    status: xu.status || 'idle',
-                    level: xu.rank || xu.level || 1,
-                    rank: xu.rank || xu.level || 1,
-                    rating: xu.rating || 0,
-                    isBili: Boolean(xu.isBili),
-                    engine: 'xmeta',
-                    joinedAt: xu.joinedAt || Date.now()
-                });
-            });
-        } catch (e) { }
-    }
-
     // 1. WebSocket 实时 Presence 用户
     Object.keys(state).forEach(k => {
         const presList = state[k] || [];
@@ -49837,18 +46768,16 @@ async function syncGlobalPresenceState() {
         const rankVal = pres.rank || pres.level || 1;
         const ratingVal = pres.rating || 0;
         const isBiliVal = Boolean(pres.isBili);
-        const existingXm = onlineUsersMap.get(pUsername);
 
         onlineUsersMap.set(pUsername, {
             username: pUsername,
-            xmetaUid: (existingXm && existingXm.xmetaUid) || '',
-            avatar: avatar || (existingXm && existingXm.avatar) || '',
-            status: pres.status || (existingXm && existingXm.status) || 'idle',
+            avatar: avatar || '',
+            status: pres.status || 'idle',
             level: rankVal,
             rank: rankVal,
             rating: ratingVal,
-            isBili: isBiliVal || Boolean(existingXm && existingXm.isBili),
-            engine: (existingXm && existingXm.engine === 'xmeta') ? 'xmeta' : 'supabase',
+            isBili: isBiliVal,
+            engine: 'supabase',
             joinedAt: pres.joinedAt || Date.now()
         });
     });
@@ -49952,7 +46881,6 @@ async function syncGlobalPresenceState() {
                     <div class="online-player-meta">
                         <div class="online-player-user-row">
                             <span class="online-player-name" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
-                            ${u.engine === 'xmeta' ? `<span class="xmeta-line-badge" title="支持 XMETA 国内专线联机">专线</span>` : ''}
                             ${u.isBili ? `<span class="bili-badge" style="display:inline-flex; align-items:center; gap:2px; font-size:0.68rem; font-weight:700; color:#fff; background:linear-gradient(135deg, #fb7299, #ff85ad); padding:1px 5px; border-radius:8px; line-height:1.2; flex-shrink:0;"><svg style="width:10px; height:10px; fill:currentColor;" viewBox="0 0 24 24"><path d="M17.813 4.653h.854c1.51 0 2.733 1.224 2.733 2.734v10.36c0 1.51-1.223 2.734-2.733 2.734H5.333C3.823 20.48 2.6 19.257 2.6 17.747V7.387c0-1.51 1.223-2.734 2.733-2.734h.854L4.35 2.816a.8.8 0 1 1 1.132-1.132L8.27 4.47h7.46l2.788-2.786a.8.8 0 1 1 1.132 1.132l-1.837 1.837zM5.333 6.253a1.133 1.133 0 0 0-1.133 1.134v10.36c0 .626.507 1.134 1.133 1.134h13.334c.626 0 1.133-.508 1.133-1.134V7.387c0-.626-.507-1.134-1.133-1.134H5.333zm3.2 4.267c.59 0 1.067.477 1.067 1.067v2.133a1.067 1.067 0 1 1-2.134 0v-2.133c0-.59.478-1.067 1.067-1.067zm6.934 0c.59 0 1.066.477 1.066 1.067v2.133a1.067 1.067 0 1 1-2.133 0v-2.133c0-.59.477-1.067 1.067-1.067z"/></svg>B站</span>` : ''}
                             <span class="online-player-rank">${u.rank || u.level || 1}段</span>
                         </div>
@@ -50036,9 +46964,7 @@ function syncGlobalPresence() {
     lastPresenceRefreshTime = now;
     startPresenceRefreshCooldownUI();
 
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (globalLobbyChannel || hasXMeta) {
-        if (hasXMeta) MultiplayerTransport.fetchXMetaOnlinePlayers(true).catch(() => { });
+    if (globalLobbyChannel) {
         syncGlobalPresenceState();
         showToast('已刷新在线玩家列表');
     } else {
@@ -50390,8 +47316,7 @@ function updateInviteBookSummaryUI() {
 }
 
 async function confirmAndSendMatchInvite() {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!activeInviteTarget || (!globalLobbyChannel && !hasXMeta)) return;
+    if (!activeInviteTarget || !globalLobbyChannel) return;
 
     if (currentIncomingInvite && currentIncomingInvite.from === activeInviteTarget) {
         closeCreateMatchInviteModal();
@@ -50483,7 +47408,6 @@ async function confirmAndSendMatchInvite() {
         inviteId: inviteId,
         msgId: inviteId,
         from: currentUser,
-        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: activeInviteTarget,
         roomCode: finalRoomCode,
@@ -50491,25 +47415,6 @@ async function confirmAndSendMatchInvite() {
         config: matchConfig,
         bookNames: getBookNamesSummary(matchConfig.selectedBooks)
     };
-
-    // 双通道可靠邀请投递：XMETA 收件箱（国内必达）+ Supabase Realtime ACK 广播（毫秒直达）
-    if (hasXMeta) {
-        const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-            ? LevelManager.getUserRankData(currentUser)
-            : { rank: 1, rating: 0 };
-        MultiplayerTransport.publishHostRoom({
-            roomCode: finalRoomCode,
-            roomName: finalRoomName,
-            hostName: currentUser,
-            hostRank: myRankData.rank || 1,
-            hostRating: myRankData.rating || 0,
-            status: 'waiting',
-            config: matchConfig,
-            forcePut: true,
-            clearHandshake: true
-        }).catch(() => { });
-        MultiplayerTransport.sendXMetaInvite(activeInviteTarget, invitePayload).catch(() => { });
-    }
 
     if (globalLobbyChannel) {
         if (typeof sendReliableBroadcast === 'function') {
@@ -50861,15 +47766,11 @@ function _sendAutoRejectResponse(payload, extraFlags) {
         inviteId: payload.inviteId || '',
         from: currentUser,
         to: payload.from,
-        targetUid: payload.fromUid || '',
         accepted: false,
         roomCode: payload.roomCode
     }, extraFlags || {});
     if (globalLobbyChannel) {
         safeBroadcast(globalLobbyChannel, 'invite_response', resp);
-    }
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        MultiplayerTransport.sendXMetaInviteResponse(payload.from, resp).catch(() => { });
     }
 }
 
@@ -50938,10 +47839,9 @@ function handleReceivedMatchInvite(payload) {
             _hideMatchInviteToast();
             currentIncomingInvite = null;
 
-            // 广播仲裁结果，通知对方接入我方房间（双通道投递）
+            // 广播仲裁结果，通知对方接入我方房间
             const resolvePayload = {
                 host: currentUser,
-                hostUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
                 guest: payload.from,
                 roomCode: myRoomCode,
                 roomName: myRoomName,
@@ -50949,9 +47849,6 @@ function handleReceivedMatchInvite(payload) {
             };
             if (globalLobbyChannel) {
                 safeBroadcast(globalLobbyChannel, 'mutual_invite_resolve', resolvePayload);
-            }
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                MultiplayerTransport.sendXMetaMutualResolve(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, resolvePayload)).catch(() => { });
             }
 
             // 我方作为房主进入对战大厅
@@ -50961,14 +47858,11 @@ function handleReceivedMatchInvite(payload) {
             hostAvatar = getUserAvatar(currentUser);
             guestName = payload.from;
             guestAvatar = payload.fromAvatar || getUserAvatar(payload.from);
-            activeRoomHostUid = resolvePayload.hostUid || '';
-            activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
             customRoomName = myRoomName;
             roomConfig = myConfig;
 
             setupRoomLobbyUI(roomCode, myRoomName);
-            syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
-            connectSupabaseChannel(roomCode, activeRoomHostUid);
+            connectSupabaseChannel(roomCode);
             switchView('view-online');
             showToast(aiSettled ? `${aiSettled.summaryText}，已自动撮合由你主持开局！` : `检测到双方互相邀请，已自动撮合由你主持开局！`);
             return;
@@ -51001,9 +47895,6 @@ function handleReceivedMatchInvite(payload) {
             };
             if (globalLobbyChannel) {
                 safeBroadcast(globalLobbyChannel, 'invite_response', acceptPayload);
-            }
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                MultiplayerTransport.sendXMetaInviteResponse(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, acceptPayload)).catch(() => { });
             }
 
             // 更新云端状态并作为访客接入
@@ -51176,8 +48067,6 @@ function handleMutualInviteResolved(payload) {
     hostAvatar = payload.hostAvatar || getUserAvatar(payload.host);
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
-    activeRoomHostUid = payload.hostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.host) : '') || '';
-    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = payload.roomName;
     roomConfig = payload.config || {};
 
@@ -51188,7 +48077,7 @@ function handleMutualInviteResolved(payload) {
     } catch (e) { }
 
     setupRoomLobbyUI(roomCode, payload.roomName);
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
     switchView('view-online');
     showToast(aiSettled ? `${aiSettled.summaryText}，已自动进入【${payload.host}】的房间！` : `双方互邀成功，已自动进入【${payload.host}】的房间！`);
 }
@@ -51218,19 +48107,14 @@ function acceptMatchInvite(event) {
     const acceptPayload = {
         inviteId: invite.inviteId || invite.msgId || '',
         from: currentUser,
-        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: invite.from,
-        targetUid: invite.fromUid || '',
         accepted: true,
         roomCode: invite.roomCode,
         roomName: invite.roomName,
         config: invite.config
     };
 
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        MultiplayerTransport.sendXMetaInviteResponse(invite.from, acceptPayload).catch(() => { });
-    }
     if (globalLobbyChannel) {
         if (typeof sendReliableBroadcast === 'function') {
             sendReliableBroadcast(globalLobbyChannel, 'invite_accepted', acceptPayload, 3000, 3)
@@ -51257,8 +48141,6 @@ function acceptMatchInvite(event) {
     hostAvatar = invite.fromAvatar || (invite.from ? getUserAvatar(invite.from) : '');
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
-    activeRoomHostUid = invite.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(invite.from) : '') || '';
-    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = invite.roomName;
     if (invite.config) roomConfig = invite.config;
     const isMeGuest = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -51269,7 +48151,7 @@ function acceptMatchInvite(event) {
     }
 
     setupRoomLobbyUI(roomCode, invite.roomName);
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
     switchView('view-online');
     showToast(aiSettled ? `${aiSettled.summaryText}，正在进入房间...` : `已接受对战邀请，正在进入房间...`);
 }
@@ -51288,7 +48170,6 @@ function declineMatchInvite(isTimeout = false, options = {}) {
             inviteId: currentIncomingInvite.inviteId || '',
             from: currentUser,
             to: declineFrom,
-            targetUid: currentIncomingInvite.fromUid || '',
             accepted: false,
             isTimeout: Boolean(isTimeout),
             isBusy: Boolean(options && options.isBusy),
@@ -51296,9 +48177,6 @@ function declineMatchInvite(isTimeout = false, options = {}) {
         };
         if (globalLobbyChannel) {
             safeBroadcast(globalLobbyChannel, 'invite_response', declineResp);
-        }
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            MultiplayerTransport.sendXMetaInviteResponse(declineFrom, declineResp).catch(() => { });
         }
         // 如果是临时房间，接收方拒绝后也协助清理云端残留，防止被兜底轮询重复扫描
         if (sbClient && declineRoomCode && !declineRoomCode.startsWith('USR_')) {
@@ -51332,12 +48210,8 @@ function handleMatchInviteResponse(payload) {
     }
 
     if (payload.accepted) {
-        // 防止双通道重复收到同一房间的接受响应
+        // 防止重复收到同一房间的接受响应
         if (isHost && roomCode === payload.roomCode && guestName === payload.from && document.getElementById('online-in-room')?.style.display !== 'none') {
-            if (payload.fromUid && typeof MultiplayerTransport !== 'undefined') {
-                activeRoomPeerUid = String(payload.fromUid);
-                MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-            }
             return;
         }
         markInviteHandled(payload);
@@ -51348,8 +48222,6 @@ function handleMatchInviteResponse(payload) {
         hostAvatar = getUserAvatar(currentUser);
         guestName = payload.from;
         guestAvatar = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
-        activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
-        activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
         customRoomName = payload.roomName;
         if (payload.config) roomConfig = payload.config;
         const isMeGuestResp = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -51360,8 +48232,7 @@ function handleMatchInviteResponse(payload) {
         }
 
         setupRoomLobbyUI(roomCode, payload.roomName);
-        syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
-        connectSupabaseChannel(roomCode, activeRoomHostUid);
+        connectSupabaseChannel(roomCode);
         switchView('view-online');
     } else {
         const reason = payload.isDnd
@@ -51403,16 +48274,10 @@ async function handleHostDeleteRoom(targetCode) {
                 }
             } catch (e) { }
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            MultiplayerTransport.closeHostRoom();
-            MultiplayerTransport.stopRoomSync();
-        }
         roomCode = null;
         isHost = false;
         hostName = '';
         guestName = '';
-        activeRoomHostUid = '';
-        activeRoomPeerUid = '';
         document.getElementById('online-pre-join').style.display = 'flex';
         document.getElementById('online-in-room').style.display = 'none';
     }
@@ -51487,7 +48352,6 @@ async function fetchOnlineRoomsList(manual = false) {
             code: r.code,
             name: r.name || `${r.host}的房间`,
             host: r.host,
-            hostUid: (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(r.host) : '') || '',
             capacity: r.capacity || 2,
             playerCount: r.player_count || 1,
             status: r.status || 'closed',
@@ -51497,17 +48361,6 @@ async function fetchOnlineRoomsList(manual = false) {
             createdAt: new Date(r.created_at || r.updated_at || Date.now()).getTime()
         });
     });
-
-    // 融合 XMETA 国内专线房间列表（优先覆盖，并携带 hostUid 支持秒速握手进房）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        try {
-            const xRooms = await MultiplayerTransport.fetchXMetaRooms(manual);
-            (xRooms || []).forEach(xr => {
-                if (!xr || !xr.code) return;
-                roomMap.set(xr.code, Object.assign({}, roomMap.get(xr.code) || {}, xr, { engine: 'xmeta' }));
-            });
-        } catch (e) { }
-    }
 
     discoveredLobbyRooms.forEach(r => {
         if (!r.code || r.code.startsWith('ONL_')) return;
@@ -51612,7 +48465,6 @@ async function fetchOnlineRoomsList(manual = false) {
                     <div style="display:flex; align-items:center; gap:6px; max-width:180px; overflow:hidden;">
                         ${isMine ? `<span class="material-symbols-rounded" style="color:var(--md-sys-color-primary); font-size:18px;">star</span>` : ''}
                         <div style="font-weight:700; font-size:0.96rem; color:var(--md-sys-color-on-surface); text-overflow:ellipsis; white-space:nowrap; overflow:hidden;" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
-                        ${(!isMine && r.engine === 'xmeta') ? `<span class="xmeta-line-badge" title="XMETA 国内专线房间">专线</span>` : ''}
                     </div>
                     <span class="badge ${isMine ? (isHostInRoom ? 'badge-online' : '') : (isFull ? 'badge-p1' : 'badge-online')}" 
                           style="font-size:0.75rem; ${isMine && !isHostInRoom ? 'background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-outline);' : ''}">
@@ -51642,7 +48494,7 @@ async function fetchOnlineRoomsList(manual = false) {
                             <span>编辑预设</span>
                         </button>
                     ` : `
-                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${escapeHtml(r.code)}', '${escapeHtml(r.hostUid || '')}')">
+                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${escapeHtml(r.code)}')">
                             <span class="material-symbols-rounded" style="font-size:16px;">login</span>
                             <span>${isFull ? '房间已满' : '加入对战'}</span>
                         </button>
@@ -51655,10 +48507,10 @@ async function fetchOnlineRoomsList(manual = false) {
     if (manual) showToast('已刷新房间列表');
 }
 
-function quickJoinLobbyRoom(code, hostUid) {
+function quickJoinLobbyRoom(code) {
     const codeInput = document.getElementById('join-room-code');
     if (codeInput) codeInput.value = code;
-    joinOnlineRoom(code, hostUid);
+    joinOnlineRoom(code);
 }
 
 let _versionUpdateToastTimer = null;
@@ -59442,7 +56294,7 @@ const APP_CHANGELOG = [
         date: '2026-12-13',
         badge: '当前版本',
         items: [
-            '升级联机对战系统（XMETA × Supabase），优化联机体验。',
+            '升级联机对战系统，优化联机体验。',
             '新增词书《红宝书(2027)》。',
             '对战模式加入掌握度体系。',
             '搜索建议优先展示云端与自建词书。',
@@ -61276,8 +58128,7 @@ function getSearchConfig() {
         enableExamples: true,
         enableAntonyms: true,
         enableDiscriminations: true,
-        enableSelectionPopover: true,
-        translatePriorityMode: false
+        enableSelectionPopover: true
     };
     try {
         const saved = localStorage.getItem(key);
@@ -61908,7 +58759,6 @@ function focusSearchFromHub() {
 }
 
 function openSearchPageFromHub(showKeyboard = false) {
-    if (typeof syncSearchTranslateModeUI === 'function') syncSearchTranslateModeUI();
     const searchInp = document.getElementById('search-page-input');
     const searchViewEl = document.getElementById('view-search');
     const isMobileViewport = (typeof isMobilePageTransitionViewport === 'function') && isMobilePageTransitionViewport();
@@ -63097,7 +59947,6 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
             });
         }
 
-        const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
         const chineseDictCardHtml = `
                     <div class="search-result-main-card">
                         <!-- 1. 中文搜索词头部与中文发音 + 翻译入口 -->
@@ -63153,25 +60002,9 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                     </div>
                 `;
 
-        if (isTranslatePriority) {
-            inpageResults.innerHTML = `
-                <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
-                <details class="search-dict-collapse">
-                    <summary class="search-dict-collapse-summary">
-                        <span class="search-dict-collapse-label">查词结果</span>
-                        <span class="search-dict-collapse-meta">${chineseMatchCards.length > 0 ? `${chineseMatchCards.length} 条匹配` : '暂无收录'}</span>
-                    </summary>
-                    <div class="search-dict-collapse-body">
-                        ${chineseDictCardHtml}
-                    </div>
-                </details>
-            `;
-            renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'zh2en');
-        } else {
-            inpageResults.innerHTML = chineseDictCardHtml;
-            if (chineseMatchCards.length === 0) {
-                renderInlineSearchTranslationBox('search-chinese-inline-translate-wrap', clean, 'zh2en');
-            }
+        inpageResults.innerHTML = chineseDictCardHtml;
+        if (chineseMatchCards.length === 0) {
+            renderInlineSearchTranslationBox('search-chinese-inline-translate-wrap', clean, 'zh2en');
         }
 
         if (typeof addSearchHistoryItem === 'function') {
@@ -63524,7 +60357,6 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 `;
     }
 
-    const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
     const mainResultCardHtml = `
                 <div class="search-result-main-card">
                     <!-- 1. 单词/词组头部与发音 -->
@@ -63537,7 +60369,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                                     <button type="button" class="search-action-icon-btn" id="btn-toggle-inline-add-to-book" onclick="toggleInlineAddToBookPanel()" title="添加到本地词书">
                                         <span class="material-symbols-rounded">bookmark_add</span>
                                     </button>
-                                    <button type="button" class="search-action-icon-btn" id="btn-edit-meanings-mode" onclick="enterEditMeaningsMode()" title="修改释义">
+                                    <button type="button" class="search-action-icon-btn" id="btn-edit-meanings-mode" onclick="enterEditMeaningsMode()" title="修改释义" style="display:none;">
                                         <span class="material-symbols-rounded">edit_note</span>
                                     </button>
                                 </div>
@@ -63596,23 +60428,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 </div>
             `;
 
-    if (isTranslatePriority) {
-        inpageResults.innerHTML = `
-            <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
-            <details class="search-dict-collapse">
-                <summary class="search-dict-collapse-summary">
-                    <span class="search-dict-collapse-label">查词结果</span>
-                    <span class="search-dict-collapse-meta">${escapeHtml(searchWordDisplay)}</span>
-                </summary>
-                <div class="search-dict-collapse-body">
-                    ${mainResultCardHtml}
-                </div>
-            </details>
-        `;
-        renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'auto');
-    } else {
-        inpageResults.innerHTML = mainResultCardHtml;
-    }
+    inpageResults.innerHTML = mainResultCardHtml;
 
     renderSearchExplainsList();
 
@@ -64349,30 +61165,9 @@ function renderSearchExplainsList() {
     const tabsContainer = document.getElementById('search-explains-tabs-container');
     if (!container) return;
 
-    if (!currentSearchExplainsData || !currentSearchExplainsData.sources || currentSearchExplainsData.sources.length === 0) {
-        const fallbackQuery = (currentSearchExplainsData && currentSearchExplainsData.word) || (document.getElementById('search-page-input')?.value || '').trim();
-        if (tabsContainer) {
-            tabsContainer.innerHTML = fallbackQuery ? `
-                <button type="button" class="search-explains-text-tab active" onclick="renderInlineSearchTranslationBox('search-inline-translate-fallback-body', '${escapeJsStr(fallbackQuery)}', 'auto')">
-                    <span class="tab-label">翻译</span>
-                    <span class="tab-indicator"></span>
-                </button>
-            ` : '';
-        }
-        container.innerHTML = `
-            <div style="font-size:0.86rem; color:var(--md-sys-color-outline); padding:10px 14px; background:var(--md-sys-color-surface-container-low); border-radius:12px;">
-                词书与有道词典暂未收录该条目，已自动为您调用智能翻译：
-            </div>
-            <div id="search-inline-translate-fallback-body" class="search-inline-translate-wrap"></div>
-        `;
-        if (fallbackQuery) {
-            renderInlineSearchTranslationBox('search-inline-translate-fallback-body', fallbackQuery, 'auto');
-        }
-        updateGaoKaoTabSpecificSections(null);
-        return;
-    }
+    if (!currentSearchExplainsData) return;
 
-    const allSources = currentSearchExplainsData.sources.filter(src => {
+    const allSources = (currentSearchExplainsData.sources || []).filter(src => {
         if (src.type === 'book') {
             if (String(src.bookId || '').includes('实词') || String(src.bookName || '').includes('实词')) return false;
         }
@@ -64389,12 +61184,7 @@ function renderSearchExplainsList() {
         return false;
     });
 
-    if (enabledSources.length === 0 && otherSources.length === 0) {
-        if (tabsContainer) tabsContainer.innerHTML = '';
-        container.innerHTML = `<div style="font-size:0.9rem; color:var(--md-sys-color-outline); padding:16px; background:var(--md-sys-color-surface-container-low); border-radius:12px; text-align:center;">当前勾选的词书与本地已下载词书暂未收录该词具体释义<br><span style="font-size:0.82rem; color:var(--md-sys-color-primary); cursor:pointer; margin-top:8px; display:inline-block; font-weight:600;" onclick="openSearchSettingsModal()">点击打开“搜索设置”勾选更多词书</span></div>`;
-        updateGaoKaoTabSpecificSections(null);
-        return;
-    }
+    const hasBookMatch = enabledSources.some(s => s.type === 'book') || otherSources.some(s => s.type === 'book');
 
     const availableTabs = enabledSources.map(s => ({
         key: s.key || s.bookId || ('book_' + s.name),
@@ -64418,13 +61208,13 @@ function renderSearchExplainsList() {
     });
 
     if (!activeSearchExplainsTab || !availableTabs.some(t => t.key === activeSearchExplainsTab)) {
-        activeSearchExplainsTab = availableTabs[0].key;
+        activeSearchExplainsTab = hasBookMatch ? availableTabs[0].key : '__translate__';
     }
 
     window.currentExplainsTabs = availableTabs;
     const curTab = availableTabs.find(t => t.key === activeSearchExplainsTab);
-    const curSrc = curTab ? curTab.source : enabledSources[0];
-    window._lastActiveSearchSource = curSrc || null;
+    const curSrc = (curTab && curTab.source) || null;
+    window._lastActiveSearchSource = curSrc;
     const isLocal = curSrc && curSrc.type === 'book' && isLocalCustomBook(curSrc.bookId);
 
     // 仅在切换到本地词书时显示修改释义按钮；处于编辑状态时显示取消与保存
@@ -64442,11 +61232,7 @@ function renderSearchExplainsList() {
                 </button>
             `;
         } else {
-            const activeWord = (currentSearchExplainsData && currentSearchExplainsData.word) || '';
             actionsContainer.innerHTML = `
-                <button type="button" class="search-action-icon-btn" id="btn-search-result-translate" onclick="if(typeof openTranslatorPage==='function') openTranslatorPage('${escapeJsStr(activeWord)}', true)" title="中英翻译">
-                    <span class="material-symbols-rounded">translate</span>
-                </button>
                 <button type="button" class="search-action-icon-btn ${isInlineAddToBookOpen ? 'is-active' : ''}" id="btn-toggle-inline-add-to-book" onclick="toggleInlineAddToBookPanel()" title="添加到本地词书">
                     <span class="material-symbols-rounded">bookmark_add</span>
                 </button>
@@ -65163,18 +61949,24 @@ async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto'
     const res = await smartTranslateSingleItem(clean, mode, { forceApi });
     if (container.dataset.reqToken !== reqToken) return;
 
-    const dirLabel = res.direction === 'zh2en' ? '中 → 英' : '英 → 中';
     const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
     const isBookHit = res.sourceType === 'book';
-    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+    const showSourceBadge = isBookHit || res.sourceType === 'offline' || res.sourceType === 'error';
+    const badgeClass = isBookHit ? 'is-book' : 'is-warn';
 
     container.innerHTML = `
         <div class="search-inline-tr-card">
-            <div class="search-inline-tr-top">
-                <div class="search-inline-tr-badges">
-                    <span class="smart-tr-dir-badge">${dirLabel}</span>
-                    <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '智能翻译')}</span>
-                </div>
+            ${res.translated ? `
+                <div class="search-inline-tr-result">${escapeHtml(res.translated)}</div>
+            ` : `
+                <div class="search-inline-tr-error">${escapeHtml(res.error || '暂无翻译结果')}</div>
+            `}
+            <div class="search-inline-tr-footer">
+                ${showSourceBadge && res.sourceLabel ? `
+                    <div class="search-inline-tr-badges">
+                        <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel)}</span>
+                    </div>
+                ` : ''}
                 <div class="search-inline-tr-actions">
                     ${isBookHit ? `
                         <button type="button" class="btn btn-text btn-sm" onclick="renderInlineSearchTranslationBox('${escapeJsStr(containerId)}', '${escapeJsStr(clean)}', '${res.direction}', true)" style="height:28px; padding:0 8px; font-size:0.78rem;">
@@ -65198,66 +61990,15 @@ async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto'
                     </button>
                 </div>
             </div>
-            ${res.translated ? `
-                <div class="search-inline-tr-result">${escapeHtml(res.translated)}</div>
-            ` : `
-                <div class="search-inline-tr-error">${escapeHtml(res.error || '暂无翻译结果')}</div>
-            `}
         </div>
     `;
 }
 window.renderInlineSearchTranslationBox = renderInlineSearchTranslationBox;
 
 // ==========================================================================
-// 搜索栏翻译优先开关 (首页 & 搜索页同步) + 独立翻译页面
+// 独立翻译页面
 // ==========================================================================
 let translatorPreviousView = null;
-
-function isSearchTranslatePriorityEnabled() {
-    const cfg = getSearchConfig();
-    return Boolean(cfg && cfg.translatePriorityMode);
-}
-window.isSearchTranslatePriorityEnabled = isSearchTranslatePriorityEnabled;
-
-function syncSearchTranslateModeUI() {
-    const enabled = isSearchTranslatePriorityEnabled();
-    const hubBtn = document.getElementById('hub-search-translate-btn');
-    const pageBtn = document.getElementById('btn-search-page-translate');
-    const titleText = enabled ? '翻译优先：已开启' : '翻译优先：已关闭';
-
-    [hubBtn, pageBtn].forEach(btn => {
-        if (!btn) return;
-        btn.classList.toggle('is-active', enabled);
-        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-        btn.title = titleText;
-    });
-
-    const pageInp = document.getElementById('search-page-input');
-    const hubInp = document.getElementById('hub-search-input');
-    const ph = enabled ? '输入中文或英文进行翻译...' : '搜索单词、词组或释义...';
-    if (pageInp) pageInp.placeholder = ph;
-    if (hubInp) hubInp.placeholder = ph;
-}
-window.syncSearchTranslateModeUI = syncSearchTranslateModeUI;
-
-function toggleSearchTranslateMode(event) {
-    if (event && typeof event.stopPropagation === 'function') {
-        event.stopPropagation();
-    }
-    const cfg = getSearchConfig();
-    cfg.translatePriorityMode = !cfg.translatePriorityMode;
-    saveSearchConfig(cfg);
-    syncSearchTranslateModeUI();
-
-    const searchView = document.getElementById('view-search');
-    const resultsEl = document.getElementById('search-page-results');
-    const pageInp = document.getElementById('search-page-input');
-    const isSearchActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (searchView && searchView.classList.contains('active'));
-    if (isSearchActive && resultsEl && resultsEl.style.display !== 'none' && pageInp && pageInp.value.trim()) {
-        executeHubSearch(pageInp.value.trim(), false, false);
-    }
-}
-window.toggleSearchTranslateMode = toggleSearchTranslateMode;
 
 function updateSmartTranslatorLineCounter() {
     const ta = document.getElementById('smart-tr-input');
@@ -65270,7 +62011,7 @@ function updateSmartTranslatorLineCounter() {
 function setSmartTranslateMode(mode, shouldAutoRetranslate = true) {
     if (mode !== 'auto' && mode !== 'zh2en' && mode !== 'en2zh') mode = 'auto';
     smartTranslateMode = mode;
-    document.querySelectorAll('#smart-tr-mode-tabs .smart-tr-mode-btn').forEach(btn => {
+    document.querySelectorAll('#translator-mode-tabs .settings-cat-tab').forEach(btn => {
         const isActive = btn.dataset.mode === mode;
         btn.classList.toggle('active', isActive);
         btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
@@ -65395,48 +62136,47 @@ function renderSmartTranslateResultsList(results, totalLines, doneCount) {
 
     listEl.innerHTML = results.map((item, idx) => {
         if (!item) return '';
-        const dirLabel = item.direction === 'zh2en' ? '中→英' : '英→中';
         const isPending = item.pending;
-        const badgeClass = item.sourceType === 'book' ? 'is-book' : (item.sourceType === 'api' ? 'is-api' : 'is-warn');
+        const isBookHit = item.sourceType === 'book';
+        const showStatusBadge = isPending || isBookHit || item.sourceType === 'offline' || item.sourceType === 'error';
+        const badgeClass = isPending ? 'is-pending' : (isBookHit ? 'is-book' : 'is-warn');
+        const badgeText = isPending ? '翻译中' : (item.sourceLabel || '');
         const speakText = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
         const searchWord = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
 
         return `
             <div class="smart-tr-item-card ${isPending ? 'is-pending' : ''}">
                 <div class="smart-tr-item-head">
-                    <div class="smart-tr-item-badges">
-                        <span class="smart-tr-dir-badge">${dirLabel}</span>
-                        ${isPending
-                            ? `<span class="smart-tr-source-badge is-pending">翻译中</span>`
-                            : `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(item.sourceLabel || '')}</span>`}
-                    </div>
+                    <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
                     <div class="smart-tr-item-actions">
-                        ${!isPending && item.sourceType === 'book' ? `
+                        ${showStatusBadge && badgeText
+                            ? `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(badgeText)}</span>`
+                            : ''}
+                        ${!isPending && isBookHit ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="retranslateSmartItemWithApi(${idx})" title="在线翻译">
-                                <span class="material-symbols-rounded" style="font-size:15px;">cloud</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">cloud</span>
                             </button>
                         ` : ''}
                         ${!isPending && speakText ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="playWordAudio('${escapeJsStr(speakText)}')" title="发音">
-                                <span class="material-symbols-rounded" style="font-size:15px;">volume_up</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">volume_up</span>
                             </button>
                         ` : ''}
                         ${!isPending && searchWord && searchWord.length <= 40 ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="jumpToSearch('${escapeJsStr(searchWord)}')" title="查词">
-                                <span class="material-symbols-rounded" style="font-size:15px;">search</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">search</span>
                             </button>
                         ` : ''}
                         ${!isPending && item.translated ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="copyTextWithFeedback('${escapeJsStr(item.translated)}')" title="复制">
-                                <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">content_copy</span>
                             </button>
                         ` : ''}
                     </div>
                 </div>
-                <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
                 <div class="smart-tr-item-dst ${item.error ? 'is-error' : ''}">
                     ${isPending
-                        ? `<span style="color:var(--md-sys-color-outline);">翻译中...</span>`
+                        ? `<span class="smart-tr-item-pending-text">翻译中...</span>`
                         : escapeHtml(item.translated || item.error || '暂无结果')}
                 </div>
             </div>
@@ -65597,19 +62337,39 @@ window.copySmartTranslationResults = copySmartTranslationResults;
 // 搜索页/翻译页页面内选词悬浮操作栏 + 直接悬浮显示查词/翻译结果
 // ==========================================================================
 let _searchSelectedText = '';
-let _searchSelPointerDownInPopover = false;
+let _searchSelRootText = '';
+let _searchSelPointerDownInToolbar = false;
 let _searchSelJustSelectedAt = 0;
 let _searchSelDebounceTimer = null;
 let _searchSelPinned = false;
 let _searchSelAnchorRect = null;
 let _searchSelReqToken = '';
+let _searchSelPlacement = 'below'; // 'below' | 'above'
+let _searchSelHAlign = 'left'; // 'left' | 'right'
+let _searchSelHOffset = 12;
+let _searchSelAvailH = 260;
 
-function hideSearchSelectionPopover() {
+function clearWindowTextSelection() {
+    try {
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && !sel.isCollapsed && typeof sel.removeAllRanges === 'function') {
+            sel.removeAllRanges();
+        }
+    } catch (e) { }
+}
+
+function hideSearchSelectionPopover(clearSelection = false) {
     const pop = document.getElementById('search-selection-popover');
     const panel = document.getElementById('search-selection-result-panel');
     if (pop) {
         pop.style.display = 'none';
-        pop.classList.remove('is-visible', 'has-result');
+        pop.classList.remove('is-visible', 'has-result', 'is-above');
+        pop.style.top = '';
+        pop.style.bottom = '';
+        pop.style.left = '';
+        pop.style.right = '';
+        pop.style.maxHeight = '';
+        pop.style.removeProperty('--sel-panel-max-body-h');
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
     if (panel) {
@@ -65617,69 +62377,98 @@ function hideSearchSelectionPopover() {
         panel.innerHTML = '';
     }
     _searchSelectedText = '';
+    _searchSelRootText = '';
     _searchSelPinned = false;
     _searchSelAnchorRect = null;
     _searchSelReqToken = '';
+    if (clearSelection) {
+        clearWindowTextSelection();
+    }
 }
 window.hideSearchSelectionPopover = hideSearchSelectionPopover;
 
-function positionSearchSelectionPopover(anchorRect) {
-    const pop = document.getElementById('search-selection-popover');
-    if (!pop || !anchorRect) return;
+function computeSearchSelectionLayout(anchorRect) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const margin = 12;
+    const gap = 10;
+    const expandedW = Math.min(360, W - margin * 2);
 
-    const popRect = pop.getBoundingClientRect();
-    const popW = popRect.width || 240;
-    const popH = popRect.height || 40;
-    const margin = 10;
+    const spaceBelow = H - anchorRect.bottom - gap - margin;
+    const spaceAbove = anchorRect.top - gap - margin;
 
-    let left = anchorRect.left + (anchorRect.width / 2) - (popW / 2);
-    left = Math.max(margin, Math.min(window.innerWidth - popW - margin, left));
+    _searchSelPlacement = (spaceBelow >= 240 || spaceBelow >= spaceAbove) ? 'below' : 'above';
+    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
 
-    let top;
-    if (_searchSelPinned) {
-        // 展开结果浮层时优先放在选区下方，下方空间不足再翻到上方
-        top = anchorRect.bottom + 10;
-        if (top + popH > window.innerHeight - margin) {
-            const aboveTop = anchorRect.top - popH - 10;
-            if (aboveTop >= margin) {
-                top = aboveTop;
-            }
-        }
+    if (anchorRect.left + expandedW <= W - margin) {
+        _searchSelHAlign = 'left';
+        _searchSelHOffset = Math.max(margin, anchorRect.left);
+    } else if (anchorRect.right - expandedW >= margin) {
+        _searchSelHAlign = 'right';
+        _searchSelHOffset = Math.max(margin, W - anchorRect.right);
     } else {
-        top = anchorRect.top - popH - 10;
-        if (top < 56) {
-            top = anchorRect.bottom + 10;
-        }
+        _searchSelHAlign = 'left';
+        _searchSelHOffset = margin;
     }
-    top = Math.max(margin, Math.min(window.innerHeight - popH - margin, top));
+}
 
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+function applySearchSelectionPopoverPosition() {
+    const pop = document.getElementById('search-selection-popover');
+    if (!pop || !_searchSelAnchorRect) return;
+
+    const H = window.innerHeight;
+    const gap = 10;
+
+    if (_searchSelHAlign === 'right') {
+        pop.style.left = 'auto';
+        pop.style.right = `${Math.round(_searchSelHOffset)}px`;
+    } else {
+        pop.style.right = 'auto';
+        pop.style.left = `${Math.round(_searchSelHOffset)}px`;
+    }
+
+    if (_searchSelPlacement === 'above') {
+        pop.style.top = 'auto';
+        pop.style.bottom = `${Math.round(H - _searchSelAnchorRect.top + gap)}px`;
+        pop.classList.add('is-above');
+    } else {
+        pop.style.bottom = 'auto';
+        pop.style.top = `${Math.round(_searchSelAnchorRect.bottom + gap)}px`;
+        pop.classList.remove('is-above');
+    }
+
+    pop.style.maxHeight = `${Math.floor(_searchSelAvailH)}px`;
+    const bodyMaxH = Math.max(88, Math.min(240, Math.floor(_searchSelAvailH - 122)));
+    pop.style.setProperty('--sel-panel-max-body-h', `${bodyMaxH}px`);
 }
 
 function getSearchSelectionContainer(node) {
     if (!node) return null;
     const el = (node.nodeType === 3) ? node.parentElement : node;
     if (!el || typeof el.closest !== 'function') return null;
-    if (el.closest('input, textarea, select, button, .hub-search-bar, .search-selection-popover, .hub-search-suggestions')) {
+    if (el.closest('input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
         return null;
+    }
+    const selPanel = el.closest('#search-selection-result-panel');
+    if (selPanel) {
+        return { container: selPanel, inPopover: true };
     }
     const searchView = document.getElementById('view-search');
     if (searchView && searchView.classList.contains('active') && el.closest('#search-page-results')) {
-        return document.getElementById('search-page-results');
+        return { container: document.getElementById('search-page-results'), inPopover: false };
     }
     const trView = document.getElementById('view-translator');
     if (trView && trView.classList.contains('active') && el.closest('#smart-tr-results-list')) {
-        return document.getElementById('smart-tr-results-list');
+        return { container: document.getElementById('smart-tr-results-list'), inPopover: false };
     }
     return null;
 }
 
 function updateSearchSelectionPopover() {
-    if (_searchSelPointerDownInPopover) return;
+    if (_searchSelPointerDownInToolbar) return;
     const cfg = getSearchConfig();
     if (cfg && cfg.enableSelectionPopover === false) {
-        hideSearchSelectionPopover();
+        hideSearchSelectionPopover(false);
         return;
     }
 
@@ -65688,33 +62477,42 @@ function updateSearchSelectionPopover() {
 
     const sel = window.getSelection ? window.getSelection() : null;
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-        if (!_searchSelPinned) {
-            hideSearchSelectionPopover();
+        if (_searchSelPinned) {
+            _searchSelectedText = _searchSelRootText;
+        } else {
+            hideSearchSelectionPopover(false);
         }
         return;
     }
 
     const rawText = sel.toString().replace(/\s+/g, ' ').trim();
     if (!rawText || rawText.length > 200) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
         return;
     }
 
-    const container = getSearchSelectionContainer(sel.anchorNode) || getSearchSelectionContainer(sel.focusNode);
-    if (!container) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+    const selInfo = getSearchSelectionContainer(sel.anchorNode) || getSearchSelectionContainer(sel.focusNode);
+    if (!selInfo) {
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
+        return;
+    }
+
+    if (selInfo.inPopover) {
+        _searchSelectedText = rawText;
+        _searchSelJustSelectedAt = Date.now();
+        pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
         return;
     }
 
     const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
         return;
     }
 
-    // 若用户重新选中了不同的文本，重置已展开的结果面板
-    if (_searchSelPinned && rawText !== _searchSelectedText) {
+    // 若用户重新选中了不同的外部文本，重置已展开的结果面板
+    if (_searchSelPinned && rawText !== _searchSelRootText) {
         _searchSelPinned = false;
         const panel = document.getElementById('search-selection-result-panel');
         if (panel) {
@@ -65725,9 +62523,7 @@ function updateSearchSelectionPopover() {
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
 
-    _searchSelectedText = rawText;
-    _searchSelJustSelectedAt = Date.now();
-    _searchSelAnchorRect = {
+    const nextRect = {
         left: rect.left,
         right: rect.right,
         top: rect.top,
@@ -65735,10 +62531,26 @@ function updateSearchSelectionPopover() {
         width: rect.width,
         height: rect.height
     };
+    const isSameSelection = Boolean(
+        _searchSelAnchorRect &&
+        rawText === _searchSelRootText &&
+        Math.abs(nextRect.left - _searchSelAnchorRect.left) < 2 &&
+        Math.abs(nextRect.top - _searchSelAnchorRect.top) < 2 &&
+        Math.abs(nextRect.bottom - _searchSelAnchorRect.bottom) < 2
+    );
+
+    _searchSelectedText = rawText;
+    _searchSelRootText = rawText;
+    _searchSelJustSelectedAt = Date.now();
+    _searchSelAnchorRect = nextRect;
+
+    if (!isSameSelection || pop.style.display === 'none') {
+        computeSearchSelectionLayout(_searchSelAnchorRect);
+        applySearchSelectionPopoverPosition();
+    }
 
     pop.style.display = 'flex';
     pop.classList.add('is-visible');
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 
 function setSearchSelectionActiveButton(action) {
@@ -65760,37 +62572,34 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
     const reqToken = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     _searchSelReqToken = reqToken;
     _searchSelPinned = true;
+    _searchSelRootText = clean;
+    _searchSelectedText = clean;
     setSearchSelectionActiveButton('translate');
 
     pop.classList.add('has-result');
-    panel.style.display = 'block';
+    panel.style.display = 'flex';
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
             <span>翻译中...</span>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 
     const res = await smartTranslateSingleItem(clean, 'auto', { forceApi });
     if (_searchSelReqToken !== reqToken) return;
 
-    const dirLabel = res.direction === 'zh2en' ? '中→英' : '英→中';
     const isBookHit = res.sourceType === 'book';
-    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+    const showSourceBadge = isBookHit || res.sourceType === 'offline' || res.sourceType === 'error';
+    const badgeClass = isBookHit ? 'is-book' : 'is-warn';
     const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
 
     panel.innerHTML = `
-        <div class="search-sel-result-head">
-            <div class="search-sel-result-badges">
-                <span class="smart-tr-dir-badge">${dirLabel}</span>
-                <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '翻译')}</span>
-            </div>
-            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
-                <span class="material-symbols-rounded">close</span>
-            </button>
-        </div>
         <div class="search-sel-result-body">
+            ${showSourceBadge && res.sourceLabel ? `
+                <div class="search-sel-result-badges">
+                    <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel)}</span>
+                </div>
+            ` : ''}
             <div class="search-sel-result-src">${escapeHtml(clean)}</div>
             ${res.translated
                 ? `<div class="search-sel-result-dst">${escapeHtml(res.translated)}</div>`
@@ -65805,13 +62614,8 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
                     </button>
                 ` : ''}
                 ${speakTarget ? `
-                    <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音">
+                    <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音" aria-label="发音">
                         <span class="material-symbols-rounded">volume_up</span>
-                    </button>
-                ` : ''}
-                ${res.translated ? `
-                    <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(res.translated)}', document.getElementById('search-selection-status'))" title="复制译文">
-                        <span class="material-symbols-rounded">content_copy</span>
                     </button>
                 ` : ''}
             </div>
@@ -65821,7 +62625,6 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
             </button>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 window.showSearchSelectionFloatingTranslate = showSearchSelectionFloatingTranslate;
 
@@ -65837,17 +62640,18 @@ async function showSearchSelectionFloatingSearch(text) {
     const reqToken = `dict_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     _searchSelReqToken = reqToken;
     _searchSelPinned = true;
+    _searchSelRootText = clean;
+    _searchSelectedText = clean;
     setSearchSelectionActiveButton('search');
 
     pop.classList.add('has-result');
-    panel.style.display = 'block';
+    panel.style.display = 'flex';
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
             <span>查词中...</span>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 
     const [ydData, localResults] = await Promise.all([
         searchYoudaoSuggest(clean),
@@ -65889,7 +62693,7 @@ async function showSearchSelectionFloatingSearch(text) {
                 <div class="search-sel-dict-list">
                     ${items.slice(0, 6).map(it => `
                         <div class="search-sel-dict-row">
-                            <span class="search-sel-dict-word" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(it.word)}', true, true)">${escapeHtml(it.word)}</span>
+                            <span class="search-sel-dict-word" onclick="hideSearchSelectionPopover(true); executeHubSearch('${escapeJsStr(it.word)}', true, true)">${escapeHtml(it.word)}</span>
                             <span class="search-sel-dict-mean">${escapeHtml(it.meaning)}</span>
                         </div>
                     `).join('')}
@@ -65953,51 +62757,36 @@ async function showSearchSelectionFloatingSearch(text) {
     }
 
     panel.innerHTML = `
-        <div class="search-sel-result-head">
-            <div class="search-sel-result-badges">
-                <span class="smart-tr-dir-badge">查词</span>
-            </div>
-            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
-                <span class="material-symbols-rounded">close</span>
-            </button>
-        </div>
         <div class="search-sel-result-body">
             ${bodyHtml}
         </div>
         <div class="search-sel-result-footer">
             <div class="search-sel-result-footer-left">
-                <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(clean)}')" title="发音">
+                <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(clean)}')" title="发音" aria-label="发音">
                     <span class="material-symbols-rounded">volume_up</span>
                 </button>
-                <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(clean)}', document.getElementById('search-selection-status'))" title="复制">
-                    <span class="material-symbols-rounded">content_copy</span>
-                </button>
             </div>
-            <button type="button" class="search-sel-mini-action is-primary" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(clean)}', true, true)">
+            <button type="button" class="search-sel-mini-action is-primary" onclick="hideSearchSelectionPopover(true); executeHubSearch('${escapeJsStr(clean)}', true, true)">
                 <span>完整词条</span>
                 <span class="material-symbols-rounded">open_in_new</span>
             </button>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 window.showSearchSelectionFloatingSearch = showSearchSelectionFloatingSearch;
 
 function handleSearchSelectionAction(action) {
-    const text = _searchSelectedText || (window.getSelection ? window.getSelection().toString().replace(/\s+/g, ' ').trim() : '');
+    const sel = window.getSelection ? window.getSelection() : null;
+    const selText = (sel && !sel.isCollapsed) ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+    const text = selText || _searchSelectedText || _searchSelRootText;
     if (!text) return;
 
     if (action === 'search') {
         showSearchSelectionFloatingSearch(text);
     } else if (action === 'translate') {
         showSearchSelectionFloatingTranslate(text, false);
-    } else if (action === 'speak') {
-        if (typeof playWordAudio === 'function') {
-            playWordAudio(text);
-        }
     } else if (action === 'copy') {
-        const statusEl = document.getElementById('search-selection-status');
-        copyTextWithFeedback(text, statusEl);
+        copyTextWithFeedback(text);
     }
 }
 window.handleSearchSelectionAction = handleSearchSelectionAction;
@@ -66006,28 +62795,32 @@ function initSearchInPageSelection() {
     if (typeof document === 'undefined' || window._searchInPageSelectionBound) return;
     window._searchInPageSelectionBound = true;
 
-    syncSearchTranslateModeUI();
-
     const pop = document.getElementById('search-selection-popover');
     if (pop) {
         pop.addEventListener('pointerdown', (e) => {
-            // 工具栏按钮点击时阻止丢失选区，但允许在结果面板内正常交互/滚动
-            if (e.target && e.target.closest && e.target.closest('.search-sel-toolbar-row')) {
+            // 工具栏、底部操作栏和关闭按钮点击时阻止丢失选区，结果正文区允许自由拖拽选词
+            if (e.target && e.target.closest && e.target.closest('.search-sel-toolbar-row, .search-sel-result-footer, .search-sel-close-btn')) {
                 e.preventDefault();
+                _searchSelPointerDownInToolbar = true;
+                setTimeout(() => { _searchSelPointerDownInToolbar = false; }, 220);
             }
-            _searchSelPointerDownInPopover = true;
-            setTimeout(() => { _searchSelPointerDownInPopover = false; }, 300);
+        });
+        pop.addEventListener('pointerup', () => {
+            if (_searchSelPointerDownInToolbar) {
+                setTimeout(() => { _searchSelPointerDownInToolbar = false; }, 20);
+            }
         });
         pop.addEventListener('pointercancel', () => {
-            _searchSelPointerDownInPopover = false;
+            _searchSelPointerDownInToolbar = false;
         });
     }
 
+    // 点击空白处/浮层外部时关闭选词浮层并取消文本选中
     document.addEventListener('pointerdown', (e) => {
-        if (!_searchSelPinned) return;
         const popEl = document.getElementById('search-selection-popover');
-        if (popEl && popEl.contains(e.target)) return;
-        hideSearchSelectionPopover();
+        if (!popEl || popEl.style.display === 'none') return;
+        if (popEl.contains(e.target)) return;
+        hideSearchSelectionPopover(true);
     }, true);
 
     const scheduleUpdate = () => {
@@ -66042,7 +62835,7 @@ function initSearchInPageSelection() {
     document.addEventListener('pointerup', scheduleUpdate, { passive: true });
     document.addEventListener('keyup', (e) => {
         if (e.key === 'Escape') {
-            hideSearchSelectionPopover();
+            hideSearchSelectionPopover(true);
             return;
         }
         if (e.shiftKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -66053,17 +62846,21 @@ function initSearchInPageSelection() {
     window.addEventListener('scroll', (e) => {
         const popEl = document.getElementById('search-selection-popover');
         if (popEl && e.target && popEl.contains(e.target)) return;
-        if (_searchSelectedText && !_searchSelPinned) hideSearchSelectionPopover();
+        if (_searchSelectedText && !_searchSelPinned) hideSearchSelectionPopover(false);
     }, { passive: true, capture: true });
 
-    // 在搜索结果卡片上拖拽选词时，阻止松手后触发外层卡片的 onclick 跳转
+    // 在搜索结果卡片或浮层词条上拖拽选词时，阻止松手后触发外层点击跳转
     document.addEventListener('click', (e) => {
         const searchResults = document.getElementById('search-page-results');
-        if (!searchResults || !searchResults.contains(e.target)) return;
+        const selPanel = document.getElementById('search-selection-result-panel');
+        const inSearch = searchResults && searchResults.contains(e.target);
+        const inSelPanel = selPanel && selPanel.contains(e.target);
+        if (!inSearch && !inSelPanel) return;
+
         const sel = window.getSelection ? window.getSelection() : null;
         const hasSelection = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
         if (hasSelection && (Date.now() - _searchSelJustSelectedAt < 800)) {
-            const clickableCard = e.target.closest('.search-phrase-item, .chinese-result-card, .gaokao-word-rel-item, .search-related-card, .gaokao-disc-word-chip, .bc-tag-chip, .gaokao-sense-meaning-underlined');
+            const clickableCard = e.target.closest('.search-phrase-item, .chinese-result-card, .gaokao-word-rel-item, .search-related-card, .gaokao-disc-word-chip, .bc-tag-chip, .gaokao-sense-meaning-underlined, .search-sel-dict-word');
             if (clickableCard) {
                 e.preventDefault();
                 e.stopPropagation();

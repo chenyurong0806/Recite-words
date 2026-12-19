@@ -573,7 +573,7 @@ function handleDeleteCurrentAccount() {
         try { SafeStorage.removeItem(k); } catch (e) {}
     });
 
-    if (typeof isOfflineMode === 'function' && !isOfflineMode() && typeof supabaseDeleteAccount === 'function' && typeof sbClient !== 'undefined' && sbClient) {
+    if (typeof isOfflineMode === 'function' && !isOfflineMode() && !(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof supabaseDeleteAccount === 'function' && typeof sbClient !== 'undefined' && sbClient) {
         supabaseDeleteAccount(targetUser, null).catch(e => console.warn('[Settings] Supabase delete account error:', e));
     }
 
@@ -2019,14 +2019,23 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.18.0';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.19.0';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.19.0',
+        date: '2026-12-19',
+        badge: '当前版本',
+        items: [
+            'B 站 Toy 端移除 Supabase 依赖，切换为 Toy 原生云存档与官方排行榜。',
+            '「危机合约：溯迹行动」移除第三方榜单，仅保留官方排行榜并接入 Toy 共享存档同步。'
+        ]
+    },
     {
         version: 'v2.18.0',
         date: '2026-12-13',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
-            '升级联机对战系统（XMETA × Supabase），优化联机体验。',
+            '升级联机对战系统，优化联机体验。',
             '新增词书《红宝书(2027)》。',
             '对战模式加入掌握度体系。',
             '搜索建议优先展示云端与自建词书。',

@@ -107,6 +107,14 @@ async function setUserLeaderboardVisibility(showOnLeaderboard, options = {}) {
     const u = (typeof currentUser !== 'undefined' ? currentUser : '');
     if (!isOnlineLoggedInLeaderboardUser(u)) return false;
     if (_leaderboardVisibilityUpdating) return false;
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        saveLeaderboardVisibilityPref(u, {
+            showOnLeaderboard: Boolean(showOnLeaderboard),
+            prompted: true
+        });
+        updateLeaderboardVisibilityToggleUI();
+        return true;
+    }
 
     const nextVisible = Boolean(showOnLeaderboard);
     const prevPref = getLeaderboardVisibilityPref(u);
@@ -229,6 +237,7 @@ async function toggleMyLeaderboardVisibility() {
 window.toggleMyLeaderboardVisibility = toggleMyLeaderboardVisibility;
 
 async function maybePromptLeaderboardOptIn(reason = 'first_open') {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return;
     if (_leaderboardPromptInFlight) return;
     const u = typeof currentUser !== 'undefined' ? currentUser : '';
     if (!isOnlineLoggedInLeaderboardUser(u)) return;
@@ -262,15 +271,18 @@ window.maybePromptLeaderboardOptIn = maybePromptLeaderboardOptIn;
 
 function updateLeaderboardSourceHeaderUI() {
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
-    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
-    const canShowSourceTabs = canViewOfficial;
+    const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    const canViewOfficial = !isOffline && (toyNoSb || isInToyLeaderboardEnv());
+    const canShowSourceTabs = canViewOfficial && !toyNoSb;
     const sourceTabsRow = document.getElementById('lb-source-tabs') || document.querySelector('#view-leaderboard .lb-source-tabs');
     const offTab = document.getElementById('tab-lb-source-official');
     const tpTab = document.getElementById('tab-lb-source-thirdparty');
     const offPanel = document.getElementById('lb-source-official-panel');
     const tpPanel = document.getElementById('lb-source-thirdparty-panel');
 
-    if (!canShowSourceTabs && leaderboardSource !== 'thirdparty') {
+    if (toyNoSb) {
+        leaderboardSource = 'official';
+    } else if (!canShowSourceTabs && leaderboardSource !== 'thirdparty') {
         leaderboardSource = 'thirdparty';
     }
 
@@ -287,22 +299,26 @@ function updateLeaderboardSourceHeaderUI() {
         offTab.setAttribute('aria-selected', leaderboardSource === 'official' ? 'true' : 'false');
     }
     if (tpTab) {
+        tpTab.style.display = toyNoSb ? 'none' : '';
         tpTab.classList.toggle('active', leaderboardSource === 'thirdparty');
         tpTab.setAttribute('aria-selected', leaderboardSource === 'thirdparty' ? 'true' : 'false');
     }
     if (offPanel) {
-        offPanel.hidden = (!canShowSourceTabs || leaderboardSource !== 'official');
+        offPanel.hidden = toyNoSb ? false : (!canShowSourceTabs || leaderboardSource !== 'official');
     }
     if (tpPanel) {
-        tpPanel.hidden = (canShowSourceTabs && leaderboardSource !== 'thirdparty');
+        tpPanel.hidden = toyNoSb ? true : (canShowSourceTabs && leaderboardSource !== 'thirdparty');
     }
     updateLeaderboardVisibilityToggleUI();
 }
 
 function switchLeaderboardSource(source) {
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
-    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
-    const target = (isOffline || !canViewOfficial || source !== 'official') ? 'thirdparty' : 'official';
+    const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    const canViewOfficial = !isOffline && (toyNoSb || isInToyLeaderboardEnv());
+    const target = toyNoSb
+        ? 'official'
+        : ((isOffline || !canViewOfficial || source !== 'official') ? 'thirdparty' : 'official');
     leaderboardSource = target;
     updateLeaderboardSourceHeaderUI();
 
@@ -333,10 +349,11 @@ function openLeaderboardView(tab = 'level') {
         stopDailyTimer();
     }
 
-    // 只要在 Toy 环境内都可以查看官方排行榜（非官方授权用户不计入榜中，仅可查看榜单）；若从 Wordle 入口打开则切至第三方 Wordle 榜
-    const canViewOfficial = !isOffline && isInToyLeaderboardEnv();
+    // 只要在 Toy 环境内都可以查看官方排行榜（非官方授权用户不计入榜中，仅可查看榜单）；Toy 端移除 Supabase 第三方榜后强制展示官方榜
+    const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    const canViewOfficial = !isOffline && (toyNoSb || isInToyLeaderboardEnv());
 
-    if (canViewOfficial && tab !== 'wordle') {
+    if (toyNoSb || (canViewOfficial && tab !== 'wordle')) {
         leaderboardSource = 'official';
         officialLeaderboardSubTab = 'words';
     } else {
@@ -558,7 +575,7 @@ async function renderLevelLeaderboard() {
 
     // 1. 从 Supabase 拉取已注册云端账号
     try {
-        if (typeof sbClient !== 'undefined' && sbClient) {
+        if (!(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof sbClient !== 'undefined' && sbClient) {
             let queryRes = await sbClient
                 .from('user_accounts')
                 .select('username, avatar_url, level, user_data, updated_at, show_on_leaderboard')
@@ -1034,7 +1051,7 @@ async function renderWordleLeaderboard() {
 
     // 2. 优先从 Supabase 专用表 daily_wordle_records 查询
     try {
-        if (typeof sbClient !== 'undefined' && sbClient) {
+        if (!(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && typeof sbClient !== 'undefined' && sbClient) {
             let cloudRecs = null;
             let recErr = null;
 

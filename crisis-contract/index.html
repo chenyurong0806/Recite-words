@@ -1010,7 +1010,7 @@
               <summary class="result-accordion-summary is-leaderboard-summary">
                 <span class="result-lb-title-group">
                   <span class="result-acc-title">排行榜</span>
-                  <span id="result-lb-source" class="lb-source-tag">Toy 云端</span>
+                  <span id="result-lb-source" class="lb-source-tag">官方榜</span>
                 </span>
                 <button type="button" id="btn-result-lb-refresh" class="manifest-io-btn result-lb-refresh-btn" aria-label="刷新排行榜">
                   <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1021,10 +1021,6 @@
                 </button>
               </summary>
               <div class="result-accordion-body">
-                <div class="lb-board-tabs" role="tablist" aria-label="排行榜通道">
-                  <button type="button" role="tab" class="lb-board-tab is-active" data-lb-scope="result" data-lb-tab="official" aria-selected="true">官方榜</button>
-                  <button type="button" role="tab" class="lb-board-tab" data-lb-scope="result" data-lb-tab="third_party" aria-selected="false">第三方榜</button>
-                </div>
                 <div id="result-lb-my-rank" class="lb-my-rank-bar" hidden></div>
                 <div id="result-leaderboard-list" class="result-leaderboard-list"></div>
               </div>
@@ -1772,7 +1768,7 @@
           <path d="M17 6h3v2a3 3 0 0 1-3 3"/>
         </svg>
         <h1 id="dialog-leaderboard-title" class="dialog-title">排行榜</h1>
-        <span id="dialog-lb-source" class="lb-source-tag">Toy 云端</span>
+        <span id="dialog-lb-source" class="lb-source-tag">官方榜</span>
       </div>
       <form method="dialog">
         <button type="submit" value="close" class="dialog-close-btn" aria-label="关闭排行榜弹窗">
@@ -1781,10 +1777,6 @@
       </form>
     </div>
     <div class="dialog-body">
-      <div class="lb-board-tabs" role="tablist" aria-label="排行榜通道">
-        <button type="button" role="tab" class="lb-board-tab is-active" data-lb-scope="dialog" data-lb-tab="official" aria-selected="true">官方</button>
-        <button type="button" role="tab" class="lb-board-tab" data-lb-scope="dialog" data-lb-tab="third_party" aria-selected="false">第三方</button>
-      </div>
       <div id="dialog-lb-my-rank" class="lb-my-rank-bar" hidden></div>
       <div id="dialog-leaderboard-list" class="records-list"></div>
     </div>
@@ -2033,7 +2025,7 @@
     </div>
   </dialog>
 
-  <!-- 6. 单轨账号登录弹窗（仅支持选择一种登录方式：B站账号 或 词迹账号，均经 Supabase 与词迹同步，云端仅保存排行榜） -->
+  <!-- 6. B站官方账号登录弹窗（仅保留官方榜，通过 Toy 共享存档与《词迹》同步最高成绩） -->
   <dialog id="dialog-account" class="md3-dialog" closedby="any" aria-labelledby="dialog-account-title">
     <div class="dialog-head">
       <div class="dialog-head-title">
@@ -2051,14 +2043,14 @@
     </div>
     <div class="dialog-body account-dialog-body">
       <div id="account-guest-hint" class="account-hint-banner">
-        当前为游客状态。仅支持选择一种登录方式，登录后通过 Supabase 同步词迹账号数据（云端仅保存最高成绩，用于排行榜与活动奖励）。
+        当前为游客状态，登录 B站账号后可上官方排行榜，并通过 Toy 共享存档与《词迹》同步成绩（云端仅保存最高成绩）。
       </div>
 
-      <!-- 已登录态：单一账号信息卡（互斥，不支持双端同时登录） -->
+      <!-- 已登录态：B站账号信息卡 -->
       <section id="account-active-card" class="account-channel-card is-active-session" aria-label="当前已登录账号" hidden>
         <div class="account-channel-head">
           <div class="account-channel-meta">
-            <span id="account-active-tag" class="account-channel-tag is-recite">词迹账号</span>
+            <span id="account-active-tag" class="account-channel-tag is-bili">B站账号</span>
             <h2 class="account-channel-title">已登录</h2>
           </div>
           <span class="account-status-pill is-linked">已同步</span>
@@ -2073,9 +2065,8 @@
         </div>
       </section>
 
-      <!-- 未登录态：二选一登录方式 -->
+      <!-- 未登录态：仅保留 B站账号登录 -->
       <div id="account-login-options" class="account-login-options">
-        <!-- 方式 A：B站账号登录 -->
         <section class="account-channel-card" aria-label="B站账号登录">
           <div class="account-channel-head">
             <div class="account-channel-meta">
@@ -2084,62 +2075,12 @@
             </div>
             <span id="account-bili-status" class="account-status-pill is-unlinked">可用</span>
           </div>
-          <p id="account-bili-desc" class="account-channel-desc">授权「B站」账号，成绩将上传至 Toy 云存储，支持官方排行榜。</p>
+          <p id="account-bili-desc" class="account-channel-desc">授权 B站账号，成绩将上传至 B站官方排行榜，并通过 Toy 共享存档与《词迹》同步。</p>
           <div class="account-channel-foot">
             <div class="account-channel-actions">
-              <button type="button" id="btn-account-link-bili" class="md3-tonal-btn">登录B站账号</button>
+              <button type="button" id="btn-account-link-bili" class="md3-tonal-btn">使用 B站账号登录</button>
             </div>
           </div>
-        </section>
-
-        <!-- 方式 B：词迹账号登录 -->
-        <section class="account-channel-card" aria-label="词迹账号登录">
-          <div class="account-channel-head">
-            <div class="account-channel-meta">
-              <span class="account-channel-tag is-recite">第三方</span>
-              <h2 class="account-channel-title">词迹账号</h2>
-            </div>
-          </div>
-          <p class="account-channel-desc">登录「词迹」账号，成绩将上传至「词迹」服务器，支持第三方榜。</p>
-
-          <form id="form-recite-login" class="recite-login-form" novalidate>
-            <div class="recite-field">
-              <label for="recite-login-username" class="io-field-label">用户名</label>
-              <input
-                type="text"
-                id="recite-login-username"
-                name="username"
-                class="tac-text-input"
-                placeholder="输入词迹账号名"
-                autocomplete="username"
-                spellcheck="false"
-                autocapitalize="off"
-                autocorrect="off"
-                enterkeyhint="next"
-                required
-              >
-            </div>
-            <div class="recite-field">
-              <label for="recite-login-password" class="io-field-label">密码</label>
-              <div class="recite-pwd-wrap">
-                <input
-                  type="password"
-                  id="recite-login-password"
-                  name="password"
-                  class="tac-text-input"
-                  placeholder="输入词迹账号密码"
-                  autocomplete="current-password"
-                  enterkeyhint="done"
-                  required
-                >
-                <button type="button" id="btn-toggle-recite-pwd" class="recite-pwd-toggle" aria-label="显示密码" aria-pressed="false">显示</button>
-              </div>
-            </div>
-            <div id="recite-login-error" class="recite-login-error" role="alert" hidden></div>
-            <div class="recite-form-actions">
-              <button type="submit" id="btn-recite-login-submit" class="md3-filled-btn">登录词迹账号</button>
-            </div>
-          </form>
         </section>
       </div>
     </div>

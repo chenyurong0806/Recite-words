@@ -12,3 +12,4 @@ scripts/*
 crisis-contract/reference/
 **/__pycache__/
 *.pyc
+GEMINI.md

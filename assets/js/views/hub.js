@@ -677,9 +677,6 @@ function switchView(viewId, options = {}) {
             } else if (typeof initGlobalPresence === 'function') {
                 initGlobalPresence();
             }
-            if (typeof renderXMetaAuthBanner === 'function') {
-                renderXMetaAuthBanner();
-            }
         });
 
         if (isBackIntent) {
@@ -732,8 +729,6 @@ function checkNetworkStatus(explicitState) {
     if (typeof updateGlobalNetworkBadge === 'function') {
         if (!isNetworkOnline) {
             updateGlobalNetworkBadge('CLOSED');
-        } else if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.getMode === 'function') {
-            updateGlobalNetworkBadge(MultiplayerTransport.getMode());
         } else if (typeof currentConnectionQuality !== 'undefined' && (currentConnectionQuality === 'connected' || currentConnectionQuality === 'connecting' || currentConnectionQuality === 'degraded')) {
             updateGlobalNetworkBadge(currentConnectionQuality);
         } else {
@@ -770,6 +765,12 @@ function checkNetworkStatus(explicitState) {
 }
 
 function handleEnterOnlineClick() {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+        if (typeof showToast === 'function') {
+            showToast('B 站 Toy 端暂不支持远程联机，欢迎体验人机对战或同屏对决');
+        }
+        return;
+    }
     if (!isNetworkOnline) {
         showToast('当前处于离线状态，远程联机不可用');
         return;

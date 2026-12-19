@@ -146,7 +146,12 @@ async function bootstrapApp() {
         const activeUser = currentUserProfile.username;
         loadUserData(activeUser, currentUserProfile);
 
-        if (currentUserProfile.type === 'cloud' && typeof supabaseVerifyAccountStatus === 'function') {
+        const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+        if (toyNoSupabase) {
+            if (currentUserProfile.type === 'bilibili' && typeof pullAndMergeUserDataFromCloud === 'function') {
+                pullAndMergeUserDataFromCloud(activeUser).catch(() => { });
+            }
+        } else if (currentUserProfile.type === 'cloud' && typeof supabaseVerifyAccountStatus === 'function') {
             supabaseVerifyAccountStatus(activeUser).then(status => {
                 if (status.networkError) {
                     // 网络问题/离线，保持离线缓存正常学习

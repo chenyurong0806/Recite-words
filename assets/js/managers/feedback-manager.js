@@ -56,6 +56,7 @@
 
         isAvailable() {
             if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return false;
             if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
             return typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function';
         },

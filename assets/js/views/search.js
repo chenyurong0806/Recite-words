@@ -833,8 +833,7 @@ function getSearchConfig() {
         enableExamples: true,
         enableAntonyms: true,
         enableDiscriminations: true,
-        enableSelectionPopover: true,
-        translatePriorityMode: false
+        enableSelectionPopover: true
     };
     try {
         const saved = localStorage.getItem(key);
@@ -1465,7 +1464,6 @@ function focusSearchFromHub() {
 }
 
 function openSearchPageFromHub(showKeyboard = false) {
-    if (typeof syncSearchTranslateModeUI === 'function') syncSearchTranslateModeUI();
     const searchInp = document.getElementById('search-page-input');
     const searchViewEl = document.getElementById('view-search');
     const isMobileViewport = (typeof isMobilePageTransitionViewport === 'function') && isMobilePageTransitionViewport();
@@ -2654,7 +2652,6 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
             });
         }
 
-        const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
         const chineseDictCardHtml = `
                     <div class="search-result-main-card">
                         <!-- 1. 中文搜索词头部与中文发音 + 翻译入口 -->
@@ -2710,25 +2707,9 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                     </div>
                 `;
 
-        if (isTranslatePriority) {
-            inpageResults.innerHTML = `
-                <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
-                <details class="search-dict-collapse">
-                    <summary class="search-dict-collapse-summary">
-                        <span class="search-dict-collapse-label">查词结果</span>
-                        <span class="search-dict-collapse-meta">${chineseMatchCards.length > 0 ? `${chineseMatchCards.length} 条匹配` : '暂无收录'}</span>
-                    </summary>
-                    <div class="search-dict-collapse-body">
-                        ${chineseDictCardHtml}
-                    </div>
-                </details>
-            `;
-            renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'zh2en');
-        } else {
-            inpageResults.innerHTML = chineseDictCardHtml;
-            if (chineseMatchCards.length === 0) {
-                renderInlineSearchTranslationBox('search-chinese-inline-translate-wrap', clean, 'zh2en');
-            }
+        inpageResults.innerHTML = chineseDictCardHtml;
+        if (chineseMatchCards.length === 0) {
+            renderInlineSearchTranslationBox('search-chinese-inline-translate-wrap', clean, 'zh2en');
         }
 
         if (typeof addSearchHistoryItem === 'function') {
@@ -3081,7 +3062,6 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 `;
     }
 
-    const isTranslatePriority = (typeof isSearchTranslatePriorityEnabled === 'function') && isSearchTranslatePriorityEnabled();
     const mainResultCardHtml = `
                 <div class="search-result-main-card">
                     <!-- 1. 单词/词组头部与发音 -->
@@ -3094,7 +3074,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                                     <button type="button" class="search-action-icon-btn" id="btn-toggle-inline-add-to-book" onclick="toggleInlineAddToBookPanel()" title="添加到本地词书">
                                         <span class="material-symbols-rounded">bookmark_add</span>
                                     </button>
-                                    <button type="button" class="search-action-icon-btn" id="btn-edit-meanings-mode" onclick="enterEditMeaningsMode()" title="修改释义">
+                                    <button type="button" class="search-action-icon-btn" id="btn-edit-meanings-mode" onclick="enterEditMeaningsMode()" title="修改释义" style="display:none;">
                                         <span class="material-symbols-rounded">edit_note</span>
                                     </button>
                                 </div>
@@ -3153,23 +3133,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
                 </div>
             `;
 
-    if (isTranslatePriority) {
-        inpageResults.innerHTML = `
-            <div id="search-priority-translate-wrap" class="search-priority-translate-wrap"></div>
-            <details class="search-dict-collapse">
-                <summary class="search-dict-collapse-summary">
-                    <span class="search-dict-collapse-label">查词结果</span>
-                    <span class="search-dict-collapse-meta">${escapeHtml(searchWordDisplay)}</span>
-                </summary>
-                <div class="search-dict-collapse-body">
-                    ${mainResultCardHtml}
-                </div>
-            </details>
-        `;
-        renderInlineSearchTranslationBox('search-priority-translate-wrap', clean, 'auto');
-    } else {
-        inpageResults.innerHTML = mainResultCardHtml;
-    }
+    inpageResults.innerHTML = mainResultCardHtml;
 
     renderSearchExplainsList();
 
@@ -3906,30 +3870,9 @@ function renderSearchExplainsList() {
     const tabsContainer = document.getElementById('search-explains-tabs-container');
     if (!container) return;
 
-    if (!currentSearchExplainsData || !currentSearchExplainsData.sources || currentSearchExplainsData.sources.length === 0) {
-        const fallbackQuery = (currentSearchExplainsData && currentSearchExplainsData.word) || (document.getElementById('search-page-input')?.value || '').trim();
-        if (tabsContainer) {
-            tabsContainer.innerHTML = fallbackQuery ? `
-                <button type="button" class="search-explains-text-tab active" onclick="renderInlineSearchTranslationBox('search-inline-translate-fallback-body', '${escapeJsStr(fallbackQuery)}', 'auto')">
-                    <span class="tab-label">翻译</span>
-                    <span class="tab-indicator"></span>
-                </button>
-            ` : '';
-        }
-        container.innerHTML = `
-            <div style="font-size:0.86rem; color:var(--md-sys-color-outline); padding:10px 14px; background:var(--md-sys-color-surface-container-low); border-radius:12px;">
-                词书与有道词典暂未收录该条目，已自动为您调用智能翻译：
-            </div>
-            <div id="search-inline-translate-fallback-body" class="search-inline-translate-wrap"></div>
-        `;
-        if (fallbackQuery) {
-            renderInlineSearchTranslationBox('search-inline-translate-fallback-body', fallbackQuery, 'auto');
-        }
-        updateGaoKaoTabSpecificSections(null);
-        return;
-    }
+    if (!currentSearchExplainsData) return;
 
-    const allSources = currentSearchExplainsData.sources.filter(src => {
+    const allSources = (currentSearchExplainsData.sources || []).filter(src => {
         if (src.type === 'book') {
             if (String(src.bookId || '').includes('实词') || String(src.bookName || '').includes('实词')) return false;
         }
@@ -3946,12 +3889,7 @@ function renderSearchExplainsList() {
         return false;
     });
 
-    if (enabledSources.length === 0 && otherSources.length === 0) {
-        if (tabsContainer) tabsContainer.innerHTML = '';
-        container.innerHTML = `<div style="font-size:0.9rem; color:var(--md-sys-color-outline); padding:16px; background:var(--md-sys-color-surface-container-low); border-radius:12px; text-align:center;">当前勾选的词书与本地已下载词书暂未收录该词具体释义<br><span style="font-size:0.82rem; color:var(--md-sys-color-primary); cursor:pointer; margin-top:8px; display:inline-block; font-weight:600;" onclick="openSearchSettingsModal()">点击打开“搜索设置”勾选更多词书</span></div>`;
-        updateGaoKaoTabSpecificSections(null);
-        return;
-    }
+    const hasBookMatch = enabledSources.some(s => s.type === 'book') || otherSources.some(s => s.type === 'book');
 
     const availableTabs = enabledSources.map(s => ({
         key: s.key || s.bookId || ('book_' + s.name),
@@ -3975,13 +3913,13 @@ function renderSearchExplainsList() {
     });
 
     if (!activeSearchExplainsTab || !availableTabs.some(t => t.key === activeSearchExplainsTab)) {
-        activeSearchExplainsTab = availableTabs[0].key;
+        activeSearchExplainsTab = hasBookMatch ? availableTabs[0].key : '__translate__';
     }
 
     window.currentExplainsTabs = availableTabs;
     const curTab = availableTabs.find(t => t.key === activeSearchExplainsTab);
-    const curSrc = curTab ? curTab.source : enabledSources[0];
-    window._lastActiveSearchSource = curSrc || null;
+    const curSrc = (curTab && curTab.source) || null;
+    window._lastActiveSearchSource = curSrc;
     const isLocal = curSrc && curSrc.type === 'book' && isLocalCustomBook(curSrc.bookId);
 
     // 仅在切换到本地词书时显示修改释义按钮；处于编辑状态时显示取消与保存
@@ -3999,11 +3937,7 @@ function renderSearchExplainsList() {
                 </button>
             `;
         } else {
-            const activeWord = (currentSearchExplainsData && currentSearchExplainsData.word) || '';
             actionsContainer.innerHTML = `
-                <button type="button" class="search-action-icon-btn" id="btn-search-result-translate" onclick="if(typeof openTranslatorPage==='function') openTranslatorPage('${escapeJsStr(activeWord)}', true)" title="中英翻译">
-                    <span class="material-symbols-rounded">translate</span>
-                </button>
                 <button type="button" class="search-action-icon-btn ${isInlineAddToBookOpen ? 'is-active' : ''}" id="btn-toggle-inline-add-to-book" onclick="toggleInlineAddToBookPanel()" title="添加到本地词书">
                     <span class="material-symbols-rounded">bookmark_add</span>
                 </button>
@@ -4720,18 +4654,24 @@ async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto'
     const res = await smartTranslateSingleItem(clean, mode, { forceApi });
     if (container.dataset.reqToken !== reqToken) return;
 
-    const dirLabel = res.direction === 'zh2en' ? '中 → 英' : '英 → 中';
     const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
     const isBookHit = res.sourceType === 'book';
-    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+    const showSourceBadge = isBookHit || res.sourceType === 'offline' || res.sourceType === 'error';
+    const badgeClass = isBookHit ? 'is-book' : 'is-warn';
 
     container.innerHTML = `
         <div class="search-inline-tr-card">
-            <div class="search-inline-tr-top">
-                <div class="search-inline-tr-badges">
-                    <span class="smart-tr-dir-badge">${dirLabel}</span>
-                    <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '智能翻译')}</span>
-                </div>
+            ${res.translated ? `
+                <div class="search-inline-tr-result">${escapeHtml(res.translated)}</div>
+            ` : `
+                <div class="search-inline-tr-error">${escapeHtml(res.error || '暂无翻译结果')}</div>
+            `}
+            <div class="search-inline-tr-footer">
+                ${showSourceBadge && res.sourceLabel ? `
+                    <div class="search-inline-tr-badges">
+                        <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel)}</span>
+                    </div>
+                ` : ''}
                 <div class="search-inline-tr-actions">
                     ${isBookHit ? `
                         <button type="button" class="btn btn-text btn-sm" onclick="renderInlineSearchTranslationBox('${escapeJsStr(containerId)}', '${escapeJsStr(clean)}', '${res.direction}', true)" style="height:28px; padding:0 8px; font-size:0.78rem;">
@@ -4755,66 +4695,15 @@ async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto'
                     </button>
                 </div>
             </div>
-            ${res.translated ? `
-                <div class="search-inline-tr-result">${escapeHtml(res.translated)}</div>
-            ` : `
-                <div class="search-inline-tr-error">${escapeHtml(res.error || '暂无翻译结果')}</div>
-            `}
         </div>
     `;
 }
 window.renderInlineSearchTranslationBox = renderInlineSearchTranslationBox;
 
 // ==========================================================================
-// 搜索栏翻译优先开关 (首页 & 搜索页同步) + 独立翻译页面
+// 独立翻译页面
 // ==========================================================================
 let translatorPreviousView = null;
-
-function isSearchTranslatePriorityEnabled() {
-    const cfg = getSearchConfig();
-    return Boolean(cfg && cfg.translatePriorityMode);
-}
-window.isSearchTranslatePriorityEnabled = isSearchTranslatePriorityEnabled;
-
-function syncSearchTranslateModeUI() {
-    const enabled = isSearchTranslatePriorityEnabled();
-    const hubBtn = document.getElementById('hub-search-translate-btn');
-    const pageBtn = document.getElementById('btn-search-page-translate');
-    const titleText = enabled ? '翻译优先：已开启' : '翻译优先：已关闭';
-
-    [hubBtn, pageBtn].forEach(btn => {
-        if (!btn) return;
-        btn.classList.toggle('is-active', enabled);
-        btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-        btn.title = titleText;
-    });
-
-    const pageInp = document.getElementById('search-page-input');
-    const hubInp = document.getElementById('hub-search-input');
-    const ph = enabled ? '输入中文或英文进行翻译...' : '搜索单词、词组或释义...';
-    if (pageInp) pageInp.placeholder = ph;
-    if (hubInp) hubInp.placeholder = ph;
-}
-window.syncSearchTranslateModeUI = syncSearchTranslateModeUI;
-
-function toggleSearchTranslateMode(event) {
-    if (event && typeof event.stopPropagation === 'function') {
-        event.stopPropagation();
-    }
-    const cfg = getSearchConfig();
-    cfg.translatePriorityMode = !cfg.translatePriorityMode;
-    saveSearchConfig(cfg);
-    syncSearchTranslateModeUI();
-
-    const searchView = document.getElementById('view-search');
-    const resultsEl = document.getElementById('search-page-results');
-    const pageInp = document.getElementById('search-page-input');
-    const isSearchActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (searchView && searchView.classList.contains('active'));
-    if (isSearchActive && resultsEl && resultsEl.style.display !== 'none' && pageInp && pageInp.value.trim()) {
-        executeHubSearch(pageInp.value.trim(), false, false);
-    }
-}
-window.toggleSearchTranslateMode = toggleSearchTranslateMode;
 
 function updateSmartTranslatorLineCounter() {
     const ta = document.getElementById('smart-tr-input');
@@ -4827,7 +4716,7 @@ function updateSmartTranslatorLineCounter() {
 function setSmartTranslateMode(mode, shouldAutoRetranslate = true) {
     if (mode !== 'auto' && mode !== 'zh2en' && mode !== 'en2zh') mode = 'auto';
     smartTranslateMode = mode;
-    document.querySelectorAll('#smart-tr-mode-tabs .smart-tr-mode-btn').forEach(btn => {
+    document.querySelectorAll('#translator-mode-tabs .settings-cat-tab').forEach(btn => {
         const isActive = btn.dataset.mode === mode;
         btn.classList.toggle('active', isActive);
         btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
@@ -4952,48 +4841,47 @@ function renderSmartTranslateResultsList(results, totalLines, doneCount) {
 
     listEl.innerHTML = results.map((item, idx) => {
         if (!item) return '';
-        const dirLabel = item.direction === 'zh2en' ? '中→英' : '英→中';
         const isPending = item.pending;
-        const badgeClass = item.sourceType === 'book' ? 'is-book' : (item.sourceType === 'api' ? 'is-api' : 'is-warn');
+        const isBookHit = item.sourceType === 'book';
+        const showStatusBadge = isPending || isBookHit || item.sourceType === 'offline' || item.sourceType === 'error';
+        const badgeClass = isPending ? 'is-pending' : (isBookHit ? 'is-book' : 'is-warn');
+        const badgeText = isPending ? '翻译中' : (item.sourceLabel || '');
         const speakText = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
         const searchWord = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
 
         return `
             <div class="smart-tr-item-card ${isPending ? 'is-pending' : ''}">
                 <div class="smart-tr-item-head">
-                    <div class="smart-tr-item-badges">
-                        <span class="smart-tr-dir-badge">${dirLabel}</span>
-                        ${isPending
-                            ? `<span class="smart-tr-source-badge is-pending">翻译中</span>`
-                            : `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(item.sourceLabel || '')}</span>`}
-                    </div>
+                    <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
                     <div class="smart-tr-item-actions">
-                        ${!isPending && item.sourceType === 'book' ? `
+                        ${showStatusBadge && badgeText
+                            ? `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(badgeText)}</span>`
+                            : ''}
+                        ${!isPending && isBookHit ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="retranslateSmartItemWithApi(${idx})" title="在线翻译">
-                                <span class="material-symbols-rounded" style="font-size:15px;">cloud</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">cloud</span>
                             </button>
                         ` : ''}
                         ${!isPending && speakText ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="playWordAudio('${escapeJsStr(speakText)}')" title="发音">
-                                <span class="material-symbols-rounded" style="font-size:15px;">volume_up</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">volume_up</span>
                             </button>
                         ` : ''}
                         ${!isPending && searchWord && searchWord.length <= 40 ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="jumpToSearch('${escapeJsStr(searchWord)}')" title="查词">
-                                <span class="material-symbols-rounded" style="font-size:15px;">search</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">search</span>
                             </button>
                         ` : ''}
                         ${!isPending && item.translated ? `
                             <button type="button" class="smart-tr-mini-btn" onclick="copyTextWithFeedback('${escapeJsStr(item.translated)}')" title="复制">
-                                <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+                                <span class="material-symbols-rounded" style="font-size:16px;">content_copy</span>
                             </button>
                         ` : ''}
                     </div>
                 </div>
-                <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
                 <div class="smart-tr-item-dst ${item.error ? 'is-error' : ''}">
                     ${isPending
-                        ? `<span style="color:var(--md-sys-color-outline);">翻译中...</span>`
+                        ? `<span class="smart-tr-item-pending-text">翻译中...</span>`
                         : escapeHtml(item.translated || item.error || '暂无结果')}
                 </div>
             </div>
@@ -5154,19 +5042,39 @@ window.copySmartTranslationResults = copySmartTranslationResults;
 // 搜索页/翻译页页面内选词悬浮操作栏 + 直接悬浮显示查词/翻译结果
 // ==========================================================================
 let _searchSelectedText = '';
-let _searchSelPointerDownInPopover = false;
+let _searchSelRootText = '';
+let _searchSelPointerDownInToolbar = false;
 let _searchSelJustSelectedAt = 0;
 let _searchSelDebounceTimer = null;
 let _searchSelPinned = false;
 let _searchSelAnchorRect = null;
 let _searchSelReqToken = '';
+let _searchSelPlacement = 'below'; // 'below' | 'above'
+let _searchSelHAlign = 'left'; // 'left' | 'right'
+let _searchSelHOffset = 12;
+let _searchSelAvailH = 260;
 
-function hideSearchSelectionPopover() {
+function clearWindowTextSelection() {
+    try {
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && !sel.isCollapsed && typeof sel.removeAllRanges === 'function') {
+            sel.removeAllRanges();
+        }
+    } catch (e) { }
+}
+
+function hideSearchSelectionPopover(clearSelection = false) {
     const pop = document.getElementById('search-selection-popover');
     const panel = document.getElementById('search-selection-result-panel');
     if (pop) {
         pop.style.display = 'none';
-        pop.classList.remove('is-visible', 'has-result');
+        pop.classList.remove('is-visible', 'has-result', 'is-above');
+        pop.style.top = '';
+        pop.style.bottom = '';
+        pop.style.left = '';
+        pop.style.right = '';
+        pop.style.maxHeight = '';
+        pop.style.removeProperty('--sel-panel-max-body-h');
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
     if (panel) {
@@ -5174,69 +5082,98 @@ function hideSearchSelectionPopover() {
         panel.innerHTML = '';
     }
     _searchSelectedText = '';
+    _searchSelRootText = '';
     _searchSelPinned = false;
     _searchSelAnchorRect = null;
     _searchSelReqToken = '';
+    if (clearSelection) {
+        clearWindowTextSelection();
+    }
 }
 window.hideSearchSelectionPopover = hideSearchSelectionPopover;
 
-function positionSearchSelectionPopover(anchorRect) {
-    const pop = document.getElementById('search-selection-popover');
-    if (!pop || !anchorRect) return;
+function computeSearchSelectionLayout(anchorRect) {
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const margin = 12;
+    const gap = 10;
+    const expandedW = Math.min(360, W - margin * 2);
 
-    const popRect = pop.getBoundingClientRect();
-    const popW = popRect.width || 240;
-    const popH = popRect.height || 40;
-    const margin = 10;
+    const spaceBelow = H - anchorRect.bottom - gap - margin;
+    const spaceAbove = anchorRect.top - gap - margin;
 
-    let left = anchorRect.left + (anchorRect.width / 2) - (popW / 2);
-    left = Math.max(margin, Math.min(window.innerWidth - popW - margin, left));
+    _searchSelPlacement = (spaceBelow >= 240 || spaceBelow >= spaceAbove) ? 'below' : 'above';
+    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
 
-    let top;
-    if (_searchSelPinned) {
-        // 展开结果浮层时优先放在选区下方，下方空间不足再翻到上方
-        top = anchorRect.bottom + 10;
-        if (top + popH > window.innerHeight - margin) {
-            const aboveTop = anchorRect.top - popH - 10;
-            if (aboveTop >= margin) {
-                top = aboveTop;
-            }
-        }
+    if (anchorRect.left + expandedW <= W - margin) {
+        _searchSelHAlign = 'left';
+        _searchSelHOffset = Math.max(margin, anchorRect.left);
+    } else if (anchorRect.right - expandedW >= margin) {
+        _searchSelHAlign = 'right';
+        _searchSelHOffset = Math.max(margin, W - anchorRect.right);
     } else {
-        top = anchorRect.top - popH - 10;
-        if (top < 56) {
-            top = anchorRect.bottom + 10;
-        }
+        _searchSelHAlign = 'left';
+        _searchSelHOffset = margin;
     }
-    top = Math.max(margin, Math.min(window.innerHeight - popH - margin, top));
+}
 
-    pop.style.left = `${Math.round(left)}px`;
-    pop.style.top = `${Math.round(top)}px`;
+function applySearchSelectionPopoverPosition() {
+    const pop = document.getElementById('search-selection-popover');
+    if (!pop || !_searchSelAnchorRect) return;
+
+    const H = window.innerHeight;
+    const gap = 10;
+
+    if (_searchSelHAlign === 'right') {
+        pop.style.left = 'auto';
+        pop.style.right = `${Math.round(_searchSelHOffset)}px`;
+    } else {
+        pop.style.right = 'auto';
+        pop.style.left = `${Math.round(_searchSelHOffset)}px`;
+    }
+
+    if (_searchSelPlacement === 'above') {
+        pop.style.top = 'auto';
+        pop.style.bottom = `${Math.round(H - _searchSelAnchorRect.top + gap)}px`;
+        pop.classList.add('is-above');
+    } else {
+        pop.style.bottom = 'auto';
+        pop.style.top = `${Math.round(_searchSelAnchorRect.bottom + gap)}px`;
+        pop.classList.remove('is-above');
+    }
+
+    pop.style.maxHeight = `${Math.floor(_searchSelAvailH)}px`;
+    const bodyMaxH = Math.max(88, Math.min(240, Math.floor(_searchSelAvailH - 122)));
+    pop.style.setProperty('--sel-panel-max-body-h', `${bodyMaxH}px`);
 }
 
 function getSearchSelectionContainer(node) {
     if (!node) return null;
     const el = (node.nodeType === 3) ? node.parentElement : node;
     if (!el || typeof el.closest !== 'function') return null;
-    if (el.closest('input, textarea, select, button, .hub-search-bar, .search-selection-popover, .hub-search-suggestions')) {
+    if (el.closest('input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
         return null;
+    }
+    const selPanel = el.closest('#search-selection-result-panel');
+    if (selPanel) {
+        return { container: selPanel, inPopover: true };
     }
     const searchView = document.getElementById('view-search');
     if (searchView && searchView.classList.contains('active') && el.closest('#search-page-results')) {
-        return document.getElementById('search-page-results');
+        return { container: document.getElementById('search-page-results'), inPopover: false };
     }
     const trView = document.getElementById('view-translator');
     if (trView && trView.classList.contains('active') && el.closest('#smart-tr-results-list')) {
-        return document.getElementById('smart-tr-results-list');
+        return { container: document.getElementById('smart-tr-results-list'), inPopover: false };
     }
     return null;
 }
 
 function updateSearchSelectionPopover() {
-    if (_searchSelPointerDownInPopover) return;
+    if (_searchSelPointerDownInToolbar) return;
     const cfg = getSearchConfig();
     if (cfg && cfg.enableSelectionPopover === false) {
-        hideSearchSelectionPopover();
+        hideSearchSelectionPopover(false);
         return;
     }
 
@@ -5245,33 +5182,42 @@ function updateSearchSelectionPopover() {
 
     const sel = window.getSelection ? window.getSelection() : null;
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-        if (!_searchSelPinned) {
-            hideSearchSelectionPopover();
+        if (_searchSelPinned) {
+            _searchSelectedText = _searchSelRootText;
+        } else {
+            hideSearchSelectionPopover(false);
         }
         return;
     }
 
     const rawText = sel.toString().replace(/\s+/g, ' ').trim();
     if (!rawText || rawText.length > 200) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
         return;
     }
 
-    const container = getSearchSelectionContainer(sel.anchorNode) || getSearchSelectionContainer(sel.focusNode);
-    if (!container) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+    const selInfo = getSearchSelectionContainer(sel.anchorNode) || getSearchSelectionContainer(sel.focusNode);
+    if (!selInfo) {
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
+        return;
+    }
+
+    if (selInfo.inPopover) {
+        _searchSelectedText = rawText;
+        _searchSelJustSelectedAt = Date.now();
+        pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
         return;
     }
 
     const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) {
-        if (!_searchSelPinned) hideSearchSelectionPopover();
+        if (!_searchSelPinned) hideSearchSelectionPopover(false);
         return;
     }
 
-    // 若用户重新选中了不同的文本，重置已展开的结果面板
-    if (_searchSelPinned && rawText !== _searchSelectedText) {
+    // 若用户重新选中了不同的外部文本，重置已展开的结果面板
+    if (_searchSelPinned && rawText !== _searchSelRootText) {
         _searchSelPinned = false;
         const panel = document.getElementById('search-selection-result-panel');
         if (panel) {
@@ -5282,9 +5228,7 @@ function updateSearchSelectionPopover() {
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
 
-    _searchSelectedText = rawText;
-    _searchSelJustSelectedAt = Date.now();
-    _searchSelAnchorRect = {
+    const nextRect = {
         left: rect.left,
         right: rect.right,
         top: rect.top,
@@ -5292,10 +5236,26 @@ function updateSearchSelectionPopover() {
         width: rect.width,
         height: rect.height
     };
+    const isSameSelection = Boolean(
+        _searchSelAnchorRect &&
+        rawText === _searchSelRootText &&
+        Math.abs(nextRect.left - _searchSelAnchorRect.left) < 2 &&
+        Math.abs(nextRect.top - _searchSelAnchorRect.top) < 2 &&
+        Math.abs(nextRect.bottom - _searchSelAnchorRect.bottom) < 2
+    );
+
+    _searchSelectedText = rawText;
+    _searchSelRootText = rawText;
+    _searchSelJustSelectedAt = Date.now();
+    _searchSelAnchorRect = nextRect;
+
+    if (!isSameSelection || pop.style.display === 'none') {
+        computeSearchSelectionLayout(_searchSelAnchorRect);
+        applySearchSelectionPopoverPosition();
+    }
 
     pop.style.display = 'flex';
     pop.classList.add('is-visible');
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 
 function setSearchSelectionActiveButton(action) {
@@ -5317,37 +5277,34 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
     const reqToken = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     _searchSelReqToken = reqToken;
     _searchSelPinned = true;
+    _searchSelRootText = clean;
+    _searchSelectedText = clean;
     setSearchSelectionActiveButton('translate');
 
     pop.classList.add('has-result');
-    panel.style.display = 'block';
+    panel.style.display = 'flex';
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
             <span>翻译中...</span>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 
     const res = await smartTranslateSingleItem(clean, 'auto', { forceApi });
     if (_searchSelReqToken !== reqToken) return;
 
-    const dirLabel = res.direction === 'zh2en' ? '中→英' : '英→中';
     const isBookHit = res.sourceType === 'book';
-    const badgeClass = isBookHit ? 'is-book' : (res.sourceType === 'api' ? 'is-api' : 'is-warn');
+    const showSourceBadge = isBookHit || res.sourceType === 'offline' || res.sourceType === 'error';
+    const badgeClass = isBookHit ? 'is-book' : 'is-warn';
     const speakTarget = res.direction === 'zh2en' ? (res.matchedWord || res.translated || clean) : clean;
 
     panel.innerHTML = `
-        <div class="search-sel-result-head">
-            <div class="search-sel-result-badges">
-                <span class="smart-tr-dir-badge">${dirLabel}</span>
-                <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel || '翻译')}</span>
-            </div>
-            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
-                <span class="material-symbols-rounded">close</span>
-            </button>
-        </div>
         <div class="search-sel-result-body">
+            ${showSourceBadge && res.sourceLabel ? `
+                <div class="search-sel-result-badges">
+                    <span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(res.sourceLabel)}</span>
+                </div>
+            ` : ''}
             <div class="search-sel-result-src">${escapeHtml(clean)}</div>
             ${res.translated
                 ? `<div class="search-sel-result-dst">${escapeHtml(res.translated)}</div>`
@@ -5362,13 +5319,8 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
                     </button>
                 ` : ''}
                 ${speakTarget ? `
-                    <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音">
+                    <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(speakTarget)}')" title="发音" aria-label="发音">
                         <span class="material-symbols-rounded">volume_up</span>
-                    </button>
-                ` : ''}
-                ${res.translated ? `
-                    <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(res.translated)}', document.getElementById('search-selection-status'))" title="复制译文">
-                        <span class="material-symbols-rounded">content_copy</span>
                     </button>
                 ` : ''}
             </div>
@@ -5378,7 +5330,6 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
             </button>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 window.showSearchSelectionFloatingTranslate = showSearchSelectionFloatingTranslate;
 
@@ -5394,17 +5345,18 @@ async function showSearchSelectionFloatingSearch(text) {
     const reqToken = `dict_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     _searchSelReqToken = reqToken;
     _searchSelPinned = true;
+    _searchSelRootText = clean;
+    _searchSelectedText = clean;
     setSearchSelectionActiveButton('search');
 
     pop.classList.add('has-result');
-    panel.style.display = 'block';
+    panel.style.display = 'flex';
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
             <span>查词中...</span>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 
     const [ydData, localResults] = await Promise.all([
         searchYoudaoSuggest(clean),
@@ -5446,7 +5398,7 @@ async function showSearchSelectionFloatingSearch(text) {
                 <div class="search-sel-dict-list">
                     ${items.slice(0, 6).map(it => `
                         <div class="search-sel-dict-row">
-                            <span class="search-sel-dict-word" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(it.word)}', true, true)">${escapeHtml(it.word)}</span>
+                            <span class="search-sel-dict-word" onclick="hideSearchSelectionPopover(true); executeHubSearch('${escapeJsStr(it.word)}', true, true)">${escapeHtml(it.word)}</span>
                             <span class="search-sel-dict-mean">${escapeHtml(it.meaning)}</span>
                         </div>
                     `).join('')}
@@ -5510,51 +5462,36 @@ async function showSearchSelectionFloatingSearch(text) {
     }
 
     panel.innerHTML = `
-        <div class="search-sel-result-head">
-            <div class="search-sel-result-badges">
-                <span class="smart-tr-dir-badge">查词</span>
-            </div>
-            <button type="button" class="search-sel-close-btn" onclick="hideSearchSelectionPopover()" title="关闭" aria-label="关闭">
-                <span class="material-symbols-rounded">close</span>
-            </button>
-        </div>
         <div class="search-sel-result-body">
             ${bodyHtml}
         </div>
         <div class="search-sel-result-footer">
             <div class="search-sel-result-footer-left">
-                <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(clean)}')" title="发音">
+                <button type="button" class="search-sel-mini-action" onclick="playWordAudio('${escapeJsStr(clean)}')" title="发音" aria-label="发音">
                     <span class="material-symbols-rounded">volume_up</span>
                 </button>
-                <button type="button" class="search-sel-mini-action" onclick="copyTextWithFeedback('${escapeJsStr(clean)}', document.getElementById('search-selection-status'))" title="复制">
-                    <span class="material-symbols-rounded">content_copy</span>
-                </button>
             </div>
-            <button type="button" class="search-sel-mini-action is-primary" onclick="hideSearchSelectionPopover(); executeHubSearch('${escapeJsStr(clean)}', true, true)">
+            <button type="button" class="search-sel-mini-action is-primary" onclick="hideSearchSelectionPopover(true); executeHubSearch('${escapeJsStr(clean)}', true, true)">
                 <span>完整词条</span>
                 <span class="material-symbols-rounded">open_in_new</span>
             </button>
         </div>
     `;
-    positionSearchSelectionPopover(_searchSelAnchorRect);
 }
 window.showSearchSelectionFloatingSearch = showSearchSelectionFloatingSearch;
 
 function handleSearchSelectionAction(action) {
-    const text = _searchSelectedText || (window.getSelection ? window.getSelection().toString().replace(/\s+/g, ' ').trim() : '');
+    const sel = window.getSelection ? window.getSelection() : null;
+    const selText = (sel && !sel.isCollapsed) ? sel.toString().replace(/\s+/g, ' ').trim() : '';
+    const text = selText || _searchSelectedText || _searchSelRootText;
     if (!text) return;
 
     if (action === 'search') {
         showSearchSelectionFloatingSearch(text);
     } else if (action === 'translate') {
         showSearchSelectionFloatingTranslate(text, false);
-    } else if (action === 'speak') {
-        if (typeof playWordAudio === 'function') {
-            playWordAudio(text);
-        }
     } else if (action === 'copy') {
-        const statusEl = document.getElementById('search-selection-status');
-        copyTextWithFeedback(text, statusEl);
+        copyTextWithFeedback(text);
     }
 }
 window.handleSearchSelectionAction = handleSearchSelectionAction;
@@ -5563,28 +5500,32 @@ function initSearchInPageSelection() {
     if (typeof document === 'undefined' || window._searchInPageSelectionBound) return;
     window._searchInPageSelectionBound = true;
 
-    syncSearchTranslateModeUI();
-
     const pop = document.getElementById('search-selection-popover');
     if (pop) {
         pop.addEventListener('pointerdown', (e) => {
-            // 工具栏按钮点击时阻止丢失选区，但允许在结果面板内正常交互/滚动
-            if (e.target && e.target.closest && e.target.closest('.search-sel-toolbar-row')) {
+            // 工具栏、底部操作栏和关闭按钮点击时阻止丢失选区，结果正文区允许自由拖拽选词
+            if (e.target && e.target.closest && e.target.closest('.search-sel-toolbar-row, .search-sel-result-footer, .search-sel-close-btn')) {
                 e.preventDefault();
+                _searchSelPointerDownInToolbar = true;
+                setTimeout(() => { _searchSelPointerDownInToolbar = false; }, 220);
             }
-            _searchSelPointerDownInPopover = true;
-            setTimeout(() => { _searchSelPointerDownInPopover = false; }, 300);
+        });
+        pop.addEventListener('pointerup', () => {
+            if (_searchSelPointerDownInToolbar) {
+                setTimeout(() => { _searchSelPointerDownInToolbar = false; }, 20);
+            }
         });
         pop.addEventListener('pointercancel', () => {
-            _searchSelPointerDownInPopover = false;
+            _searchSelPointerDownInToolbar = false;
         });
     }
 
+    // 点击空白处/浮层外部时关闭选词浮层并取消文本选中
     document.addEventListener('pointerdown', (e) => {
-        if (!_searchSelPinned) return;
         const popEl = document.getElementById('search-selection-popover');
-        if (popEl && popEl.contains(e.target)) return;
-        hideSearchSelectionPopover();
+        if (!popEl || popEl.style.display === 'none') return;
+        if (popEl.contains(e.target)) return;
+        hideSearchSelectionPopover(true);
     }, true);
 
     const scheduleUpdate = () => {
@@ -5599,7 +5540,7 @@ function initSearchInPageSelection() {
     document.addEventListener('pointerup', scheduleUpdate, { passive: true });
     document.addEventListener('keyup', (e) => {
         if (e.key === 'Escape') {
-            hideSearchSelectionPopover();
+            hideSearchSelectionPopover(true);
             return;
         }
         if (e.shiftKey || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -5610,17 +5551,21 @@ function initSearchInPageSelection() {
     window.addEventListener('scroll', (e) => {
         const popEl = document.getElementById('search-selection-popover');
         if (popEl && e.target && popEl.contains(e.target)) return;
-        if (_searchSelectedText && !_searchSelPinned) hideSearchSelectionPopover();
+        if (_searchSelectedText && !_searchSelPinned) hideSearchSelectionPopover(false);
     }, { passive: true, capture: true });
 
-    // 在搜索结果卡片上拖拽选词时，阻止松手后触发外层卡片的 onclick 跳转
+    // 在搜索结果卡片或浮层词条上拖拽选词时，阻止松手后触发外层点击跳转
     document.addEventListener('click', (e) => {
         const searchResults = document.getElementById('search-page-results');
-        if (!searchResults || !searchResults.contains(e.target)) return;
+        const selPanel = document.getElementById('search-selection-result-panel');
+        const inSearch = searchResults && searchResults.contains(e.target);
+        const inSelPanel = selPanel && selPanel.contains(e.target);
+        if (!inSearch && !inSelPanel) return;
+
         const sel = window.getSelection ? window.getSelection() : null;
         const hasSelection = Boolean(sel && !sel.isCollapsed && sel.toString().trim().length > 0);
         if (hasSelection && (Date.now() - _searchSelJustSelectedAt < 800)) {
-            const clickableCard = e.target.closest('.search-phrase-item, .chinese-result-card, .gaokao-word-rel-item, .search-related-card, .gaokao-disc-word-chip, .bc-tag-chip, .gaokao-sense-meaning-underlined');
+            const clickableCard = e.target.closest('.search-phrase-item, .chinese-result-card, .gaokao-word-rel-item, .search-related-card, .gaokao-disc-word-chip, .bc-tag-chip, .gaokao-sense-meaning-underlined, .search-sel-dict-word');
             if (clickableCard) {
                 e.preventDefault();
                 e.stopPropagation();

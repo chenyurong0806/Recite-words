@@ -17,16 +17,26 @@
   const SENT_SCORE_KEY = 'crisis_trace_submitted_score_v1';
   const SENT_CLOUD_BEST_KEY = 'crisis_trace_toy_cloud_best_v1';
   const LOCAL_RANK_CACHE_KEY = 'crisis_trace_lb_cache_v1';
-  const LOCAL_THIRD_RANK_CACHE_KEY = 'crisis_trace_lb_third_cache_v1';
   const AUTH_SESSION_KEY = 'crisis_trace_auth_session_v2';
   const LEGACY_BILI_LINK_KEY = 'crisis_trace_bili_link_v1';
   const LEGACY_RECITE_SESSION_KEY = 'crisis_trace_recite_session_v1';
   const PENDING_SYNC_KEY = 'crisis_trace_pending_sync_v1';
 
-  // 词迹主站 Supabase 连接配置（仅用于链接词迹账号与排行榜同步）
+  // 词迹主站 Supabase 连接配置（危机合约已迁移为 B站官方榜 + Toy 共享存档，打包时置空）
   const SUPABASE_URL = 'https://mamubvgmcetepllznifl.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_HEeNPSqD75cWlnmZjcVHKA_Pw-OdL_A';
   const RECITE_PASSWORD_SALT = '_vocab_pk_salt_2026';
+
+  // B站创作中心「共享存档」ID（创建后填入，形如 st_xxxxxxxxxxxxxxxx；支持通过 window.TOY_SHARED_STORAGE_ID 覆盖）
+  const SHARED_STORAGE_ID = 'st_dq7p922f2kwuwjre';
+  const SHARED_STORAGE_KEYS = ['cc_best_score', 'cc_best_rank', 'cc_best_tier', 'cc_best_at', 'cc_cleared_count', 'cc_total_runs', 'cc_updated_at'];
+
+  function getSharedStorageId() {
+    const raw = (typeof window !== 'undefined' && window.TOY_SHARED_STORAGE_ID)
+      ? window.TOY_SHARED_STORAGE_ID
+      : SHARED_STORAGE_ID;
+    return String(raw || '').trim();
+  }
 
   // 词迹主站 Toy slug（用于独立 Toy 部署后通过 toy.navigate 跳回词迹主站）
   const RECITE_WORDS_TOY_SLUG = 'cyr';
@@ -77,10 +87,6 @@
   let _cachedMyRank = null;
   let _rankFetchedAt = 0;
   let _rankSource = 'toy_cloud';
-  let _cachedThirdRankList = null;
-  let _cachedThirdMyRank = null;
-  let _thirdRankTotal = 0;
-  let _thirdRankFetchedAt = 0;
   let _rateLimitUntil = 0;
   let _backoffStep = 0;
   let _layoutDebounce = null;
@@ -175,27 +181,6 @@
       localStorage.setItem(LOCAL_RANK_CACHE_KEY, JSON.stringify({
         list: Array.isArray(list) ? list.slice(0, 30) : [],
         myRank: myRank || null,
-        updatedAt: Date.now()
-      }));
-    } catch (_) {}
-  }
-
-  function loadThirdRankCache() {
-    try {
-      const raw = localStorage.getItem(LOCAL_THIRD_RANK_CACHE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.list)) return parsed;
-    } catch (_) {}
-    return null;
-  }
-
-  function saveThirdRankCache(list, myRank, total) {
-    try {
-      localStorage.setItem(LOCAL_THIRD_RANK_CACHE_KEY, JSON.stringify({
-        list: Array.isArray(list) ? list.slice(0, 50) : [],
-        myRank: myRank || null,
-        total: Number(total) || 0,
         updatedAt: Date.now()
       }));
     } catch (_) {}
@@ -568,6 +553,9 @@
      用户意见反馈（发至 Supabase 统一反馈意见表 public.user_feedback）
      ========================================================================== */
   async function submitFeedback({ category, content, username = '', contextMeta = {} }) {
+    if (isToyHostEnvironment() || !SUPABASE_URL) {
+      return { ok: false, message: '当前环境暂不支持在线反馈' };
+    }
     const cleanCat = String(category || 'other').trim();
     const cleanContent = String(content || '').trim();
     const cleanUser = String(username || '').trim();
@@ -632,6 +620,9 @@
   }
 
   async function fetchMyFeedbackList(limit = 20) {
+    if (isToyHostEnvironment() || !SUPABASE_URL) {
+      return { ok: false, list: [] };
+    }
     if (!isLoggedIn() || !_authSession || !_authSession.sessionToken) {
       return { ok: false, list: [] };
     }
@@ -975,51 +966,36 @@
       const raw = localStorage.getItem(AUTH_SESSION_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && (parsed.authType === 'bilibili' || parsed.authType === 'recite') && parsed.username && parsed.sessionToken) {
+        if (parsed && parsed.authType === 'bilibili' && parsed.username) {
           clearLegacyAuthKeys();
           return {
-            authType: parsed.authType,
+            authType: 'bilibili',
             username: String(parsed.username),
             displayName: String(parsed.displayName || parsed.username),
             avatarUrl: normalizeAvatarUrl(parsed.avatarUrl),
-            sessionToken: String(parsed.sessionToken),
+            sessionToken: String(parsed.sessionToken || ''),
             toyOpenId: String(parsed.toyOpenId || ''),
             linkedAt: Number(parsed.linkedAt) || Date.now()
           };
         }
-      }
-
-      // 一次性从旧双端缓存迁移到单轨会话（仅保留其一，杜绝双端并存）
-      const legacyReciteRaw = localStorage.getItem(LEGACY_RECITE_SESSION_KEY);
-      clearLegacyAuthKeys();
-      if (legacyReciteRaw) {
-        const lr = JSON.parse(legacyReciteRaw);
-        if (lr && lr.username && lr.sessionToken) {
-          const migrated = {
-            authType: 'recite',
-            username: String(lr.username),
-            displayName: String(lr.username),
-            avatarUrl: normalizeAvatarUrl(lr.avatarUrl),
-            sessionToken: String(lr.sessionToken),
-            toyOpenId: '',
-            linkedAt: Number(lr.linkedAt) || Date.now()
-          };
-          localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(migrated));
-          return migrated;
+        // 已移除 Supabase 词迹账密登录：清理旧版 recite 会话
+        if (parsed && parsed.authType === 'recite') {
+          localStorage.removeItem(AUTH_SESSION_KEY);
         }
       }
+      clearLegacyAuthKeys();
     } catch (_) {}
     return null;
   }
 
   function saveAuthSession(session) {
-    if (session && (session.authType === 'bilibili' || session.authType === 'recite') && session.username && session.sessionToken) {
+    if (session && session.authType === 'bilibili' && session.username) {
       _authSession = {
-        authType: session.authType,
+        authType: 'bilibili',
         username: String(session.username),
         displayName: String(session.displayName || session.username),
         avatarUrl: normalizeAvatarUrl(session.avatarUrl),
-        sessionToken: String(session.sessionToken),
+        sessionToken: String(session.sessionToken || ''),
         toyOpenId: String(session.toyOpenId || ''),
         linkedAt: Number(session.linkedAt) || Date.now()
       };
@@ -1061,15 +1037,15 @@
   }
 
   function isLoggedIn() {
-    return Boolean(_authSession && _authSession.username && _authSession.sessionToken);
+    return Boolean(_authSession && _authSession.authType === 'bilibili' && _authSession.username);
   }
 
   function hasBiliAccount() {
-    return Boolean(isLoggedIn() && _authSession.authType === 'bilibili');
+    return isLoggedIn();
   }
 
   function hasReciteAccount() {
-    return Boolean(isLoggedIn() && _authSession.authType === 'recite');
+    return false;
   }
 
   function isGuest() {
@@ -1079,26 +1055,26 @@
   function getAuthState() {
     const loggedIn = isLoggedIn();
     const isBili = hasBiliAccount();
-    const isRecite = hasReciteAccount();
     const isToyEnv = _isToyReady || isToyHostEnvironment();
     const displayName = loggedIn ? (_authSession.displayName || _authSession.username) : '游客';
 
     return {
       isGuest: !loggedIn,
-      authType: loggedIn ? _authSession.authType : 'guest',
+      authType: loggedIn ? 'bilibili' : 'guest',
       hasBili: isBili,
-      hasRecite: isRecite,
+      hasRecite: false,
       user: loggedIn ? {
-        authType: _authSession.authType,
+        authType: 'bilibili',
         username: _authSession.username,
         displayName,
         avatarUrl: _authSession.avatarUrl || ''
       } : null,
       bili: isBili ? { nickname: displayName, avatar: _authSession.avatarUrl || '' } : null,
-      recite: isRecite ? { username: _authSession.username, avatarUrl: _authSession.avatarUrl || '' } : null,
+      recite: null,
       displayName,
       pendingSync: _pendingSync,
-      canSyncSupabase: loggedIn,
+      canSyncSupabase: false,
+      canSyncShared: Boolean(getSharedStorageId()) && isToyEnv,
       canSyncOfficial: isBili && isToyEnv,
       isToyEnv
     };
@@ -1258,6 +1234,99 @@
   }
 
   /* ==========================================================================
+     Toy 共享存档（与《词迹》主站互通最高成绩、评级与通关次数）
+     ========================================================================== */
+  async function pullSharedStorageIfAvailable() {
+    const storageId = getSharedStorageId();
+    if (!storageId || typeof window === 'undefined' || !window.toy || typeof window.toy.getSharedStorage !== 'function') {
+      return { ok: false, reason: 'unconfigured_or_unavailable' };
+    }
+    try {
+      const canRead = typeof window.toy.isSupport === 'function'
+        ? await window.toy.isSupport('getSharedStorage').catch(() => false)
+        : true;
+      if (!canRead) return { ok: false, reason: 'unsupported' };
+
+      const data = await window.toy.getSharedStorage(storageId, SHARED_STORAGE_KEYS.slice(0, 6));
+      if (!data || typeof data !== 'object') return { ok: true, empty: true };
+
+      const sharedBest = Math.max(0, Math.round(Number(data.cc_best_score) || 0));
+      const sharedRank = data.cc_best_rank ? String(data.cc_best_rank) : resolveModernRankCode(sharedBest);
+      const sharedAt = Math.max(0, Math.round(Number(data.cc_best_at) || 0));
+      const sharedCleared = Math.max(0, Math.round(Number(data.cc_cleared_count) || 0));
+      const sharedRuns = Math.max(0, Math.round(Number(data.cc_total_runs) || 0));
+
+      const rec = getRecord();
+      let changed = false;
+      if (sharedBest > 0) {
+        if (syncBestScoreToLocal(sharedBest, sharedRank, sharedAt)) {
+          changed = true;
+        }
+        if (data.cc_best_tier && sharedBest >= (Number(rec.bestScore) || 0)) {
+          rec.bestRankTier = String(data.cc_best_tier);
+          changed = true;
+        }
+      }
+      if (sharedCleared > (Number(rec.clearedCount) || 0)) {
+        rec.clearedCount = sharedCleared;
+        changed = true;
+      }
+      if (sharedRuns > (Number(rec.totalRuns) || 0)) {
+        rec.totalRuns = sharedRuns;
+        changed = true;
+      }
+      if (changed) saveLocalRecord(rec);
+      return { ok: true, changed, data };
+    } catch (err) {
+      const errType = err && err.type ? String(err.type) : '';
+      if (errType === 'no_permission' || errType === 'not_found') {
+        console.warn('[CrisisBridge] getSharedStorage stopped:', errType, err && err.message);
+      } else {
+        handleToyRateLimit(err);
+      }
+      return { ok: false, error: err };
+    }
+  }
+
+  async function pushSharedStorageIfAvailable(recordInput = null) {
+    const storageId = getSharedStorageId();
+    if (!storageId || typeof window === 'undefined' || !window.toy || typeof window.toy.setSharedStorage !== 'function') {
+      return { ok: false, reason: 'unconfigured_or_unavailable' };
+    }
+    if (Date.now() < _rateLimitUntil) {
+      return { ok: false, reason: 'rate_limited' };
+    }
+    try {
+      const canWrite = typeof window.toy.isSupport === 'function'
+        ? await window.toy.isSupport('setSharedStorage').catch(() => false)
+        : true;
+      if (!canWrite) return { ok: false, reason: 'unsupported' };
+
+      const rec = recordInput || getRecord();
+      const items = {
+        cc_best_score: String(Math.max(0, Math.round(Number(rec.bestScore) || 0))),
+        cc_best_rank: String(rec.bestRank || resolveModernRankCode(rec.bestScore)).slice(0, 8),
+        cc_best_tier: String(rec.bestRankTier || 'f').slice(0, 16),
+        cc_best_at: String(Math.max(0, Math.round(Number(rec.bestAt) || 0))),
+        cc_cleared_count: String(Math.max(0, Math.round(Number(rec.clearedCount) || 0))),
+        cc_total_runs: String(Math.max(0, Math.round(Number(rec.totalRuns) || 0))),
+        cc_updated_at: String(Date.now())
+      };
+      await window.toy.setSharedStorage(storageId, items);
+      _backoffStep = 0;
+      return { ok: true };
+    } catch (err) {
+      const errType = err && err.type ? String(err.type) : '';
+      if (errType === 'no_permission' || errType === 'not_found') {
+        console.warn('[CrisisBridge] setSharedStorage stopped:', errType, err && err.message);
+      } else {
+        handleToyRateLimit(err);
+      }
+      return { ok: false, error: err };
+    }
+  }
+
+  /* ==========================================================================
      Toy 云存储（仅 B站账号使用，用于官方排行榜最高成绩与榜单快照）
      ========================================================================== */
   async function pullToyCloudOfficialIfBili() {
@@ -1302,6 +1371,7 @@
 
     let cloudSynced = false;
     let rankSubmitted = false;
+    let sharedSynced = false;
     try {
       const userKey = _authSession.username;
       const cloudBestKey = `${SENT_CLOUD_BEST_KEY}_${userKey}`;
@@ -1340,49 +1410,18 @@
           try { localStorage.setItem(sentKey, String(targetScore)); } catch (_) {}
         }
       }
+
+      // 3. 同步至 B站 Toy 共享存档（与《词迹》主站互通最高成绩与通关次数）
+      const sharedRes = await pushSharedStorageIfAvailable(getRecord());
+      sharedSynced = Boolean(sharedRes && sharedRes.ok);
     } catch (err) {
       handleToyRateLimit(err);
     }
-    return { cloudSynced, rankSubmitted };
-  }
-
-  async function submitToSupabaseLeaderboard(score, rankCode) {
-    if (!isLoggedIn()) return { synced: false, rankSubmitted: false };
-    const targetScore = Math.max(0, Math.round(Number(score) || 0));
-    if (targetScore <= 0) return { synced: false, rankSubmitted: false };
-    try {
-      // 仅提交排行榜成绩，不上传历史战绩、局数或词条明细
-      const res = await supabaseRpc('submit_crisis_contract_run', {
-        p_session_token: _authSession.sessionToken,
-        p_victory: true,
-        p_crisis_score: targetScore,
-        p_best_rank: String(rankCode || 'C').slice(0, 8),
-        p_active_ids: [],
-        p_max_score_cap: MAX_SCORE_CAP
-      });
-      if (res && (res.status === 'expired' || res.status === 'unauthorized')) {
-        saveAuthSession(null);
-        emitAuthChange();
-        return { synced: false, expired: true, message: res.message || '登录态已过期，请重新登录' };
-      }
-      if (res && res.status === 'ok') {
-        _thirdRankFetchedAt = 0;
-        return {
-          synced: true,
-          rankSubmitted: true,
-          myRank: Number(res.my_rank) || 0,
-          isNewBest: Boolean(res.is_new_best)
-        };
-      }
-      return { synced: false, rankSubmitted: false, message: (res && res.message) || '排行榜提交未完成' };
-    } catch (err) {
-      console.warn('[CrisisBridge] submitToSupabaseLeaderboard error:', err);
-      return { synced: false, rankSubmitted: false, message: (err && err.message) || '网络异常' };
-    }
+    return { cloudSynced, rankSubmitted, sharedSynced };
   }
 
   async function syncPendingRecordsAfterAuth() {
-    if (isGuest()) return { synced: false };
+    if (!hasBiliAccount()) return { synced: false };
     const rec = getRecord();
     const scoreToUpload = Math.max(0, Math.round(Number(rec.bestScore) || 0));
     if (scoreToUpload <= 0) {
@@ -1390,27 +1429,20 @@
       return { synced: false };
     }
 
-    const [thirdRes, offRes] = await Promise.all([
-      submitToSupabaseLeaderboard(scoreToUpload, rec.bestRank || 'C'),
-      hasBiliAccount()
-        ? submitToOfficialLeaderboard(scoreToUpload, rec.bestRank || 'C', rec.bestAt || 0)
-        : Promise.resolve({ cloudSynced: false, rankSubmitted: false })
-    ]);
-
-    const anySynced = Boolean(thirdRes.synced || offRes.cloudSynced || offRes.rankSubmitted);
+    const offRes = await submitToOfficialLeaderboard(scoreToUpload, rec.bestRank || 'C', rec.bestAt || 0);
+    const anySynced = Boolean(offRes.cloudSynced || offRes.rankSubmitted || offRes.sharedSynced);
     if (anySynced) {
       setPendingSyncFlag(false);
     }
     emitAuthChange();
     return {
       synced: anySynced,
-      official: offRes,
-      thirdParty: thirdRes
+      official: offRes
     };
   }
 
   /* ==========================================================================
-     单轨登录 / 登出接口（B站账号 或 词迹账号，互斥）
+     B站官方账号登录 / 登出接口（已移除 Supabase 词迹账密登录）
      ========================================================================== */
   async function linkBiliAccount() {
     if (typeof window === 'undefined' || !window.toy || typeof window.toy.getUserProfile !== 'function') {
@@ -1432,27 +1464,21 @@
       const avatarUrl = normalizeAvatarUrl(profile.avatar || '');
       const openId = String(profile.toyOpenId || '').trim();
 
-      // B站账号同样通过 Supabase 链接词迹账号数据
-      const sbRes = await linkBiliAccountWithSupabase(nickname, avatarUrl, openId);
-      if (!sbRes.ok || !sbRes.sessionToken) {
-        return { ok: false, message: sbRes.message || 'B站账号同步词迹失败，请稍后重试' };
-      }
-
       saveAuthSession({
         authType: 'bilibili',
-        username: sbRes.username || nickname,
-        displayName: sbRes.username || nickname,
-        avatarUrl: sbRes.avatarUrl || avatarUrl,
-        sessionToken: sbRes.sessionToken,
+        username: nickname,
+        displayName: nickname,
+        avatarUrl,
+        sessionToken: '',
         toyOpenId: openId,
         linkedAt: Date.now()
       });
-      if (sbRes.bestScore > 0) {
-        syncBestScoreToLocal(sbRes.bestScore, sbRes.bestRank || 'C');
-      }
-      await pullToyCloudOfficialIfBili();
+
+      await Promise.allSettled([
+        pullToyCloudOfficialIfBili(),
+        pullSharedStorageIfAvailable()
+      ]);
       _rankFetchedAt = 0;
-      _thirdRankFetchedAt = 0;
 
       const syncRes = await syncPendingRecordsAfterAuth();
       emitAuthChange();
@@ -1463,65 +1489,14 @@
     }
   }
 
-  async function loginReciteAccount(username, password) {
-    const cleanName = String(username || '').trim();
-    const cleanPwd = String(password || '').trim();
-    if (!cleanName) return { ok: false, message: '请输入词迹用户名' };
-    if (!cleanPwd) return { ok: false, message: '请输入词迹账号密码' };
-
-    // Toy 环境下仅对用户名进行安全内容检测（绝不上传密码）
-    const safety = await checkInputSafety(cleanName, {
-      scene: 'crisis_recite_login',
-      rejectedMessage: '该用户名包含不适宜内容，无法提交'
-    });
-    if (!safety.passed) {
-      return {
-        ok: false,
-        safetyStatus: safety.status,
-        message: safety.message
-      };
-    }
-    try {
-      const pwdHash = await hashRecitePassword(cleanPwd);
-      const res = await supabaseRpc('crisis_login_recite_account', {
-        p_username: cleanName,
-        p_password_hash: pwdHash
-      });
-      if (!res || res.status !== 'ok' || !res.session_token) {
-        return { ok: false, message: (res && res.message) || '词迹用户名或密码错误' };
-      }
-
-      saveAuthSession({
-        authType: 'recite',
-        username: res.username,
-        displayName: res.username,
-        avatarUrl: res.avatar_url || '',
-        sessionToken: res.session_token,
-        toyOpenId: '',
-        linkedAt: Date.now()
-      });
-      const cloudBest = Number(res.best_score || (res.record && res.record.bestScore)) || 0;
-      const cloudRank = res.best_rank || (res.record && res.record.bestRank) || '';
-      if (cloudBest > 0) {
-        syncBestScoreToLocal(cloudBest, cloudRank);
-      }
-      _rankFetchedAt = 0;
-      _thirdRankFetchedAt = 0;
-
-      const syncRes = await syncPendingRecordsAfterAuth();
-      emitAuthChange();
-      return { ok: true, user: getAuthState().user, account: getAuthState().recite, syncRes };
-    } catch (err) {
-      return { ok: false, message: (err && err.message) || '登录失败，请检查网络连接' };
-    }
+  async function loginReciteAccount() {
+    return { ok: false, message: '危机合约已切换为 B站官方账号登录，请使用 B站账号登录' };
   }
 
   function logoutAccount() {
     saveAuthSession(null);
     _rankFetchedAt = 0;
-    _thirdRankFetchedAt = 0;
     _cachedMyRank = null;
-    _cachedThirdMyRank = null;
     emitAuthChange();
   }
 
@@ -1534,12 +1509,6 @@
       _cachedRankList = localLb.list;
       _cachedMyRank = localLb.myRank;
     }
-    const localThirdLb = loadThirdRankCache();
-    if (localThirdLb) {
-      _cachedThirdRankList = localThirdLb.list;
-      _cachedThirdMyRank = localThirdLb.myRank;
-      _thirdRankTotal = localThirdLb.total || 0;
-    }
 
     _authSession = loadAuthSession();
     setupOrientationWatchers();
@@ -1547,13 +1516,6 @@
     if (isMobileDevice()) {
       tryNativeWebLandscape(false).catch(() => {});
     }
-
-    // 1. 检查主站跨 Toy 透传的一次性 syncToken（同时兼容 URL query 与 Toy getLaunchOptions().extra）
-    let handoffToken = '';
-    try {
-      const params = new URLSearchParams(window.location.search || '');
-      handoffToken = String(params.get('syncToken') || '').trim();
-    } catch (_) {}
 
     const launchOptsPromise = (typeof window !== 'undefined' && window.toy && typeof window.toy.getLaunchOptions === 'function')
       ? Promise.race([
@@ -1573,90 +1535,27 @@
     const extra = (launchOpts && (launchOpts.extra || launchOpts.query || launchOpts)) || null;
     if (extra && typeof extra === 'object') {
       _launchExtra = extra;
-      if (!handoffToken && extra.syncToken) {
-        handoffToken = String(extra.syncToken).trim();
-      }
     }
+    stripSyncTokenFromUrl();
 
-    // 2. 后台静默校验 Supabase 词迹同步会话（仅校验身份，不拉取/覆盖本地历史战绩）
+    // 后台同步 B站 Toy 云存储与共享存档（零 Supabase 请求）
     const authBgSync = (async () => {
       try {
         if (typeof window !== 'undefined' && window.toy && typeof window.toy.isSupport === 'function') {
           const canRank = await window.toy.isSupport('getRankList').catch(() => false);
           if (canRank) _isToyReady = true;
         }
-
-        if (handoffToken) {
-          stripSyncTokenFromUrl();
-          const res = await supabaseRpc('exchange_crisis_handoff_token', { p_token: handoffToken });
-          if (res && res.status === 'ok' && res.session_token) {
-            let accType = res.account_type === 'bilibili' ? 'bilibili' : 'recite';
-            if (!res.account_type && (_isToyReady || isToyHostEnvironment())) {
-              accType = await detectAccountTypeFromSupabase(res.username);
-            }
-            if (accType === 'bilibili' && !(_isToyReady || isToyHostEnvironment())) {
-              accType = 'recite';
-            }
-            saveAuthSession({
-              authType: accType,
-              username: res.username,
-              displayName: res.username,
-              avatarUrl: res.avatar_url || '',
-              sessionToken: res.session_token,
-              toyOpenId: '',
-              linkedAt: Date.now()
-            });
-            const handoffBest = Number(res.best_score || (res.record && res.record.bestScore)) || 0;
-            const handoffRank = res.best_rank || (res.record && res.record.bestRank) || '';
-            if (handoffBest > 0) {
-              syncBestScoreToLocal(handoffBest, handoffRank);
-            }
-            if (accType === 'bilibili') {
-              await pullToyCloudOfficialIfBili();
-            }
-            if (_pendingSync && getRecord().bestScore > 0) {
-              syncPendingRecordsAfterAuth().catch(() => {});
-            }
-            emitAuthChange();
-            return;
+        if (hasBiliAccount()) {
+          await Promise.allSettled([
+            pullToyCloudOfficialIfBili(),
+            pullSharedStorageIfAvailable()
+          ]);
+          if (_pendingSync && getRecord().bestScore > 0) {
+            syncPendingRecordsAfterAuth().catch(() => {});
           }
+          emitAuthChange();
         }
-
-        if (_authSession && _authSession.sessionToken) {
-          const ver = await supabaseRpc('crisis_verify_session', { p_session_token: _authSession.sessionToken });
-          if (ver && ver.status === 'ok') {
-            let nextType = _authSession.authType;
-            if (ver.account_type === 'bilibili' && (_isToyReady || isToyHostEnvironment())) {
-              nextType = 'bilibili';
-            } else if (nextType === 'bilibili' && !(_isToyReady || isToyHostEnvironment())) {
-              nextType = 'recite';
-            }
-            saveAuthSession({
-              authType: nextType,
-              username: ver.username || _authSession.username,
-              displayName: ver.username || _authSession.displayName,
-              avatarUrl: ver.avatar_url || _authSession.avatarUrl || '',
-              sessionToken: _authSession.sessionToken,
-              toyOpenId: _authSession.toyOpenId || '',
-              linkedAt: _authSession.linkedAt || Date.now()
-            });
-            const verBest = Number(ver.best_score || (ver.record && ver.record.bestScore)) || 0;
-            const verRank = ver.best_rank || (ver.record && ver.record.bestRank) || '';
-            if (verBest > 0) {
-              syncBestScoreToLocal(verBest, verRank);
-            }
-            if (nextType === 'bilibili') {
-              await pullToyCloudOfficialIfBili();
-            }
-            emitAuthChange();
-          } else if (ver && (ver.status === 'expired' || ver.status === 'invalid_session' || ver.status === 'invalid_user')) {
-            saveAuthSession(null);
-            emitAuthChange();
-          }
-        }
-      } catch (_) {
-        // 离线或弱网时保留本机缓存会话
-      }
+      } catch (_) {}
     })();
 
     Promise.allSettled([authBgSync]).catch(() => {});
@@ -1741,14 +1640,9 @@
     const rankCode = summary.rank ? summary.rank.code : 'C';
     const bestScore = Math.max(Number(rec.bestScore) || 0, summary.crisisScore);
     const bestRank = isNewBest ? rankCode : (rec.bestRank || rankCode);
-    const [thirdRes, offRes] = await Promise.all([
-      submitToSupabaseLeaderboard(bestScore, bestRank),
-      hasBiliAccount()
-        ? submitToOfficialLeaderboard(bestScore, bestRank, rec.bestAt || summary.finishedAt)
-        : Promise.resolve({ cloudSynced: false, rankSubmitted: false })
-    ]);
+    const offRes = await submitToOfficialLeaderboard(bestScore, bestRank, rec.bestAt || summary.finishedAt);
 
-    if (thirdRes.synced || offRes.cloudSynced || offRes.rankSubmitted) {
+    if (offRes.cloudSynced || offRes.rankSubmitted || offRes.sharedSynced) {
       setPendingSyncFlag(false);
     }
     emitAuthChange();
@@ -1756,16 +1650,16 @@
     return {
       record: getRecord(),
       isNewBest,
-      rankSubmitted: Boolean(thirdRes.rankSubmitted || offRes.rankSubmitted),
+      rankSubmitted: Boolean(offRes.rankSubmitted),
       officialSubmitted: Boolean(offRes.rankSubmitted),
-      thirdPartySubmitted: Boolean(thirdRes.rankSubmitted),
+      sharedSynced: Boolean(offRes.sharedSynced),
+      thirdPartySubmitted: false,
       skippedForGuest: false
     };
   }
 
   /* ==========================================================================
-     排行榜读取（官方榜：Toy 内游客/全账号可读，非 Toy 环境经 Supabase 官方镜像可读；
-     第三方榜：基于 Supabase 全端互通）
+     排行榜读取（仅保留 B站 Toy 官方排行榜）
      ========================================================================== */
   function normalizeOfficialRankList(list) {
     if (!Array.isArray(list)) return [];
@@ -1780,65 +1674,6 @@
         rankCode: resolveModernRankCode(score, item && item.rankCode)
       };
     });
-  }
-
-  async function fetchOfficialLeaderboardFromSupabase() {
-    try {
-      const [recordsRes, biliUsersRes] = await Promise.all([
-        supabaseRequest(
-          '/rest/v1/crisis_contract_records?select=username,best_score,best_rank,best_at,updated_at&best_score=gt.0&order=best_score.desc,best_at.asc.nullslast,updated_at.asc&limit=100',
-          { method: 'GET' },
-          8000
-        ),
-        supabaseRequest(
-          '/rest/v1/user_accounts?select=username,avatar_url,is_banned&user_data->>account_type=eq.bilibili&limit=200',
-          { method: 'GET' },
-          8000
-        )
-      ]);
-
-      if (!Array.isArray(recordsRes) || !Array.isArray(biliUsersRes)) {
-        return null;
-      }
-
-      const biliMap = new Map();
-      for (const u of biliUsersRes) {
-        if (!u || !u.username || u.is_banned) continue;
-        biliMap.set(String(u.username), normalizeAvatarUrl(u.avatar_url));
-      }
-
-      const filtered = [];
-      let myRank = null;
-      const myUsername = hasBiliAccount() && _authSession ? _authSession.username : '';
-
-      for (const row of recordsRes) {
-        const uname = row && row.username ? String(row.username) : '';
-        if (!uname || !biliMap.has(uname)) continue;
-        const score = Math.max(0, Math.round(Number(row.best_score) || 0));
-        if (score <= 0) continue;
-        const rank = filtered.length + 1;
-        const rankCode = resolveModernRankCode(score, row.best_rank);
-        const entry = {
-          rank,
-          username: uname,
-          nickname: uname,
-          avatar: biliMap.get(uname) || '',
-          score,
-          rankCode
-        };
-        if (filtered.length < 30) {
-          filtered.push(entry);
-        }
-        if (myUsername && uname === myUsername) {
-          myRank = { ranked: true, rank, score, rankCode };
-        }
-      }
-
-      return { list: filtered, myRank };
-    } catch (err) {
-      console.warn('[CrisisBridge] fetchOfficialLeaderboardFromSupabase error:', err);
-      return null;
-    }
   }
 
   async function fetchOfficialLeaderboard(force = false) {
@@ -1920,24 +1755,7 @@
       }
     }
 
-    // 2. 非 Toy 环境或 Toy SDK 不可用时，回退至 Supabase 官方 B站用户榜单镜像
-    const mirror = await fetchOfficialLeaderboardFromSupabase();
-    if (mirror && Array.isArray(mirror.list)) {
-      _cachedRankList = mirror.list;
-      _cachedMyRank = isBili ? mirror.myRank : null;
-      _rankFetchedAt = Date.now();
-      _rankSource = 'official_mirror';
-      saveLocalRankCache(mirror.list, _cachedMyRank);
-      return {
-        boardType: 'official',
-        supported: true,
-        linked: isBili,
-        source: 'official_mirror',
-        list: mirror.list,
-        myRank: _cachedMyRank
-      };
-    }
-
+    // 2. 缓存快照兜底（已移除 Supabase 镜像回退）
     if (_cachedRankList && _cachedRankList.length > 0) {
       return {
         boardType: 'official',
@@ -1959,82 +1777,9 @@
     };
   }
 
-  async function fetchThirdPartyLeaderboard(force = false) {
-    const now = Date.now();
-    const linked = isLoggedIn();
-    if (!force && _cachedThirdRankList && _thirdRankFetchedAt > 0 && (now - _thirdRankFetchedAt) < RANK_CACHE_TTL_MS) {
-      return {
-        boardType: 'third_party',
-        supported: true,
-        linked,
-        source: 'supabase',
-        total: _thirdRankTotal,
-        list: _cachedThirdRankList,
-        myRank: linked ? _cachedThirdMyRank : null
-      };
-    }
-
-    try {
-      const res = await supabaseRpc('get_crisis_contract_leaderboard', {
-        p_limit: 50,
-        p_username: linked ? _authSession.username : null
-      });
-      if (res && res.status === 'ok' && Array.isArray(res.list)) {
-        _cachedThirdRankList = res.list;
-        _cachedThirdMyRank = res.myRank || null;
-        _thirdRankTotal = Number(res.total) || res.list.length;
-        _thirdRankFetchedAt = Date.now();
-        saveThirdRankCache(_cachedThirdRankList, _cachedThirdMyRank, _thirdRankTotal);
-        return {
-          boardType: 'third_party',
-          supported: true,
-          linked,
-          source: 'supabase',
-          total: _thirdRankTotal,
-          list: _cachedThirdRankList,
-          myRank: linked ? _cachedThirdMyRank : null
-        };
-      }
-    } catch (err) {
-      console.warn('[CrisisBridge] fetchThirdPartyLeaderboard error:', err);
-    }
-
-    if (_cachedThirdRankList && _cachedThirdRankList.length > 0) {
-      return {
-        boardType: 'third_party',
-        supported: true,
-        linked,
-        source: 'cached_snapshot',
-        total: _thirdRankTotal,
-        list: _cachedThirdRankList,
-        myRank: linked ? _cachedThirdMyRank : null
-      };
-    }
-
-    return {
-      boardType: 'third_party',
-      supported: false,
-      linked,
-      source: 'offline',
-      total: 0,
-      list: [],
-      myRank: null
-    };
-  }
-
-  async function fetchLeaderboard(boardTypeOrForce = 'third_party', force = false) {
-    let boardType = 'third_party';
-    let shouldForce = Boolean(force);
-    if (typeof boardTypeOrForce === 'boolean') {
-      shouldForce = boardTypeOrForce;
-      boardType = hasBiliAccount() ? 'official' : 'third_party';
-    } else if (boardTypeOrForce === 'third_party' || boardTypeOrForce === 'official') {
-      boardType = boardTypeOrForce;
-    }
-    if (boardType === 'official') {
-      return fetchOfficialLeaderboard(shouldForce);
-    }
-    return fetchThirdPartyLeaderboard(shouldForce);
+  async function fetchLeaderboard(boardTypeOrForce = 'official', force = false) {
+    const shouldForce = typeof boardTypeOrForce === 'boolean' ? boardTypeOrForce : Boolean(force);
+    return fetchOfficialLeaderboard(shouldForce);
   }
 
   /* ==========================================================================
@@ -2300,7 +2045,10 @@
     loadLastLoadout,
     fetchLeaderboard,
     fetchOfficialLeaderboard,
-    fetchThirdPartyLeaderboard,
+    fetchThirdPartyLeaderboard: fetchOfficialLeaderboard,
+    getSharedStorageId,
+    pullSharedStorageIfAvailable,
+    pushSharedStorageIfAvailable,
     getAuthState,
     isLoggedIn,
     isGuest,

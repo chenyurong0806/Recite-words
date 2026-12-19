@@ -1,10 +1,10 @@
 /**
- * 联机大厅与实时对战引擎 (XMETA 国内专线 × Supabase Realtime 双引擎融合)
+ * 联机大厅与实时对战引擎 (Supabase Realtime)
  * Module: assets/js/views/duel.js
  */
 
 /* ==========================================================================
-   6. 联机大厅与房间设置 (专属房间、房间预设、双通道实时对战与高并发保护)
+   6. 联机大厅与房间设置 (专属房间、房间预设、实时对战与高并发保护)
    ========================================================================== */
 let userExclusiveRoomPreset = null;
 let userExclusiveRoomPresetOwner = '';
@@ -20,222 +20,9 @@ let hostRank = 1, hostRating = 0;
 let guestRank = 1, guestRating = 0;
 let currentMatchOppoRank = 1, currentMatchOppoRating = 50;
 let isPlayingMatch = false;
-let activeRoomHostUid = '';
-let activeRoomPeerUid = '';
 let _activeMatchStartKey = '';
 let _isStartingRemoteMatch = false;
 const _recentRoomChatDedup = new Map();
-
-/* ==========================================================================
-   6.1 XMETA 授权状态条与用户手势交互控制
-   ========================================================================== */
-function handleXMetaLoginClick() {
-    // 严格遵守 XMETA SDK 规范：同步直调，绝不跨 await
-    if (typeof XMetaManager !== 'undefined' && typeof XMetaManager.startLogin === 'function') {
-        XMetaManager.startLogin();
-    } else if (typeof showToast === 'function') {
-        showToast('XMETA 模块尚未就绪，请稍后再试');
-    }
-}
-window.handleXMetaLoginClick = handleXMetaLoginClick;
-
-async function handleXMetaCompleteLoginClick() {
-    if (typeof XMetaManager === 'undefined') return;
-    const btn = document.getElementById('btn-xmeta-complete-code');
-    const origText = btn ? btn.textContent : '完成联机授权';
-    if (btn) {
-        btn.disabled = true;
-        btn.textContent = '兑换凭证中...';
-    }
-    try {
-        const sess = await XMetaManager.completeLogin();
-        if (sess) {
-            if (typeof showToast === 'function') {
-                showToast(`XMETA 国内联机专线已开启（有效期约 ${XMetaManager.formatRemainingText(XMetaManager.getRemainingMs())}）`);
-            }
-            renderXMetaAuthBanner();
-            if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence(true);
-            if (typeof syncGlobalPresenceState === 'function') syncGlobalPresenceState();
-            if (typeof fetchOnlineRoomsList === 'function') fetchOnlineRoomsList();
-        }
-    } catch (err) {
-        if (typeof showToast === 'function') {
-            showToast(err && err.message ? err.message : '授权兑换失败，请重新点击开启专线', 4000);
-        }
-        renderXMetaAuthBanner();
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.textContent = origText;
-        }
-    }
-}
-window.handleXMetaCompleteLoginClick = handleXMetaCompleteLoginClick;
-
-function handleXMetaDismissCodeClick() {
-    if (typeof XMetaManager !== 'undefined') {
-        XMetaManager.dismissPendingCode();
-    }
-    renderXMetaAuthBanner();
-}
-window.handleXMetaDismissCodeClick = handleXMetaDismissCodeClick;
-
-async function handleXMetaLogoutClick() {
-    if (typeof XMetaManager === 'undefined') return;
-    await XMetaManager.logout(true);
-    if (typeof showToast === 'function') {
-        showToast('已断开 XMETA 联机专线，当前使用兼容通道');
-    }
-    renderXMetaAuthBanner();
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.notifyModeChange();
-    }
-}
-window.handleXMetaLogoutClick = handleXMetaLogoutClick;
-
-function renderXMetaAuthBanner() {
-    const xm = (typeof XMetaManager !== 'undefined') ? XMetaManager : null;
-    const mp = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport : null;
-    const offline = (typeof isOfflineMode === 'function' && isOfflineMode());
-
-    // 1. 顶部非阻塞「完成联机授权」确认条（仅检测到授权码时显示）
-    const codeBar = document.getElementById('xmeta-code-ready-bar');
-    const pendingCode = (!offline && xm) ? xm.getPendingCode() : null;
-    if (codeBar) {
-        codeBar.hidden = !pendingCode;
-    }
-
-    // 2. 联机大厅顶部通道状态条 & 首页紧凑状态条（仅在 B站 Toy 环境或已授权 XMETA 时显示）
-    const shouldShowStrip = !offline && Boolean(xm && (xm.isToyEnv() || xm.isAuthorized() || pendingCode));
-    const onlineBanner = document.getElementById('online-xmeta-banner');
-    const hubBar = document.getElementById('hub-xmeta-status-bar');
-
-    if (!shouldShowStrip) {
-        if (onlineBanner) onlineBanner.hidden = true;
-        if (hubBar) hubBar.hidden = true;
-        return;
-    }
-
-    const isAuthed = xm.isAuthorized();
-    const mode = mp ? mp.getMode() : (isAuthed ? 'xmeta' : 'supabase');
-    const modeText = mp ? mp.getModeLabel(mode) : '在线';
-    const remText = isAuthed ? xm.formatRemainingText(xm.getRemainingMs()) : '';
-
-    if (onlineBanner) {
-        onlineBanner.hidden = false;
-        onlineBanner.className = 'xmeta-channel-banner ' + (isAuthed ? 'is-connected' : (pendingCode ? 'is-pending' : 'is-unauthed'));
-        if (pendingCode) {
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">verified_user</span>
-                    <div class="xmeta-banner-text">
-                        <strong>已从 XMETA 返回授权码</strong>
-                        <span>点击右侧按钮完成兑换，开启低延迟国内联机专线</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaCompleteLoginClick()">完成联机授权</button>
-                </div>
-            `;
-        } else if (isAuthed) {
-            const subDesc = mode === 'dual'
-                ? `双引擎加速中 · 剩余 ${remText}`
-                : (mode === 'xmeta' ? `Supabase 波动已自动切换纯 XMETA 专线 · 剩余 ${remText}` : `凭证有效 · 剩余 ${remText}`);
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">bolt</span>
-                    <div class="xmeta-banner-text">
-                        <strong>XMETA 联机专线（${escapeHtml(modeText)}）</strong>
-                        <span>${escapeHtml(subDesc)}</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-outlined btn-sm" onclick="handleXMetaLoginClick()">续期</button>
-                    <button type="button" class="btn btn-text btn-sm" onclick="handleXMetaLogoutClick()">断开</button>
-                </div>
-            `;
-        } else {
-            onlineBanner.innerHTML = `
-                <div class="xmeta-banner-main">
-                    <span class="material-symbols-rounded xmeta-banner-icon" aria-hidden="true">rocket_launch</span>
-                    <div class="xmeta-banner-text">
-                        <strong>开启 XMETA 国内联机专线</strong>
-                        <span>降低 B 站 App 联机延迟、防止弱网掉线与邀请丢失（不强制）</span>
-                    </div>
-                </div>
-                <div class="xmeta-banner-actions">
-                    <button type="button" class="btn btn-filled btn-sm" onclick="handleXMetaLoginClick()">一键开启</button>
-                </div>
-            `;
-        }
-    }
-
-    if (hubBar) {
-        hubBar.hidden = false;
-        if (pendingCode) {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label">已收到 XMETA 授权码</span>
-                <button type="button" class="btn btn-filled btn-sm xmeta-mini-btn" onclick="handleXMetaCompleteLoginClick()">点击完成授权</button>
-            `;
-        } else if (isAuthed) {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label is-ok"><span class="xmeta-mini-dot" aria-hidden="true"></span>${escapeHtml(modeText)} · 剩 ${escapeHtml(remText)}</span>
-                <button type="button" class="btn btn-text btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">续期</button>
-            `;
-        } else {
-            hubBar.innerHTML = `
-                <span class="xmeta-mini-label">开启 XMETA 国内专线，联机更稳不掉线</span>
-                <button type="button" class="btn btn-tonal btn-sm xmeta-mini-btn" onclick="handleXMetaLoginClick()">开启专线</button>
-            `;
-        }
-    }
-}
-window.renderXMetaAuthBanner = renderXMetaAuthBanner;
-
-if (typeof XMetaManager !== 'undefined') {
-    XMetaManager.onCodeReady(() => renderXMetaAuthBanner());
-    XMetaManager.onSessionChange(() => renderXMetaAuthBanner());
-    XMetaManager.onStatus(() => renderXMetaAuthBanner());
-}
-
-function pushMyXMetaDuelState(stateCode, extraOpts = {}, immediate = false) {
-    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
-    if (!roomCode) return;
-    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-        ? LevelManager.getUserRankData(currentUser)
-        : { rank: isHost ? hostRank : guestRank, rating: isHost ? hostRating : guestRating };
-    MultiplayerTransport.pushDuelState(Object.assign({
-        roomCode: roomCode,
-        role: isHost ? 'host' : 'guest',
-        peerUid: activeRoomPeerUid || (isHost ? MultiplayerTransport.getUidByUsername(guestName) : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName))),
-        stateCode: stateCode,
-        score: (p1State && p1State.score) || 0,
-        total: (p1State && p1State.total) || 0,
-        seq: (p1State && p1State.total) || 0,
-        name: currentUser,
-        rank: myRankData.rank || 1,
-        rating: myRankData.rating || 0
-    }, extraOpts || {}), immediate);
-}
-
-function syncHostXMetaRoomSnapshot(overrides = {}) {
-    if (!isHost || !roomCode) return;
-    if (typeof MultiplayerTransport === 'undefined' || !MultiplayerTransport.isXMetaReady()) return;
-    const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-        ? LevelManager.getUserRankData(currentUser)
-        : { rank: hostRank || 1, rating: hostRating || 0 };
-    MultiplayerTransport.publishHostRoom(Object.assign({
-        roomCode: roomCode,
-        roomName: customRoomName || `${currentUser}的房间`,
-        hostName: currentUser,
-        hostRank: myRankData.rank || 1,
-        hostRating: myRankData.rating || 0,
-        status: isPlayingMatch ? 'playing' : 'waiting',
-        config: roomConfig || {},
-        guestUid: activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '',
-        guestName: guestName || ''
-    }, overrides || {}));
-}
 
 function safeBroadcast(channel, event, payload) {
     if (!channel) return;
@@ -256,21 +43,13 @@ function safeBroadcast(channel, event, payload) {
 window.safeBroadcast = safeBroadcast;
 
 /* ==========================================================================
-   对决比分同步节流器 (Supabase 200ms 极速推送 + XMETA 双引擎自适应同步)
+   对决比分同步节流器 (Supabase 200ms 极速推送)
    ========================================================================== */
 let lastScoreSyncTimestamp = 0;
 let pendingScoreSyncPayload = null;
 let scoreSyncThrottleTimer = null;
 
 function sendThrottledScoreSync(channel, scorePayload) {
-    // 同步推送至 XMETA 专线槽位（内部自带 1.4s / 2.2s 自适应节流）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, {
-            score: scorePayload && scorePayload.score !== undefined ? scorePayload.score : ((p1State && p1State.score) || 0),
-            total: (p1State && p1State.total) || 0
-        }, false);
-    }
-
     if (!channel) return;
     pendingScoreSyncPayload = scorePayload;
     const now = Date.now();
@@ -343,13 +122,6 @@ function toggleGuestReady(ready) {
             isReady: guestReady,
             username: currentUser
         });
-    }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        pushMyXMetaDuelState(
-            guestReady ? MultiplayerTransport.STATE_CODE.READY : MultiplayerTransport.STATE_CODE.NOT_READY,
-            {},
-            true
-        );
     }
     refreshRoomPlayerCards();
 }
@@ -823,14 +595,11 @@ async function enterMyExclusiveRoom() {
     isHost = true;
     hostName = currentUser;
     guestName = '';
-    activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
-    activeRoomPeerUid = '';
     customRoomName = myPreset.name || `${currentUser}的房间`;
     roomConfig = { ...myPreset };
 
     setupRoomLobbyUI(roomCode, customRoomName);
-    syncHostXMetaRoomSnapshot({ status: 'waiting', forcePut: true, clearHandshake: true, guestUid: '', guestName: '' });
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
 
     try {
         await sbClient.from('rooms').upsert({
@@ -952,8 +721,7 @@ function renderRoomInvitePlayersList() {
 }
 
 function invitePlayerFromRoom(targetUser) {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!targetUser || (!globalLobbyChannel && !hasXMeta) || !roomCode) return;
+    if (!targetUser || !globalLobbyChannel || !roomCode) return;
     if (!checkInviteSendCooldown()) return;
     const now = Date.now();
     lastGlobalInviteSentTime = now;
@@ -985,28 +753,18 @@ function invitePlayerFromRoom(targetUser) {
     if (globalLobbyChannel) {
         safeBroadcast(globalLobbyChannel, 'invite_match', payload);
     }
-    if (hasXMeta) {
-        syncHostXMetaRoomSnapshot({ status: 'waiting' });
-        MultiplayerTransport.sendXMetaInvite(targetUser, payload).catch(() => { });
-    }
 
     closeRoomInvitePlayersModal();
     showToast(`已向【${targetUser}】发送对决邀请，等待对方接受...`);
 }
 
 function kickPlayerFromRoom(targetUser) {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!isHost || (!realtimeChannel && !hasXMeta) || !targetUser) return;
+    if (!isHost || !realtimeChannel || !targetUser) return;
     if (realtimeChannel) {
         safeBroadcast(realtimeChannel, 'kick_player', { target: targetUser, reason: '您已被房主移出房间' });
     }
-    const kickedUid = activeRoomPeerUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(targetUser) : '');
-    if (hasXMeta && kickedUid) {
-        syncHostXMetaRoomSnapshot({ kickUid: kickedUid, guestUid: '', guestName: '', clearHandshake: true });
-    }
     guestName = '';
     guestAvatar = '';
-    activeRoomPeerUid = '';
     refreshRoomPlayerCards();
     updateRoomBookSummaryUI();
     showToast(`已将玩家【${targetUser}】移出房间`);
@@ -1361,8 +1119,7 @@ function renderRuleChips() {
 }
 
 function broadcastRuleChange() {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!isHost || (!realtimeChannel && !hasXMeta)) return;
+    if (!isHost || !realtimeChannel) return;
     const allBooks = (BookManager.availableBooks && BookManager.availableBooks.length > 0)
         ? BookManager.availableBooks
         : BookManager.fallbackBooks;
@@ -1380,10 +1137,6 @@ function broadcastRuleChange() {
     if (realtimeChannel) {
         safeBroadcast(realtimeChannel, 'rule_update', { config: roomConfig });
     }
-    if (hasXMeta) {
-        const nextVer = MultiplayerTransport.bumpRuleVersion();
-        syncHostXMetaRoomSnapshot({ ruleVer: nextVer });
-    }
     refreshRoomPlayerCards();
 }
 
@@ -1395,7 +1148,7 @@ async function createOnlineRoom() {
     }
 }
 
-async function joinOnlineRoom(explicitCode, explicitHostUid) {
+async function joinOnlineRoom(explicitCode) {
     const btnJoin = document.getElementById('btn-join-room');
     const codeInputEl = document.getElementById('join-room-code');
     const codeInput = String(explicitCode || (codeInputEl ? codeInputEl.value : '') || '').trim().toUpperCase();
@@ -1411,8 +1164,6 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
         roomCode = codeInput;
         hostName = info.hostName || info.host || '房主';
         guestName = currentUser;
-        activeRoomHostUid = info.hostUid || explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(hostName) : '') || '';
-        activeRoomPeerUid = activeRoomHostUid;
         if (info.hostRank) hostRank = info.hostRank;
         if (info.hostRating !== undefined) hostRating = info.hostRating;
         if (info.roomName || info.name) customRoomName = info.roomName || info.name;
@@ -1423,48 +1174,21 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
             btnJoin.innerText = '加入房间';
         }
 
-        // 若目标房间支持 XMETA，立即执行握手写入并初始化访客 duel 行
-        if (activeRoomHostUid && typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-                ? LevelManager.getUserRankData(currentUser)
-                : { rank: 1, rating: 0 };
-            guestRank = myRankData.rank;
-            guestRating = myRankData.rating;
-            await MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
-                roomCode: roomCode,
-                guestName: currentUser,
-                guestRank: guestRank,
-                guestRating: guestRating
-            });
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
-        }
-
         setupRoomLobbyUI(roomCode, customRoomName);
-        connectSupabaseChannel(roomCode, activeRoomHostUid);
+        connectSupabaseChannel(roomCode);
     };
 
-    // 1. 双引擎并行快速查房：XMETA 国内专线 + Supabase rooms 表（无需依赖 2.6s WS 赌博式 Ping）
+    // 1. 快速查房：优先查询 Supabase rooms 表
     try {
-        const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-        const xmetaLookup = hasXMeta
-            ? MultiplayerTransport.findXMetaRoomByCode(codeInput).catch(() => null)
-            : Promise.resolve(null);
-        const sbLookup = (typeof sbClient !== 'undefined' && sbClient)
-            ? sbClient.from('rooms').select('*').eq('code', codeInput).eq('status', 'waiting').maybeSingle().then(r => r && r.data ? r.data : null).catch(() => null)
-            : Promise.resolve(null);
+        const sbRoom = (typeof sbClient !== 'undefined' && sbClient)
+            ? await sbClient.from('rooms').select('*').eq('code', codeInput).eq('status', 'waiting').maybeSingle().then(r => r && r.data ? r.data : null).catch(() => null)
+            : null;
 
-        const [xRoom, sbRoom] = await Promise.all([xmetaLookup, sbLookup]);
-
-        if (xRoom) {
-            await enterVerifiedRoom(xRoom);
-            return;
-        }
         if (sbRoom && sbRoom.host) {
             const ageMs = Date.now() - new Date(sbRoom.updated_at || sbRoom.created_at || Date.now()).getTime();
             if (ageMs < 150000) {
                 await enterVerifiedRoom({
                     hostName: sbRoom.host,
-                    hostUid: explicitHostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(sbRoom.host) : ''),
                     roomName: sbRoom.name,
                     config: sbRoom.config || {}
                 });
@@ -1473,7 +1197,7 @@ async function joinOnlineRoom(explicitCode, explicitHostUid) {
         }
     } catch (e) { }
 
-    // 2. 兜底：若数据库与 XMETA 列表缓存均未命中，回落至 Supabase Realtime Ping 探测
+    // 2. 兜底：若数据库未命中，回落至 Supabase Realtime Ping 探测
     if (typeof sbClient === 'undefined' || !sbClient) {
         if (btnJoin) {
             btnJoin.disabled = false;
@@ -1732,7 +1456,7 @@ function refreshRoomPlayerCards() {
     }
 }
 
-// 修复：发送聊天消息时严格附带 roomCode，接入 Toy 文本安全合规拦截并双通道投递
+// 发送聊天消息时严格附带 roomCode，接入 Toy 文本安全合规拦截
 let _isSendingRoomChat = false;
 async function sendRoomChatMessage() {
     if (_isSendingRoomChat) return;
@@ -1740,8 +1464,7 @@ async function sendRoomChatMessage() {
     if (!input) return;
     const text = (input.value || '').trim();
     if (!text) return;
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if ((!realtimeChannel && !hasXMeta) || !roomCode) {
+    if (!realtimeChannel || !roomCode) {
         showToast('未连接到房间');
         return;
     }
@@ -1765,9 +1488,6 @@ async function sendRoomChatMessage() {
         };
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'room_chat', msgPayload);
-        }
-        if (hasXMeta) {
-            MultiplayerTransport.sendXMetaChatMessage(roomCode, text).catch(() => { });
         }
         appendRoomChatMessage(msgPayload, true);
         input.value = '';
@@ -1816,148 +1536,13 @@ function appendRoomChatMessage(data, isMine) {
     container.scrollTop = container.scrollHeight;
 }
 
-function connectSupabaseChannel(code, hostUidOpt) {
+function connectSupabaseChannel(code) {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return;
     // 双方接受邀请后离开大厅 presence，加入独立的对战频道
     if (globalLobbyChannel) {
         try {
             globalLobbyChannel.untrack().catch(() => {});
         } catch (e) {}
-    }
-
-    if (hostUidOpt) {
-        activeRoomHostUid = String(hostUidOpt);
-        if (!isHost) activeRoomPeerUid = activeRoomHostUid;
-    } else if (isHost && typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) {
-        activeRoomHostUid = XMetaManager.getUid();
-    } else if (!isHost && !activeRoomHostUid && hostName && typeof MultiplayerTransport !== 'undefined') {
-        activeRoomHostUid = MultiplayerTransport.getUidByUsername(hostName) || '';
-        activeRoomPeerUid = activeRoomHostUid;
-    }
-
-    // 启动 XMETA 对称双行房间/对局同步（国内专线高可靠同步 + 容灾）
-    if (typeof MultiplayerTransport !== 'undefined') {
-        const initialPeerUid = isHost
-            ? (activeRoomPeerUid || MultiplayerTransport.getUidByUsername(guestName) || '')
-            : (activeRoomHostUid || MultiplayerTransport.getUidByUsername(hostName) || '');
-        if (initialPeerUid) activeRoomPeerUid = initialPeerUid;
-
-        MultiplayerTransport.startRoomSync({
-            isHost: isHost,
-            roomCode: code,
-            roomName: customRoomName || `${hostName || currentUser}的房间`,
-            hostUid: activeRoomHostUid,
-            peerUid: activeRoomPeerUid,
-            callbacks: {
-                onGuestJoined: (g) => {
-                    if (!isHost || !g || !g.name) return;
-                    const isNewGuest = (guestName !== g.name);
-                    guestName = g.name;
-                    guestAvatar = getUserAvatar(guestName);
-                    if (g.uid) {
-                        activeRoomPeerUid = String(g.uid);
-                        MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-                    }
-                    if (g.rank) guestRank = g.rank;
-                    if (g.rating !== undefined) guestRating = g.rating;
-                    if (isNewGuest) {
-                        guestReady = false;
-                        showToast(`玩家${guestName}已就位！`);
-                    }
-                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onGuestReady: ({ isReady, username }) => {
-                    if (!isHost) return;
-                    if (guestReady !== Boolean(isReady)) {
-                        guestReady = Boolean(isReady);
-                        refreshRoomPlayerCards();
-                        showToast(guestReady ? `对手 [${username || guestName}] 已准备！` : `对手取消了准备`);
-                    }
-                },
-                onGuestLeft: ({ name }) => {
-                    if (!isHost || !guestName) return;
-                    showToast(`玩家${name || guestName}已退出房间`);
-                    guestName = '';
-                    guestReady = false;
-                    activeRoomPeerUid = '';
-                    syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onRuleUpdate: (cfg, ex) => {
-                    if (isHost || !cfg) return;
-                    roomConfig = cfg;
-                    if (ex && ex.name) {
-                        customRoomName = ex.name;
-                        const titleEl = document.getElementById('display-room-name');
-                        if (titleEl) titleEl.innerText = customRoomName;
-                    }
-                    if (ex && ex.hostRank) hostRank = ex.hostRank;
-                    if (ex && ex.hostRating !== undefined) hostRating = ex.hostRating;
-                    if (guestReady) {
-                        toggleGuestReady(false);
-                        showToast('房主更新了规则，已重置准备状态');
-                    } else {
-                        showToast('规则已更新');
-                    }
-                    renderRuleChips();
-                    refreshRoomPlayerCards();
-                    updateRoomBookSummaryUI();
-                },
-                onChat: (chatPayload) => {
-                    handleReceiveRoomChatMessage(chatPayload);
-                },
-                onSeedGameStart: (payload) => {
-                    handleRemoteGameStart(payload);
-                },
-                onPeerScore: (payload) => {
-                    handleRemoteScoreUpdate(Object.assign({ source: 'xmeta' }, payload));
-                },
-                onPeerGameOver: (payload) => {
-                    if (isPlayingMatch && payload && payload.msg) {
-                        endGame(payload.msg, false);
-                    }
-                },
-                onKicked: (payload) => {
-                    if (!isHost) {
-                        alert((payload && payload.reason) || '您已被房主移出房间');
-                        cleanUpAndBackToHub();
-                    }
-                },
-                onRoomClosed: () => {
-                    if (!isHost && !isPlayingMatch) {
-                        alert('房主已离开房间，房间已解散。');
-                        cleanUpAndBackToHub();
-                    }
-                },
-                onBackToRoom: () => {
-                    if (!isHost && !isPlayingMatch) {
-                        setupRoomLobbyUI(roomCode, customRoomName);
-                        switchView('view-online');
-                        showToast('已返回房间');
-                    }
-                }
-            }
-        });
-
-        // 访客加入房间后，立刻在 XMETA 写入自己的初始 duel 行与握手包
-        if (!isHost && MultiplayerTransport.isXMetaReady()) {
-            const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-                ? LevelManager.getUserRankData(currentUser)
-                : { rank: 1, rating: 0 };
-            guestRank = myRankData.rank;
-            guestRating = myRankData.rating;
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.NOT_READY, { forcePut: true }, true);
-            if (activeRoomHostUid) {
-                MultiplayerTransport.guestHandshakeJoin(activeRoomHostUid, {
-                    roomCode: code,
-                    guestName: currentUser,
-                    guestRank: guestRank,
-                    guestRating: guestRating
-                }).catch(() => { });
-            }
-        }
     }
 
     if (realtimeChannel) {
@@ -1981,13 +1566,11 @@ function connectSupabaseChannel(code, hostUidOpt) {
                 safeBroadcast(realtimeChannel, 'room_ack', {
                     isHost: true,
                     hostName: currentUser,
-                    hostUid: activeRoomHostUid || '',
                     config: roomConfig
                 });
             }
         })
         .on('broadcast', { event: 'player_ready_state' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (isHost && payload) {
                 guestReady = Boolean(payload.isReady);
                 refreshRoomPlayerCards();
@@ -1995,16 +1578,10 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'player_joined' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (payload.role === 'guest') {
                 const isNewGuest = (guestName !== payload.name);
                 guestName = payload.name;
                 guestAvatar = payload.avatar || (guestName ? getUserAvatar(guestName) : '');
-                if (payload.xmetaUid && typeof MultiplayerTransport !== 'undefined') {
-                    activeRoomPeerUid = String(payload.xmetaUid);
-                    MultiplayerTransport.registerUserUidMapping(guestName, activeRoomPeerUid);
-                    MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-                }
                 if (payload.rank) guestRank = payload.rank;
                 if (payload.rating !== undefined) guestRating = payload.rating;
                 if (isNewGuest) {
@@ -2017,10 +1594,8 @@ function connectSupabaseChannel(code, hostUidOpt) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     hostRank = myRankData.rank;
                     hostRating = myRankData.rating;
-                    syncHostXMetaRoomSnapshot({ guestUid: activeRoomPeerUid, guestName: guestName });
                     safeBroadcast(realtimeChannel, 'room_sync', {
                         hostName: currentUser,
-                        hostUid: activeRoomHostUid || '',
                         hostAvatar: getUserAvatar(currentUser),
                         hostRank: hostRank,
                         hostRating: hostRating,
@@ -2034,15 +1609,8 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'room_sync' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             hostName = payload.hostName;
             guestName = payload.guestName;
-            if (payload.hostUid && typeof MultiplayerTransport !== 'undefined') {
-                activeRoomHostUid = String(payload.hostUid);
-                activeRoomPeerUid = activeRoomHostUid;
-                MultiplayerTransport.registerUserUidMapping(hostName, activeRoomHostUid);
-                MultiplayerTransport.updateRoomPeerUid(activeRoomHostUid);
-            }
             if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
             if (payload.guestAvatar) guestAvatar = payload.guestAvatar;
             if (payload.hostRank) hostRank = payload.hostRank;
@@ -2060,7 +1628,6 @@ function connectSupabaseChannel(code, hostUidOpt) {
             updateRoomBookSummaryUI();
         })
         .on('broadcast', { event: 'rule_update' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             if (!isHost && payload.config) {
                 roomConfig = payload.config;
                 if (guestReady) {
@@ -2085,8 +1652,6 @@ function connectSupabaseChannel(code, hostUidOpt) {
                 showToast(`玩家${guestName}已退出房间`);
                 guestName = '';
                 guestReady = false;
-                activeRoomPeerUid = '';
-                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
                 refreshRoomPlayerCards();
                 updateRoomBookSummaryUI();
             }
@@ -2116,11 +1681,9 @@ function connectSupabaseChannel(code, hostUidOpt) {
             }
         })
         .on('broadcast', { event: 'room_chat' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             handleReceiveRoomChatMessage(payload);
         })
         .on('broadcast', { event: 'game_start' }, ({ payload }) => {
-            if (typeof MultiplayerTransport !== 'undefined') MultiplayerTransport.markPeerAlive('supabase');
             // 接收方收到开局与词库种子广播，立即回传 ACK
             if (payload && payload.msgId && realtimeChannel) {
                 safeBroadcast(realtimeChannel, `ack_${payload.msgId}`, {
@@ -2140,72 +1703,42 @@ function connectSupabaseChannel(code, hostUidOpt) {
         .on('broadcast', { event: 'game_over' }, ({ payload }) => {
             endGame(payload.msg, false);
         })
-        // === 防瞬断判负：对局中采用 15 秒断线重连宽限 + XMETA 专线存活兜底 ===
         .on('presence', { event: 'leave' }, ({ leftPresences }) => {
             leftPresences.forEach(p => {
                 const isRelevantPeer = (isHost && p.key === guestName) || (!isHost && p.key === hostName);
                 if (!isRelevantPeer) return;
 
-                if (typeof MultiplayerTransport !== 'undefined') {
-                    MultiplayerTransport.triggerPeerDisconnectGrace({
-                        source: 'supabase',
-                        onImmediateLobbyLeave: () => {
-                            if (isHost && p.key === guestName) {
-                                showToast(`玩家${guestName}已断开连接`);
-                                guestName = '';
-                                guestReady = false;
-                                activeRoomPeerUid = '';
-                                syncHostXMetaRoomSnapshot({ guestUid: '', guestName: '', clearHandshake: true });
-                                refreshRoomPlayerCards();
-                                updateRoomBookSummaryUI();
-                            } else if (!isHost && p.key === hostName) {
-                                alert('房主已断开连接并离开房间，您已被移出房间。');
-                                cleanUpAndBackToHub();
-                            }
-                        },
-                        onGraceExpired: () => {
-                            if (isPlayingMatch) {
-                                const winText = isHost
-                                    ? '🎉 对手断开连接超时退出，你获得了胜利！'
-                                    : '🎉 房主断开连接超时退出，你获得了胜利！';
-                                endGame(winText, false);
-                            }
-                        }
-                    });
-                } else if (isPlayingMatch) {
+                if (isPlayingMatch) {
                     if (isHost && p.key === guestName) {
                         endGame('🎉 对手断开连接退出房间，你获得了胜利！', false);
                     } else if (!isHost && p.key === hostName) {
                         endGame('🎉 房主断开连接退出房间，你获得了胜利！', false);
                     }
+                } else {
+                    if (isHost && p.key === guestName) {
+                        showToast(`玩家${guestName}已断开连接`);
+                        guestName = '';
+                        guestReady = false;
+                        refreshRoomPlayerCards();
+                        updateRoomBookSummaryUI();
+                    } else if (!isHost && p.key === hostName) {
+                        alert('房主已断开连接并离开房间，您已被移出房间。');
+                        cleanUpAndBackToHub();
+                    }
                 }
             });
         })
-        .on('presence', { event: 'join' }, ({ newPresences }) => {
-            if (typeof MultiplayerTransport !== 'undefined' && Array.isArray(newPresences)) {
-                newPresences.forEach(p => {
-                    if ((isHost && p.key === guestName) || (!isHost && p.key === hostName)) {
-                        MultiplayerTransport.markPeerAlive('supabase');
-                    }
-                });
-            }
-        })
         .subscribe(async (status) => {
-            if (typeof MultiplayerTransport !== 'undefined') {
-                MultiplayerTransport.setSupabaseRoomStatus(status);
-            }
             if (status === 'SUBSCRIBED') {
                 await realtimeChannel.track({ name: currentUser, isHost });
                 if (!isHost) {
                     const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
                     guestRank = myRankData.rank;
                     guestRating = myRankData.rating;
-                    const myXMetaUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
                     safeBroadcast(realtimeChannel, 'player_joined', {
                         name: currentUser,
                         avatar: getUserAvatar(currentUser),
                         role: 'guest',
-                        xmetaUid: myXMetaUid,
                         rank: myRankData.rank,
                         rating: myRankData.rating
                     });
@@ -2231,15 +1764,6 @@ async function leaveOnlineLobby(confirmNeeded = false) {
         } else {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
         }
-    }
-
-    if (typeof MultiplayerTransport !== 'undefined') {
-        if (wasHost) {
-            MultiplayerTransport.closeHostRoom();
-        } else {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
-        }
-        MultiplayerTransport.stopRoomSync();
     }
 
     // 如果是房主退出具体房间：
@@ -2285,16 +1809,10 @@ function cleanUpAndBackToHub() {
         } catch (e) { }
         realtimeChannel = null;
     }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.stopRoomSync();
-        MultiplayerTransport.setSupabaseRoomStatus('CLOSED');
-    }
     roomCode = null;
     isHost = false;
     hostName = '';
     guestName = '';
-    activeRoomHostUid = '';
-    activeRoomPeerUid = '';
     _activeMatchStartKey = '';
     _isStartingRemoteMatch = false;
     isPlayingMatch = false;
@@ -2358,7 +1876,7 @@ async function startOnlineGame() {
             : generateShuffledPoolFromWords(words, poolCount, meaningMode);
         const poolDigest = (typeof computeDuelPoolDigest === 'function') ? computeDuelPoolDigest(sharedPool) : '';
         const hasCustomLocalBook = (roomConfig.selectedBooks || []).some(id => String(id).startsWith('custom_'));
-        const startSeq = (typeof MultiplayerTransport !== 'undefined') ? MultiplayerTransport.bumpStartSeq() : Date.now();
+        const startSeq = Date.now();
         const myRankData = (typeof LevelManager !== 'undefined') ? LevelManager.getUserRankData(currentUser) : { rank: 1, rating: 0 };
         hostRank = myRankData.rank;
         hostRating = myRankData.rating;
@@ -2372,7 +1890,6 @@ async function startOnlineGame() {
             selectedBooks: roomConfig.selectedBooks,
             meaningMode: meaningMode,
             hostName: currentUser,
-            hostUid: activeRoomHostUid || '',
             hostAvatar: getUserAvatar(currentUser),
             hostRank: hostRank,
             hostRating: hostRating,
@@ -2386,19 +1903,7 @@ async function startOnlineGame() {
             compactStartPayload.pool = sharedPool;
         }
 
-        // 1. XMETA 国内专线开局同步（写入房主 room 行与初始 duel 行，2048B 内极速送达）
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            syncHostXMetaRoomSnapshot({
-                status: 'playing',
-                matchSeed: matchSeed,
-                poolDigest: poolDigest,
-                startSeq: startSeq,
-                gameStartTs: Date.now()
-            });
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0, forcePut: true }, true);
-        }
-
-        // 2. Supabase Realtime ACK 广播（约 300B，不再发送 25KB 大包）
+        // 1. Supabase Realtime ACK 广播（约 300B，不再发送 25KB 大包）
         if (realtimeChannel) {
             if (typeof sendReliableBroadcast === 'function') {
                 sendReliableBroadcast(realtimeChannel, 'game_start', compactStartPayload, 3000, 3)
@@ -2412,7 +1917,7 @@ async function startOnlineGame() {
             safeBroadcast(realtimeChannel, 'game_start', compactStartPayload);
         }
 
-        // 3. 双保险：在云端 rooms 表写入 playing 状态与 matchSeed（大幅缩减 DB 带宽占用）
+        // 2. 双保险：在云端 rooms 表写入 playing 状态与 matchSeed（大幅缩减 DB 带宽占用）
         if (sbClient && roomCode) {
             const dbConfig = {
                 ...roomConfig,
@@ -2526,10 +2031,6 @@ async function handleRemoteGameStart(payload) {
             clearInterval(guestRoomPollTimer);
             guestRoomPollTimer = null;
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            MultiplayerTransport.resetBattleSyncCounters();
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.PLAYING, { score: 0, total: 0 }, true);
-        }
         if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
         if (payload.hostAvatar) hostAvatar = payload.hostAvatar;
@@ -2596,9 +2097,6 @@ async function handleRemoteGameStart(payload) {
                         peerMsg = "🎉 恭喜获胜！";
                     }
                     safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
-                    if (typeof MultiplayerTransport !== 'undefined') {
-                        pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, { gameOverMsg: peerMsg, finishTs: Date.now() }, true);
-                    }
                     endGame(myMsg, false);
                 }
             }, 1000);
@@ -2615,9 +2113,6 @@ async function handleRemoteGameStart(payload) {
 
 function handleRemoteScoreUpdate(payload) {
     if (!payload) return;
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.markPeerAlive(payload.source || 'supabase');
-    }
     const nextScore = Number(payload.score);
     if (isNaN(nextScore) || nextScore < p2State.score) return;
     p2State.score = nextScore;
@@ -3824,9 +3319,6 @@ function endGame(msg, broadcastToPeer) {
     if (typeof aiDuelTimer !== 'undefined' && aiDuelTimer) clearTimeout(aiDuelTimer);
     if (typeof window.aiDuelTimer !== 'undefined' && window.aiDuelTimer) clearTimeout(window.aiDuelTimer);
     flushPendingScoreSync(realtimeChannel);
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.clearReconnectGrace(false);
-    }
     if (typeof updateMyLobbyPresence === 'function') updateMyLobbyPresence();
 
     if (broadcastToPeer && gameMode === 'online') {
@@ -3843,14 +3335,6 @@ function endGame(msg, broadcastToPeer) {
         }
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'game_over', { msg: peerMsg });
-        }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FINISHED, {
-                score: p1State.score,
-                total: p1State.total,
-                gameOverMsg: peerMsg,
-                finishTs: Date.now()
-            }, true);
         }
     }
 
@@ -4119,10 +3603,6 @@ function handleBackToRoom() {
             if (realtimeChannel) {
                 safeBroadcast(realtimeChannel, 'sync_back_to_room', {});
             }
-            if (typeof MultiplayerTransport !== 'undefined') {
-                const backSeq = MultiplayerTransport.bumpBackToRoomSeq();
-                syncHostXMetaRoomSnapshot({ status: 'waiting', backToRoomSeq: backSeq });
-            }
             setupRoomLobbyUI(roomCode);
             switchView('view-online', { direction: 'back' });
         }
@@ -4140,14 +3620,6 @@ async function handleResultBackToHub() {
             safeBroadcast(realtimeChannel, 'room_closed', { reason: 'host_left' });
         } else if (!wasHost && realtimeChannel) {
             safeBroadcast(realtimeChannel, 'player_left', { name: currentUser, role: 'guest' });
-        }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            if (wasHost) {
-                MultiplayerTransport.closeHostRoom();
-            } else {
-                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.IDLE, {}, true);
-            }
-            MultiplayerTransport.stopRoomSync();
         }
 
         // 房主从对决结算页面退出，彻底删除房间
@@ -4237,12 +3709,6 @@ async function applyForfeitPenalty() {
         if (realtimeChannel) {
             safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
-                gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
-                finishTs: Date.now()
-            }, true);
-        }
     }
 }
 window.applyForfeitPenalty = applyForfeitPenalty;
@@ -4286,12 +3752,6 @@ async function confirmExitGame() {
         } else if (!isAi) {
             if (realtimeChannel) {
                 safeBroadcast(realtimeChannel, 'game_over', { msg: '🎉 对方中途退出对战，恭喜胜利！' });
-            }
-            if (typeof MultiplayerTransport !== 'undefined') {
-                pushMyXMetaDuelState(MultiplayerTransport.STATE_CODE.FORFEIT, {
-                    gameOverMsg: '🎉 对方中途退出对战，恭喜胜利！',
-                    finishTs: Date.now()
-                }, true);
             }
         }
     }
@@ -4579,9 +4039,6 @@ function setDoNotDisturbEnabled(enabled, options = {}) {
         if (globalLobbyChannel) {
             safeBroadcast(globalLobbyChannel, 'invite_response', dndResp);
         }
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            MultiplayerTransport.sendXMetaInviteResponse(inviteToDecline.from, dndResp).catch(() => { });
-        }
         currentIncomingInvite = null;
     }
 
@@ -4641,19 +4098,6 @@ async function updateMyLobbyPresence(forceRestSync = false) {
     if (forceRestSync || statusChanged) {
         pushRestOnlineBeacon(status, true);
     }
-
-    // 同步推送至 XMETA 国内专线 online Scope（状态变化立即写，常规心跳 25s 节流）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        const xmStatus = (roomCode && status !== 'playing' && status !== 'invisible') ? 'in_room' : status;
-        MultiplayerTransport.publishPresence({
-            username: currentUser,
-            status: xmStatus,
-            rank: myRank,
-            rating: myRating,
-            isBili: isBili,
-            roomCode: roomCode || ''
-        }, Boolean(forceRestSync || statusChanged)).catch(() => { });
-    }
 }
 window.updateMyLobbyPresence = updateMyLobbyPresence;
 
@@ -4679,18 +4123,8 @@ window.syncPresenceForCurrentView = syncPresenceForCurrentView;
 function initGlobalPresence() {
     if (!currentUser) return;
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return;
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return;
 
-    // 无论 Supabase WS 是否就绪，先启动 XMETA 收件箱轮询并刷新授权状态条
-    if (typeof renderXMetaAuthBanner === 'function') {
-        renderXMetaAuthBanner();
-    }
-    if (typeof MultiplayerTransport !== 'undefined') {
-        MultiplayerTransport.startInboxPolling({
-            onInvite: (inv) => handleReceivedMatchInvite(inv),
-            onInviteResponse: (resp) => handleMatchInviteResponse(resp),
-            onMutualResolve: (res) => handleMutualInviteResolved(res)
-        });
-    }
     if (!sbClient) {
         startPresenceHeartbeat();
         return;
@@ -4855,9 +4289,6 @@ function initGlobalPresence() {
         .subscribe(async (status) => {
             if (chan !== globalLobbyChannel) return;
             isConnectingLobby = false;
-            if (typeof MultiplayerTransport !== 'undefined') {
-                MultiplayerTransport.setSupabaseLobbyStatus(status);
-            }
             if (typeof updateGlobalNetworkBadge === 'function') {
                 updateGlobalNetworkBadge(status);
             }
@@ -4888,16 +4319,6 @@ function initGlobalPresence() {
                     }
                 }
                 pushRestOnlineBeacon(liveStatus, true);
-                if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                    MultiplayerTransport.publishPresence({
-                        username: currentUser,
-                        status: liveStatus,
-                        rank: myRank,
-                        rating: myRating,
-                        isBili: isBili,
-                        roomCode: roomCode || ''
-                    }, true).catch(() => { });
-                }
                 fetchOnlineRoomsList();
                 syncGlobalPresenceState();
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
@@ -4955,9 +4376,6 @@ function unsubscribeGlobalPresence() {
         } catch (e) { }
     }
     isConnectingLobby = false;
-    if (typeof MultiplayerTransport !== 'undefined' && typeof MultiplayerTransport.stopInboxPolling === 'function') {
-        MultiplayerTransport.stopInboxPolling();
-    }
 }
 window.unsubscribeGlobalPresence = unsubscribeGlobalPresence;
 
@@ -5007,35 +4425,17 @@ function startPresenceHeartbeat() {
             initGlobalPresence();
         }
 
-        // 2. REST & XMETA 在线信标更新（XMETA 心跳 25s 节流，REST 45s 节流，对决中严格跳过）
+        // 2. REST 在线信标更新（45s 节流，对决中严格跳过）
         if (!isPlayingMatch) {
             pushRestOnlineBeacon(currentStatus, false);
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                let xmRank = 1, xmRating = 0;
-                if (typeof LevelManager !== 'undefined' && !currentUser.startsWith('游客')) {
-                    const rd = LevelManager.getUserRankData(currentUser);
-                    xmRank = rd.rank;
-                    xmRating = rd.rating;
-                }
-                const isBiliFlag = (typeof currentUserProfile !== 'undefined' && currentUserProfile && (currentUserProfile.type === 'bilibili' || currentUserProfile.isBili)) || false;
-                MultiplayerTransport.publishPresence({
-                    username: currentUser,
-                    status: (roomCode && currentStatus !== 'invisible') ? 'in_room' : currentStatus,
-                    rank: xmRank,
-                    rating: xmRating,
-                    isBili: isBiliFlag,
-                    roomCode: roomCode || ''
-                }, false).catch(() => { });
-            }
         }
 
-        // 3. 跨网络对战邀请监听兜底：若已启用 XMETA 收件箱且 Supabase 正常，减少无谓全表扫描
+        // 3. 跨网络对战邀请监听兜底
         try {
-            const xmetaInboxActive = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
             const canReceiveInviteNow = !isDoNotDisturbEnabled() &&
                 !isInLearningView() &&
                 !isInHumanDuelOrRoom();
-            if (sbClient && !xmetaInboxActive && currentUser && !currentIncomingInvite && canReceiveInviteNow) {
+            if (sbClient && currentUser && !currentIncomingInvite && canReceiveInviteNow) {
                 {
                     const recentInviteThreshold = new Date(Date.now() - 40 * 1000).toISOString();
                     const { data: invRooms } = await sbClient
@@ -5147,32 +4547,6 @@ async function syncGlobalPresenceState() {
     const isLogged = isCurrentUserLoggedIn();
     const savedGuestName = (typeof SafeStorage !== 'undefined') ? SafeStorage.getItem('vocab_guest_name') : null;
 
-    // 0. 融合 XMETA 国内专线实时在线玩家（含 B站昵称头像与 xmetaUid 映射）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        try {
-            const xUsers = await MultiplayerTransport.fetchXMetaOnlinePlayers(false);
-            (xUsers || []).forEach(xu => {
-                const uName = xu.username;
-                if (!uName || uName === currentUser) return;
-                if (recentlySwitchedAccounts.has(uName)) return;
-                if (isLogged && savedGuestName && uName === savedGuestName) return;
-                if (invisibleUsers.has(uName)) return;
-                onlineUsersMap.set(uName, {
-                    username: uName,
-                    xmetaUid: xu.xmetaUid || '',
-                    avatar: xu.avatar || (typeof getUserAvatar === 'function' ? getUserAvatar(uName) : ''),
-                    status: xu.status || 'idle',
-                    level: xu.rank || xu.level || 1,
-                    rank: xu.rank || xu.level || 1,
-                    rating: xu.rating || 0,
-                    isBili: Boolean(xu.isBili),
-                    engine: 'xmeta',
-                    joinedAt: xu.joinedAt || Date.now()
-                });
-            });
-        } catch (e) { }
-    }
-
     // 1. WebSocket 实时 Presence 用户
     Object.keys(state).forEach(k => {
         const presList = state[k] || [];
@@ -5201,18 +4575,16 @@ async function syncGlobalPresenceState() {
         const rankVal = pres.rank || pres.level || 1;
         const ratingVal = pres.rating || 0;
         const isBiliVal = Boolean(pres.isBili);
-        const existingXm = onlineUsersMap.get(pUsername);
 
         onlineUsersMap.set(pUsername, {
             username: pUsername,
-            xmetaUid: (existingXm && existingXm.xmetaUid) || '',
-            avatar: avatar || (existingXm && existingXm.avatar) || '',
-            status: pres.status || (existingXm && existingXm.status) || 'idle',
+            avatar: avatar || '',
+            status: pres.status || 'idle',
             level: rankVal,
             rank: rankVal,
             rating: ratingVal,
-            isBili: isBiliVal || Boolean(existingXm && existingXm.isBili),
-            engine: (existingXm && existingXm.engine === 'xmeta') ? 'xmeta' : 'supabase',
+            isBili: isBiliVal,
+            engine: 'supabase',
             joinedAt: pres.joinedAt || Date.now()
         });
     });
@@ -5316,7 +4688,6 @@ async function syncGlobalPresenceState() {
                     <div class="online-player-meta">
                         <div class="online-player-user-row">
                             <span class="online-player-name" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
-                            ${u.engine === 'xmeta' ? `<span class="xmeta-line-badge" title="支持 XMETA 国内专线联机">专线</span>` : ''}
                             ${u.isBili ? `<span class="bili-badge" style="display:inline-flex; align-items:center; gap:2px; font-size:0.68rem; font-weight:700; color:#fff; background:linear-gradient(135deg, #fb7299, #ff85ad); padding:1px 5px; border-radius:8px; line-height:1.2; flex-shrink:0;"><svg style="width:10px; height:10px; fill:currentColor;" viewBox="0 0 24 24"><path d="M17.813 4.653h.854c1.51 0 2.733 1.224 2.733 2.734v10.36c0 1.51-1.223 2.734-2.733 2.734H5.333C3.823 20.48 2.6 19.257 2.6 17.747V7.387c0-1.51 1.223-2.734 2.733-2.734h.854L4.35 2.816a.8.8 0 1 1 1.132-1.132L8.27 4.47h7.46l2.788-2.786a.8.8 0 1 1 1.132 1.132l-1.837 1.837zM5.333 6.253a1.133 1.133 0 0 0-1.133 1.134v10.36c0 .626.507 1.134 1.133 1.134h13.334c.626 0 1.133-.508 1.133-1.134V7.387c0-.626-.507-1.134-1.133-1.134H5.333zm3.2 4.267c.59 0 1.067.477 1.067 1.067v2.133a1.067 1.067 0 1 1-2.134 0v-2.133c0-.59.478-1.067 1.067-1.067zm6.934 0c.59 0 1.066.477 1.066 1.067v2.133a1.067 1.067 0 1 1-2.133 0v-2.133c0-.59.477-1.067 1.067-1.067z"/></svg>B站</span>` : ''}
                             <span class="online-player-rank">${u.rank || u.level || 1}段</span>
                         </div>
@@ -5400,9 +4771,7 @@ function syncGlobalPresence() {
     lastPresenceRefreshTime = now;
     startPresenceRefreshCooldownUI();
 
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (globalLobbyChannel || hasXMeta) {
-        if (hasXMeta) MultiplayerTransport.fetchXMetaOnlinePlayers(true).catch(() => { });
+    if (globalLobbyChannel) {
         syncGlobalPresenceState();
         showToast('已刷新在线玩家列表');
     } else {
@@ -5754,8 +5123,7 @@ function updateInviteBookSummaryUI() {
 }
 
 async function confirmAndSendMatchInvite() {
-    const hasXMeta = typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady();
-    if (!activeInviteTarget || (!globalLobbyChannel && !hasXMeta)) return;
+    if (!activeInviteTarget || !globalLobbyChannel) return;
 
     if (currentIncomingInvite && currentIncomingInvite.from === activeInviteTarget) {
         closeCreateMatchInviteModal();
@@ -5847,7 +5215,6 @@ async function confirmAndSendMatchInvite() {
         inviteId: inviteId,
         msgId: inviteId,
         from: currentUser,
-        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: activeInviteTarget,
         roomCode: finalRoomCode,
@@ -5855,25 +5222,6 @@ async function confirmAndSendMatchInvite() {
         config: matchConfig,
         bookNames: getBookNamesSummary(matchConfig.selectedBooks)
     };
-
-    // 双通道可靠邀请投递：XMETA 收件箱（国内必达）+ Supabase Realtime ACK 广播（毫秒直达）
-    if (hasXMeta) {
-        const myRankData = (typeof LevelManager !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
-            ? LevelManager.getUserRankData(currentUser)
-            : { rank: 1, rating: 0 };
-        MultiplayerTransport.publishHostRoom({
-            roomCode: finalRoomCode,
-            roomName: finalRoomName,
-            hostName: currentUser,
-            hostRank: myRankData.rank || 1,
-            hostRating: myRankData.rating || 0,
-            status: 'waiting',
-            config: matchConfig,
-            forcePut: true,
-            clearHandshake: true
-        }).catch(() => { });
-        MultiplayerTransport.sendXMetaInvite(activeInviteTarget, invitePayload).catch(() => { });
-    }
 
     if (globalLobbyChannel) {
         if (typeof sendReliableBroadcast === 'function') {
@@ -6225,15 +5573,11 @@ function _sendAutoRejectResponse(payload, extraFlags) {
         inviteId: payload.inviteId || '',
         from: currentUser,
         to: payload.from,
-        targetUid: payload.fromUid || '',
         accepted: false,
         roomCode: payload.roomCode
     }, extraFlags || {});
     if (globalLobbyChannel) {
         safeBroadcast(globalLobbyChannel, 'invite_response', resp);
-    }
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        MultiplayerTransport.sendXMetaInviteResponse(payload.from, resp).catch(() => { });
     }
 }
 
@@ -6302,10 +5646,9 @@ function handleReceivedMatchInvite(payload) {
             _hideMatchInviteToast();
             currentIncomingInvite = null;
 
-            // 广播仲裁结果，通知对方接入我方房间（双通道投递）
+            // 广播仲裁结果，通知对方接入我方房间
             const resolvePayload = {
                 host: currentUser,
-                hostUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
                 guest: payload.from,
                 roomCode: myRoomCode,
                 roomName: myRoomName,
@@ -6313,9 +5656,6 @@ function handleReceivedMatchInvite(payload) {
             };
             if (globalLobbyChannel) {
                 safeBroadcast(globalLobbyChannel, 'mutual_invite_resolve', resolvePayload);
-            }
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                MultiplayerTransport.sendXMetaMutualResolve(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, resolvePayload)).catch(() => { });
             }
 
             // 我方作为房主进入对战大厅
@@ -6325,14 +5665,11 @@ function handleReceivedMatchInvite(payload) {
             hostAvatar = getUserAvatar(currentUser);
             guestName = payload.from;
             guestAvatar = payload.fromAvatar || getUserAvatar(payload.from);
-            activeRoomHostUid = resolvePayload.hostUid || '';
-            activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
             customRoomName = myRoomName;
             roomConfig = myConfig;
 
             setupRoomLobbyUI(roomCode, myRoomName);
-            syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
-            connectSupabaseChannel(roomCode, activeRoomHostUid);
+            connectSupabaseChannel(roomCode);
             switchView('view-online');
             showToast(aiSettled ? `${aiSettled.summaryText}，已自动撮合由你主持开局！` : `检测到双方互相邀请，已自动撮合由你主持开局！`);
             return;
@@ -6365,9 +5702,6 @@ function handleReceivedMatchInvite(payload) {
             };
             if (globalLobbyChannel) {
                 safeBroadcast(globalLobbyChannel, 'invite_response', acceptPayload);
-            }
-            if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-                MultiplayerTransport.sendXMetaInviteResponse(payload.from, Object.assign({ targetUid: payload.fromUid || '' }, acceptPayload)).catch(() => { });
             }
 
             // 更新云端状态并作为访客接入
@@ -6540,8 +5874,6 @@ function handleMutualInviteResolved(payload) {
     hostAvatar = payload.hostAvatar || getUserAvatar(payload.host);
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
-    activeRoomHostUid = payload.hostUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.host) : '') || '';
-    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = payload.roomName;
     roomConfig = payload.config || {};
 
@@ -6552,7 +5884,7 @@ function handleMutualInviteResolved(payload) {
     } catch (e) { }
 
     setupRoomLobbyUI(roomCode, payload.roomName);
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
     switchView('view-online');
     showToast(aiSettled ? `${aiSettled.summaryText}，已自动进入【${payload.host}】的房间！` : `双方互邀成功，已自动进入【${payload.host}】的房间！`);
 }
@@ -6582,19 +5914,14 @@ function acceptMatchInvite(event) {
     const acceptPayload = {
         inviteId: invite.inviteId || invite.msgId || '',
         from: currentUser,
-        fromUid: (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '',
         fromAvatar: getUserAvatar(currentUser),
         to: invite.from,
-        targetUid: invite.fromUid || '',
         accepted: true,
         roomCode: invite.roomCode,
         roomName: invite.roomName,
         config: invite.config
     };
 
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        MultiplayerTransport.sendXMetaInviteResponse(invite.from, acceptPayload).catch(() => { });
-    }
     if (globalLobbyChannel) {
         if (typeof sendReliableBroadcast === 'function') {
             sendReliableBroadcast(globalLobbyChannel, 'invite_accepted', acceptPayload, 3000, 3)
@@ -6621,8 +5948,6 @@ function acceptMatchInvite(event) {
     hostAvatar = invite.fromAvatar || (invite.from ? getUserAvatar(invite.from) : '');
     guestName = currentUser;
     guestAvatar = getUserAvatar(currentUser);
-    activeRoomHostUid = invite.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(invite.from) : '') || '';
-    activeRoomPeerUid = activeRoomHostUid;
     customRoomName = invite.roomName;
     if (invite.config) roomConfig = invite.config;
     const isMeGuest = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -6633,7 +5958,7 @@ function acceptMatchInvite(event) {
     }
 
     setupRoomLobbyUI(roomCode, invite.roomName);
-    connectSupabaseChannel(roomCode, activeRoomHostUid);
+    connectSupabaseChannel(roomCode);
     switchView('view-online');
     showToast(aiSettled ? `${aiSettled.summaryText}，正在进入房间...` : `已接受对战邀请，正在进入房间...`);
 }
@@ -6652,7 +5977,6 @@ function declineMatchInvite(isTimeout = false, options = {}) {
             inviteId: currentIncomingInvite.inviteId || '',
             from: currentUser,
             to: declineFrom,
-            targetUid: currentIncomingInvite.fromUid || '',
             accepted: false,
             isTimeout: Boolean(isTimeout),
             isBusy: Boolean(options && options.isBusy),
@@ -6660,9 +5984,6 @@ function declineMatchInvite(isTimeout = false, options = {}) {
         };
         if (globalLobbyChannel) {
             safeBroadcast(globalLobbyChannel, 'invite_response', declineResp);
-        }
-        if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-            MultiplayerTransport.sendXMetaInviteResponse(declineFrom, declineResp).catch(() => { });
         }
         // 如果是临时房间，接收方拒绝后也协助清理云端残留，防止被兜底轮询重复扫描
         if (sbClient && declineRoomCode && !declineRoomCode.startsWith('USR_')) {
@@ -6696,12 +6017,8 @@ function handleMatchInviteResponse(payload) {
     }
 
     if (payload.accepted) {
-        // 防止双通道重复收到同一房间的接受响应
+        // 防止重复收到同一房间的接受响应
         if (isHost && roomCode === payload.roomCode && guestName === payload.from && document.getElementById('online-in-room')?.style.display !== 'none') {
-            if (payload.fromUid && typeof MultiplayerTransport !== 'undefined') {
-                activeRoomPeerUid = String(payload.fromUid);
-                MultiplayerTransport.updateRoomPeerUid(activeRoomPeerUid);
-            }
             return;
         }
         markInviteHandled(payload);
@@ -6712,8 +6029,6 @@ function handleMatchInviteResponse(payload) {
         hostAvatar = getUserAvatar(currentUser);
         guestName = payload.from;
         guestAvatar = payload.fromAvatar || (payload.from ? getUserAvatar(payload.from) : '');
-        activeRoomHostUid = (typeof XMetaManager !== 'undefined' && XMetaManager.isAuthorized()) ? XMetaManager.getUid() : '';
-        activeRoomPeerUid = payload.fromUid || (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(payload.from) : '') || '';
         customRoomName = payload.roomName;
         if (payload.config) roomConfig = payload.config;
         const isMeGuestResp = (typeof LevelManager !== 'undefined') ? LevelManager.isGuestUser(currentUser) : (!currentUser || currentUser.startsWith('游客'));
@@ -6724,8 +6039,7 @@ function handleMatchInviteResponse(payload) {
         }
 
         setupRoomLobbyUI(roomCode, payload.roomName);
-        syncHostXMetaRoomSnapshot({ status: 'waiting', guestUid: activeRoomPeerUid, guestName: guestName });
-        connectSupabaseChannel(roomCode, activeRoomHostUid);
+        connectSupabaseChannel(roomCode);
         switchView('view-online');
     } else {
         const reason = payload.isDnd
@@ -6767,16 +6081,10 @@ async function handleHostDeleteRoom(targetCode) {
                 }
             } catch (e) { }
         }
-        if (typeof MultiplayerTransport !== 'undefined') {
-            MultiplayerTransport.closeHostRoom();
-            MultiplayerTransport.stopRoomSync();
-        }
         roomCode = null;
         isHost = false;
         hostName = '';
         guestName = '';
-        activeRoomHostUid = '';
-        activeRoomPeerUid = '';
         document.getElementById('online-pre-join').style.display = 'flex';
         document.getElementById('online-in-room').style.display = 'none';
     }
@@ -6810,6 +6118,7 @@ function handleRoomStateBroadcast(payload) {
 }
 
 async function fetchOnlineRoomsList(manual = false) {
+    if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return [];
     const container = document.getElementById('online-rooms-container');
     if (!container) return;
 
@@ -6851,7 +6160,6 @@ async function fetchOnlineRoomsList(manual = false) {
             code: r.code,
             name: r.name || `${r.host}的房间`,
             host: r.host,
-            hostUid: (typeof MultiplayerTransport !== 'undefined' ? MultiplayerTransport.getUidByUsername(r.host) : '') || '',
             capacity: r.capacity || 2,
             playerCount: r.player_count || 1,
             status: r.status || 'closed',
@@ -6861,17 +6169,6 @@ async function fetchOnlineRoomsList(manual = false) {
             createdAt: new Date(r.created_at || r.updated_at || Date.now()).getTime()
         });
     });
-
-    // 融合 XMETA 国内专线房间列表（优先覆盖，并携带 hostUid 支持秒速握手进房）
-    if (typeof MultiplayerTransport !== 'undefined' && MultiplayerTransport.isXMetaReady()) {
-        try {
-            const xRooms = await MultiplayerTransport.fetchXMetaRooms(manual);
-            (xRooms || []).forEach(xr => {
-                if (!xr || !xr.code) return;
-                roomMap.set(xr.code, Object.assign({}, roomMap.get(xr.code) || {}, xr, { engine: 'xmeta' }));
-            });
-        } catch (e) { }
-    }
 
     discoveredLobbyRooms.forEach(r => {
         if (!r.code || r.code.startsWith('ONL_')) return;
@@ -6976,7 +6273,6 @@ async function fetchOnlineRoomsList(manual = false) {
                     <div style="display:flex; align-items:center; gap:6px; max-width:180px; overflow:hidden;">
                         ${isMine ? `<span class="material-symbols-rounded" style="color:var(--md-sys-color-primary); font-size:18px;">star</span>` : ''}
                         <div style="font-weight:700; font-size:0.96rem; color:var(--md-sys-color-on-surface); text-overflow:ellipsis; white-space:nowrap; overflow:hidden;" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
-                        ${(!isMine && r.engine === 'xmeta') ? `<span class="xmeta-line-badge" title="XMETA 国内专线房间">专线</span>` : ''}
                     </div>
                     <span class="badge ${isMine ? (isHostInRoom ? 'badge-online' : '') : (isFull ? 'badge-p1' : 'badge-online')}" 
                           style="font-size:0.75rem; ${isMine && !isHostInRoom ? 'background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-outline);' : ''}">
@@ -7006,7 +6302,7 @@ async function fetchOnlineRoomsList(manual = false) {
                             <span>编辑预设</span>
                         </button>
                     ` : `
-                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${escapeHtml(r.code)}', '${escapeHtml(r.hostUid || '')}')">
+                        <button type="button" class="btn btn-filled btn-sm" style="flex:1;" ${isFull ? 'disabled' : ''} onclick="quickJoinLobbyRoom('${escapeHtml(r.code)}')">
                             <span class="material-symbols-rounded" style="font-size:16px;">login</span>
                             <span>${isFull ? '房间已满' : '加入对战'}</span>
                         </button>
@@ -7019,10 +6315,10 @@ async function fetchOnlineRoomsList(manual = false) {
     if (manual) showToast('已刷新房间列表');
 }
 
-function quickJoinLobbyRoom(code, hostUid) {
+function quickJoinLobbyRoom(code) {
     const codeInput = document.getElementById('join-room-code');
     if (codeInput) codeInput.value = code;
-    joinOnlineRoom(code, hostUid);
+    joinOnlineRoom(code);
 }
 
 let _versionUpdateToastTimer = null;
@@ -7239,6 +6535,7 @@ window.addEventListener('beforeunload', () => {
         }
 
         // 3. 将云端数据库房间状态设为 'closed'（关闭）；如果是临时房间则直接删除
+        if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) return;
         const isLogged = isCurrentUserLoggedIn();
         const myExclusiveCode = isLogged ? getUserRoomCode(currentUser) : null;
         const isTemp = (roomCode !== myExclusiveCode);

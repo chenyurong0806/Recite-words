@@ -1885,7 +1885,7 @@ function generateShuffledPoolFromWords(wordsList, count = 70, meaningMode = 'all
 /**
  * 确定性种子题库生成器（Mulberry32）：
  * 仅传 32 位整数 matchSeed 即可让房主与对手本地生成 100% 一致的 80 题序列与选项，
- * 将开局载荷从 ~25KB 瘦身至 ~200B，适配 XMETA 2048B extra 限制并消除排位赛本地熟词偏差。
+ * 将开局载荷从 ~25KB 瘦身至 ~200B，并消除排位赛本地熟词偏差。
  */
 function createMulberry32Prng(seed) {
     let a = (Number(seed) >>> 0) || 0x12345678;
@@ -3464,15 +3464,18 @@ async function handleManualSyncUserData() {
     const targetUser = (typeof currentUser !== 'undefined' && currentUser && !currentUser.startsWith('游客'))
         ? currentUser
         : (currentUserProfile && currentUserProfile.username ? currentUserProfile.username : null);
+    const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
     const isOnlineAccount = Boolean(
         targetUser &&
         currentUserProfile &&
         currentUserProfile.isLoggedIn &&
         currentUserProfile.username === targetUser &&
-        (currentUserProfile.type === 'cloud' || currentUserProfile.type === 'bilibili')
+        (toyNoSupabase ? currentUserProfile.type === 'bilibili' : (currentUserProfile.type === 'cloud' || currentUserProfile.type === 'bilibili'))
     );
     if (!isOnlineAccount) {
-        if (typeof showToast === 'function') showToast('请先登录云端账号后再同步数据');
+        if (typeof showToast === 'function') {
+            showToast(toyNoSupabase ? '请先使用 B 站快捷授权登录后再同步云存档' : '请先登录云端账号后再同步数据');
+        }
         return;
     }
 
@@ -3522,7 +3525,7 @@ async function handleManualSyncUserData() {
             }
             updateSyncButtonStatus(true);
             if (typeof showToast === 'function') {
-                showToast('已完成云端与本地双向同步！');
+                showToast(toyNoSupabase ? '已完成 B 站云存档双向同步！' : '已完成云端与本地双向同步！');
             }
         } else if (pushRes && pushRes.offline) {
             updateSyncButtonStatus(false);
@@ -3747,8 +3750,9 @@ function openDeleteAccountModal() {
     const nameEl = document.getElementById('delete-account-target-name');
     if (nameEl) nameEl.innerText = currentUser || '';
     const passRow = document.getElementById('delete-account-pass-row');
+    const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
     const isCloud = currentUserProfile && currentUserProfile.type === 'cloud';
-    if (passRow) passRow.style.display = isCloud ? 'block' : 'none';
+    if (passRow) passRow.style.display = (isCloud && !toyNoSupabase) ? 'block' : 'none';
     const passInput = document.getElementById('input-delete-account-pass');
     if (passInput) passInput.value = '';
     modal.classList.add('active');
@@ -3762,9 +3766,10 @@ function closeDeleteAccountModal() {
 async function confirmDeleteAccount() {
     const targetUser = currentUser;
     if (!targetUser) return;
+    const toyNoSupabase = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
     const isCloud = currentUserProfile && currentUserProfile.type === 'cloud';
     let pass = '';
-    if (isCloud) {
+    if (isCloud && !toyNoSupabase) {
         const passInput = document.getElementById('input-delete-account-pass');
         pass = passInput ? passInput.value.trim() : '';
         if (!pass) {
@@ -3774,7 +3779,11 @@ async function confirmDeleteAccount() {
     }
 
     try {
-        if (isCloud && typeof supabaseDeleteAccount === 'function') {
+        if (toyNoSupabase) {
+            if (typeof supabaseDeleteAccount === 'function') {
+                await supabaseDeleteAccount(targetUser, null);
+            }
+        } else if (isCloud && typeof supabaseDeleteAccount === 'function') {
             await supabaseDeleteAccount(targetUser, pass);
         } else if (currentUserProfile && currentUserProfile.type === 'bilibili' && typeof supabaseDeleteAccount === 'function') {
             await supabaseDeleteAccount(targetUser, null);

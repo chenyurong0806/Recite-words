@@ -353,11 +353,12 @@ function loadUserData(username, profile = null) {
         window.SyncManager.loadQueue(currentUser);
     }
 
-    // 如果为云端或B站已登录用户，主动从云端拉取并安全合并全量数据（防并发重复请求）
-    if (currentUserProfile && currentUserProfile.isLoggedIn && (currentUserProfile.type === 'cloud' || currentUserProfile.type === 'bilibili')) {
+    // 如果为云端或B站已登录用户，主动从云端拉取并安全合并全量数据（Toy 端仅对 B 站用户走 Toy 原生云存档）
+    const _toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    if (currentUserProfile && currentUserProfile.isLoggedIn && (currentUserProfile.type === 'bilibili' || (!_toyNoSb && currentUserProfile.type === 'cloud'))) {
         if (typeof pullAndMergeUserDataFromCloud === 'function') {
             pullAndMergeUserDataFromCloud(currentUser).catch(() => { });
-        } else if (typeof supabaseFetchUserData === 'function') {
+        } else if (!_toyNoSb && typeof supabaseFetchUserData === 'function') {
             supabaseFetchUserData(currentUser).then(cloudUser => {
                 if (cloudUser && typeof restoreUserDataFromCloud === 'function') {
                     restoreUserDataFromCloud(cloudUser);

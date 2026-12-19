@@ -221,7 +221,7 @@
     lastSummary: null,
     lastIsNewBest: false,
     lastSaveResult: null,
-    leaderboardTab: (Bridge && typeof Bridge.hasBiliAccount === 'function' && Bridge.hasBiliAccount()) ? 'official' : 'third_party',
+    leaderboardTab: 'official',
     logFilter: 'mistakes',
     pendingImportIds: null,
     toastTimer: null,
@@ -4905,7 +4905,7 @@
   }
 
   /* ==========================================================================
-     单轨账号登录控制器（仅支持 B站账号 或 词迹账号二选一，均经 Supabase 与词迹同步）
+     B站官方账号登录控制器（仅保留官方榜，通过 Toy 共享存档与《词迹》同步）
      ========================================================================== */
   function syncAccountHeaderUI() {
     const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true, displayName: '游客' };
@@ -4921,8 +4921,8 @@
     if (btn) {
       btn.classList.toggle('is-guest-pending', Boolean(auth.isGuest && auth.pendingSync));
       btn.title = auth.isGuest
-        ? '当前为游客状态，点击登录 B站账号或词迹账号以同步排行榜'
-        : `已登录${auth.hasBili ? ' B站账号' : '词迹账号'}：${auth.displayName}（点击管理账号）`;
+        ? '当前为游客状态，点击登录 B站账号以同步官方排行榜与《词迹》成绩'
+        : `已登录 B站账号：${auth.displayName}（点击管理账号）`;
     }
   }
 
@@ -4936,13 +4936,11 @@
       if (auth.isGuest) {
         hint.classList.remove('is-synced');
         hint.textContent = auth.pendingSync
-          ? '检测到本机待上传的成绩，请登录后同步成绩。'
-          : '当前为游客状态，登录后可同步成绩。';
+          ? '检测到本机待上传的成绩，请登录 B站账号后同步至官方榜与《词迹》。'
+          : '当前为游客状态，登录 B站账号后可上官方排行榜，并通过 Toy 共享存档与《词迹》同步成绩。';
       } else {
         hint.classList.add('is-synced');
-        hint.textContent = auth.hasBili
-          ? '已使用「B站」账号登录，成绩将上传至 Toy 云存储，支持「官方榜」。'
-          : '已使用「词迹」账号登录，成绩将上传至「词迹」服务器，支持「第三方榜」。';
+        hint.textContent = '已使用「B站」账号登录，成绩将上传至 B站官方排行榜，并通过 Toy 共享存档与《词迹》同步。';
       }
     }
 
@@ -4954,18 +4952,16 @@
       const activeDesc = $('account-active-desc');
       const activeIdentity = $('account-active-identity');
       if (activeTag) {
-        activeTag.textContent = auth.hasBili ? 'B站账号' : '词迹账号';
-        activeTag.className = 'account-channel-tag ' + (auth.hasBili ? 'is-bili' : 'is-recite');
+        activeTag.textContent = 'B站账号';
+        activeTag.className = 'account-channel-tag is-bili';
       }
       if (activeDesc) {
-        activeDesc.textContent = auth.hasBili
-          ? '最高成绩自动同步至 B站 Toy 云存储。已与词迹链接（用于领取活动奖励），云端不保存历史战绩。如需切换登录方式，请先退出当前账号。'
-          : '最高成绩自动同步至词迹第三方榜（用于领取活动奖励），云端不保存历史战绩。仅 B站账号支持官方榜；如需切换登录方式，请先退出当前账号。';
+        activeDesc.textContent = '最高成绩自动同步至 B站官方排行榜，并通过 Toy 共享存档与《词迹》互通（用于领取活动奖励），云端不保存历史战绩。';
       }
       if (activeIdentity) {
         const avatarHtml = auth.user.avatarUrl
           ? `<img class="account-avatar" src="${escapeHtml(auth.user.avatarUrl)}" alt="" referrerpolicy="no-referrer">`
-          : `<span class="account-avatar-fallback ${auth.hasBili ? '' : 'is-recite'}">${auth.hasBili ? 'B' : '词'}</span>`;
+          : `<span class="account-avatar-fallback">B</span>`;
         activeIdentity.innerHTML = `
           ${avatarHtml}
           <div class="account-id-text">
@@ -4977,19 +4973,14 @@
       const biliStatus = $('account-bili-status');
       const biliDesc = $('account-bili-desc');
       const btnLinkBili = $('btn-account-link-bili');
-      const reciteErr = $('recite-login-error');
-      if (reciteErr) {
-        reciteErr.hidden = true;
-        reciteErr.textContent = '';
-      }
       if (biliStatus) {
         biliStatus.textContent = auth.isToyEnv ? '一键登录' : '仅 B站 Toy 可用';
         biliStatus.className = 'account-status-pill is-unlinked';
       }
       if (biliDesc) {
         biliDesc.textContent = auth.isToyEnv
-          ? '登录「B站」账号，成绩将上传至 Toy 云储存，支持官方榜。'
-          : '当前处于非 B站 Toy 环境，请使用下方词迹账号登录。';
+          ? '授权 B站账号，成绩将上传至 B站官方排行榜，并通过 Toy 共享存档与《词迹》同步。'
+          : '请在 B站 App 或 B站 Toy 网页中打开以使用 B站账号登录。';
       }
       if (btnLinkBili) {
         btnLinkBili.disabled = !auth.isToyEnv;
@@ -5046,16 +5037,14 @@
   function syncLeaderboardTabButtons() {
     document.querySelectorAll('.lb-board-tab').forEach(btn => {
       const tab = btn.getAttribute('data-lb-tab');
-      const active = tab === state.leaderboardTab;
+      const active = tab === 'official';
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     });
   }
 
-  function switchLeaderboardTab(nextTab) {
-    if (nextTab !== 'official' && nextTab !== 'third_party') return;
-    if (state.leaderboardTab === nextTab) return;
-    state.leaderboardTab = nextTab;
+  function switchLeaderboardTab() {
+    state.leaderboardTab = 'official';
     syncLeaderboardTabButtons();
     const lbDlg = $('dialog-leaderboard');
     if (lbDlg && lbDlg.open) renderLeaderboardDialog(false);
@@ -5064,52 +5053,42 @@
 
   async function renderLeaderboardInto({ listEl, myRankEl, sourceEl, force = false }) {
     if (!listEl) return;
-    const boardType = state.leaderboardTab === 'official' ? 'official' : 'third_party';
+    state.leaderboardTab = 'official';
     syncLeaderboardTabButtons();
 
-    listEl.innerHTML = `<div class="manifest-empty">正在读取${boardType === 'official' ? '官方榜单' : '第三方榜单'}...</div>`;
+    listEl.innerHTML = '<div class="manifest-empty">正在读取官方榜单...</div>';
 
-    const lb = await Bridge.fetchLeaderboard(boardType, force);
+    const lb = await Bridge.fetchOfficialLeaderboard(force);
     const sourceLabels = {
-      toy_cloud: '官方',
+      toy_cloud: '官方榜',
       toy_cloud_cache: '官方·缓存',
-      official_mirror: '官方',
-      supabase: '第三方',
-      cached_snapshot: boardType === 'official' ? '官方·快照' : '第三方·快照',
+      cached_snapshot: '官方·快照',
       unavailable: '未连接',
       offline: '离线'
     };
     if (sourceEl) {
-      sourceEl.textContent = sourceLabels[lb.source] || (boardType === 'official' ? '官方榜' : '第三方榜');
+      sourceEl.textContent = sourceLabels[lb.source] || '官方榜';
     }
 
     const auth = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : { isGuest: true };
     if (myRankEl) {
       const maxScore = state.manager.maxPossibleScore;
       const rec = Bridge.getRecord();
-      if (boardType === 'official' && !auth.hasBili) {
+      if (!auth.hasBili) {
         myRankEl.hidden = false;
         if (!auth.isToyEnv) {
-          myRankEl.innerHTML = `<span>非 Toy 环境仅可查看官方榜</span>`;
-        } else if (auth.isGuest) {
+          myRankEl.innerHTML = '<span>请在 B站 Toy 环境中登录上榜</span>';
+        } else {
           myRankEl.innerHTML = `
             <span>当前为游客（仅查看，登录 B站账号后可上榜）</span>
             <button type="button" class="lb-inline-link-btn" data-lb-open-auth="official">去登录</button>
           `;
-        } else {
-          myRankEl.innerHTML = `<span>当前为词迹账号（仅查看，B站账号可上官方榜）</span>`;
         }
       } else if (lb.myRank && lb.myRank.ranked && lb.myRank.score > 0) {
         myRankEl.hidden = false;
         myRankEl.innerHTML = `
-          <span>${boardType === 'official' ? '官方' : '第三方'}排位：<strong>#${lb.myRank.rank}</strong></span>
+          <span>官方排位：<strong>#${lb.myRank.rank}</strong></span>
           <strong class="tabular">${lb.myRank.score} / ${maxScore}</strong>
-        `;
-      } else if (!lb.linked) {
-        myRankEl.hidden = false;
-        myRankEl.innerHTML = `
-          <span>未登录账号（登录后自动上榜）</span>
-          <button type="button" class="lb-inline-link-btn" data-lb-open-auth="${boardType}">去登录</button>
         `;
       } else if (rec.bestScore > 0) {
         myRankEl.hidden = false;
@@ -5123,10 +5102,8 @@
     }
 
     if (!lb.list || lb.list.length === 0) {
-      if (boardType === 'official' && !lb.supported) {
-        listEl.innerHTML = '<div class="manifest-empty">官方榜暂不可用，请稍后重试或查看「第三方榜」。</div>';
-      } else if (boardType === 'third_party' && !lb.supported) {
-        listEl.innerHTML = '<div class="manifest-empty">第三方榜暂不可用</div>';
+      if (!lb.supported) {
+        listEl.innerHTML = '<div class="manifest-empty">官方榜暂不可用，请在 B站 Toy 环境中打开或稍后重试</div>';
       } else {
         listEl.innerHTML = '<div class="manifest-empty">暂无记录</div>';
       }
@@ -5373,7 +5350,7 @@
     $('btn-account-logout').addEventListener('click', () => {
       Audio.playKeyTap();
       Bridge.logoutAccount();
-      state.leaderboardTab = 'third_party';
+      state.leaderboardTab = 'official';
       renderAccountDialog();
       syncAccountHeaderUI();
       scheduleSyncHeaderCompactMode();
@@ -5389,88 +5366,34 @@
       if (btn) btn.disabled = true;
       try {
         const res = await Bridge.syncPendingRecordsAfterAuth();
-        showToast(res && res.synced ? '排行榜成绩已同步至最新' : '当前暂无待同步的高分记录');
+        showToast(res && res.synced ? '官方榜与共享存档已同步至最新' : '当前暂无待同步的高分记录');
         renderTelemetryConsole();
         if (state.screen === 'result') renderResultLeaderboard(true);
       } finally {
         if (btn) btn.disabled = false;
       }
     });
-    $('btn-toggle-recite-pwd').addEventListener('click', () => {
-      const inp = $('recite-login-password');
-      const btn = $('btn-toggle-recite-pwd');
-      if (!inp || !btn) return;
-      const show = inp.type === 'password';
-      inp.type = show ? 'text' : 'password';
-      btn.textContent = show ? '隐藏' : '显示';
-      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-      btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
-    });
-    $('form-recite-login').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      Audio.playKeyTap();
-      const userInp = $('recite-login-username');
-      const pwdInp = $('recite-login-password');
-      const errEl = $('recite-login-error');
-      const submitBtn = $('btn-recite-login-submit');
-      const username = userInp ? userInp.value.trim() : '';
-      const password = pwdInp ? pwdInp.value.trim() : '';
-
-      if (!username || !password) {
-        if (errEl) {
-          errEl.textContent = !username ? '请输入词迹用户名' : '请输入词迹账号密码';
-          errEl.hidden = false;
-        }
-        if (!username && userInp) userInp.focus();
-        else if (pwdInp) pwdInp.focus();
-        return;
-      }
-      if (errEl) errEl.hidden = true;
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = '验证同步中...';
-      }
-      try {
-        const res = await Bridge.loginReciteAccount(username, password);
-        if (!res.ok) {
-          if (errEl) {
-            errEl.textContent = res.message || '登录失败，请检查用户名和密码';
-            errEl.hidden = false;
-          }
-          return;
-        }
-        if (pwdInp) pwdInp.value = '';
-        const syncedScore = res.syncRes && res.syncRes.thirdParty && res.syncRes.thirdParty.rankSubmitted;
-        showToast(syncedScore ? `已登录词迹账号「${res.account.username}」，成绩已同步至第三方榜` : `已登录词迹账号「${res.account.username}」`, 2600);
-        state.leaderboardTab = 'third_party';
-        renderAccountDialog();
-        syncAccountHeaderUI();
-      scheduleSyncHeaderCompactMode();
-        syncLeaderboardTabButtons();
-        renderTelemetryConsole();
-        if (state.screen === 'result') {
-          renderResultLeaderboard(true);
-        }
-        const lbDlg = $('dialog-leaderboard');
-        if (lbDlg && lbDlg.open) renderLeaderboardDialog(true);
-      } finally {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = '登录词迹账号';
-        }
-      }
-    });
-
-    // 官方榜 / 第三方榜分段切换 + 榜单内「去关联」快捷入口
-    document.querySelectorAll('.lb-board-tab').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        Audio.playKeyTap();
-        const tab = btn.getAttribute('data-lb-tab');
-        switchLeaderboardTab(tab);
+    const btnToggleRecitePwd = $('btn-toggle-recite-pwd');
+    if (btnToggleRecitePwd) {
+      btnToggleRecitePwd.addEventListener('click', () => {
+        const inp = $('recite-login-password');
+        if (!inp) return;
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btnToggleRecitePwd.textContent = show ? '隐藏' : '显示';
+        btnToggleRecitePwd.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btnToggleRecitePwd.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
       });
-    });
+    }
+    const formReciteLogin = $('form-recite-login');
+    if (formReciteLogin) {
+      formReciteLogin.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showToast('危机合约已切换为 B站官方账号登录');
+      });
+    }
+
+    // 榜单内「去登录」快捷入口
     ['dialog-lb-my-rank', 'result-lb-my-rank'].forEach(id => {
       const el = $(id);
       if (!el) return;
@@ -5478,8 +5401,7 @@
         const btn = e.target.closest('[data-lb-open-auth]');
         if (!btn) return;
         Audio.playKeyTap();
-        const mode = btn.getAttribute('data-lb-open-auth');
-        openAccountDialog(mode === 'third_party');
+        openAccountDialog(false);
       });
     });
 
@@ -5506,6 +5428,9 @@
     }
     const btnOpenFeedback = $('btn-open-feedback');
     if (btnOpenFeedback) {
+      if (Bridge && typeof Bridge.isToy === 'function' && Bridge.isToy()) {
+        btnOpenFeedback.style.display = 'none';
+      }
       btnOpenFeedback.addEventListener('click', () => {
         Audio.playKeyTap();
         openFeedbackDialog();
@@ -7097,9 +7022,10 @@
     const initWork = (async () => {
       await Bridge.init();
       syncBackButtonForScreen();
-      const authAfterInit = typeof Bridge.getAuthState === 'function' ? Bridge.getAuthState() : null;
-      if (authAfterInit) {
-        state.leaderboardTab = authAfterInit.hasBili ? 'official' : 'third_party';
+      state.leaderboardTab = 'official';
+      const btnFbInit = $('btn-open-feedback');
+      if (btnFbInit && Bridge && typeof Bridge.isToy === 'function' && Bridge.isToy()) {
+        btnFbInit.style.display = 'none';
       }
       syncAccountHeaderUI();
       scheduleSyncHeaderCompactMode();

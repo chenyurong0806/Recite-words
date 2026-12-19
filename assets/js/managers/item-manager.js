@@ -122,27 +122,30 @@
                 return [];
             }
 
-            try {
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
-                    const { data, error } = await sbClient
-                        .from('user_items')
-                        .select('*')
-                        .eq('username', username)
-                        .order('created_at', { ascending: false });
+            const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+            if (!toyNoSb) {
+                try {
+                    if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
+                        const { data, error } = await sbClient
+                            .from('user_items')
+                            .select('*')
+                            .eq('username', username)
+                            .order('created_at', { ascending: false });
 
-                    if (error) {
-                        console.warn('[ItemManager] fetchUserItems error:', error);
-                    } else if (Array.isArray(data)) {
-                        this._itemsCache = this._processItemsExpiry(data);
-                        this._itemsCacheUser = username;
-                        this._saveLocalCache(username, this._itemsCache);
-                        this.updateBadge();
-                        this.renderItemsView();
-                        return this._itemsCache;
+                        if (error) {
+                            console.warn('[ItemManager] fetchUserItems error:', error);
+                        } else if (Array.isArray(data)) {
+                            this._itemsCache = this._processItemsExpiry(data);
+                            this._itemsCacheUser = username;
+                            this._saveLocalCache(username, this._itemsCache);
+                            this.updateBadge();
+                            this.renderItemsView();
+                            return this._itemsCache;
+                        }
                     }
+                } catch (e) {
+                    console.warn('[ItemManager] fetchUserItems exception:', e);
                 }
-            } catch (e) {
-                console.warn('[ItemManager] fetchUserItems exception:', e);
             }
 
             // 失败时从本地安全缓存读取兜底
@@ -296,20 +299,26 @@
                 showToast(`“${item.item_name}”已生效！`);
             }
 
-            // 同步云端 Supabase
-            try {
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
-                    await sbClient
-                        .from('user_items')
-                        .update({
-                            status: 'active',
-                            used_at: nowIso,
-                            active_until: activeUntilIso
-                        })
-                        .eq('id', item.id);
+            // 同步云端 Supabase（Toy 端走原生 Toy 云存档）
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                if (typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+                    window.SyncManager.enqueue('items_update', { ts: Date.now() }, false);
                 }
-            } catch (e) {
-                console.warn('[ItemManager] useItem cloud sync warning:', e);
+            } else {
+                try {
+                    if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
+                        await sbClient
+                            .from('user_items')
+                            .update({
+                                status: 'active',
+                                used_at: nowIso,
+                                active_until: activeUntilIso
+                            })
+                            .eq('id', item.id);
+                    }
+                } catch (e) {
+                    console.warn('[ItemManager] useItem cloud sync warning:', e);
+                }
             }
 
             this.updateBadge();
@@ -333,17 +342,23 @@
             this._saveLocalCache(u, items);
             this.updateBadge();
 
-            try {
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
-                    await sbClient
-                        .from('user_items')
-                        .update({
-                            status: 'used'
-                        })
-                        .eq('id', activeCard.id);
+            if (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) {
+                if (typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+                    window.SyncManager.enqueue('items_update', { ts: Date.now() }, false);
                 }
-            } catch (e) {
-                console.warn('[ItemManager] consumeProtectionCard cloud error:', e);
+            } else {
+                try {
+                    if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
+                        await sbClient
+                            .from('user_items')
+                            .update({
+                                status: 'used'
+                            })
+                            .eq('id', activeCard.id);
+                    }
+                } catch (e) {
+                    console.warn('[ItemManager] consumeProtectionCard cloud error:', e);
+                }
             }
 
             return true;
@@ -392,34 +407,40 @@
                 created_at: now.toISOString()
             };
 
-            try {
-                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
-                    const { data, error } = await sbClient
-                        .from('user_items')
-                        .insert([newItem])
-                        .select()
-                        .single();
+            const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+            if (!toyNoSb) {
+                try {
+                    if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.from === 'function') {
+                        const { data, error } = await sbClient
+                            .from('user_items')
+                            .insert([newItem])
+                            .select()
+                            .single();
 
-                    if (!error && data) {
-                        this._itemsCache.unshift(data);
-                        this._itemsCacheUser = u;
-                        this._saveLocalCache(u, this._itemsCache);
-                        this.updateBadge();
-                        this.renderItemsView();
-                        return data;
+                        if (!error && data) {
+                            this._itemsCache.unshift(data);
+                            this._itemsCacheUser = u;
+                            this._saveLocalCache(u, this._itemsCache);
+                            this.updateBadge();
+                            this.renderItemsView();
+                            return data;
+                        }
                     }
+                } catch (e) {
+                    console.warn('[ItemManager] grantItem error:', e);
                 }
-            } catch (e) {
-                console.warn('[ItemManager] grantItem error:', e);
             }
 
-            // 本地 fallback
-            newItem.id = 'local_' + Date.now();
+            // 本地 / Toy 云存档 fallback
+            newItem.id = (toyNoSb ? 'toy_' : 'local_') + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
             this._itemsCache.unshift(newItem);
             this._itemsCacheUser = u;
             this._saveLocalCache(u, this._itemsCache);
             this.updateBadge();
             this.renderItemsView();
+            if (toyNoSb && typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+                window.SyncManager.enqueue('items_update', { ts: Date.now() }, false);
+            }
             return newItem;
         },
 
@@ -439,13 +460,16 @@
             this.renderItemsView();
 
             const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
+            const toyNoSb = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
             const canUseCloud = !isOffline &&
+                !toyNoSb &&
                 typeof sbClient !== 'undefined' &&
                 sbClient &&
                 typeof sbClient.from === 'function' &&
                 u &&
                 !u.startsWith('游客') &&
-                !targetIdStr.startsWith('local_');
+                !targetIdStr.startsWith('local_') &&
+                !targetIdStr.startsWith('toy_');
 
             if (canUseCloud) {
                 try {
@@ -485,6 +509,9 @@
                     }
                     return false;
                 }
+            }
+            if (toyNoSb && typeof window !== 'undefined' && window.SyncManager && typeof window.SyncManager.enqueue === 'function') {
+                window.SyncManager.enqueue('items_update', { ts: Date.now() }, false);
             }
             if (typeof showToast === 'function') {
                 showToast('已删除过期道具');
