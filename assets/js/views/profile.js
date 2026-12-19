@@ -6,31 +6,93 @@
 /* ==========================================================================
    熟词本（Mastered Words）与本地词书回收站（Trash Bin）系统
    ========================================================================== */
-function getMasteredWords() {
-    if (!currentUser) return [];
+let _masteredWordsCache = {
+    user: null,
+    raw: null,
+    list: [],
+    keySet: new Set()
+};
+
+function invalidateMasteredWordsCache() {
+    _masteredWordsCache = {
+        user: null,
+        raw: null,
+        list: [],
+        keySet: new Set()
+    };
+}
+window.invalidateMasteredWordsCache = invalidateMasteredWordsCache;
+
+function _syncMasteredWordsCache() {
+    if (!currentUser) {
+        return { list: [], keySet: new Set() };
+    }
     const key = `vocab_mastered_words_${currentUser}`;
+    let raw = null;
     try {
-        let raw = localStorage.getItem(key);
+        raw = localStorage.getItem(key);
         if (!raw && typeof SafeStorage !== 'undefined' && SafeStorage.getItem) {
             raw = SafeStorage.getItem(key);
         }
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (e) {
-        return [];
+    } catch (e) { }
+    if (_masteredWordsCache.user === currentUser && _masteredWordsCache.raw === raw) {
+        return _masteredWordsCache;
     }
+    let list = [];
+    try {
+        const parsed = raw ? JSON.parse(raw) : [];
+        list = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        list = [];
+    }
+    const keySet = new Set();
+    for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        const w = typeof item === 'string' ? item : (item && item.word);
+        if (w) keySet.add(_normMasteredKey(w));
+    }
+    _masteredWordsCache = {
+        user: currentUser,
+        raw,
+        list,
+        keySet
+    };
+    return _masteredWordsCache;
+}
+
+function getMasteredWordsKeySet() {
+    return _syncMasteredWordsCache().keySet;
+}
+window.getMasteredWordsKeySet = getMasteredWordsKeySet;
+
+function getMasteredWords() {
+    const cached = _syncMasteredWordsCache();
+    return cached.list.slice();
 }
 
 function saveMasteredWords(words) {
     if (!currentUser) return;
     const key = `vocab_mastered_words_${currentUser}`;
-    const str = JSON.stringify(Array.isArray(words) ? words : []);
+    const safeList = Array.isArray(words) ? words : [];
+    const str = JSON.stringify(safeList);
     try { localStorage.setItem(key, str); } catch (e) { }
     try {
         if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
             SafeStorage.setItem(key, str);
         }
     } catch (e) { }
+    const keySet = new Set();
+    for (let i = 0; i < safeList.length; i++) {
+        const item = safeList[i];
+        const w = typeof item === 'string' ? item : (item && item.word);
+        if (w) keySet.add(_normMasteredKey(w));
+    }
+    _masteredWordsCache = {
+        user: currentUser,
+        raw: str,
+        list: safeList.slice(),
+        keySet
+    };
     if (window.SyncManager && typeof window.SyncManager.markPending === 'function') {
         window.SyncManager.markPending('mastered_words_update');
     }
@@ -67,8 +129,7 @@ function _normMasteredKey(word) {
 function isWordMastered(word) {
     if (!word) return false;
     const clean = _normMasteredKey(word);
-    const list = getMasteredWords();
-    return list.some(item => _normMasteredKey(typeof item === 'string' ? item : item.word) === clean);
+    return getMasteredWordsKeySet().has(clean);
 }
 
 function toggleMasteredWord(word, phone = '', meaning = '', type = 'word') {

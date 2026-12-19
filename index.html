@@ -40,7 +40,7 @@
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./assets/css/style.css" as="style">
 
-    <!-- 首帧前同步识别 iOS 独立 PWA 模式，避免顶部系统模糊区域遮挡页面标题 -->
+    <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
         (function () {
             try {
@@ -49,6 +49,14 @@
                 var isStandalone = Boolean(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
                 if (isIos && isStandalone) {
                     document.documentElement.classList.add('ios-pwa');
+                }
+                var isAndroid = /Android/i.test(ua);
+                if (isAndroid) {
+                    document.documentElement.classList.add('is-android');
+                    var isCap = Boolean(window.Capacitor && (window.Capacitor.isNativePlatform ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
+                    if (isCap || /; wv\)/i.test(ua)) {
+                        document.documentElement.classList.add('is-android-webview');
+                    }
                 }
             } catch (e) { }
         })();
@@ -1477,12 +1485,12 @@
                             <span class="smart-tr-shortcut-hint">Ctrl+Enter 翻译</span>
                         </div>
                         <div class="smart-tr-input-actions">
-                            <button type="button" class="btn btn-text btn-sm" onclick="clearSmartTranslator()" style="height:34px;">
-                                <span class="material-symbols-rounded" style="font-size:16px;">delete_outline</span>
+                            <button type="button" class="btn btn-text btn-sm smart-tr-clear-btn" onclick="clearSmartTranslator()" aria-label="清空输入和结果">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">delete_outline</span>
                                 <span>清空</span>
                             </button>
                             <button type="button" class="btn btn-filled btn-sm" id="btn-smart-tr-run" onclick="handleSmartTranslateRunClick()" style="height:34px; padding:0 16px;">
-                                <span class="material-symbols-rounded" style="font-size:17px;">translate</span>
+                                <span class="material-symbols-rounded" style="font-size:17px;" aria-hidden="true">translate</span>
                                 <span>翻译</span>
                             </button>
                         </div>
@@ -1493,11 +1501,11 @@
                     <span id="smart-tr-summary-text" class="smart-tr-summary-text"></span>
                     <div class="smart-tr-copy-actions">
                         <button type="button" class="btn btn-tonal btn-sm" onclick="copySmartTranslationResults('translated')" style="height:30px; padding:0 12px; font-size:0.8rem;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">content_copy</span>
+                            <span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">content_copy</span>
                             <span>复制译文</span>
                         </button>
-                        <button type="button" class="btn btn-outlined btn-sm" onclick="copySmartTranslationResults('bilingual')" style="height:30px; padding:0 12px; font-size:0.8rem;">
-                            <span class="material-symbols-rounded" style="font-size:15px;">view_list</span>
+                        <button type="button" class="btn btn-tonal btn-sm" onclick="copySmartTranslationResults('bilingual')" style="height:30px; padding:0 12px; font-size:0.8rem;">
+                            <span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">view_list</span>
                             <span>复制对照</span>
                         </button>
                     </div>

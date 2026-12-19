@@ -1005,6 +1005,128 @@ ipcMain.handle('fetch-youdao-suggest', async (_event, { query, num = 10 } = {}) 
     }
 });
 
+let googleTranslateBlockedUntil = 0;
+
+function decodeHtmlEntities(str) {
+    return String(str || '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&#x27;/g, "'")
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/[:：；;\s]+$/g, '')
+        .trim();
+}
+
+function isShortTermForTranslate(text, targetDir) {
+    const s = String(text || '').trim();
+    if (!s) return false;
+    if (targetDir === 'zh2en') {
+        return s.length <= 8 && !/[。！？!?；;，,：:\n]/.test(s);
+    }
+    return s.length <= 42 && s.split(/\s+/).length <= 4 && !/[.!?。！？;；,，\n]/.test(s);
+}
+
+function isValidTranslatedOutput(source, candidate, targetDir) {
+    const out = String(candidate || '').trim();
+    if (!out) return false;
+    if (/^(?:MYMEMORY WARNING|INVALID|PLEASE SELECT|QUERY LENGTH LIMIT)/i.test(out)) return false;
+    const srcNorm = String(source || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const outNorm = out.toLowerCase().replace(/\s+/g, ' ');
+    if (srcNorm && outNorm === srcNorm) return false;
+    if (targetDir === 'en2zh' && !/[\u4e00-\u9fff]/.test(out)) return false;
+    if (targetDir === 'zh2en' && !/[a-zA-Z]/.test(out)) return false;
+    return true;
+}
+
+function extractYoudaoJsonApiResult(json, targetDir, isShortTerm) {
+    if (!json || typeof json !== 'object') return null;
+
+    const readEc = () => {
+        if (!json.ec || !json.ec.word || !Array.isArray(json.ec.word.trs)) return '';
+        const parts = json.ec.word.trs
+            .map(t => {
+                const pos = t && t.pos ? String(t.pos).trim() : '';
+                const tran = t && t.tran ? decodeHtmlEntities(t.tran) : '';
+                return tran ? (pos ? `${pos} ${tran}` : tran) : '';
+            })
+            .filter(Boolean);
+        return parts.slice(0, 4).join('；');
+    };
+
+    const readCeNew = () => {
+        if (!json.ce_new || !Array.isArray(json.ce_new.word) || !json.ce_new.word[0] || !Array.isArray(json.ce_new.word[0].trs)) return '';
+        const vals = [];
+        for (const grp of json.ce_new.word[0].trs) {
+            if (!grp || !Array.isArray(grp.tr)) continue;
+            for (const item of grp.tr) {
+                const arr = item && item.l && item.l.i;
+                if (Array.isArray(arr)) {
+                    arr.forEach(x => {
+                        const c = decodeHtmlEntities(x);
+                        if (c && /[a-zA-Z]/.test(c)) vals.push(c);
+                    });
+                } else if (typeof arr === 'string') {
+                    const c = decodeHtmlEntities(arr);
+                    if (c && /[a-zA-Z]/.test(c)) vals.push(c);
+                }
+            }
+        }
+        return Array.from(new Set(vals)).slice(0, 3).join('；');
+    };
+
+    const readFanyi = () => (json.fanyi && json.fanyi.tran) ? decodeHtmlEntities(json.fanyi.tran) : '';
+
+    const readWebTrans = () => {
+        if (!json.web_trans || !Array.isArray(json.web_trans['web-translation']) || !json.web_trans['web-translation'][0]) return '';
+        const wt = json.web_trans['web-translation'][0];
+        const vals = (wt.trans || []).map(t => decodeHtmlEntities(t && t.value)).filter(Boolean);
+        return Array.from(new Set(vals)).slice(0, 3).join(' / ');
+    };
+
+    const order = targetDir === 'en2zh'
+        ? (isShortTerm
+            ? [{ fn: readEc, provider: 'youdao_dict' }, { fn: readFanyi, provider: 'youdao' }]
+            : [{ fn: readFanyi, provider: 'youdao' }, { fn: readEc, provider: 'youdao_dict' }])
+        : (isShortTerm
+            ? [{ fn: readCeNew, provider: 'youdao_dict' }, { fn: readFanyi, provider: 'youdao' }, { fn: readWebTrans, provider: 'youdao_dict' }]
+            : [{ fn: readFanyi, provider: 'youdao' }, { fn: readCeNew, provider: 'youdao_dict' }]);
+
+    for (const step of order) {
+        const val = step.fn();
+        if (val) return { translated: val, provider: step.provider };
+    }
+    return null;
+}
+
+function pickBestMyMemoryResult(json, source, targetDir) {
+    if (!json || typeof json !== 'object') return '';
+    const candidates = [];
+    if (json.responseData && json.responseData.translatedText) {
+        candidates.push({
+            text: decodeHtmlEntities(json.responseData.translatedText),
+            score: Number(json.responseData.match || 0) * 100 + 80
+        });
+    }
+    if (Array.isArray(json.matches)) {
+        for (const m of json.matches) {
+            if (!m || !m.translation) continue;
+            const text = decodeHtmlEntities(m.translation);
+            const q = Number(m.quality || 0);
+            const match = Number(m.match || 0);
+            candidates.push({ text, score: match * 100 + Math.min(100, q) });
+        }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    for (const c of candidates) {
+        if (isValidTranslatedOutput(source, c.text, targetDir)) return c.text;
+    }
+    return '';
+}
+
 ipcMain.handle('translate-text', async (_event, { text, direction = 'auto' } = {}) => {
     const clean = String(text || '').trim();
     if (!clean) return { success: false, translated: '', error: 'empty' };
@@ -1014,25 +1136,58 @@ ipcMain.handle('translate-text', async (_event, { text, direction = 'auto' } = {
     if (targetDir !== 'zh2en' && targetDir !== 'en2zh') {
         targetDir = hasChinese ? 'zh2en' : 'en2zh';
     }
+    const isShortTerm = isShortTermForTranslate(clean, targetDir);
     const sl = targetDir === 'zh2en' ? 'zh-CN' : 'en';
     const tl = targetDir === 'zh2en' ? 'en' : 'zh-CN';
 
-    // 1. 优先尝试 Google 翻译接口 (准确度高，支持整句/长文本/方向强制)
-    try {
-        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
-        const raw = await httpsRequestText(gUrl, { timeout: 4500 });
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && Array.isArray(parsed[0])) {
-            const joined = parsed[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join('').trim();
-            if (joined) {
-                return { success: true, translated: joined, direction: targetDir, provider: 'google' };
+    const tryYoudaoJsonApi = async () => {
+        try {
+            const url = `https://dict.youdao.com/jsonapi_s?doctype=json&jsonversion=4&q=${encodeURIComponent(clean)}`;
+            const raw = await httpsRequestText(url, { timeout: 3500 });
+            const json = JSON.parse(raw);
+            const extracted = extractYoudaoJsonApiResult(json, targetDir, isShortTerm);
+            if (extracted && isValidTranslatedOutput(clean, extracted.translated, targetDir)) {
+                return { success: true, translated: extracted.translated, direction: targetDir, provider: extracted.provider };
             }
+        } catch (e) {}
+        return null;
+    };
+
+    const tryGoogle = async () => {
+        if (Date.now() < googleTranslateBlockedUntil) return null;
+        try {
+            const dtParams = isShortTerm ? '&dt=t&dt=bd' : '&dt=t';
+            const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}${dtParams}&q=${encodeURIComponent(clean)}`;
+            const raw = await httpsRequestText(gUrl, { timeout: 2200 });
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && Array.isArray(parsed[0])) {
+                const joined = decodeHtmlEntities(parsed[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join(''));
+                if (isValidTranslatedOutput(clean, joined, targetDir)) {
+                    return { success: true, translated: joined, direction: targetDir, provider: 'google' };
+                }
+            }
+        } catch (e) {
+            googleTranslateBlockedUntil = Date.now() + 5 * 60 * 1000;
         }
-    } catch (e) {}
+        return null;
+    };
+
+    // 1. 词汇/短语优先有道权威词典（英汉大词典/新汉英大辞典），整句优先 Google（不可达时自动熔断 5 分钟切换有道神经翻译）
+    if (isShortTerm) {
+        const ydDict = await tryYoudaoJsonApi();
+        if (ydDict) return ydDict;
+        const gRes = await tryGoogle();
+        if (gRes) return gRes;
+    } else {
+        const gRes = await tryGoogle();
+        if (gRes) return gRes;
+        const ydMt = await tryYoudaoJsonApi();
+        if (ydMt) return ydMt;
+    }
 
     // 2. 国内直连兜底：有道移动翻译接口
     try {
-        const ydType = targetDir === 'zh2en' ? 'ZH_CN2EN' : 'AUTO';
+        const ydType = targetDir === 'zh2en' ? 'ZH_CN2EN' : 'EN2ZH_CN';
         const body = `inputtext=${encodeURIComponent(clean)}&type=${ydType}`;
         const html = await httpsRequestText('https://m.youdao.com/translate', {
             method: 'POST',
@@ -1041,27 +1196,45 @@ ipcMain.handle('translate-text', async (_event, { text, direction = 'auto' } = {
                 'Content-Length': Buffer.byteLength(body)
             },
             body,
-            timeout: 5000
+            timeout: 4000
         });
         const ulMatch = html.match(/<ul\s+id=["']translateResult["'][^>]*>([\s\S]*?)<\/ul>/i);
         if (ulMatch) {
             const liMatches = [...ulMatch[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
-            const lines = liMatches
-                .map(m => m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim())
-                .filter(Boolean);
-            if (lines.length > 0) {
-                return { success: true, translated: lines.join('\n'), direction: targetDir, provider: 'youdao' };
+            const lines = liMatches.map(m => decodeHtmlEntities(m[1])).filter(Boolean);
+            const joined = lines.join('\n').trim();
+            if (isValidTranslatedOutput(clean, joined, targetDir)) {
+                return { success: true, translated: joined, direction: targetDir, provider: 'youdao' };
             }
         }
     } catch (e) {}
 
-    // 3. 第三方开放兜底：MyMemory API
+    // 3. 短词/词组补充兜底：百度词典 sug 接口（严格精确词头匹配）
+    if (isShortTerm) {
+        try {
+            const bdUrl = `https://fanyi.baidu.com/sug?kw=${encodeURIComponent(clean)}`;
+            const raw = await httpsRequestText(bdUrl, { timeout: 3000 });
+            const json = JSON.parse(raw);
+            if (json && json.errno === 0 && Array.isArray(json.data)) {
+                const targetLower = clean.toLowerCase();
+                const exact = json.data.find(it => it && String(it.k || '').trim().toLowerCase() === targetLower);
+                if (exact && exact.v) {
+                    const val = decodeHtmlEntities(exact.v);
+                    if (isValidTranslatedOutput(clean, val, targetDir)) {
+                        return { success: true, translated: val, direction: targetDir, provider: 'baidu_dict' };
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    // 4. 最终兜底：MyMemory API（过滤警告/回显并择优匹配）
     try {
         const langPair = targetDir === 'zh2en' ? 'zh-CN|en' : 'en|zh-CN';
         const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(langPair)}`;
-        const raw = await httpsRequestText(mmUrl, { timeout: 5500 });
+        const raw = await httpsRequestText(mmUrl, { timeout: 5000 });
         const json = JSON.parse(raw);
-        const translated = json && json.responseData && json.responseData.translatedText ? String(json.responseData.translatedText).trim() : '';
+        const translated = pickBestMyMemoryResult(json, clean, targetDir);
         if (translated) {
             return { success: true, translated, direction: targetDir, provider: 'mymemory' };
         }

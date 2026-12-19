@@ -9,6 +9,16 @@ build/
 scripts/*
 !scripts/bundle.js
 !scripts/pack-toy.js
+!scripts/prepare-android-web.js
+!scripts/build-android-apk.js
+www/
+android/app/build/
+android/.gradle/
+android/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
 crisis-contract/reference/
 **/__pycache__/
 *.pyc

@@ -4359,6 +4359,70 @@ function setSmartTranslateCache(key, val) {
     smartTranslateApiCache.set(key, val);
 }
 
+function preprocessSmartTranslateLine(rawLine) {
+    let s = String(rawLine == null ? '' : rawLine)
+        .replace(/[\u200B-\u200D\uFEFF\u00AD]/g, '')
+        .replace(/[\u00A0\u3000]/g, ' ')
+        .trim();
+    if (!s) return '';
+
+    // 过滤纯分隔线（如 ---、===、***、___）
+    if (/^[\s\-_=*·•—–~#│┃|]{2,}$/.test(s)) return '';
+
+    // 多轮剥离前置序号、列表符号与常见排版格式（最多 4 轮处理嵌套前缀，如 "- 1. **word**"）
+    const prefixPatterns = [
+        // Markdown 引用与复选框: "> ", "- [ ] ", "- [x] ", "[x] "
+        /^(?:>\s*)+/,
+        /^(?:[-*+•·▪▫▸▹►▶◆◇○●□■★☆✓✔✗✘➤➢→–—]\s*)*\[[ xX✓✔]?\]\s+/,
+        // 常见无序项目符号（ASCII 符号后须跟空白，避免误伤 "-word"）
+        /^[•·▪▫▸▹►▶◆◇○●□■★☆✓✔✗✘➤➢→]\s*/,
+        /^[-*+–—]\s+/,
+        // 带圈/括号数字与中文数字序号: ① ⑴ ⒈ ㈠
+        /^[\u2460-\u24FF\u3220-\u3229\u3280-\u3289]\s*[.．、:：)）\]】]?\s*/,
+        // "第1题：" / "第一组、" / "第2条."（须带分隔标点）
+        /^第\s*[一二三四五六七八九十百千万零0-9]+\s*(?:题|条|项|点|课|组|部分|章|节|步|句|词|个)\s*[.．、:：)）\]】]\s*/,
+        // 括号包裹序号: (1) （12） [3] 【四】 (a) （B）
+        /^[\(\（\[\【]\s*(?:[0-9]{1,4}|[一二三四五六七八九十百]+|[A-Za-z]|[IVXLCDM]{1,5})\s*[\)\）\]\】]\s*[.．、:：\-–—]?\s*/,
+        // 阿拉伯数字序号: 1. 12、 3) 4） 5． 6: 7： 8 - （避免误伤 3.14 / 1.5 等小数）
+        /^[0-9]{1,4}\s*(?:[、)）:：]|\.(?!\d)|．(?!\d)|\s+[-–—]\s+|\t+)\s*/,
+        // 中文数字序号: 一、 二. 三） 四：
+        /^[一二三四五六七八九十百]{1,4}\s*[.．、:：)）]\s*/,
+        // 罗马数字序号（须带标点）: I. II、 IV)
+        /^(?:VIII|VII|III|XII|XVI|II|IV|VI|IX|XI|XV|I|V|X)\s*[.．、:：)）]\s*/,
+        // 单英文字母序号（须带标点，避免误伤 "I am" / "a book"）
+        /^[A-Za-z]\s*[.．、:：)）]\s*/
+    ];
+
+    for (let pass = 0; pass < 4; pass++) {
+        const before = s;
+        for (let i = 0; i < prefixPatterns.length; i++) {
+            s = s.replace(prefixPatterns[i], '');
+        }
+        // 剥离包裹整行的 Markdown 加粗/斜体/行内代码标记
+        if (/^\*\*(.+?)\*\*$/.test(s)) s = s.replace(/^\*\*(.+?)\*\*$/, '$1');
+        else if (/^__(.+?)__$/.test(s)) s = s.replace(/^__(.+?)__$/, '$1');
+        else if (/^`(.+?)`$/.test(s)) s = s.replace(/^`(.+?)`$/, '$1');
+        s = s.trim();
+        if (s === before) break;
+    }
+
+    // 折叠连续空白字符与制表符
+    s = s.replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+
+    // 剥离后若仅剩无意义分隔符号，则丢弃
+    if (/^[\s\-_=*·•—–~#.,;:!?。，；：！？、()（）\[\]【】"'“”‘’]+$/.test(s)) return '';
+
+    return s;
+}
+
+function preprocessSmartTranslateInputLines(rawText) {
+    return String(rawText == null ? '' : rawText)
+        .split(/\r?\n/)
+        .map(line => preprocessSmartTranslateLine(line))
+        .filter(Boolean);
+}
+
 function detectSmartTranslateDirection(text, mode = 'auto') {
     if (mode === 'zh2en' || mode === 'en2zh') return mode;
     const clean = String(text || '').trim();
@@ -4438,7 +4502,7 @@ function lookupSmartTranslationInBooks(rawText, direction) {
                         return {
                             translated: meaning,
                             sourceType: 'book',
-                            sourceLabel: `词书《${bookName || '词库'}》`,
+                            sourceLabel: `《${bookName || '词库'}》`,
                             bookName: bookName || '词库',
                             matchedWord: wRaw,
                             phone: w.phone || w.pinyin || ''
@@ -4493,7 +4557,7 @@ function lookupSmartTranslationInBooks(rawText, direction) {
         return {
             translated: matchedEntries.map(m => m.word).join(' / '),
             sourceType: 'book',
-            sourceLabel: `词书《${bookNames.join('》《')}》`,
+            sourceLabel: `《${bookNames.join('》《')}》`,
             bookName: bookNames[0],
             matchedWord: matchedEntries[0].word,
             matchedList: matchedEntries
@@ -4501,6 +4565,171 @@ function lookupSmartTranslationInBooks(rawText, direction) {
     }
 
     return null;
+}
+
+let _smartTranslateGoogleBlockedUntil = 0;
+let _androidNativeTranslateSeq = 0;
+const _androidNativeTranslatePending = new Map();
+
+if (typeof window !== 'undefined' && !window.__onAndroidNativeTranslate) {
+    window.__onAndroidNativeTranslate = function (reqId, payload) {
+        const resolver = _androidNativeTranslatePending.get(reqId);
+        if (resolver) {
+            _androidNativeTranslatePending.delete(reqId);
+            resolver(typeof payload === 'string' ? payload : '');
+        }
+    };
+}
+
+function callAndroidNativeTranslate(method, arg1, arg2 = null, timeoutMs = 4500) {
+    if (typeof window === 'undefined' || !window.AndroidNativeTranslate || typeof window.AndroidNativeTranslate[method] !== 'function') {
+        return Promise.resolve('');
+    }
+    return new Promise((resolve) => {
+        const reqId = `tr_${++_androidNativeTranslateSeq}_${Date.now()}`;
+        const timer = setTimeout(() => {
+            if (_androidNativeTranslatePending.has(reqId)) {
+                _androidNativeTranslatePending.delete(reqId);
+                resolve('');
+            }
+        }, timeoutMs);
+        _androidNativeTranslatePending.set(reqId, (data) => {
+            clearTimeout(timer);
+            resolve(data || '');
+        });
+        try {
+            if (arg2 !== null) {
+                window.AndroidNativeTranslate[method](reqId, arg1, arg2);
+            } else {
+                window.AndroidNativeTranslate[method](reqId, arg1);
+            }
+        } catch (e) {
+            clearTimeout(timer);
+            _androidNativeTranslatePending.delete(reqId);
+            resolve('');
+        }
+    });
+}
+
+function cleanSmartTranslatedText(str) {
+    return String(str || '')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&#x27;/g, "'")
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/[:：；;\s]+$/g, '')
+        .trim();
+}
+
+function isShortSmartTranslateTerm(text, direction) {
+    const s = String(text || '').trim();
+    if (!s) return false;
+    if (direction === 'zh2en') {
+        return s.length <= 8 && !/[。！？!?；;，,：:\n]/.test(s);
+    }
+    return s.length <= 42 && s.split(/\s+/).length <= 4 && !/[.!?。！？;；,，\n]/.test(s);
+}
+
+function isValidSmartTranslatedOutput(source, candidate, direction) {
+    const out = String(candidate || '').trim();
+    if (!out) return false;
+    if (/^(?:MYMEMORY WARNING|INVALID|PLEASE SELECT|QUERY LENGTH LIMIT)/i.test(out)) return false;
+    const srcNorm = String(source || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const outNorm = out.toLowerCase().replace(/\s+/g, ' ');
+    if (srcNorm && outNorm === srcNorm) return false;
+    if (direction === 'en2zh' && !/[\u4e00-\u9fff]/.test(out)) return false;
+    if (direction === 'zh2en' && !/[a-zA-Z]/.test(out)) return false;
+    return true;
+}
+
+function extractYoudaoJsonApiTranslation(json, direction, isShortTerm) {
+    if (!json || typeof json !== 'object') return null;
+
+    const readEc = () => {
+        if (!json.ec || !json.ec.word || !Array.isArray(json.ec.word.trs)) return '';
+        return json.ec.word.trs
+            .map(t => {
+                const pos = t && t.pos ? String(t.pos).trim() : '';
+                const tran = t && t.tran ? cleanSmartTranslatedText(t.tran) : '';
+                return tran ? (pos ? `${pos} ${tran}` : tran) : '';
+            })
+            .filter(Boolean)
+            .slice(0, 4)
+            .join('；');
+    };
+
+    const readCeNew = () => {
+        if (!json.ce_new || !Array.isArray(json.ce_new.word) || !json.ce_new.word[0] || !Array.isArray(json.ce_new.word[0].trs)) return '';
+        const vals = [];
+        for (const grp of json.ce_new.word[0].trs) {
+            if (!grp || !Array.isArray(grp.tr)) continue;
+            for (const item of grp.tr) {
+                const arr = item && item.l && item.l.i;
+                if (Array.isArray(arr)) {
+                    arr.forEach(x => {
+                        const c = cleanSmartTranslatedText(x);
+                        if (c && /[a-zA-Z]/.test(c)) vals.push(c);
+                    });
+                } else if (typeof arr === 'string') {
+                    const c = cleanSmartTranslatedText(arr);
+                    if (c && /[a-zA-Z]/.test(c)) vals.push(c);
+                }
+            }
+        }
+        return Array.from(new Set(vals)).slice(0, 3).join('；');
+    };
+
+    const readFanyi = () => (json.fanyi && json.fanyi.tran) ? cleanSmartTranslatedText(json.fanyi.tran) : '';
+
+    const readWebTrans = () => {
+        if (!json.web_trans || !Array.isArray(json.web_trans['web-translation']) || !json.web_trans['web-translation'][0]) return '';
+        const wt = json.web_trans['web-translation'][0];
+        const vals = (wt.trans || []).map(t => cleanSmartTranslatedText(t && t.value)).filter(Boolean);
+        return Array.from(new Set(vals)).slice(0, 3).join(' / ');
+    };
+
+    const order = direction === 'en2zh'
+        ? (isShortTerm
+            ? [{ fn: readEc, provider: 'youdao_dict' }, { fn: readFanyi, provider: 'youdao' }]
+            : [{ fn: readFanyi, provider: 'youdao' }, { fn: readEc, provider: 'youdao_dict' }])
+        : (isShortTerm
+            ? [{ fn: readCeNew, provider: 'youdao_dict' }, { fn: readFanyi, provider: 'youdao' }, { fn: readWebTrans, provider: 'youdao_dict' }]
+            : [{ fn: readFanyi, provider: 'youdao' }, { fn: readCeNew, provider: 'youdao_dict' }]);
+
+    for (const step of order) {
+        const val = step.fn();
+        if (val) return { translated: val, provider: step.provider };
+    }
+    return null;
+}
+
+function pickBestSmartMyMemoryResult(json, source, direction) {
+    if (!json || typeof json !== 'object') return '';
+    const candidates = [];
+    if (json.responseData && json.responseData.translatedText) {
+        candidates.push({
+            text: cleanSmartTranslatedText(json.responseData.translatedText),
+            score: Number(json.responseData.match || 0) * 100 + 80
+        });
+    }
+    if (Array.isArray(json.matches)) {
+        for (const m of json.matches) {
+            if (!m || !m.translation) continue;
+            const text = cleanSmartTranslatedText(m.translation);
+            const q = Number(m.quality || 0);
+            const match = Number(m.match || 0);
+            candidates.push({ text, score: match * 100 + Math.min(100, q) });
+        }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    for (const c of candidates) {
+        if (isValidSmartTranslatedOutput(source, c.text, direction)) return c.text;
+    }
+    return '';
 }
 
 async function requestSmartTranslationApi(rawText, direction) {
@@ -4521,81 +4750,173 @@ async function requestSmartTranslationApi(rawText, direction) {
         };
     }
 
+    const isShortTerm = isShortSmartTranslateTerm(clean, direction);
     const sl = direction === 'zh2en' ? 'zh-CN' : 'en';
     const tl = direction === 'zh2en' ? 'en' : 'zh-CN';
+    const providerLabelMap = {
+        youdao_dict: '有道词典',
+        youdao: '有道翻译',
+        google: 'Google 翻译',
+        baidu_dict: '百度词典',
+        mymemory: 'MyMemory',
+        youdao_suggest: '有道词典'
+    };
 
-    // 1. Electron 主进程多通道代理（支持 Google / 有道移动翻译 / MyMemory，无 CORS 限制）
+    const finishWith = (translated, provider) => {
+        const res = {
+            translated,
+            sourceType: 'api',
+            sourceLabel: providerLabelMap[provider] || '在线翻译',
+            provider: provider || 'api'
+        };
+        setSmartTranslateCache(cacheKey, res);
+        return res;
+    };
+
+    // 1. Electron 主进程多通道代理（词汇优先有道权威词典，整句优先 Google + 有道神经翻译自动切换）
     if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.translateText === 'function') {
         try {
             const ipcRes = await window.electronAPI.translateText(clean, direction);
-            if (ipcRes && ipcRes.success && ipcRes.translated) {
-                const providerMap = { google: 'API · 在线翻译', youdao: 'API · 有道翻译', mymemory: 'API · MyMemory' };
-                const res = {
-                    translated: ipcRes.translated,
-                    sourceType: 'api',
-                    sourceLabel: providerMap[ipcRes.provider] || 'API · 在线翻译',
-                    provider: ipcRes.provider || 'api'
-                };
-                setSmartTranslateCache(cacheKey, res);
-                return res;
+            if (ipcRes && ipcRes.success && isValidSmartTranslatedOutput(clean, ipcRes.translated, direction)) {
+                return finishWith(cleanSmartTranslatedText(ipcRes.translated), ipcRes.provider || 'api');
             }
         } catch (e) { }
     }
 
-    // 2. 网页端直接调用支持 CORS 的 Google Translate 免费接口
+    const tryGoogleWeb = async () => {
+        if (Date.now() < _smartTranslateGoogleBlockedUntil) return null;
+        try {
+            const controller = new AbortController();
+            const tid = setTimeout(() => controller.abort(), 2400);
+            const dtParams = isShortTerm ? '&dt=t&dt=bd' : '&dt=t';
+            const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}${dtParams}&q=${encodeURIComponent(clean)}`;
+            const resp = await fetch(gUrl, { signal: controller.signal });
+            clearTimeout(tid);
+            if (resp.ok) {
+                const data = await resp.json();
+                if (Array.isArray(data) && Array.isArray(data[0])) {
+                    const joined = cleanSmartTranslatedText(data[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join(''));
+                    if (isValidSmartTranslatedOutput(clean, joined, direction)) {
+                        return finishWith(joined, 'google');
+                    }
+                }
+            }
+        } catch (e) {
+            _smartTranslateGoogleBlockedUntil = Date.now() + 5 * 60 * 1000;
+        }
+        return null;
+    };
+
+    const tryAndroidYoudao = async () => {
+        if (typeof window === 'undefined' || !window.AndroidNativeTranslate) return null;
+        try {
+            const rawJson = await callAndroidNativeTranslate('fetchYoudaoJsonApi', clean, null, 4200);
+            if (rawJson) {
+                const json = JSON.parse(rawJson);
+                const extracted = extractYoudaoJsonApiTranslation(json, direction, isShortTerm);
+                if (extracted && isValidSmartTranslatedOutput(clean, extracted.translated, direction)) {
+                    return finishWith(extracted.translated, extracted.provider);
+                }
+            }
+        } catch (e) { }
+        try {
+            const dirType = direction === 'zh2en' ? 'ZH_CN2EN' : 'EN2ZH_CN';
+            const html = await callAndroidNativeTranslate('fetchYoudaoMobile', clean, dirType, 4500);
+            const ulMatch = html && html.match(/<ul\s+id=["']translateResult["'][^>]*>([\s\S]*?)<\/ul>/i);
+            if (ulMatch) {
+                const liMatches = [...ulMatch[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)];
+                const joined = liMatches.map(m => cleanSmartTranslatedText(m[1])).filter(Boolean).join('\n').trim();
+                if (isValidSmartTranslatedOutput(clean, joined, direction)) {
+                    return finishWith(joined, 'youdao');
+                }
+            }
+        } catch (e) { }
+        if (isShortTerm) {
+            try {
+                const rawBd = await callAndroidNativeTranslate('fetchBaiduSug', clean, null, 3500);
+                if (rawBd) {
+                    const json = JSON.parse(rawBd);
+                    if (json && json.errno === 0 && Array.isArray(json.data)) {
+                        const targetLower = clean.toLowerCase();
+                        const exact = json.data.find(it => it && String(it.k || '').trim().toLowerCase() === targetLower);
+                        if (exact && exact.v) {
+                            const val = cleanSmartTranslatedText(exact.v);
+                            if (isValidSmartTranslatedOutput(clean, val, direction)) {
+                                return finishWith(val, 'baidu_dict');
+                            }
+                        }
+                    }
+                }
+            } catch (e) { }
+        }
+        return null;
+    };
+
+    const tryYoudaoSuggestExact = async () => {
+        if (!isShortTerm) return null;
+        try {
+            const ydData = await fetchYoudaoSuggestJsonp(clean, 5);
+            if (ydData && Array.isArray(ydData.entries) && ydData.entries.length > 0) {
+                const cleanLower = clean.toLowerCase();
+                const exact = ydData.entries.find(e => e && String(e.entry || '').trim().toLowerCase() === cleanLower);
+                if (exact && exact.explain) {
+                    const candidate = cleanSmartTranslatedText(exact.explain);
+                    if (isValidSmartTranslatedOutput(clean, candidate, direction)) {
+                        return finishWith(candidate, 'youdao_suggest');
+                    }
+                }
+            }
+        } catch (e) { }
+        return null;
+    };
+
+    // 2. Android 原生桥接 / 网页端智能路由
+    const hasAndroidBridge = typeof window !== 'undefined' && Boolean(window.AndroidNativeTranslate);
+    if (hasAndroidBridge) {
+        if (isShortTerm) {
+            const ydRes = await tryAndroidYoudao();
+            if (ydRes) return ydRes;
+            const gRes = await tryGoogleWeb();
+            if (gRes) return gRes;
+        } else {
+            const gRes = await tryGoogleWeb();
+            if (gRes) return gRes;
+            const ydRes = await tryAndroidYoudao();
+            if (ydRes) return ydRes;
+        }
+    } else {
+        if (isShortTerm && direction === 'en2zh') {
+            const ydSug = await tryYoudaoSuggestExact();
+            if (ydSug) return ydSug;
+            const gRes = await tryGoogleWeb();
+            if (gRes) return gRes;
+        } else if (isShortTerm) {
+            const gRes = await tryGoogleWeb();
+            if (gRes) return gRes;
+            const ydSug = await tryYoudaoSuggestExact();
+            if (ydSug) return ydSug;
+        } else {
+            const gRes = await tryGoogleWeb();
+            if (gRes) return gRes;
+        }
+    }
+
+    // 3. 最终兜底：MyMemory 开放翻译 API（过滤警告/回显并择优匹配）
     try {
         const controller = new AbortController();
         const tid = setTimeout(() => controller.abort(), 5000);
-        const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
-        const resp = await fetch(gUrl, { signal: controller.signal });
-        clearTimeout(tid);
-        if (resp.ok) {
-            const data = await resp.json();
-            if (Array.isArray(data) && Array.isArray(data[0])) {
-                const joined = data[0].map(seg => (Array.isArray(seg) && seg[0]) ? String(seg[0]) : '').join('').trim();
-                if (joined) {
-                    const res = { translated: joined, sourceType: 'api', sourceLabel: 'API · 在线翻译', provider: 'google' };
-                    setSmartTranslateCache(cacheKey, res);
-                    return res;
-                }
-            }
-        }
-    } catch (e) { }
-
-    // 3. 网页端兜底 1：MyMemory 开放翻译 API
-    try {
-        const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), 5500);
         const langPair = direction === 'zh2en' ? 'zh-CN|en' : 'en|zh-CN';
         const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=${encodeURIComponent(langPair)}`;
         const resp = await fetch(mmUrl, { signal: controller.signal });
         clearTimeout(tid);
         if (resp.ok) {
             const json = await resp.json();
-            const txt = json && json.responseData && json.responseData.translatedText ? String(json.responseData.translatedText).trim() : '';
+            const txt = pickBestSmartMyMemoryResult(json, clean, direction);
             if (txt) {
-                const res = { translated: txt, sourceType: 'api', sourceLabel: 'API · MyMemory', provider: 'mymemory' };
-                setSmartTranslateCache(cacheKey, res);
-                return res;
+                return finishWith(txt, 'mymemory');
             }
         }
     } catch (e) { }
-
-    // 4. 网页端兜底 2：短词/词组回退至有道词典 JSONP 建议接口（国内无 VPN 可用）
-    if (clean.length <= 45) {
-        try {
-            const ydData = await fetchYoudaoSuggestJsonp(clean, 5);
-            if (ydData && Array.isArray(ydData.entries) && ydData.entries.length > 0) {
-                const first = ydData.entries[0];
-                const candidate = (first.explain || first.entry || '').trim();
-                if (candidate) {
-                    const res = { translated: candidate, sourceType: 'api', sourceLabel: 'API · 有道词典', provider: 'youdao_suggest' };
-                    setSmartTranslateCache(cacheKey, res);
-                    return res;
-                }
-            }
-        } catch (e) { }
-    }
 
     return {
         translated: '',
@@ -4606,7 +4927,7 @@ async function requestSmartTranslationApi(rawText, direction) {
 }
 
 async function smartTranslateSingleItem(text, mode = 'auto', options = {}) {
-    const clean = String(text || '').trim();
+    const clean = preprocessSmartTranslateLine(text);
     const dir = detectSmartTranslateDirection(clean, mode);
     if (!clean) {
         return { source: '', translated: '', direction: dir, sourceType: 'empty', sourceLabel: '' };
@@ -4634,7 +4955,7 @@ async function smartTranslateSingleItem(text, mode = 'auto', options = {}) {
 async function renderInlineSearchTranslationBox(containerId, text, mode = 'auto', forceApi = false) {
     const container = document.getElementById(containerId);
     if (!container) return;
-    const clean = String(text || '').trim();
+    const clean = preprocessSmartTranslateLine(text);
     if (!clean) {
         container.innerHTML = '';
         return;
@@ -4709,7 +5030,7 @@ function updateSmartTranslatorLineCounter() {
     const ta = document.getElementById('smart-tr-input');
     const counter = document.getElementById('smart-tr-line-count');
     if (!ta || !counter) return;
-    const lines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const lines = preprocessSmartTranslateInputLines(ta.value);
     counter.textContent = lines.length > 0 ? `${lines.length} 行` : '';
 }
 
@@ -4843,67 +5164,148 @@ function renderSmartTranslateResultsList(results, totalLines, doneCount) {
         if (!item) return '';
         const isPending = item.pending;
         const isBookHit = item.sourceType === 'book';
+        const hasBookBackup = Boolean(item.bookResult && item.bookResult.translated);
         const showStatusBadge = isPending || isBookHit || item.sourceType === 'offline' || item.sourceType === 'error';
         const badgeClass = isPending ? 'is-pending' : (isBookHit ? 'is-book' : 'is-warn');
         const badgeText = isPending ? '翻译中' : (item.sourceLabel || '');
         const speakText = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
         const searchWord = item.direction === 'zh2en' ? (item.matchedWord || item.translated || item.source) : item.source;
+        const bilingualText = `${item.source || ''}\t${item.translated || ''}`;
 
         return `
-            <div class="smart-tr-item-card ${isPending ? 'is-pending' : ''}">
+            <div class="smart-tr-item-card ${isPending ? 'is-pending' : ''}${item.error ? ' is-error-card' : ''}">
                 <div class="smart-tr-item-head">
-                    <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
-                    <div class="smart-tr-item-actions">
+                    <div class="smart-tr-item-meta">
+                        <span class="smart-tr-item-index">${idx + 1}</span>
                         ${showStatusBadge && badgeText
                             ? `<span class="smart-tr-source-badge ${badgeClass}">${escapeHtml(badgeText)}</span>`
-                            : ''}
+                            : (!isPending && item.sourceType === 'api' && item.sourceLabel
+                                ? `<span class="smart-tr-source-badge is-api">${escapeHtml(item.sourceLabel)}</span>`
+                                : '')}
+                    </div>
+                    <div class="smart-tr-item-actions">
                         ${!isPending && isBookHit ? `
-                            <button type="button" class="smart-tr-mini-btn" onclick="retranslateSmartItemWithApi(${idx})" title="在线翻译">
-                                <span class="material-symbols-rounded" style="font-size:16px;">cloud</span>
+                            <button type="button" class="smart-tr-mini-btn smart-tr-toggle-btn" onclick="retranslateSmartItemWithApi(${idx})" title="在线翻译" aria-label="在线翻译">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">cloud</span>
+                                <span>在线翻译</span>
+                            </button>
+                        ` : ''}
+                        ${!isPending && !isBookHit && hasBookBackup ? `
+                            <button type="button" class="smart-tr-mini-btn smart-tr-toggle-btn is-book-return" onclick="showSmartItemBookResult(${idx})" title="查看词书结果" aria-label="查看词书结果">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">menu_book</span>
+                                <span>词书结果</span>
                             </button>
                         ` : ''}
                         ${!isPending && speakText ? `
-                            <button type="button" class="smart-tr-mini-btn" onclick="playWordAudio('${escapeJsStr(speakText)}')" title="发音">
-                                <span class="material-symbols-rounded" style="font-size:16px;">volume_up</span>
+                            <button type="button" class="smart-tr-mini-btn" onclick="playWordAudio('${escapeJsStr(speakText)}')" title="发音" aria-label="发音">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">volume_up</span>
                             </button>
                         ` : ''}
                         ${!isPending && searchWord && searchWord.length <= 40 ? `
-                            <button type="button" class="smart-tr-mini-btn" onclick="jumpToSearch('${escapeJsStr(searchWord)}')" title="查词">
-                                <span class="material-symbols-rounded" style="font-size:16px;">search</span>
+                            <button type="button" class="smart-tr-mini-btn" onclick="jumpToSearch('${escapeJsStr(searchWord)}')" title="查词" aria-label="查词">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">search</span>
                             </button>
                         ` : ''}
                         ${!isPending && item.translated ? `
-                            <button type="button" class="smart-tr-mini-btn" onclick="copyTextWithFeedback('${escapeJsStr(item.translated)}')" title="复制">
-                                <span class="material-symbols-rounded" style="font-size:16px;">content_copy</span>
+                            <button type="button" class="smart-tr-mini-btn" onclick="copyTextWithFeedback('${escapeJsStr(item.source)}\\t${escapeJsStr(item.translated)}')" title="复制对照" aria-label="复制对照" data-bilingual-copy="${escapeHtml(bilingualText)}">
+                                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">content_copy</span>
                             </button>
                         ` : ''}
                     </div>
                 </div>
-                <div class="smart-tr-item-dst ${item.error ? 'is-error' : ''}">
-                    ${isPending
-                        ? `<span class="smart-tr-item-pending-text">翻译中...</span>`
-                        : escapeHtml(item.translated || item.error || '暂无结果')}
+                <div class="smart-tr-item-body">
+                    <div class="smart-tr-item-src">${escapeHtml(item.source)}</div>
+                    <div class="smart-tr-item-dst ${item.error ? 'is-error' : ''}">
+                        ${isPending
+                            ? `<span class="smart-tr-item-pending-text"><span class="material-symbols-rounded smart-tr-spin" style="font-size:15px;" aria-hidden="true">sync</span>正在翻译...</span>`
+                            : escapeHtml(item.translated || item.error || '暂无结果')}
+                    </div>
                 </div>
             </div>
         `;
     }).join('');
 }
 
+function getSmartTranslateDoneCount() {
+    return (smartTranslateLastResults || []).filter(r => r && !r.pending).length;
+}
+
 async function retranslateSmartItemWithApi(idx) {
     const item = smartTranslateLastResults[idx];
     if (!item || !item.source) return;
-    smartTranslateLastResults[idx] = { ...item, pending: true };
-    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, smartTranslateLastResults.length);
+    const bookSnapshot = (item.sourceType === 'book')
+        ? {
+            translated: item.translated,
+            sourceType: item.sourceType,
+            sourceLabel: item.sourceLabel,
+            bookName: item.bookName,
+            matchedWord: item.matchedWord,
+            phone: item.phone,
+            matchedList: item.matchedList
+        }
+        : (item.bookResult || null);
+
+    // 若已缓存该条在线翻译结果，直接即时切换，无需重复请求
+    if (item.apiResult && item.apiResult.translated) {
+        smartTranslateLastResults[idx] = {
+            source: item.source,
+            direction: item.direction,
+            ...item.apiResult,
+            pending: false,
+            bookResult: bookSnapshot,
+            apiResult: item.apiResult
+        };
+        renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, getSmartTranslateDoneCount());
+        return;
+    }
+
+    smartTranslateLastResults[idx] = { ...item, pending: true, bookResult: bookSnapshot };
+    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, getSmartTranslateDoneCount());
     const updated = await smartTranslateSingleItem(item.source, item.direction, { forceApi: true });
-    smartTranslateLastResults[idx] = updated;
-    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, smartTranslateLastResults.length);
+    if (!smartTranslateLastResults[idx] || smartTranslateLastResults[idx].source !== item.source) return;
+    const apiSnapshot = (updated && updated.translated)
+        ? {
+            translated: updated.translated,
+            sourceType: updated.sourceType,
+            sourceLabel: updated.sourceLabel,
+            provider: updated.provider
+        }
+        : null;
+    smartTranslateLastResults[idx] = {
+        ...updated,
+        pending: false,
+        bookResult: bookSnapshot,
+        apiResult: apiSnapshot
+    };
+    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, getSmartTranslateDoneCount());
 }
 window.retranslateSmartItemWithApi = retranslateSmartItemWithApi;
+
+function showSmartItemBookResult(idx) {
+    const item = smartTranslateLastResults[idx];
+    if (!item || !item.bookResult) return;
+    const apiSnapshot = item.apiResult || (item.sourceType === 'api' && item.translated ? {
+        translated: item.translated,
+        sourceType: item.sourceType,
+        sourceLabel: item.sourceLabel,
+        provider: item.provider
+    } : null);
+    smartTranslateLastResults[idx] = {
+        source: item.source,
+        direction: item.direction,
+        ...item.bookResult,
+        pending: false,
+        bookResult: item.bookResult,
+        apiResult: apiSnapshot
+    };
+    renderSmartTranslateResultsList(smartTranslateLastResults, smartTranslateLastResults.length, getSmartTranslateDoneCount());
+}
+window.showSmartItemBookResult = showSmartItemBookResult;
 
 async function runSmartBatchTranslation() {
     const ta = document.getElementById('smart-tr-input');
     if (!ta) return;
-    const rawLines = ta.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const rawLines = preprocessSmartTranslateInputLines(ta.value);
     if (rawLines.length === 0) {
         if (typeof showToast === 'function') showToast('请先输入需要翻译的内容');
         ta.focus();

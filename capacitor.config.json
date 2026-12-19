@@ -1,0 +1,12 @@
+{
+  "appId": "com.chenyurong.recitewords",
+  "appName": "词迹",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0061A4"
+  }
+}

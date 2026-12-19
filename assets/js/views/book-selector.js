@@ -753,6 +753,26 @@ function getNodeBookCounts(node, selectedCheckFn = null) {
     return { total, selected };
 }
 
+function createBookCardRenderContext() {
+    const isTouchCoarse = Boolean(
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(pointer: coarse)').matches
+    );
+    return {
+        records: (typeof EbbinghausEngine !== 'undefined' && typeof EbbinghausEngine.getRecords === 'function')
+            ? EbbinghausEngine.getRecords()
+            : null,
+        shiciRecords: (typeof ShiCiEbbinghausEngine !== 'undefined' && typeof ShiCiEbbinghausEngine.getRecords === 'function')
+            ? ShiCiEbbinghausEngine.getRecords()
+            : null,
+        masteredSet: (typeof getMasteredWordsKeySet === 'function')
+            ? getMasteredWordsKeySet()
+            : null,
+        disableDrag: isTouchCoarse
+    };
+}
+
 function renderTreeFolderNode(node, level = 0, isManageMode = false, options = {}) {
     const containerId = options.containerId || 'manage-books-content-list';
     const folderKey = `${containerId}_folder_${node.path}`;
@@ -810,7 +830,7 @@ function renderTreeFolderNode(node, level = 0, isManageMode = false, options = {
 
                 ${node.books.length > 0 ? `
                     <div class="book-card-grid local-tree-book-grid">
-                        ${node.books.map(b => renderBookCardItem(b, isManageMode, node.path)).join('')}
+                        ${node.books.map(b => renderBookCardItem(b, isManageMode, node.path, options.renderCtx)).join('')}
                     </div>
                 ` : (node.subfolders.length === 0 ? `
                     <div class="local-tree-empty-folder" 
@@ -828,6 +848,7 @@ function renderTreeFolderNode(node, level = 0, isManageMode = false, options = {
 
 function renderLocalFolderTree(containerId, options = {}) {
     if (typeof parkBookDropdownMenus === 'function') parkBookDropdownMenus();
+    if (!options.renderCtx) options = { ...options, renderCtx: createBookCardRenderContext() };
     const container = document.getElementById(containerId);
     if (!container) return;
 
@@ -992,7 +1013,7 @@ function renderLocalFolderTree(containerId, options = {}) {
                      ondrop="handleLocalFolderDrop(event, '')">
                     ${tree.uncatBooks.length > 0 ? `
                         <div class="book-card-grid local-tree-book-grid">
-                            ${tree.uncatBooks.map(b => renderBookCardItem(b, isManageMode, '')).join('')}
+                            ${tree.uncatBooks.map(b => renderBookCardItem(b, isManageMode, '', options.renderCtx)).join('')}
                         </div>
                     ` : `
                         <div class="local-tree-empty-folder" 
@@ -1032,7 +1053,7 @@ function renderLocalFolderTree(containerId, options = {}) {
                 </div>
                 <div class="local-tree-folder-body">
                     <div class="book-card-grid local-tree-book-grid">
-                        ${tree.cloudBooks.map(b => renderBookCardItem(b, isManageMode, '__cloud__')).join('')}
+                        ${tree.cloudBooks.map(b => renderBookCardItem(b, isManageMode, '__cloud__', options.renderCtx)).join('')}
                     </div>
                 </div>
             </div>
@@ -1623,9 +1644,10 @@ function renderBookSelectorPage() {
     });
     const orderedBooks = selectedBooksList.concat(unselectedBooksList);
 
+    const renderCtx = createBookCardRenderContext();
     container.innerHTML = `
         <div class="book-card-grid">
-            ${orderedBooks.map(b => renderBookCardItem(b, false)).join('')}
+            ${orderedBooks.map(b => renderBookCardItem(b, false, '', renderCtx)).join('')}
         </div>
     `;
 }
@@ -2004,7 +2026,7 @@ function getBookFilterSummaryText(bookId) {
  * @param {boolean} isManageMode - 是否为管理词书页面模式 (我的分类显示···菜单)
  * @param {string} currentCategory - 当前卡片所在文件夹分类
  */
-function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
+function renderBookCardItem(b, isManageMode = false, currentCategory = '', renderCtx = null) {
     const isSelected = isManageMode ? false : isBookIdSelectedInCurrentMode(b.id);
     const gradient = getProceduralBookGradient(b.name, b.category);
     const coverUrl = (b.cover && typeof b.cover === 'string' && b.cover.trim()) ? b.cover.trim() : null;
@@ -2021,34 +2043,60 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const studyFilter = (!isRankedSelector && typeof BookManager !== 'undefined') ? BookManager.getBookStudyFilter(b.id) : null;
     const hasActiveLetterFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.letters) && studyFilter.letters.length > 0);
     const hasActiveSecFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.sections) && studyFilter.sections.length > 0);
-    const totalBookTypes = (typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
-        ? Math.max(2, BookManager.getBookAvailableTypes(b.id).length || 2)
-        : 2;
+    const availableBookTypes = (hasTypes && typeof BookManager !== 'undefined' && typeof BookManager.getBookAvailableTypes === 'function')
+        ? BookManager.getBookAvailableTypes(b.id)
+        : null;
+    const totalBookTypes = Math.max(2, (availableBookTypes && availableBookTypes.length) || 2);
     const hasActiveTypeFilter = Boolean(studyFilter && !studyFilter.isAll && Array.isArray(studyFilter.types) && studyFilter.types.length > 0 && studyFilter.types.length < totalBookTypes);
-    const letterSummary = hasInitialLetters ? getBookLetterFilterSummaryText(b.id) : '';
-    const secSummary = hasFileSections ? getBookSectionFilterSummaryText(b.id) : '';
-    const typeSummary = hasTypes ? getBookTypeFilterSummaryText(b.id) : '';
+    const letterSummary = !hasInitialLetters ? '' : (
+        !hasActiveLetterFilter ? '全部首字母' : (
+            studyFilter.letters.length <= 2
+                ? studyFilter.letters.map(l => String(l || '').toUpperCase()).join(', ')
+                : `${studyFilter.letters.length} 个首字母`
+        )
+    );
+    const secSummary = !hasFileSections ? '' : (
+        !hasActiveSecFilter ? '全部分类' : (
+            studyFilter.sections.length <= 2
+                ? studyFilter.sections.map(s => formatBookSectionLabel(s, b.id)).join(', ')
+                : `${studyFilter.sections.length} 个分类`
+        )
+    );
+    const typeSummary = !hasTypes ? '' : (
+        !hasActiveTypeFilter ? '类型' : (
+            studyFilter.types.length === 1
+                ? '仅' + formatBookTypeLabel(studyFilter.types[0])
+                : studyFilter.types.map(formatBookTypeLabel).join('+')
+        )
+    );
 
-    // 计算词书掌握度（与 BookManager.getBookMastery 保持一致）
+    // 计算词书掌握度（复用单次渲染上下文，避免重复 JSON.parse 与线性扫描熟词列表）
     let prog = { progressPercent: 0, learned: 0, due: 0, mastered: 0 };
     if (isBookShiCi(b) && typeof ShiCiEbbinghausEngine !== 'undefined') {
-        const shiciRecs = ShiCiEbbinghausEngine.getRecords();
+        const shiciRecs = (renderCtx && renderCtx.shiciRecords) ? renderCtx.shiciRecords : ShiCiEbbinghausEngine.getRecords();
+        const masteredSet = (renderCtx && renderCtx.masteredSet) ? renderCtx.masteredSet : (typeof getMasteredWordsKeySet === 'function' ? getMasteredWordsKeySet() : null);
+        const shiciLocalMastered = (typeof shiciProgress !== 'undefined' && shiciProgress && shiciProgress.masteredWords) ? shiciProgress.masteredWords : null;
         const words = b.words
             || (BookManager.bookCache ? BookManager.bookCache[b.id] : null)
             || (typeof ShiCiManager !== 'undefined' && ShiCiManager && ShiCiManager.bookCache ? ShiCiManager.bookCache[b.id] : null)
             || [];
         let learned = 0, mastered = 0;
-        words.forEach(w => {
-            if (!w || !w.word) return;
+        for (let i = 0; i < words.length; i++) {
+            const w = words[i];
+            if (!w || !w.word) continue;
             const k = w.word.trim();
-            if (ShiCiEbbinghausEngine.isWordMastered(k)) { learned++; mastered++; }
+            const isMast = Boolean(
+                (shiciLocalMastered && shiciLocalMastered[k]) ||
+                (masteredSet ? masteredSet.has(k.toLowerCase()) : ShiCiEbbinghausEngine.isWordMastered(k))
+            );
+            if (isMast) { learned++; mastered++; }
             else if (shiciRecs[k] && shiciRecs[k].stage >= 1) learned++;
-        });
+        }
         const total = words.length || b.count || 1;
         const progressPercent = Math.min(100, Math.round((learned / total) * 100));
         prog = { progressPercent, learned, mastered, total };
     } else if (typeof EbbinghausEngine !== 'undefined') {
-        prog = EbbinghausEngine.getBookProgress(b.id, b.words);
+        prog = EbbinghausEngine.getBookProgress(b.id, b.words, renderCtx);
     }
 
     const isDownloaded = (
@@ -2086,11 +2134,12 @@ function renderBookCardItem(b, isManageMode = false, currentCategory = '') {
     const progressPct = isDownloaded ? Math.min(100, Math.max(0, prog.progressPercent || 0)) : 0;
     const fillWidth = isDownloaded ? Math.max((progressPct > 0 ? 4 : 0), progressPct) : 0;
 
+    const allowCardDrag = Boolean(isManageMode && !(renderCtx && renderCtx.disableDrag));
     return `
         <div class="book-cover-card ${isSelected ? 'selected' : ''} ${isBlockedForWordle ? 'disabled-for-wordle' : ''}" 
              data-book-id="${escapeHtml(b.id)}" 
-             draggable="${isManageMode ? 'true' : 'false'}"
-             ${isManageMode ? `ondragstart="handleBookCardDragStart(event, '${escapeHtml(b.id)}', '${escapeHtml(currentCategory || b.category || '')}')" ondragend="handleBookCardDragEnd(event)"` : ''}
+             draggable="${allowCardDrag ? 'true' : 'false'}"
+             ${allowCardDrag ? `ondragstart="handleBookCardDragStart(event, '${escapeHtml(b.id)}', '${escapeHtml(currentCategory || b.category || '')}')" ondragend="handleBookCardDragEnd(event)"` : ''}
              onclick="${isManageMode ? `handleManageBookCardClick(event, '${escapeHtml(b.id)}')` : `handleBookCardClick('${escapeHtml(b.id)}')`}">
             
             <div class="book-cover-wrap">
@@ -2242,11 +2291,14 @@ function openManageBooksPage(prevView = null) {
     const isOffline = (typeof isOfflineMode === 'function' && isOfflineMode());
     manageBooksActiveCategory = isOffline ? '全部' : '我的';
 
-    renderManageBooksCategoryTabs();
     renderManageBooksPage();
     switchView('view-manage-books');
     if (typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
-        ElectronManager.scanAndSyncLocalBooks(true);
+        setTimeout(() => {
+            if (currentView === 'view-manage-books' && typeof ElectronManager !== 'undefined' && ElectronManager.isAvailable()) {
+                ElectronManager.scanAndSyncLocalBooks(true);
+            }
+        }, 120);
     }
 }
 
@@ -2451,9 +2503,10 @@ function renderManageBooksPage() {
         return;
     }
 
+    const renderCtx = createBookCardRenderContext();
     container.innerHTML = `
         <div class="book-card-grid">
-            ${booksToDisplay.map(b => renderBookCardItem(b, true)).join('')}
+            ${booksToDisplay.map(b => renderBookCardItem(b, true, '', renderCtx)).join('')}
         </div>
     `;
 }

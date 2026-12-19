@@ -1167,23 +1167,48 @@ const BookManager = {
         return list;
     },
 
+    _bookSectionsCache: new Map(),
+    _bookTypesCache: new Map(),
+
+    _getWordsCacheSignature(bookId, words) {
+        const len = Array.isArray(words) ? words.length : 0;
+        const first = len > 0 && words[0] ? String(words[0].word || words[0].name || '') : '';
+        const last = len > 1 && words[len - 1] ? String(words[len - 1].word || words[len - 1].name || '') : '';
+        return `${bookId || ''}::${len}::${first}::${last}`;
+    },
+
     getBookFileSections(bookId, words = null) {
         if (!words) {
             words = this.bookCache[bookId] || [];
         }
-        const sections = [];
-        const seen = new Set();
-        words.forEach(w => {
-            if (w && w.section) {
-                const sec = String(w.section).trim().replace(/^板块\s*/i, '');
-                if (sec && !seen.has(sec.toLowerCase())) {
-                    seen.add(sec.toLowerCase());
-                    sections.push(sec);
+        if (words.length > 0) {
+            const sig = this._getWordsCacheSignature(bookId, words);
+            if (this._bookSectionsCache.has(sig)) {
+                return this._bookSectionsCache.get(sig);
+            }
+            const sections = [];
+            const seen = new Set();
+            for (let i = 0; i < words.length; i++) {
+                const w = words[i];
+                if (w && w.section) {
+                    const sec = String(w.section).trim().replace(/^板块\s*/i, '');
+                    if (sec) {
+                        const secLow = sec.toLowerCase();
+                        if (!seen.has(secLow)) {
+                            seen.add(secLow);
+                            sections.push(sec);
+                        }
+                    }
                 }
             }
-        });
-        if (sections.length > 0) {
-            return this.isSingleLetterSectionList(sections) ? [] : this.sortBookSections(sections);
+            if (sections.length > 0) {
+                const result = this.isSingleLetterSectionList(sections) ? [] : this.sortBookSections(sections);
+                if (this._bookSectionsCache.size > 200) this._bookSectionsCache.clear();
+                this._bookSectionsCache.set(sig, result);
+                return result;
+            }
+            if (this._bookSectionsCache.size > 200) this._bookSectionsCache.clear();
+            this._bookSectionsCache.set(sig, []);
         }
         if (bookId) {
             const meta = this.getBookMeta(bookId);
@@ -1254,8 +1279,12 @@ const BookManager = {
         const list = Array.isArray(words) && words.length > 0
             ? words
             : (bookId && this.bookCache && Array.isArray(this.bookCache[bookId]) ? this.bookCache[bookId] : null);
-        const types = [];
         if (list && list.length > 0) {
+            const sig = this._getWordsCacheSignature(bookId, list);
+            if (this._bookTypesCache.has(sig)) {
+                return this._bookTypesCache.get(sig);
+            }
+            const types = [];
             let hasWord = false, hasPhrase = false, hasExam = false;
             for (let i = 0; i < list.length; i++) {
                 const t = list[i] && list[i].itemType;
@@ -1267,8 +1296,11 @@ const BookManager = {
             if (hasWord) types.push('word');
             if (hasPhrase) types.push('phrase');
             if (hasExam) types.push('exam');
+            if (this._bookTypesCache.size > 200) this._bookTypesCache.clear();
+            this._bookTypesCache.set(sig, types);
             return types;
         }
+        const types = [];
         const meta = bookId ? this.getBookMeta(bookId) : null;
         if (meta) {
             const hasExam = Boolean(typeof meta.examCount === 'number' && meta.examCount > 0);

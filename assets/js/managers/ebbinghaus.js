@@ -131,7 +131,7 @@ const EbbinghausEngine = {
             return false;
         });
     },
-    getBookProgress(bookId, bookWords = null) {
+    getBookProgress(bookId, bookWords = null, prefetched = null) {
         if (!bookId) return { progressPercent: 0, learned: 0, due: 0, mastered: 0, total: 0 };
         const u = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : 'guest';
         const cacheKey = `${u}::${bookId}::${bookWords ? bookWords.length : 'cached'}`;
@@ -160,7 +160,10 @@ const EbbinghausEngine = {
             words = DEFAULT_WORDS;
         }
 
-        const records = this.getRecords();
+        const records = (prefetched && prefetched.records) ? prefetched.records : this.getRecords();
+        const masteredSet = (prefetched && prefetched.masteredSet)
+            ? prefetched.masteredSet
+            : (typeof getMasteredWordsKeySet === 'function' ? getMasteredWordsKeySet() : null);
         const now = Date.now();
 
         if (words && Array.isArray(words) && words.length > 0) {
@@ -169,10 +172,11 @@ const EbbinghausEngine = {
             let due = 0;
             let mastered = 0;
 
-            words.forEach(w => {
-                if (!w || !w.word) return;
+            for (let i = 0; i < words.length; i++) {
+                const w = words[i];
+                if (!w || !w.word) continue;
                 const k = normalizeWordKey(w.word);
-                const isMast = isWordMastered(k);
+                const isMast = masteredSet ? masteredSet.has(k) : isWordMastered(k);
                 const rec = getEbbinghausRecordByWord(records, w.word);
 
                 if (isMast || (rec && rec.stage >= 5)) {
@@ -184,7 +188,7 @@ const EbbinghausEngine = {
                         due++;
                     }
                 }
-            });
+            }
 
             let progressPercent = 0;
             if (total > 0 && learned > 0) {

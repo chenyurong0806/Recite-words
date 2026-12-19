@@ -3473,6 +3473,21 @@ body.hide-all-icons .ranked-diff-mult-icon {
     border-color: var(--md-sys-color-primary);
 }
 
+.btn-text {
+    background: transparent;
+    color: var(--md-sys-color-primary);
+    border: none;
+    box-shadow: none;
+}
+
+.btn-text:hover {
+    background-color: rgba(0, 97, 164, 0.08);
+}
+
+[data-theme="dark"] .btn-text:hover {
+    background-color: rgba(147, 197, 253, 0.14);
+}
+
 .btn-danger {
     background: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
@@ -23344,6 +23359,28 @@ dialog.recite-feedback-dialog::backdrop {
     border-radius: 9999px;
 }
 
+.smart-tr-clear-btn {
+    height: 34px;
+    padding: 0 12px;
+    gap: 4px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--md-sys-color-on-surface-variant);
+    background: transparent;
+    border-radius: 9999px;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.smart-tr-clear-btn:hover {
+    background: var(--md-sys-color-error-container, #ffdad6);
+    color: var(--md-sys-color-on-error-container, #410002);
+}
+
+[data-theme="dark"] .smart-tr-clear-btn:hover {
+    background: rgba(248, 113, 113, 0.18);
+    color: #fca5a5;
+}
+
 .smart-tr-results-toolbar {
     display: flex;
     align-items: center;
@@ -23351,7 +23388,7 @@ dialog.recite-feedback-dialog::backdrop {
     gap: 8px;
     flex-wrap: wrap;
     flex-shrink: 0;
-    padding: 0 2px;
+    padding: 2px 2px 0;
 }
 
 .smart-tr-summary-text {
@@ -23364,7 +23401,7 @@ dialog.recite-feedback-dialog::backdrop {
 .smart-tr-copy-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
 .smart-tr-copy-actions .btn {
@@ -23375,23 +23412,38 @@ dialog.recite-feedback-dialog::backdrop {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    contain: layout style;
 }
 
 .smart-tr-item-card {
-    padding: 14px 16px 15px;
-    border-radius: 18px;
+    padding: 12px 16px 14px;
+    border-radius: var(--md-shape-l, 16px);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
     border: 1px solid var(--md-sys-color-outline-variant, #e2e8f0);
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    gap: 10px;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    contain: layout style;
 }
 
-.smart-tr-item-card:hover {
-    border-color: var(--md-sys-color-outline, #94a3b8);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+.smart-tr-results-list > .smart-tr-item-card:nth-child(n+9) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 108px;
+}
+
+@supports not (content-visibility: auto) {
+    .smart-tr-results-list > .smart-tr-item-card:nth-child(n+9) {
+        contain: layout style paint;
+    }
+}
+
+@media (hover: hover) {
+    .smart-tr-item-card:hover {
+        border-color: var(--md-sys-color-primary, #0061a4);
+        box-shadow: 0 2px 10px rgba(0, 97, 164, 0.08);
+    }
 }
 
 [data-theme="dark"] .smart-tr-item-card {
@@ -23400,19 +23452,61 @@ dialog.recite-feedback-dialog::backdrop {
     box-shadow: none;
 }
 
-[data-theme="dark"] .smart-tr-item-card:hover {
-    border-color: rgba(255, 255, 255, 0.2);
+@media (hover: hover) {
+    [data-theme="dark"] .smart-tr-item-card:hover {
+        border-color: rgba(147, 197, 253, 0.32);
+        box-shadow: none;
+    }
 }
 
 .smart-tr-item-card.is-pending {
-    opacity: 0.72;
+    background: var(--md-sys-color-surface-container-low, #f8fafc);
+}
+
+[data-theme="dark"] .smart-tr-item-card.is-pending {
+    background: rgba(30, 41, 59, 0.65);
+}
+
+.smart-tr-item-card.is-error-card {
+    border-color: rgba(186, 26, 26, 0.28);
 }
 
 .smart-tr-item-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
+    min-height: 28px;
+    flex-wrap: wrap;
+}
+
+.smart-tr-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+.smart-tr-item-index {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 9999px;
+    background: var(--md-sys-color-surface-container, #eceef4);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+[data-theme="dark"] .smart-tr-item-index {
+    background: rgba(255, 255, 255, 0.08);
+    color: #cbd5e1;
 }
 
 .smart-tr-item-actions {
@@ -23420,20 +23514,30 @@ dialog.recite-feedback-dialog::backdrop {
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
-    flex-wrap: nowrap;
+    margin-inline-start: auto;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .smart-tr-source-badge {
     font-size: 0.72rem;
     font-weight: 700;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: 9999px;
     white-space: nowrap;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .smart-tr-source-badge.is-book {
     background: rgba(16, 185, 129, 0.14);
     color: #047857;
+}
+
+.smart-tr-source-badge.is-api {
+    background: var(--md-sys-color-primary-container, #d1e4ff);
+    color: var(--md-sys-color-primary, #0061a4);
 }
 
 .smart-tr-source-badge.is-warn,
@@ -23445,6 +23549,11 @@ dialog.recite-feedback-dialog::backdrop {
 [data-theme="dark"] .smart-tr-source-badge.is-book {
     background: rgba(52, 211, 153, 0.18);
     color: #6ee7b7;
+}
+
+[data-theme="dark"] .smart-tr-source-badge.is-api {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
 }
 
 [data-theme="dark"] .smart-tr-source-badge.is-warn,
@@ -23464,7 +23573,12 @@ dialog.recite-feedback-dialog::backdrop {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
+    font-family: inherit;
+    transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.smart-tr-mini-btn:active {
+    transform: scale(0.92);
 }
 
 .smart-tr-mini-btn:hover {
@@ -23477,14 +23591,53 @@ dialog.recite-feedback-dialog::backdrop {
     color: #7dd3fc;
 }
 
+.smart-tr-toggle-btn {
+    width: auto;
+    height: 28px;
+    padding: 0 9px;
+    gap: 4px;
+    border-radius: 9999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: var(--md-sys-color-surface-container-low, #f2f3fa);
+    color: var(--md-sys-color-primary, #0061a4);
+    white-space: nowrap;
+}
+
+.smart-tr-toggle-btn.is-book-return {
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+}
+
+.smart-tr-toggle-btn.is-book-return:hover {
+    background: rgba(16, 185, 129, 0.22);
+    color: #065f46;
+}
+
+[data-theme="dark"] .smart-tr-toggle-btn {
+    background: rgba(255, 255, 255, 0.08);
+    color: #7dd3fc;
+}
+
+[data-theme="dark"] .smart-tr-toggle-btn.is-book-return {
+    background: rgba(52, 211, 153, 0.18);
+    color: #6ee7b7;
+}
+
+.smart-tr-item-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
 .smart-tr-item-src {
-    flex: 1;
     min-width: 0;
     font-size: 0.88rem;
+    font-weight: 500;
     line-height: 1.5;
     color: var(--md-sys-color-on-surface-variant);
-    word-break: break-word;
-    padding-top: 3px;
+    overflow-wrap: break-word;
 }
 
 .smart-tr-item-dst {
@@ -23492,13 +23645,37 @@ dialog.recite-feedback-dialog::backdrop {
     font-weight: 700;
     color: var(--md-sys-color-on-surface);
     line-height: 1.6;
-    word-break: break-word;
+    padding-top: 8px;
+    border-top: 1px dashed var(--md-sys-color-outline-variant, rgba(196, 199, 208, 0.7));
+    overflow-wrap: break-word;
+}
+
+[data-theme="dark"] .smart-tr-item-dst {
+    border-top-color: rgba(255, 255, 255, 0.1);
 }
 
 .smart-tr-item-pending-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     color: var(--md-sys-color-outline);
     font-weight: 500;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
+}
+
+@keyframes smartTrSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+.smart-tr-spin {
+    animation: smartTrSpin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .smart-tr-spin {
+        animation: none;
+    }
 }
 
 .smart-tr-item-dst.is-error {
@@ -23509,17 +23686,89 @@ dialog.recite-feedback-dialog::backdrop {
 
 @media (max-width: 560px) {
     .translator-view-wrapper {
-        padding: 10px 12px 32px;
+        padding: 10px 12px calc(32px + var(--safe-bottom, 0px));
     }
     .smart-tr-shortcut-hint {
         display: none;
     }
-    .smart-tr-item-head {
-        flex-wrap: wrap;
-        gap: 6px;
+    .smart-tr-item-card {
+        padding: 11px 13px 12px;
+        gap: 8px;
     }
-    .smart-tr-item-actions {
-        margin-inline-start: auto;
+    .smart-tr-source-badge {
+        max-width: 140px;
     }
+    .book-card-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+}
+
+/* ==========================================================================
+   词书列表离屏渲染延迟 + Android 端性能与触控体验适配
+   ========================================================================== */
+.book-card-grid > .book-cover-card:nth-child(n+9) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 280px auto 118px;
+}
+
+@supports not (content-visibility: auto) {
+    .book-card-grid > .book-cover-card:nth-child(n+9) {
+        contain: layout style paint;
+    }
+}
+
+@media (pointer: coarse) {
+    .btn,
+    .md3-cat-chip,
+    .settings-cat-tab,
+    .book-cover-card,
+    .book-card-more-btn,
+    .smart-tr-mini-btn,
+    .nav-back-btn {
+        touch-action: manipulation;
+    }
+
+    .smart-tr-mini-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .smart-tr-toggle-btn {
+        width: auto;
+        height: 32px;
+        padding: 0 11px;
+    }
+
+    .smart-tr-clear-btn {
+        height: 36px;
+        padding: 0 14px;
+    }
+
+    .book-card-more-btn {
+        width: 36px;
+        height: 36px;
+    }
+}
+
+/* Android WebView：降低多层 backdrop-filter 模糊开销，保持清晰半透明层次与高帧率滚动 */
+html.is-android {
+    overscroll-behavior-y: contain;
+}
+
+html.is-android .modal-overlay,
+html.is-android .modal,
+html.is-android .app-bottom-nav,
+html.is-android #app-bottom-nav,
+html.is-android .search-selection-popover,
+html.is-android .book-anchored-dropdown {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+html.is-android .md3-cat-scroll-container,
+html.is-android .book-viewer-list,
+html.is-android .smart-tr-results-list {
+    -webkit-overflow-scrolling: touch;
 }
 

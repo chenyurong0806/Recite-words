@@ -462,4 +462,70 @@ window.addEventListener('focus', () => {
     triggerForegroundCloudPull();
 });
 
+// ----------------- Android 物理返回键 / 手势返回适配 -----------------
+window.handleAndroidBackPress = function () {
+    try {
+        // 1. 优先关闭打开的原生 <dialog> 或模态框
+        const openDialog = document.querySelector('dialog[open]');
+        if (openDialog && typeof openDialog.close === 'function') {
+            openDialog.close('cancel');
+            return true;
+        }
+        const activeModal = document.querySelector('.modal-overlay.active, .modal.active');
+        if (activeModal) {
+            const closeBtn = activeModal.querySelector('.modal-close-btn, [data-action="close"]');
+            if (closeBtn && typeof closeBtn.click === 'function') {
+                closeBtn.click();
+            } else {
+                activeModal.classList.remove('active');
+            }
+            return true;
+        }
+        // 2. 关闭打开的词书浮动下拉菜单或选词悬浮栏
+        const openMenu = document.querySelector('.book-anchored-dropdown.active');
+        if (openMenu && typeof parkBookDropdownMenus === 'function') {
+            parkBookDropdownMenus();
+            return true;
+        }
+        const selPop = document.getElementById('search-selection-popover');
+        if (selPop && selPop.style.display !== 'none' && typeof hideSearchSelectionPopover === 'function') {
+            hideSearchSelectionPopover(true);
+            return true;
+        }
+        // 3. 按当前视图返回上一级页面
+        const viewId = (typeof currentView !== 'undefined' && currentView) ? currentView : 'view-hub';
+        if (viewId === 'view-translator' && typeof exitTranslatorPage === 'function') {
+            exitTranslatorPage();
+            return true;
+        }
+        if (viewId === 'view-manage-books' && typeof exitManageBooksPage === 'function') {
+            exitManageBooksPage();
+            return true;
+        }
+        if (viewId === 'view-book-content' && typeof exitBookContentPage === 'function') {
+            exitBookContentPage();
+            return true;
+        }
+        if (viewId === 'view-book-selector' && typeof exitBookSelectorPage === 'function') {
+            exitBookSelectorPage();
+            return true;
+        }
+        if (viewId === 'view-search' && typeof exitSearchPage === 'function') {
+            exitSearchPage();
+            return true;
+        }
+        if (viewId !== 'view-hub') {
+            if (typeof goBackToPreviousView === 'function') {
+                goBackToPreviousView();
+                return true;
+            }
+            if (typeof switchView === 'function') {
+                switchView('view-hub', { direction: 'back' });
+                return true;
+            }
+        }
+    } catch (e) { }
+    return false;
+};
+
 

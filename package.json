@@ -1,6 +1,6 @@
 {
   "name": "recite-words",
-  "version": "2.19.0",
+  "version": "2.20.0",
   "description": "词迹 - 让背词更有趣",
   "main": "main.js",
   "scripts": {
@@ -16,7 +16,10 @@
     "prebuild": "node scripts/build-crisis-lexicon.js",
     "build": "electron-builder --win",
     "prerelease": "node scripts/build-crisis-lexicon.js",
-    "release": "electron-builder --win --publish always"
+    "release": "electron-builder --win --publish always",
+    "prepare:android": "node scripts/build-crisis-lexicon.js && node scripts/prepare-android-web.js",
+    "android:sync": "npm run prepare:android && npx cap sync android",
+    "android:build": "npm run android:sync && node scripts/build-android-apk.js"
   },
   "keywords": [
     "recite-words",
@@ -30,6 +33,9 @@
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
     "electron": "^44.7.0",
     "electron-builder": "^26.15.3",
     "png-to-ico": "^3.0.2"

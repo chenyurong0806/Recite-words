@@ -2019,15 +2019,24 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.19.0';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.0';
 const APP_CHANGELOG = [
     {
-        version: 'v2.19.0',
+        version: 'v2.20.0',
         date: '2026-12-19',
         badge: '当前版本',
         items: [
-            'B 站 Toy 端移除 Supabase 依赖，切换为 Toy 原生云存档与官方排行榜。',
-            '「危机合约：溯迹行动」移除第三方榜单，仅保留官方排行榜并接入 Toy 共享存档同步。'
+            '支持下载Android安装包并完成适配。',
+            '优化管理词书与词书列表性能。',
+            '优化中英翻译页。',
+        ]
+    },
+    {
+        version: 'v2.19.0',
+        date: '2026-12-19',
+        badge: '历史版本',
+        items: [
+            'B 站 Toy 端移除 Supabase 依赖。'
         ]
     },
     {
