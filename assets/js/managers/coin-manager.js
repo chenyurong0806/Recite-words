@@ -313,6 +313,9 @@
             if (this.isAvailable()) {
                 this.syncFromCloud({ force: false }).catch(() => { });
             }
+            if (typeof refreshUserAiTranslateAccess === 'function') {
+                refreshUserAiTranslateAccess({ force: false }).catch(() => { });
+            }
         },
 
         resetForUser(username) {
@@ -335,7 +338,13 @@
                 if (this.isAvailable()) {
                     this.syncFromCloud({ force: true, username: u }).catch(() => { });
                 }
+                if (typeof refreshUserAiTranslateAccess === 'function') {
+                    refreshUserAiTranslateAccess({ force: true, username: u }).catch(() => { });
+                }
             } else {
+                if (typeof setUserAiTranslateAccess === 'function') {
+                    setUserAiTranslateAccess('', false);
+                }
                 this.updateAllBadges();
                 this._rerenderActiveViews();
             }
@@ -1449,7 +1458,11 @@
                 const isGain = delta >= 0;
                 const icon = entry.source_type === 'daily_checkin'
                     ? 'event_available'
-                    : (entry.source_type === 'shop_purchase' ? 'storefront' : 'celebration');
+                    : (entry.source_type === 'shop_purchase'
+                        ? 'storefront'
+                        : (entry.source_type === 'ai_translate'
+                            ? 'auto_awesome'
+                            : (entry.source_type === 'ai_translate_refund' ? 'replay' : 'celebration')));
                 return `
                     <div class="coin-ledger-row">
                         <div class="coin-ledger-icon ${isGain ? 'is-gain' : 'is-spend'}">
@@ -1863,10 +1876,16 @@
 
                 <section class="coin-rules-section">
                     <div class="coin-rules-section-head">
-                        <h4>商店兑换</h4>
+                        <h4>${(typeof isUserAuthorizedForAiTranslate === 'function' && isUserAuthorizedForAiTranslate()) ? '商店兑换与消费' : '商店兑换'}</h4>
                     </div>
                     <div class="coin-rules-kv-grid">
                         ${shopRowsHtml}
+                        ${(typeof isUserAuthorizedForAiTranslate === 'function' && isUserAuthorizedForAiTranslate()) ? `
+                            <div class="coin-rules-kv-row">
+                                <span class="coin-rules-kv-label">AI 翻译（每 20 单词/汉字 +5 词币）</span>
+                                <span class="coin-rules-kv-val coin-num-tabular">5 词币起/次</span>
+                            </div>
+                        ` : ''}
                     </div>
                 </section>
 
@@ -2109,6 +2128,47 @@
             if (typeof ActivityManager !== 'undefined' && typeof ActivityManager.updateBadge === 'function') {
                 ActivityManager.updateBadge();
             }
+
+            // 3. 刷新中英翻译页 AI 词币状态条与首页 AI 对话栏
+            if (typeof window !== 'undefined' && typeof window.updateSmartTranslatorAiBar === 'function') {
+                try { window.updateSmartTranslatorAiBar(); } catch (e) { }
+            }
+            if (typeof window !== 'undefined' && typeof window.syncHubAiChatAccessUI === 'function') {
+                try { window.syncHubAiChatAccessUI(); } catch (e) { }
+            }
+        },
+
+        applyAiTranslateBalanceUpdate({ balance = null, delta = 0, title = 'AI 翻译', sourceType = 'ai_translate' } = {}) {
+            const u = this.getCurrentUsername();
+            if (!u || this.isGuest()) return;
+            const prevBal = Math.max(0, Number(this._wallet.balance) || 0);
+            const nextBal = (typeof balance === 'number' && !isNaN(balance))
+                ? Math.max(0, Math.round(balance))
+                : Math.max(0, prevBal + Math.round(Number(delta) || 0));
+            const numDelta = Math.round(Number(delta) || 0);
+            this._wallet.balance = nextBal;
+            if (numDelta < 0) {
+                this._wallet.totalSpent = (Number(this._wallet.totalSpent) || 0) + Math.abs(numDelta);
+            } else if (numDelta > 0 && sourceType === 'ai_translate_refund') {
+                this._wallet.totalSpent = Math.max(0, (Number(this._wallet.totalSpent) || 0) - numDelta);
+            }
+            if (numDelta !== 0) {
+                this._wallet.ledger = [
+                    {
+                        id: Date.now() + Math.floor(Math.random() * 1000),
+                        delta: numDelta,
+                        balance_after: nextBal,
+                        source_type: sourceType,
+                        title: title || 'AI 翻译',
+                        created_at: new Date().toISOString()
+                    },
+                    ...(Array.isArray(this._wallet.ledger) ? this._wallet.ledger : [])
+                ].slice(0, 40);
+            }
+            this._wallet.syncedAt = Date.now();
+            this._saveLocalState(u);
+            this.updateAllBadges();
+            this._rerenderActiveViews();
         },
 
         _rerenderIfShopActive() {

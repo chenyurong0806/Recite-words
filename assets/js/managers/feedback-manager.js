@@ -15,11 +15,11 @@
     const PROJECT_ID = 'recite_words';
 
     const CATEGORY_LABELS = {
-        bug: 'Bug 故障',
+        bug: 'Bug',
         lexicon: '词条报错',
-        feature: '功能改进',
-        ui: '界面交互',
-        other: '其他意见'
+        feature: '功能建议',
+        ui: '界面',
+        other: '其他'
     };
 
     const STATUS_LABELS = {
@@ -29,13 +29,18 @@
         ignored: { text: '已归档', cls: 'is-ignored' }
     };
 
-    const ENTRY_QUICK_TAGS = [
-        '释义有误',
-        '词性标注有误',
-        '单词拼写/音标有误',
-        '发音有误',
-        '选择题选项异常'
-    ];
+    function formatEntryContextForDescription(ctx) {
+        if (!ctx || !ctx.word) return '';
+        const lines = [];
+        const wordPart = String(ctx.word || '').trim();
+        const phonePart = ctx.phone ? ` ${String(ctx.phone).trim()}` : '';
+        const bookPart = ctx.bookName ? `（${String(ctx.bookName).trim()}）` : '';
+        lines.push(`词条：${wordPart}${phonePart}${bookPart}`);
+        if (ctx.meaning) lines.push(`释义：${String(ctx.meaning).trim()}`);
+        if (ctx.sentence) lines.push(`例句：${String(ctx.sentence).trim()}`);
+        lines.push('问题：');
+        return lines.join('\n');
+    }
 
     function safeEscape(str) {
         if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
@@ -166,63 +171,12 @@
             box.textContent = text;
         },
 
-        _renderEntryContextBanner() {
-            const box = document.getElementById('recite-feedback-entry-context');
-            if (!box) return;
-            const ctx = this._entryContext;
-            if (!ctx || !ctx.word) {
-                box.hidden = true;
-                box.innerHTML = '';
-                return;
-            }
-            const bookText = ctx.bookName ? `<span class="recite-fb-entry-book">${safeEscape(ctx.bookName)}</span>` : '';
-            const phoneText = ctx.phone ? `<span class="recite-fb-entry-phone">${safeEscape(ctx.phone)}</span>` : '';
-            const meaningText = ctx.meaning ? `<div class="recite-fb-entry-meaning">${safeEscape(ctx.meaning)}</div>` : '';
-            const quickTagsHtml = ENTRY_QUICK_TAGS.map(tag => `
-                <button type="button" class="recite-fb-quick-tag" data-quick-tag="${safeEscape(tag)}">${safeEscape(tag)}</button>
-            `).join('');
-
-            box.hidden = false;
-            box.innerHTML = `
-                <div class="recite-fb-entry-head">
-                    <div class="recite-fb-entry-title">
-                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:17px;">flag</span>
-                        <strong>${safeEscape(ctx.word)}</strong>
-                        ${phoneText}
-                        ${bookText}
-                    </div>
-                    <button type="button" class="recite-fb-entry-clear" id="btn-recite-fb-clear-entry" title="移除词条关联" aria-label="移除词条关联">
-                        <span class="material-symbols-rounded" aria-hidden="true" style="font-size:16px;">close</span>
-                    </button>
-                </div>
-                ${meaningText}
-                <div class="recite-fb-quick-tags" aria-label="常见词条问题快捷标签">
-                    ${quickTagsHtml}
-                </div>
-            `;
-
-            const clearBtn = document.getElementById('btn-recite-fb-clear-entry');
-            if (clearBtn) {
-                clearBtn.addEventListener('click', () => {
-                    this._entryContext = null;
-                    this._renderEntryContextBanner();
-                });
-            }
-            box.querySelectorAll('.recite-fb-quick-tag').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    const tag = btn.getAttribute('data-quick-tag') || '';
-                    const ta = document.getElementById('recite-feedback-content');
-                    if (!ta || !tag) return;
-                    const cur = ta.value.trim();
-                    const prefix = `【${tag}】`;
-                    if (!cur.includes(prefix)) {
-                        ta.value = cur ? `${cur}\n${prefix}` : `${prefix} `;
-                    }
-                    ta.focus();
-                    this._updateCharCounter();
-                    this._syncFieldAria(ta);
-                });
-            });
+        _syncDialogHeader(category) {
+            const isLexicon = category === 'lexicon' || Boolean(this._entryContext && this._entryContext.word);
+            const titleEl = document.getElementById('dialog-recite-feedback-title');
+            const iconEl = document.getElementById('dialog-recite-feedback-icon');
+            if (titleEl) titleEl.textContent = isLexicon ? '词条报错' : '意见反馈';
+            if (iconEl) iconEl.textContent = isLexicon ? 'error_outline' : 'forum';
         },
 
         _bindEvents() {
@@ -273,6 +227,17 @@
                 this.submit();
             });
 
+            dialog.querySelectorAll('input[name="recite_feedback_category"]').forEach(r => {
+                r.addEventListener('change', () => {
+                    if (r.checked) {
+                        this._syncDialogHeader(r.value);
+                        if (ta) {
+                            ta.placeholder = r.value === 'lexicon' ? '简要说明词条问题…' : '简要描述问题或建议…';
+                        }
+                    }
+                });
+            });
+
             if (refreshBtn) {
                 refreshBtn.addEventListener('click', () => {
                     this.loadHistory();
@@ -294,43 +259,39 @@
                 r.checked = (r.value === category);
             });
 
-            // 绑定账号信息
-            const user = this.getCurrentUserInfo();
-            const userInput = document.getElementById('recite-feedback-username');
-            const userHint = document.getElementById('recite-feedback-username-hint');
-            if (userInput) {
-                if (user.isOnlineUser) {
-                    userInput.value = user.username;
-                    userInput.readOnly = true;
-                    if (userHint) userHint.textContent = `已自动绑定「${user.username}」，官方回复与奖励将发至站内邮箱`;
-                } else {
-                    userInput.readOnly = false;
-                    if (userInput.value && userInput.dataset.boundUser === '1') {
-                        userInput.value = '';
-                    }
-                    if (userHint) userHint.textContent = '选填，填写词迹云端用户名后可接收站内邮箱回复与奖励';
-                }
-                userInput.dataset.boundUser = user.isOnlineUser ? '1' : '0';
+            // 重置匿名开关为默认关闭
+            const anonSwitch = document.getElementById('recite-feedback-anonymous');
+            if (anonSwitch) {
+                anonSwitch.checked = false;
             }
 
-            // 重置内容校验状态（不清空尚未提交的草稿，除非明确要求清空）
+            // 重置内容校验状态，词条报错直接将词条内容填入描述框
             const ta = document.getElementById('recite-feedback-content');
             if (ta) {
                 if (options.clearContent) ta.value = '';
+                if (this._entryContext && this._entryContext.word) {
+                    const prefill = formatEntryContextForDescription(this._entryContext);
+                    if (prefill) {
+                        const cur = ta.value.trim();
+                        if (!cur || !cur.toLowerCase().includes(String(this._entryContext.word).trim().toLowerCase())) {
+                            ta.value = prefill;
+                        }
+                    }
+                }
                 this._dirtyFields.delete(ta);
                 ta.classList.remove('user-invalid-fallback');
                 ta.setAttribute('aria-invalid', 'false');
                 this._linkError(ta, false);
                 ta.placeholder = category === 'lexicon'
-                    ? '请简要说明该词条的问题（例如释义、词性、拼写或选项错误）…'
-                    : '请详细描述您遇到的问题或改进建议…';
+                    ? '简要说明词条问题…'
+                    : '简要描述问题或建议…';
             }
             this._updateCharCounter();
             this._setStatusMessage('', '');
-            this._renderEntryContextBanner();
+            this._syncDialogHeader(category);
 
             if (!this.isAvailable()) {
-                this._setStatusMessage('error', '当前处于离线模式或无网络连接，暂无法提交云端反馈。');
+                this._setStatusMessage('error', '离线或无网络，暂无法提交');
             }
 
             if (typeof dialog.showModal === 'function') {
@@ -341,7 +302,13 @@
 
             if (ta) {
                 setTimeout(() => {
-                    try { ta.focus(); } catch (_) { }
+                    try {
+                        ta.focus();
+                        const len = ta.value.length;
+                        if (len > 0 && typeof ta.setSelectionRange === 'function') {
+                            ta.setSelectionRange(len, len);
+                        }
+                    } catch (_) { }
                 }, 40);
             }
 
@@ -394,7 +361,7 @@
         async submit() {
             if (this._isSubmitting) return;
             const ta = document.getElementById('recite-feedback-content');
-            const userInput = document.getElementById('recite-feedback-username');
+            const anonSwitch = document.getElementById('recite-feedback-anonymous');
             const submitBtn = document.getElementById('btn-recite-feedback-submit');
             const selectedRadio = document.querySelector('input[name="recite_feedback_category"]:checked');
 
@@ -415,25 +382,26 @@
                 return;
             }
 
+            const isAnonymous = Boolean(anonSwitch && anonSwitch.checked);
             const user = this.getCurrentUserInfo();
-            const manualUser = userInput ? userInput.value.trim() : '';
-            const effectiveUsername = user.isOnlineUser ? user.username : (manualUser || '游客');
-            const authType = user.isOnlineUser ? user.authType : 'guest';
+            const effectiveUsername = isAnonymous
+                ? '匿名用户'
+                : (user.isOnlineUser ? user.username : '游客');
+            const authType = isAnonymous
+                ? 'guest'
+                : (user.isOnlineUser ? user.authType : 'guest');
 
-            let finalContent = rawContent;
-            if (this._entryContext && this._entryContext.word) {
-                const w = String(this._entryContext.word).trim();
-                const bookTag = this._entryContext.bookName ? `（${this._entryContext.bookName}）` : '';
-                if (w && !finalContent.toLowerCase().includes(w.toLowerCase())) {
-                    finalContent = `[词条：${w}${bookTag}] ${finalContent}`;
-                }
-            }
+            const finalContent = rawContent;
 
-            const safetyText = (!user.isOnlineUser && manualUser) ? `${manualUser}\n${finalContent}` : finalContent;
-            const safety = await this._checkToySafetyIfAvailable(safetyText);
+            const safety = await this._checkToySafetyIfAvailable(finalContent);
             if (!safety.passed) {
                 this._setStatusMessage('error', safety.message);
                 return;
+            }
+
+            const contextMeta = this._buildContextMeta();
+            if (isAnonymous) {
+                contextMeta.anonymous = true;
             }
 
             this._isSubmitting = true;
@@ -452,7 +420,7 @@
                     p_username: effectiveUsername,
                     p_session_token: null,
                     p_auth_type: authType,
-                    p_context_meta: this._buildContextMeta()
+                    p_context_meta: contextMeta
                 });
 
                 if (error) {
@@ -460,7 +428,12 @@
                 }
 
                 if (data && data.status === 'ok') {
-                    this._setStatusMessage('success', data.message || '反馈已提交成功！感谢您的建议，处理完成后将通过站内邮箱回复。');
+                    this._setStatusMessage(
+                        'success',
+                        isAnonymous
+                            ? '匿名反馈已提交成功！感谢您的建议。'
+                            : (data.message || '反馈已提交成功！感谢您的建议，处理完成后将通过站内邮箱回复。')
+                    );
                     if (ta) {
                         ta.value = '';
                         this._dirtyFields.delete(ta);
@@ -468,8 +441,9 @@
                         ta.setAttribute('aria-invalid', 'false');
                         this._linkError(ta, false);
                     }
+                    if (anonSwitch) anonSwitch.checked = false;
                     this._entryContext = null;
-                    this._renderEntryContextBanner();
+                    this._syncDialogHeader(category);
                     this._updateCharCounter();
                     if (typeof showToast === 'function') {
                         showToast('反馈已提交，感谢您的支持！');

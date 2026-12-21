@@ -597,6 +597,10 @@ function switchView(viewId, options = {}) {
             }
         }
 
+        if (typeof window.syncHubAiViewportLock === 'function') {
+            window.syncHubAiViewportLock();
+        }
+
         if (viewId === 'view-hub') {
             const hubInp = document.getElementById('hub-search-input');
             if (hubInp) hubInp.value = '';
@@ -1195,6 +1199,14 @@ function updateHub() {
         }
         if (typeof MailManager !== 'undefined' && typeof MailManager.updateBadge === 'function') {
             MailManager.updateBadge();
+        }
+        if (typeof refreshUserAiTranslateAccess === 'function') {
+            refreshUserAiTranslateAccess({ force: false }).catch(() => { });
+        } else if (typeof syncAiTranslateVisibilityUI === 'function') {
+            syncAiTranslateVisibilityUI();
+        }
+        if (typeof syncHubAiChatAccessUI === 'function') {
+            syncHubAiChatAccessUI();
         }
     } catch (e) { }
     syncHubAppBarCompactState();
@@ -1945,4 +1957,2594 @@ function isEnglishBook(b) {
 
     window.addEventListener('touchend', () => finishSwipe(false), { passive: true });
     window.addEventListener('touchcancel', () => finishSwipe(true), { passive: true });
+})();
+
+/* ==========================================================================
+   首页「经典 / AI模式」切换与 AI 对话工作区控制器
+   ========================================================================== */
+(function () {
+    const HUB_AI_MODELS = [
+        { value: 'qwen3.8-flash', label: 'Qwen3.8-Flash', badgeLabel: 'Qwen3.8-Flash', free: false, supportsThinking: true, supportsSearch: true },
+        { value: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash', badgeLabel: 'DeepSeek-V4.1-Flash', free: false, supportsThinking: true, supportsSearch: true },
+        { value: 'glm-4.7-flash', label: 'GLM-4.7-Flash (免费)', badgeLabel: 'GLM-4.7-Flash', free: true, supportsThinking: true, supportsSearch: true }
+    ];
+
+    const HUB_AI_GREETINGS = [
+        '今天想聊点什么？',
+        '有什么想法或问题？',
+        '需要我帮什么忙？',
+        '今天想学点什么？',
+        '随时告诉我你想了解的内容'
+    ];
+
+    const HUB_AI_TOY_SYSTEM_PROMPT = '你是简洁、可靠的 AI 助手。直接回答问题，条理清晰、言简意赅；拒绝违法违规及不安全内容。';
+
+    const HUB_AI_COIN_SVG = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+
+    let hubDisplayMode = 'classic'; // 'classic' | 'ai'
+    let hubAiSelectedModel = 'glm-4.7-flash';
+    let hubAiThinkingEnabled = false;
+    let hubAiSearchEnabled = false;
+    let hubAiSidebarCollapsed = false;
+    let hubAiCurrentGreeting = HUB_AI_GREETINGS[Math.floor(Math.random() * HUB_AI_GREETINGS.length)];
+    let hubAiWelcomeSeq = 1;
+    let hubAiWelcomeRenderedSeq = 0;
+    let hubAiWelcomeTimer = null;
+    let hubAiRenamingSessionId = null;
+    let hubAiEditingMsgIdx = -1;
+    let hubAiActiveRevealer = null;
+    let hubAiAutoFollowBottom = true;
+    let hubAiIgnoreScrollUntil = 0;
+    let hubAiLoadedUserKey = '';
+    let hubAiSessions = [];
+    let hubAiActiveSessionId = null;
+    let hubAiIsSending = false;
+    let hubAiRunId = 0;
+    let hubAiAbortController = null;
+    let hubAiInitialized = false;
+    let hubAiRulesDialogBound = false;
+
+    const HUB_AI_MIN_COINS = 5;
+    const HUB_AI_TOKENS_PER_COIN = 100;
+    const HUB_AI_CONCURRENCY_MAX_RETRIES = 3;
+    const HUB_AI_MAX_HISTORY_MESSAGES = 8;
+    const HUB_AI_HISTORY_ASSISTANT_CAP = 600;
+    const HUB_AI_MAX_CONTEXT_CHARS = 2800;
+
+    function _prefersReducedMotion() {
+        return Boolean(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function _stopWelcomeTypewriter() {
+        if (hubAiWelcomeTimer) {
+            clearTimeout(hubAiWelcomeTimer);
+            hubAiWelcomeTimer = null;
+        }
+    }
+
+    function _pickNextGreeting() {
+        const pool = HUB_AI_GREETINGS.filter(g => g !== hubAiCurrentGreeting);
+        hubAiCurrentGreeting = pool.length > 0
+            ? pool[Math.floor(Math.random() * pool.length)]
+            : HUB_AI_GREETINGS[0];
+        hubAiWelcomeSeq++;
+    }
+
+    function _startWelcomeTypewriter(text) {
+        _stopWelcomeTypewriter();
+        const textEl = document.getElementById('hub-ai-welcome-text');
+        const cursorEl = document.getElementById('hub-ai-welcome-cursor');
+        if (!textEl) return;
+        const full = String(text || '');
+        if (_prefersReducedMotion() || !full) {
+            textEl.textContent = full;
+            if (cursorEl) cursorEl.classList.add('is-done');
+            return;
+        }
+        const chars = Array.from(full);
+        let pos = 0;
+        textEl.textContent = '';
+        if (cursorEl) cursorEl.classList.remove('is-done');
+
+        const tick = () => {
+            const liveEl = document.getElementById('hub-ai-welcome-text');
+            if (!liveEl) {
+                hubAiWelcomeTimer = null;
+                return;
+            }
+            pos++;
+            liveEl.textContent = chars.slice(0, pos).join('');
+            if (pos >= chars.length) {
+                hubAiWelcomeTimer = null;
+                const liveCursor = document.getElementById('hub-ai-welcome-cursor');
+                if (liveCursor) liveCursor.classList.add('is-done');
+                return;
+            }
+            const ch = chars[pos - 1];
+            const pause = /[，。？！、,.?!]/.test(ch) ? 130 : 48;
+            hubAiWelcomeTimer = setTimeout(tick, pause);
+        };
+        hubAiWelcomeTimer = setTimeout(tick, 60);
+    }
+
+    function _stopActiveRevealer() {
+        if (hubAiActiveRevealer) {
+            try { hubAiActiveRevealer.cancel(); } catch (e) { }
+            hubAiActiveRevealer = null;
+        }
+    }
+
+    function _modelSupportsThinking(modelDef) {
+        if (_isToyEnv()) return false;
+        return Boolean(modelDef && modelDef.supportsThinking);
+    }
+
+    function _modelSupportsSearch(modelDef) {
+        if (_isToyEnv()) return false;
+        return Boolean(modelDef && modelDef.supportsSearch);
+    }
+
+    function _applyHubAiSidebarCollapsedUI() {
+        const ws = document.getElementById('hub-ai-chat-workspace');
+        const btn = document.getElementById('btn-hub-ai-sidebar-toggle');
+        if (ws) ws.classList.toggle('is-sidebar-collapsed', Boolean(hubAiSidebarCollapsed));
+        if (btn) {
+            btn.setAttribute('aria-expanded', hubAiSidebarCollapsed ? 'false' : 'true');
+            btn.setAttribute('aria-label', hubAiSidebarCollapsed ? '展开历史记录' : '收起历史记录');
+            btn.setAttribute('title', hubAiSidebarCollapsed ? '展开侧边栏' : '收起侧边栏');
+        }
+    }
+
+    function toggleHubAiSidebar() {
+        hubAiSidebarCollapsed = !hubAiSidebarCollapsed;
+        try {
+            const val = hubAiSidebarCollapsed ? '1' : '0';
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_sidebar_collapsed', val);
+            }
+            localStorage.setItem('vocab_hub_ai_sidebar_collapsed', val);
+        } catch (e) { }
+        _applyHubAiSidebarCollapsedUI();
+    }
+    window.toggleHubAiSidebar = toggleHubAiSidebar;
+
+    function _isConcurrencyBusyResponse(resp, data) {
+        if (resp && resp.aborted) return false;
+        const msg = (data && typeof data.message === 'string') ? data.message : '';
+        if (msg.includes('AI 服务当前并发较高，请稍后再试')) return true;
+        if (resp && resp.status === 429 && data && data.status === 'ai_error') return true;
+        return false;
+    }
+
+    function _sleepWithSignal(ms, signal) {
+        return new Promise((resolve, reject) => {
+            if (signal && signal.aborted) {
+                reject(new DOMException('Aborted', 'AbortError'));
+                return;
+            }
+            const onAbort = () => {
+                clearTimeout(timer);
+                reject(new DOMException('Aborted', 'AbortError'));
+            };
+            const timer = setTimeout(() => {
+                if (signal) signal.removeEventListener('abort', onAbort);
+                resolve();
+            }, ms);
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        });
+    }
+
+    function _createRequestId(prefix) {
+        return (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? crypto.randomUUID()
+            : (`${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
+    }
+
+    function syncHubAiViewportLock() {
+        const viewHub = document.getElementById('view-hub');
+        const active = Boolean(viewHub && viewHub.classList.contains('active') && viewHub.classList.contains('is-hub-ai-mode'));
+        if (document.documentElement) document.documentElement.classList.toggle('hub-ai-mode-active', active);
+        if (document.body) document.body.classList.toggle('hub-ai-mode-active', active);
+    }
+    window.syncHubAiViewportLock = syncHubAiViewportLock;
+
+    function _isAiSupported() {
+        if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+        if (typeof isAiTranslateSupportedEnv === 'function') return isAiTranslateSupportedEnv();
+        return true;
+    }
+
+    function _isToyEnv() {
+        return (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled())
+            || (typeof isToyEnvironment === 'function' && isToyEnvironment());
+    }
+
+    function _isAuthorizedPaidAi() {
+        if (_isToyEnv()) return false;
+        return typeof isUserAuthorizedForAiTranslate === 'function' && isUserAuthorizedForAiTranslate();
+    }
+
+    function _getUserKey() {
+        const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+            ? currentUserProfile
+            : (typeof window !== 'undefined' ? window.currentUserProfile : null);
+        if (profile && profile.isLoggedIn && profile.username && !String(profile.username).startsWith('游客')) {
+            return String(profile.username).trim();
+        }
+        return 'guest';
+    }
+
+    function _storageKey(userKey) {
+        return `vocab_ai_chat_sessions_${userKey || 'guest'}`;
+    }
+
+    function _getAllowedModels() {
+        if (_isAuthorizedPaidAi()) return HUB_AI_MODELS;
+        return HUB_AI_MODELS.filter(m => m.free);
+    }
+
+    function _getActiveModelDef() {
+        const allowed = _getAllowedModels();
+        return allowed.find(m => m.value === hubAiSelectedModel) || allowed[0] || HUB_AI_MODELS[HUB_AI_MODELS.length - 1];
+    }
+
+    function _estimateTokens(text) {
+        const s = String(text || '');
+        if (!s) return 0;
+        const cjk = (s.match(/[\u3400-\u9FFF\uF900-\uFAFF]/g) || []).length;
+        const other = Math.max(0, s.length - cjk);
+        return Math.ceil(cjk * 1.5 + other * 0.35);
+    }
+
+    function _buildHistoryForApi(messages, newUserText) {
+        const clean = (s) => String(s || '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        const valid = (Array.isArray(messages) ? messages : [])
+            .filter(m => m && !m.pending && !m.error && (m.role === 'user' || m.role === 'assistant') && m.content)
+            .slice(-HUB_AI_MAX_HISTORY_MESSAGES);
+        const latestContent = clean(newUserText);
+        const out = [{ role: 'user', content: latestContent }];
+        let accChars = latestContent.length;
+        for (let i = valid.length - 1; i >= 0; i--) {
+            let content = clean(valid[i].content);
+            if (!content) continue;
+            if (valid[i].role === 'assistant' && content.length > HUB_AI_HISTORY_ASSISTANT_CAP) {
+                content = content.slice(0, HUB_AI_HISTORY_ASSISTANT_CAP) + '…';
+            }
+            if (accChars + content.length > HUB_AI_MAX_CONTEXT_CHARS) break;
+            out.unshift({ role: valid[i].role, content });
+            accChars += content.length;
+        }
+        return out;
+    }
+
+    function _estimateMinChatReserve(session, newText, historyMessagesOverride) {
+        const baseMsgs = Array.isArray(historyMessagesOverride)
+            ? historyMessagesOverride
+            : ((session && Array.isArray(session.messages)) ? session.messages : []);
+        const packed = _buildHistoryForApi(baseMsgs, newText);
+        let tokens = 30;
+        for (let i = 0; i < packed.length; i++) {
+            tokens += _estimateTokens(packed[i].content) + 4;
+        }
+        return Math.max(HUB_AI_MIN_COINS, Math.ceil(tokens / HUB_AI_TOKENS_PER_COIN));
+    }
+
+    function _loadSessionsForCurrentUser() {
+        const key = _getUserKey();
+        if (hubAiLoadedUserKey === key) return;
+        hubAiLoadedUserKey = key;
+        hubAiSessions = [];
+        hubAiActiveSessionId = null;
+        try {
+            const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem(_storageKey(key)) || localStorage.getItem(_storageKey(key)))
+                : localStorage.getItem(_storageKey(key));
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(parsed)) {
+                hubAiSessions = parsed
+                    .filter(s => s && s.id && Array.isArray(s.messages))
+                    .slice(0, 30);
+            }
+        } catch (e) {
+            hubAiSessions = [];
+        }
+        if (hubAiSessions.length > 0) {
+            hubAiActiveSessionId = hubAiSessions[0].id;
+        }
+    }
+
+    function _saveSessions() {
+        const key = hubAiLoadedUserKey || _getUserKey();
+        try {
+            const trimmed = hubAiSessions.slice(0, 30);
+            const str = JSON.stringify(trimmed);
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem(_storageKey(key), str);
+            }
+            localStorage.setItem(_storageKey(key), str);
+        } catch (e) { }
+    }
+
+    function _getActiveSession() {
+        if (!hubAiActiveSessionId) return null;
+        return hubAiSessions.find(s => s.id === hubAiActiveSessionId) || null;
+    }
+
+    function _formatShortTime(ts) {
+        if (!ts) return '';
+        try {
+            const d = new Date(ts);
+            if (isNaN(d.getTime())) return '';
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+                return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+            }
+            return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function _safeEsc(str) {
+        if (typeof escapeHtml === 'function') return escapeHtml(str);
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    const HUB_AI_LATEX_SYMBOLS = {
+        alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε',
+        zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+        lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', varpi: 'ϖ',
+        rho: 'ρ', varrho: 'ϱ', sigma: 'σ', varsigma: 'ς', tau: 'τ', upsilon: 'υ',
+        phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+        Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+        Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+        times: '×', div: '÷', pm: '±', mp: '∓', cdot: '·', ast: '∗', star: '⋆',
+        circ: '∘', bullet: '•', oplus: '⊕', otimes: '⊗',
+        le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+        approx: '≈', equiv: '≡', sim: '∼', simeq: '≃', cong: '≅', propto: '∝',
+        ll: '≪', gg: '≫', in: '∈', notin: '∉', ni: '∋',
+        subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇',
+        cup: '∪', cap: '∩', emptyset: '∅', varnothing: '∅',
+        forall: '∀', exists: '∃', nexists: '∄', neg: '¬', lnot: '¬',
+        land: '∧', wedge: '∧', lor: '∨', vee: '∨',
+        infty: '∞', partial: '∂', nabla: '∇',
+        sum: '∑', prod: '∏', coprod: '∐', int: '∫', iint: '∬', iiint: '∭', oint: '∮',
+        to: '→', rightarrow: '→', leftarrow: '←', leftrightarrow: '↔',
+        Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔',
+        implies: '⇒', iff: '⇔', mapsto: '↦', uparrow: '↑', downarrow: '↓',
+        ldots: '…', cdots: '⋯', dots: '…', vdots: '⋮', ddots: '⋱',
+        therefore: '∴', because: '∵', angle: '∠', triangle: '△',
+        perp: '⊥', parallel: '∥', degree: '°', prime: '′',
+        lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉',
+        langle: '⟨', rangle: '⟩', mid: '∣', quad: ' ', qquad: '  ',
+        ',': ' ', ';': ' ', ':': ' ', '!': ''
+    };
+
+    const HUB_AI_LATEX_FUNCS = new Set([
+        'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan',
+        'sinh', 'cosh', 'tanh', 'ln', 'log', 'exp', 'lim', 'max', 'min',
+        'sup', 'inf', 'det', 'gcd', 'mod', 'arg', 'deg', 'dim', 'ker', 'Pr'
+    ]);
+
+    function _readLatexGroup(src, idx) {
+        let i = idx;
+        while (i < src.length && /\s/.test(src[i])) i++;
+        if (i >= src.length) return { content: '', next: i };
+        if (src[i] === '{') {
+            let depth = 1;
+            let j = i + 1;
+            while (j < src.length && depth > 0) {
+                if (src[j] === '\\' && j + 1 < src.length) {
+                    j += 2;
+                    continue;
+                }
+                if (src[j] === '{') depth++;
+                else if (src[j] === '}') depth--;
+                j++;
+            }
+            return { content: src.slice(i + 1, Math.max(i + 1, j - 1)), next: j };
+        }
+        if (src[i] === '\\') {
+            let j = i + 1;
+            while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+            if (j === i + 1 && j < src.length) j++;
+            return { content: src.slice(i, j), next: j };
+        }
+        return { content: src[i], next: i + 1 };
+    }
+
+    const HUB_AI_LATEX_IGNORE = new Set([
+        'displaystyle', 'textstyle', 'scriptstyle', 'scriptscriptstyle',
+        'limits', 'nolimits', 'nonumber', 'notag', 'allowbreak', 'mathstrut', 'relax'
+    ]);
+
+    const HUB_AI_LATEX_INTEGRALS = {
+        int: '∫', iint: '∬', iiint: '∭', oint: '∮'
+    };
+
+    const HUB_AI_LATEX_BIG_OPS = {
+        sum: '∑', prod: '∏', coprod: '∐',
+        bigcup: '⋃', bigcap: '⋂', bigoplus: '⨁', bigotimes: '⨂'
+    };
+
+    const HUB_AI_LATEX_LIMIT_FUNCS = new Set(['lim', 'max', 'min', 'sup', 'inf', 'argmax', 'argmin']);
+
+    const HUB_AI_LATEX_DELIM_CMDS = new Set([
+        'left', 'right', 'big', 'Big', 'bigg', 'Bigg',
+        'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'Biggl', 'Biggr',
+        'bigm', 'Bigm', 'middle'
+    ]);
+
+    function _readLatexScripts(src, idx) {
+        let i = idx;
+        let sub = null;
+        let sup = null;
+        for (let k = 0; k < 2; k++) {
+            let j = i;
+            while (j < src.length && /\s/.test(src[j])) j++;
+            if (j < src.length && src[j] === '_' && sub === null) {
+                const g = _readLatexGroup(src, j + 1);
+                sub = g.content;
+                i = g.next;
+            } else if (j < src.length && src[j] === '^' && sup === null) {
+                const g = _readLatexGroup(src, j + 1);
+                sup = g.content;
+                i = g.next;
+            } else {
+                break;
+            }
+        }
+        return { sub, sup, next: i };
+    }
+
+    function _parseLatexExpr(tex, displayMode = false) {
+        const src = String(tex || '');
+        let out = '';
+        let i = 0;
+        let prevKind = 'start'; // 'start' | 'op' | 'atom'
+        let sawSpace = false;
+
+        while (i < src.length) {
+            const ch = src[i];
+            if (/\s/.test(ch)) {
+                sawSpace = true;
+                i++;
+                continue;
+            }
+            const hadSpace = sawSpace;
+            sawSpace = false;
+            if (ch === '\\') {
+                if (src.startsWith('\\begin{', i)) {
+                    const envEnd = src.indexOf('}', i + 7);
+                    if (envEnd > i + 7) {
+                        const envName = src.slice(i + 7, envEnd).trim();
+                        const closeTag = `\\end{${envName}}`;
+                        const closeIdx = src.indexOf(closeTag, envEnd + 1);
+                        if (closeIdx > envEnd) {
+                            let innerStart = envEnd + 1;
+                            if (envName === 'array') {
+                                const spec = _readLatexGroup(src, innerStart);
+                                innerStart = spec.next;
+                            }
+                            const inner = src.slice(innerStart, closeIdx).trim();
+                            const rows = inner.split(/\\\\(?:\[[^\]]*\])?/).map(r => r.trim()).filter(Boolean);
+                            const isAlignEnv = /^(aligned|align\*?|equation\*?|gather\*?|split|eqnarray\*?)$/.test(envName);
+                            const tableRows = rows.map(row => {
+                                const cells = row.split('&').map((c, cIdx) => {
+                                    const alignStyle = isAlignEnv
+                                        ? (cIdx % 2 === 0 ? ' style="text-align:right;padding-right:2px;"' : ' style="text-align:left;padding-left:2px;"')
+                                        : '';
+                                    return `<td${alignStyle}>${_parseLatexExpr(c.trim(), displayMode)}</td>`;
+                                }).join('');
+                                return `<tr>${cells}</tr>`;
+                            }).join('');
+                            let lDelim = '';
+                            let rDelim = '';
+                            if (envName === 'pmatrix') { lDelim = '('; rDelim = ')'; }
+                            else if (envName === 'bmatrix') { lDelim = '['; rDelim = ']'; }
+                            else if (envName === 'vmatrix') { lDelim = '|'; rDelim = '|'; }
+                            else if (envName === 'Vmatrix') { lDelim = '‖'; rDelim = '‖'; }
+                            else if (envName === 'Bmatrix') { lDelim = '{'; rDelim = '}'; }
+                            else if (envName === 'cases') { lDelim = '{'; rDelim = ''; }
+                            out += `${lDelim ? `<span class="hub-math-delim">${lDelim}</span>` : ''}<table class="hub-math-matrix"><tbody>${tableRows}</tbody></table>${rDelim ? `<span class="hub-math-delim">${rDelim}</span>` : ''}`;
+                            i = closeIdx + closeTag.length;
+                            prevKind = 'atom';
+                            continue;
+                        }
+                    }
+                }
+                if (src[i + 1] === '\\') {
+                    out += '<br>';
+                    i += 2;
+                    prevKind = 'start';
+                    continue;
+                }
+                if (src[i + 1] === '{' || src[i + 1] === '}' || src[i + 1] === '%' || src[i + 1] === '$' || src[i + 1] === '_' || src[i + 1] === '&' || src[i + 1] === '#') {
+                    out += _safeEsc(src[i + 1]);
+                    i += 2;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (src[i + 1] === '|') {
+                    out += '‖';
+                    i += 2;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (src[i + 1] === ' ') {
+                    out += ' ';
+                    i += 2;
+                    continue;
+                }
+                let j = i + 1;
+                while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+                if (j === i + 1 && j < src.length) {
+                    const sym = HUB_AI_LATEX_SYMBOLS[src[j]];
+                    out += sym !== undefined ? sym : _safeEsc(src[j]);
+                    if (',;:!'.includes(src[j])) prevKind = 'op';
+                    i = j + 1;
+                    continue;
+                }
+                const cmd = src.slice(i + 1, j);
+                i = j;
+
+                if (HUB_AI_LATEX_IGNORE.has(cmd)) {
+                    continue;
+                }
+                if (HUB_AI_LATEX_DELIM_CMDS.has(cmd)) {
+                    while (i < src.length && /\s/.test(src[i])) i++;
+                    if (src[i] === '.') {
+                        i++;
+                    } else if (src[i] === '\\' && (src[i + 1] === '{' || src[i + 1] === '}')) {
+                        out += `<span class="hub-math-delim">${_safeEsc(src[i + 1])}</span>`;
+                        i += 2;
+                    } else if (src[i] === '\\' && src[i + 1] === '|') {
+                        out += '<span class="hub-math-delim">‖</span>';
+                        i += 2;
+                    } else if (src[i] && '()[]|/.'.includes(src[i])) {
+                        out += `<span class="hub-math-delim">${_safeEsc(src[i])}</span>`;
+                        i++;
+                    }
+                    prevKind = cmd === 'left' || cmd.endsWith('l') ? 'op' : 'atom';
+                    continue;
+                }
+                if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac' || cmd === 'cfrac') {
+                    const num = _readLatexGroup(src, i);
+                    const den = _readLatexGroup(src, num.next);
+                    i = den.next;
+                    out += `<span class="hub-math-frac"><span class="hub-math-num">${_parseLatexExpr(num.content, false)}</span><span class="hub-math-den">${_parseLatexExpr(den.content, false)}</span></span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'sqrt') {
+                    let rootIdx = '';
+                    while (i < src.length && /\s/.test(src[i])) i++;
+                    if (src[i] === '[') {
+                        const closeBr = src.indexOf(']', i + 1);
+                        if (closeBr > i) {
+                            rootIdx = src.slice(i + 1, closeBr);
+                            i = closeBr + 1;
+                        }
+                    }
+                    const body = _readLatexGroup(src, i);
+                    i = body.next;
+                    out += `<span class="hub-math-sqrt">${rootIdx ? `<sup class="hub-math-sqrt-idx">${_parseLatexExpr(rootIdx, false)}</sup>` : ''}<span class="hub-math-sqrt-rad">√</span><span class="hub-math-sqrt-body">${_parseLatexExpr(body.content, false)}</span></span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'text' || cmd === 'textrm' || cmd === 'mathrm' || cmd === 'operatorname' || cmd === 'mathsf' || cmd === 'texttt') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<span class="hub-math-op">${_safeEsc(grp.content)}</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'mathit') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<span class="hub-math-var">${_safeEsc(grp.content)}</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'mathbf' || cmd === 'textbf' || cmd === 'bm' || cmd === 'boldsymbol') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<strong>${_parseLatexExpr(grp.content, false)}</strong>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'boxed') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<span class="hub-math-boxed">${_parseLatexExpr(grp.content, displayMode)}</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'color' || cmd === 'hspace' || cmd === 'vspace' || cmd === 'phantom' || cmd === 'tag') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    if (cmd === 'tag') out += ` <span class="hub-math-op">(${_safeEsc(grp.content)})</span>`;
+                    continue;
+                }
+                if (cmd === 'textcolor') {
+                    const cGrp = _readLatexGroup(src, i);
+                    const tGrp = _readLatexGroup(src, cGrp.next);
+                    i = tGrp.next;
+                    out += _parseLatexExpr(tGrp.content, false);
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'mathbb' || cmd === 'mathcal' || cmd === 'mathfrak') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    const bbMap = { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ', E: '𝔼', P: 'ℙ', F: '𝔽', H: 'ℍ' };
+                    out += `<span class="hub-math-op">${(cmd === 'mathbb' && bbMap[grp.content]) ? bbMap[grp.content] : _safeEsc(grp.content)}</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'overline' || cmd === 'bar' || cmd === 'overbrace') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<span class="hub-math-over">${_parseLatexExpr(grp.content, false)}</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'underline' || cmd === 'underbrace') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    out += `<u>${_parseLatexExpr(grp.content, false)}</u>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'hat' || cmd === 'widehat' || cmd === 'vec' || cmd === 'tilde' || cmd === 'widetilde' || cmd === 'dot' || cmd === 'ddot') {
+                    const grp = _readLatexGroup(src, i);
+                    i = grp.next;
+                    const comb = (cmd === 'hat' || cmd === 'widehat') ? '\u0302'
+                        : (cmd === 'vec' ? '\u20D7'
+                        : ((cmd === 'tilde' || cmd === 'widetilde') ? '\u0303'
+                        : (cmd === 'ddot' ? '\u0308' : '\u0307')));
+                    out += `${_parseLatexExpr(grp.content, false)}${comb}`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'binom' || cmd === 'dbinom' || cmd === 'tbinom') {
+                    const top = _readLatexGroup(src, i);
+                    const bot = _readLatexGroup(src, top.next);
+                    i = bot.next;
+                    out += `<span class="hub-math-delim">(</span><span class="hub-math-frac"><span class="hub-math-num" style="border-bottom:none;">${_parseLatexExpr(top.content, false)}</span><span class="hub-math-den">${_parseLatexExpr(bot.content, false)}</span></span><span class="hub-math-delim">)</span>`;
+                    prevKind = 'atom';
+                    continue;
+                }
+                if (cmd === 'not') {
+                    while (i < src.length && /\s/.test(src[i])) i++;
+                    if (src.startsWith('=', i)) { out += '<span class="hub-math-bin">≠</span>'; i++; prevKind = 'op'; continue; }
+                    if (src.startsWith('\\in', i)) { out += '<span class="hub-math-bin">∉</span>'; i += 3; prevKind = 'op'; continue; }
+                }
+                if (HUB_AI_LATEX_INTEGRALS[cmd]) {
+                    const sym = HUB_AI_LATEX_INTEGRALS[cmd];
+                    const scripts = _readLatexScripts(src, i);
+                    i = scripts.next;
+                    if (scripts.sub !== null || scripts.sup !== null) {
+                        const supHtml = scripts.sup !== null ? _parseLatexExpr(scripts.sup, false) : '&nbsp;';
+                        const subHtml = scripts.sub !== null ? _parseLatexExpr(scripts.sub, false) : '&nbsp;';
+                        out += `<span class="hub-math-int-wrap">`
+                            + `<span class="hub-math-int-sym">${sym}</span>`
+                            + `<span class="hub-math-int-limits">`
+                            + `<span class="hub-math-int-sup">${supHtml}</span>`
+                            + `<span class="hub-math-int-sub">${subHtml}</span>`
+                            + `</span></span>`;
+                    } else {
+                        out += `<span class="hub-math-int-wrap"><span class="hub-math-int-sym">${sym}</span></span>`;
+                    }
+                    prevKind = 'op';
+                    continue;
+                }
+                if (HUB_AI_LATEX_BIG_OPS[cmd] || HUB_AI_LATEX_LIMIT_FUNCS.has(cmd)) {
+                    const sym = HUB_AI_LATEX_BIG_OPS[cmd] || cmd;
+                    const isFunc = HUB_AI_LATEX_LIMIT_FUNCS.has(cmd);
+                    const scripts = _readLatexScripts(src, i);
+                    i = scripts.next;
+                    if (scripts.sub !== null || scripts.sup !== null) {
+                        if (displayMode) {
+                            out += `<span class="hub-math-limits">`
+                                + `${scripts.sup !== null ? `<span class="hub-math-limits-top">${_parseLatexExpr(scripts.sup, false)}</span>` : ''}`
+                                + `<span class="${isFunc ? 'hub-math-op' : 'hub-math-limits-sym'}">${sym}</span>`
+                                + `${scripts.sub !== null ? `<span class="hub-math-limits-bot">${_parseLatexExpr(scripts.sub, false)}</span>` : ''}`
+                                + `</span>`;
+                        } else {
+                            out += `<span class="${isFunc ? 'hub-math-op' : ''}">${sym}</span>`;
+                            if (scripts.sub !== null && scripts.sup !== null) {
+                                out += `<span class="hub-math-scripts"><span>${_parseLatexExpr(scripts.sup, false)}</span><span>${_parseLatexExpr(scripts.sub, false)}</span></span>`;
+                            } else if (scripts.sup !== null) {
+                                out += `<sup>${_parseLatexExpr(scripts.sup, false)}</sup>`;
+                            } else {
+                                out += `<sub>${_parseLatexExpr(scripts.sub, false)}</sub>`;
+                            }
+                        }
+                    } else {
+                        out += `<span class="${isFunc ? 'hub-math-op' : 'hub-math-limits-sym'}">${sym}</span>`;
+                    }
+                    prevKind = 'op';
+                    continue;
+                }
+                if (HUB_AI_LATEX_FUNCS.has(cmd)) {
+                    out += `<span class="hub-math-op">${cmd}</span>`;
+                    prevKind = 'op';
+                    continue;
+                }
+                if (HUB_AI_LATEX_SYMBOLS[cmd] !== undefined) {
+                    const sym = HUB_AI_LATEX_SYMBOLS[cmd];
+                    const isSpaceCmd = cmd === 'quad' || cmd === 'qquad';
+                    const isRelOrBin = '×÷±∓·≤≥≠≈≡∼≃≅∝≪≫∈∉∋⊂⊆⊃⊇∪∩∧∨→←↔⇒⇐⇔↦'.includes(sym);
+                    out += isRelOrBin ? `<span class="hub-math-bin">${sym}</span>` : sym;
+                    prevKind = (isRelOrBin || isSpaceCmd) ? 'op' : 'atom';
+                    continue;
+                }
+                out += `<span class="hub-math-op">${_safeEsc(cmd)}</span>`;
+                prevKind = 'atom';
+                continue;
+            }
+
+            if (ch === '^' || ch === '_') {
+                const scripts = _readLatexScripts(src, i);
+                i = scripts.next;
+                if (scripts.sub !== null && scripts.sup !== null) {
+                    out += `<span class="hub-math-scripts"><span>${_parseLatexExpr(scripts.sup, false)}</span><span>${_parseLatexExpr(scripts.sub, false)}</span></span>`;
+                } else if (scripts.sup !== null) {
+                    out += `<sup>${_parseLatexExpr(scripts.sup, false)}</sup>`;
+                } else if (scripts.sub !== null) {
+                    out += `<sub>${_parseLatexExpr(scripts.sub, false)}</sub>`;
+                }
+                prevKind = 'atom';
+                continue;
+            }
+            if (ch === '{') {
+                const grp = _readLatexGroup(src, i);
+                i = grp.next;
+                out += _parseLatexExpr(grp.content, false);
+                prevKind = 'atom';
+                continue;
+            }
+            if (ch === '}') {
+                i++;
+                continue;
+            }
+            if (/[A-Za-z]/.test(ch)) {
+                if (hadSpace && prevKind === 'atom' && ch === 'd' && i + 1 < src.length && (/[A-Za-z]/.test(src[i + 1]) || src[i + 1] === '\\')) {
+                    out += '<span class="hub-math-thin"></span>';
+                }
+                out += `<span class="hub-math-var">${ch}</span>`;
+                i++;
+                prevKind = 'atom';
+                continue;
+            }
+            if (ch === '\'') {
+                out += '′';
+                i++;
+                prevKind = 'atom';
+                continue;
+            }
+            if (ch === '-') {
+                out += prevKind === 'atom' ? '<span class="hub-math-bin">−</span>' : '−';
+                i++;
+                prevKind = 'op';
+                continue;
+            }
+            if ('=+<>'.includes(ch)) {
+                out += `<span class="hub-math-bin">${_safeEsc(ch)}</span>`;
+                i++;
+                prevKind = 'op';
+                continue;
+            }
+            if (ch === ',') {
+                out += ', ';
+                i++;
+                prevKind = 'op';
+                continue;
+            }
+            out += _safeEsc(ch);
+            i++;
+            prevKind = '([,'.includes(ch) ? 'op' : 'atom';
+        }
+        return out;
+    }
+
+    function _renderLatexToHtml(tex, displayMode) {
+        const rendered = _parseLatexExpr(String(tex || '').trim(), Boolean(displayMode));
+        if (displayMode) {
+            return `<div class="hub-math-block">${rendered}</div>`;
+        }
+        return `<span class="hub-math-inline">${rendered}</span>`;
+    }
+
+    function toggleHubAiCodeBlock(btn) {
+        if (!btn) return;
+        const block = btn.closest('.hub-ai-code-block');
+        if (!block) return;
+        const collapsed = block.classList.toggle('is-collapsed');
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        btn.setAttribute('title', collapsed ? '展开代码块' : '收起代码块');
+    }
+    window.toggleHubAiCodeBlock = toggleHubAiCodeBlock;
+
+    function copyHubAiCodeBlock(btn) {
+        if (!btn) return;
+        const block = btn.closest('.hub-ai-code-block');
+        const codeEl = block ? block.querySelector('pre code') : null;
+        const text = codeEl ? codeEl.textContent : '';
+        if (!text) return;
+        if (typeof copyTextWithFeedback === 'function') {
+            copyTextWithFeedback(text);
+        }
+    }
+    window.copyHubAiCodeBlock = copyHubAiCodeBlock;
+
+    function _formatMarkdownInline(rawStr) {
+        const s = String(rawStr || '');
+        if (!s) return '';
+        const tokens = [];
+        const stash = (html) => {
+            const idx = tokens.length;
+            tokens.push(html);
+            return `\uE000T${idx}\uE001`;
+        };
+
+        // 1. 保护行内代码（支持单反引号与多反引号，避免行内 ```code``` 误解析）
+        let work = s.replace(/(`+)([^`\n]+?)\1/g, (_, _ticks, code) => stash(`<code>${_safeEsc(code.trim())}</code>`));
+
+        // 2. 保护行内 LaTeX：\(...\) 与 $...$，并还原转义的 \$
+        work = work.replace(/\\\((.+?)\\\)/g, (_, tex) => stash(_renderLatexToHtml(tex, false)));
+        work = work.replace(/(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (m, prefix, tex) => {
+            return `${prefix}${stash(_renderLatexToHtml(tex, false))}`;
+        });
+        work = work.replace(/\\\$/g, () => stash('$'));
+
+        // 3. 安全支持常见行内 HTML 标签（<br>, <u>, <sup>, <sub>, <mark>, <kbd>, <b>, <i>, <strong>, <em>, <del>, <s>）
+        work = work.replace(/<br\s*\/?>/gi, () => stash('<br>'));
+        for (let pass = 0; pass < 2; pass++) {
+            work = work.replace(/<(u|sup|sub|mark|kbd|b|i|strong|em|del|s)>([^<>]*?)<\/\1>/gi, (_, tag, inner) => {
+                const safeTag = tag.toLowerCase();
+                return stash(`<${safeTag}>${_formatMarkdownInline(inner)}</${safeTag}>`);
+            });
+        }
+
+        // 4. 安全转义其余文本（所有非常规/危险 HTML 标签一律转义）
+        work = _safeEsc(work);
+
+        // 5. 链接 [label](url)（严格校验协议防 XSS）
+        work = work.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, (_, label, url) => {
+            return stash(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+        });
+
+        // 6. 粗斜体、粗体、斜体、删除线
+        work = work.replace(/\*\*\*([^*]+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+        work = work.replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
+        work = work.replace(/(^|[\s(（【\[])__([^_]+?)__(?=[\s.,!?;:)\）\]】]|$)/g, '$1<strong>$2</strong>');
+        work = work.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+        work = work.replace(/~~([^~]+?)~~/g, '<del>$1</del>');
+
+        // 7. 还原占位符
+        work = work.replace(/\uE000T(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] || '');
+        return work;
+    }
+
+    function _parseTableRow(line) {
+        let trimmed = String(line || '').trim();
+        if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+        if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+        const cells = [];
+        let cur = '';
+        for (let i = 0; i < trimmed.length; i++) {
+            if (trimmed[i] === '\\' && trimmed[i + 1] === '|') {
+                cur += '|';
+                i++;
+            } else if (trimmed[i] === '|') {
+                cells.push(cur.trim());
+                cur = '';
+            } else {
+                cur += trimmed[i];
+            }
+        }
+        cells.push(cur.trim());
+        return cells;
+    }
+
+    function _isTableSeparatorLine(line) {
+        const trimmed = String(line || '').trim();
+        if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+        const cells = _parseTableRow(trimmed);
+        return cells.length > 0 && cells.every(c => /^:?-{3,}:?$/.test(c));
+    }
+
+    function _parseTableAlignments(line) {
+        return _parseTableRow(line).map(c => {
+            const left = c.startsWith(':');
+            const right = c.endsWith(':');
+            if (left && right) return 'center';
+            if (right) return 'right';
+            return 'left';
+        });
+    }
+
+    function _extractFencedCodeBlocks(rawSrc, stashBlock) {
+        const lines = rawSrc.split('\n');
+        const out = [];
+        let inFence = false;
+        let fenceChar = '';
+        let fenceLen = 0;
+        let fenceLang = '';
+        let nestedDepth = 0;
+        let codeLines = [];
+
+        const emitFenceBlock = () => {
+            const label = fenceLang || '代码';
+            const cleanCode = codeLines.join('\n').replace(/\n$/, '');
+            const lineCount = cleanCode ? cleanCode.split('\n').length : 0;
+            out.push(stashBlock(
+                `<div class="hub-ai-code-block">`
+                + `<div class="hub-ai-code-head">`
+                + `<button type="button" class="hub-ai-code-toggle-btn" onclick="toggleHubAiCodeBlock(this)" aria-expanded="true" title="收起代码块">`
+                + `<span class="material-symbols-rounded hub-ai-code-chevron" aria-hidden="true">expand_more</span>`
+                + `<span class="hub-ai-code-lang">${_safeEsc(label)}</span>`
+                + `${lineCount > 0 ? `<span class="hub-ai-code-lines-meta">${lineCount} 行</span>` : ''}`
+                + `</button>`
+                + `<div class="hub-ai-code-head-actions">`
+                + `<button type="button" class="hub-ai-code-copy-btn" onclick="copyHubAiCodeBlock(this)" title="复制代码" aria-label="复制代码">`
+                + `<span class="material-symbols-rounded" aria-hidden="true">content_copy</span><span>复制</span>`
+                + `</button></div></div>`
+                + `<pre class="hub-ai-code-pre"><code>${_safeEsc(cleanCode)}</code></pre>`
+                + `</div>`
+            ).trim());
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (!inFence) {
+                const openMatch = line.match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
+                if (openMatch) {
+                    const fChar = openMatch[1][0];
+                    const info = openMatch[2].trim();
+                    // CommonMark：反引号围栏的 info string 不能包含反引号（避免误把行内 ```code``` 当块级围栏）
+                    if (fChar === '`' && info.includes('`')) {
+                        out.push(line);
+                        continue;
+                    }
+                    inFence = true;
+                    fenceChar = fChar;
+                    fenceLen = openMatch[1].length;
+                    fenceLang = info.split(/\s+/)[0] || '';
+                    nestedDepth = 0;
+                    codeLines = [];
+                    continue;
+                }
+                out.push(line);
+            } else {
+                const isMarkdownFence = fenceLang.toLowerCase() === 'markdown' || fenceLang.toLowerCase() === 'md';
+                // 若在 markdown 示例代码块中遇到带语言标识的嵌套 ```lang，记录嵌套层级避免被内层 ``` 提前闭合
+                if (isMarkdownFence) {
+                    const innerOpen = line.match(/^ {0,3}(`{3,}|~{3,})([A-Za-z0-9_+#.-]+)\s*$/);
+                    if (innerOpen && innerOpen[1][0] === fenceChar && innerOpen[1].length === fenceLen) {
+                        nestedDepth++;
+                        codeLines.push(line);
+                        continue;
+                    }
+                }
+                const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
+                if (closeRe.test(line)) {
+                    if (nestedDepth > 0) {
+                        nestedDepth--;
+                        codeLines.push(line);
+                        continue;
+                    }
+                    emitFenceBlock();
+                    inFence = false;
+                    fenceChar = '';
+                    fenceLen = 0;
+                    fenceLang = '';
+                    codeLines = [];
+                    continue;
+                }
+                codeLines.push(line);
+            }
+        }
+
+        // 流式传输中尚未闭合的尾部代码块也即时渲染
+        if (inFence) {
+            emitFenceBlock();
+        }
+        return out.join('\n');
+    }
+
+    function _renderSafeMarkdown(rawText) {
+        let src = String(rawText || '').replace(/\r\n/g, '\n').trim();
+        if (!src) return '';
+
+        const blocks = [];
+        const stashBlock = (html) => {
+            const idx = blocks.length;
+            blocks.push(html);
+            return `\n\uE002B${idx}\uE003\n`;
+        };
+
+        // 1. 按行解析 CommonMark 围栏代码块（修复嵌套代码块与行内三反引号误判）
+        src = _extractFencedCodeBlocks(src, stashBlock);
+
+        // 2. 提取块级 LaTeX（$$...$$ 与 \[...\]）
+        src = src.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stashBlock(_renderLatexToHtml(tex, true)));
+        src = src.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stashBlock(_renderLatexToHtml(tex, true)));
+
+        const lines = src.split('\n');
+        const htmlParts = [];
+        let paraLines = [];
+        let listStack = []; // [{ tag: 'ul'|'ol', indent: number }]
+
+        const flushPara = () => {
+            if (paraLines.length > 0) {
+                htmlParts.push(`<p>${paraLines.map(_formatMarkdownInline).join('<br>')}</p>`);
+                paraLines = [];
+            }
+        };
+        const closeAllLists = () => {
+            while (listStack.length > 0) {
+                htmlParts.push(`</${listStack.pop().tag}>`);
+            }
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i];
+            const trimmed = line.trim();
+
+            // 占位符块
+            const blockMatch = trimmed.match(/^\uE002B(\d+)\uE003$/);
+            if (blockMatch) {
+                flushPara();
+                closeAllLists();
+                htmlParts.push(blocks[Number(blockMatch[1])] || '');
+                continue;
+            }
+
+            // 空行
+            if (!trimmed) {
+                flushPara();
+                closeAllLists();
+                continue;
+            }
+
+            // 标题 # ~ ######
+            const headingMatch = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*$/);
+            if (headingMatch) {
+                flushPara();
+                closeAllLists();
+                const level = headingMatch[1].length;
+                htmlParts.push(`<h${level}>${_formatMarkdownInline(headingMatch[2])}</h${level}>`);
+                continue;
+            }
+
+            // 分隔线 --- / *** / ___ 或 <hr>
+            if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line) || /^\s*<hr\s*\/?>\s*$/i.test(line)) {
+                flushPara();
+                closeAllLists();
+                htmlParts.push('<hr class="hub-ai-md-hr">');
+                continue;
+            }
+
+            // 引用块 > ...
+            if (/^\s*>\s?/.test(line)) {
+                flushPara();
+                closeAllLists();
+                const quoteLines = [];
+                while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+                    quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+                    i++;
+                }
+                i--;
+                htmlParts.push(`<blockquote class="hub-ai-md-quote">${_renderSafeMarkdown(quoteLines.join('\n'))}</blockquote>`);
+                continue;
+            }
+
+            // GFM 表格（表头行 + 分隔行）
+            if (trimmed.includes('|') && i + 1 < lines.length && _isTableSeparatorLine(lines[i + 1])) {
+                flushPara();
+                closeAllLists();
+                const headers = _parseTableRow(line);
+                const aligns = _parseTableAlignments(lines[i + 1]);
+                i += 2;
+                const bodyRows = [];
+                while (i < lines.length && lines[i].trim() && lines[i].includes('|') && !/^\uE002B\d+\uE003$/.test(lines[i].trim())) {
+                    bodyRows.push(_parseTableRow(lines[i]));
+                    i++;
+                }
+                i--;
+                const headHtml = headers.map((h, idx) => {
+                    const align = aligns[idx] || 'left';
+                    return `<th style="text-align:${align}">${_formatMarkdownInline(h)}</th>`;
+                }).join('');
+                const bodyHtml = bodyRows.map(row => {
+                    const tds = headers.map((_, idx) => {
+                        const align = aligns[idx] || 'left';
+                        return `<td style="text-align:${align}">${_formatMarkdownInline(row[idx] || '')}</td>`;
+                    }).join('');
+                    return `<tr>${tds}</tr>`;
+                }).join('');
+                htmlParts.push(`<div class="hub-ai-table-wrap"><table class="hub-ai-md-table"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`);
+                continue;
+            }
+
+            // 列表（支持嵌套、有序编号保留与任务复选框）
+            const ulMatch = line.match(/^(\s*)[-*+•]\s+(.+)$/);
+            const olMatch = line.match(/^(\s*)(\d+)[.、)]\s+(.+)$/);
+            if (ulMatch || olMatch) {
+                flushPara();
+                const indent = (ulMatch ? ulMatch[1] : olMatch[1]).replace(/\t/g, '  ').length;
+                const tag = ulMatch ? 'ul' : 'ol';
+                const startNum = olMatch ? (parseInt(olMatch[2], 10) || 1) : 1;
+                const itemText = ulMatch ? ulMatch[2] : olMatch[3];
+                const openListTag = (tag === 'ol' && startNum !== 1) ? `<ol start="${startNum}">` : `<${tag}>`;
+
+                while (listStack.length > 0 && indent < listStack[listStack.length - 1].indent) {
+                    htmlParts.push(`</${listStack.pop().tag}>`);
+                }
+                if (listStack.length === 0 || indent > listStack[listStack.length - 1].indent) {
+                    listStack.push({ tag, indent });
+                    htmlParts.push(openListTag);
+                } else if (listStack[listStack.length - 1].tag !== tag) {
+                    htmlParts.push(`</${listStack.pop().tag}>`);
+                    listStack.push({ tag, indent });
+                    htmlParts.push(openListTag);
+                }
+
+                const taskMatch = ulMatch ? itemText.match(/^\[([ xX])\]\s+(.+)$/) : null;
+                if (taskMatch) {
+                    const checked = taskMatch[1].toLowerCase() === 'x';
+                    htmlParts.push(`<li class="hub-ai-md-task"><span class="hub-ai-md-task-box ${checked ? 'is-checked' : ''}" aria-hidden="true">${checked ? '✓' : ''}</span>${_formatMarkdownInline(taskMatch[2])}</li>`);
+                } else {
+                    htmlParts.push(`<li>${_formatMarkdownInline(itemText)}</li>`);
+                }
+                continue;
+            }
+
+            // 普通段落
+            closeAllLists();
+            paraLines.push(line);
+        }
+
+        flushPara();
+        closeAllLists();
+
+        return htmlParts.join('').replace(/\uE002B(\d+)\uE003/g, (_, idx) => blocks[Number(idx)] || '');
+    }
+
+    function _loadSavedHubAiModel() {
+        try {
+            const val = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem('vocab_hub_ai_model') || localStorage.getItem('vocab_hub_ai_model') || '')
+                : (localStorage.getItem('vocab_hub_ai_model') || '');
+            return String(val || '').trim();
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function _saveHubAiModel(val) {
+        if (!val) return;
+        try {
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_model', val);
+            }
+            localStorage.setItem('vocab_hub_ai_model', val);
+        } catch (e) { }
+    }
+
+    function _resolveModelValueByAny(ref) {
+        if (!ref) return '';
+        const s = String(ref).trim();
+        if (!s) return '';
+        const hit = HUB_AI_MODELS.find(m => m.value === s || m.badgeLabel === s || m.label === s);
+        return hit ? hit.value : '';
+    }
+
+    function _resolveSessionLastModel(session) {
+        if (!session) return '';
+        if (session.lastModel) {
+            const direct = _resolveModelValueByAny(session.lastModel);
+            if (direct) return direct;
+        }
+        const msgs = Array.isArray(session.messages) ? session.messages : [];
+        for (let i = msgs.length - 1; i >= 0; i--) {
+            const m = msgs[i];
+            if (m && m.role === 'assistant') {
+                const val = _resolveModelValueByAny(m.model || m.modelLabel);
+                if (val) return val;
+            }
+        }
+        return '';
+    }
+
+    function _resolvePreferredModelForContext(session, allowed) {
+        const list = Array.isArray(allowed) && allowed.length > 0 ? allowed : _getAllowedModels();
+        if (session) {
+            const sessionModel = _resolveSessionLastModel(session);
+            if (sessionModel && list.some(m => m.value === sessionModel)) {
+                return sessionModel;
+            }
+        }
+        const savedModel = _loadSavedHubAiModel();
+        if (savedModel && list.some(m => m.value === savedModel)) {
+            return savedModel;
+        }
+        const authorized = _isAuthorizedPaidAi();
+        if (authorized && list.some(m => m.value === 'qwen3.8-flash')) {
+            return 'qwen3.8-flash';
+        }
+        return list[0].value;
+    }
+
+    function _applyModelForContext(session) {
+        const allowed = _getAllowedModels();
+        hubAiSelectedModel = _resolvePreferredModelForContext(session, allowed);
+        _ensureModelSelect({ forceSync: true });
+    }
+
+    function _ensureModelSelect({ forceSync = false } = {}) {
+        const wrap = document.getElementById('hub-ai-model-wrap');
+        if (!wrap || typeof renderMd3SelectHtml !== 'function') return;
+        const authorized = _isAuthorizedPaidAi();
+        const tier = authorized ? 'auth' : 'free';
+        const allowed = _getAllowedModels();
+        const prevTier = wrap.dataset.authTier || '';
+        const prevCount = wrap.dataset.optionCount || '';
+
+        if (prevTier !== tier) {
+            hubAiSelectedModel = _resolvePreferredModelForContext(_getActiveSession(), allowed);
+        } else if (!allowed.some(m => m.value === hubAiSelectedModel)) {
+            hubAiSelectedModel = _resolvePreferredModelForContext(_getActiveSession(), allowed);
+        }
+
+        if (!forceSync
+            && wrap.dataset.rendered === '1'
+            && prevTier === tier
+            && prevCount === String(allowed.length)
+            && wrap.dataset.selectedModel === hubAiSelectedModel) {
+            return;
+        }
+
+        wrap.innerHTML = renderMd3SelectHtml({
+            id: 'hub-ai-model-select',
+            options: allowed.map(m => ({ value: m.value, label: m.label })),
+            defaultValue: hubAiSelectedModel,
+            onChange: 'handleHubAiModelChange',
+            triggerClass: 'smart-tr-model-trigger'
+        });
+        wrap.dataset.rendered = '1';
+        wrap.dataset.authTier = tier;
+        wrap.dataset.optionCount = String(allowed.length);
+        wrap.dataset.selectedModel = hubAiSelectedModel;
+    }
+
+    function handleHubAiModelChange(val) {
+        const allowed = _getAllowedModels();
+        const hit = allowed.find(m => m.value === val);
+        hubAiSelectedModel = hit ? hit.value : allowed[0].value;
+        _saveHubAiModel(hubAiSelectedModel);
+        const wrap = document.getElementById('hub-ai-model-wrap');
+        if (wrap) wrap.dataset.selectedModel = hubAiSelectedModel;
+        _updateComposerMetaUI();
+    }
+    window.handleHubAiModelChange = handleHubAiModelChange;
+
+    function toggleHubAiThinking() {
+        const activeModel = _getActiveModelDef();
+        if (!_modelSupportsThinking(activeModel)) {
+            hubAiThinkingEnabled = false;
+            _updateComposerMetaUI();
+            return;
+        }
+        hubAiThinkingEnabled = !hubAiThinkingEnabled;
+        try {
+            const val = hubAiThinkingEnabled ? '1' : '0';
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_thinking', val);
+            }
+            localStorage.setItem('vocab_hub_ai_thinking', val);
+        } catch (e) { }
+        _updateComposerMetaUI();
+    }
+    window.toggleHubAiThinking = toggleHubAiThinking;
+
+    function toggleHubAiSearch() {
+        const activeModel = _getActiveModelDef();
+        if (!_modelSupportsSearch(activeModel)) {
+            hubAiSearchEnabled = false;
+            _updateComposerMetaUI();
+            return;
+        }
+        hubAiSearchEnabled = !hubAiSearchEnabled;
+        try {
+            const val = hubAiSearchEnabled ? '1' : '0';
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_search', val);
+            }
+            localStorage.setItem('vocab_hub_ai_search', val);
+        } catch (e) { }
+        _updateComposerMetaUI();
+    }
+    window.toggleHubAiSearch = toggleHubAiSearch;
+
+    function _updateComposerMetaUI() {
+        const balancePill = document.getElementById('hub-ai-balance-pill');
+        const sendBtn = document.getElementById('btn-hub-ai-send');
+        const thinkingBtn = document.getElementById('btn-hub-ai-thinking');
+        const searchBtn = document.getElementById('btn-hub-ai-search');
+
+        const activeModel = _getActiveModelDef();
+        const isFree = Boolean(activeModel && activeModel.free);
+        const supportsThinking = _modelSupportsThinking(activeModel);
+        const supportsSearch = _modelSupportsSearch(activeModel);
+        const authorized = _isAuthorizedPaidAi();
+        const balance = (authorized && typeof CoinManager !== 'undefined' && typeof CoinManager.getBalance === 'function')
+            ? CoinManager.getBalance()
+            : 0;
+
+        if (thinkingBtn) {
+            if (supportsThinking) {
+                thinkingBtn.style.display = 'inline-flex';
+                const checked = Boolean(hubAiThinkingEnabled);
+                thinkingBtn.setAttribute('aria-checked', checked ? 'true' : 'false');
+                thinkingBtn.classList.toggle('is-active', checked);
+            } else {
+                thinkingBtn.style.display = 'none';
+                thinkingBtn.setAttribute('aria-checked', 'false');
+                thinkingBtn.classList.remove('is-active');
+            }
+        }
+
+        if (searchBtn) {
+            if (supportsSearch) {
+                searchBtn.style.display = 'inline-flex';
+                const checked = Boolean(hubAiSearchEnabled);
+                searchBtn.setAttribute('aria-checked', checked ? 'true' : 'false');
+                searchBtn.classList.toggle('is-active', checked);
+            } else {
+                searchBtn.style.display = 'none';
+                searchBtn.setAttribute('aria-checked', 'false');
+                searchBtn.classList.remove('is-active');
+            }
+        }
+
+        if (balancePill) {
+            if (authorized && !isFree) {
+                balancePill.style.display = 'inline-flex';
+                balancePill.setAttribute('aria-label', `词币余额 ${balance}`);
+                balancePill.innerHTML = `${HUB_AI_COIN_SVG}<span>${balance}</span>`;
+            } else {
+                balancePill.style.display = 'none';
+            }
+        }
+
+        if (sendBtn) {
+            if (hubAiIsSending) {
+                sendBtn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">stop</span>';
+                sendBtn.setAttribute('aria-label', '停止生成');
+                sendBtn.setAttribute('title', '停止生成');
+            } else {
+                sendBtn.innerHTML = '<span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>';
+                sendBtn.setAttribute('aria-label', '发送消息');
+                sendBtn.setAttribute('title', '发送');
+            }
+        }
+    }
+
+    function _renderHistoryList() {
+        const listEl = document.getElementById('hub-ai-history-list');
+        if (!listEl) return;
+        if (!hubAiSessions.length) {
+            listEl.innerHTML = '<div class="hub-ai-history-empty">暂无记录</div>';
+            return;
+        }
+        listEl.innerHTML = hubAiSessions.map(s => {
+            const isActive = s.id === hubAiActiveSessionId;
+            const isRenaming = s.id === hubAiRenamingSessionId;
+            const safeId = _safeEsc(s.id);
+            if (isRenaming) {
+                return `
+                    <div class="hub-ai-history-item is-renaming ${isActive ? 'active' : ''}" onclick="event.stopPropagation()">
+                        <div class="hub-ai-history-item-main">
+                            <input
+                                type="text"
+                                id="hub-ai-rename-input-${safeId}"
+                                class="hub-ai-history-rename-input"
+                                value="${_safeEsc(s.title || '新对话')}"
+                                maxlength="40"
+                                aria-label="重命名对话"
+                                onclick="event.stopPropagation()"
+                                onkeydown="if(event.key==='Enter'){event.preventDefault();commitRenameHubAiSession('${safeId}', this.value);}else if(event.key==='Escape'){event.preventDefault();cancelRenameHubAiSession();}"
+                                onblur="commitRenameHubAiSession('${safeId}', this.value)"
+                            >
+                        </div>
+                    </div>
+                `;
+            }
+            return `
+                <div class="hub-ai-history-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectHubAiSession('${safeId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectHubAiSession('${safeId}');}">
+                    <div class="hub-ai-history-item-main">
+                        <div class="hub-ai-history-item-title">${_safeEsc(s.title || '新对话')}</div>
+                        <div class="hub-ai-history-item-time">${_safeEsc(_formatShortTime(s.updatedAt))}</div>
+                    </div>
+                    <div class="hub-ai-history-item-actions" onclick="event.stopPropagation()">
+                        <button type="button" class="hub-ai-history-action-btn" onclick="startRenameHubAiSession('${safeId}', event)" title="重命名" aria-label="重命名对话">
+                            <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+                        </button>
+                        <button type="button" class="hub-ai-history-del-btn" onclick="deleteHubAiSession('${safeId}', event)" title="删除对话" aria-label="删除对话">
+                            <span class="material-symbols-rounded" aria-hidden="true">delete_outline</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        if (hubAiRenamingSessionId) {
+            const inp = document.getElementById(`hub-ai-rename-input-${hubAiRenamingSessionId}`);
+            if (inp) {
+                setTimeout(() => {
+                    try { inp.focus(); inp.select(); } catch (e) { }
+                }, 0);
+            }
+        }
+    }
+
+    function startRenameHubAiSession(sessionId, event) {
+        if (event) event.stopPropagation();
+        if (!sessionId) return;
+        hubAiRenamingSessionId = sessionId;
+        _renderHistoryList();
+    }
+    window.startRenameHubAiSession = startRenameHubAiSession;
+
+    function commitRenameHubAiSession(sessionId, rawTitle) {
+        if (hubAiRenamingSessionId !== sessionId) return;
+        hubAiRenamingSessionId = null;
+        const trimmed = String(rawTitle || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        const session = hubAiSessions.find(s => s.id === sessionId);
+        if (session && trimmed) {
+            session.title = trimmed;
+            _saveSessions();
+        }
+        _renderHistoryList();
+        const active = _getActiveSession();
+        const titleEl = document.getElementById('hub-ai-active-title');
+        if (titleEl && active && active.id === sessionId && active.messages && active.messages.length > 0) {
+            titleEl.textContent = active.title || '';
+        }
+    }
+    window.commitRenameHubAiSession = commitRenameHubAiSession;
+
+    function cancelRenameHubAiSession() {
+        if (!hubAiRenamingSessionId) return;
+        hubAiRenamingSessionId = null;
+        _renderHistoryList();
+    }
+    window.cancelRenameHubAiSession = cancelRenameHubAiSession;
+
+    function _scrollMessagesToBottom({ force = false } = {}) {
+        const scroller = document.getElementById('hub-ai-messages-scroll');
+        if (!scroller) return;
+        if (force) {
+            hubAiAutoFollowBottom = true;
+        } else if (!hubAiAutoFollowBottom) {
+            return;
+        }
+        hubAiIgnoreScrollUntil = performance.now() + 90;
+        scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    function _formatThinkingLabel(msg, streaming) {
+        const hasContent = Boolean(msg && msg.content);
+        if (streaming && !hasContent) return '正在思考...';
+        const sec = msg && Number(msg.thinkingSeconds);
+        if (msg && msg.stopped && !hasContent) {
+            return sec && sec > 0 ? `思考已中断（用时 ${sec} 秒）` : '思考已中断';
+        }
+        if (sec && sec > 0) return `已思考（用时 ${sec} 秒）`;
+        return '已思考';
+    }
+
+    function _renderUsageHtml(msg) {
+        if (!msg || msg.pending || msg.error) return '';
+        let tokens = Number(msg.usageTokens) || 0;
+        let coins = Number(msg.usageCoins) || 0;
+        if (!tokens && !coins && typeof msg.usageText === 'string' && msg.usageText) {
+            const tokMatch = msg.usageText.match(/(\d+)\s*tokens/i);
+            const coinMatch = msg.usageText.match(/(\d+)\s*词币/);
+            if (tokMatch) tokens = Number(tokMatch[1]) || 0;
+            if (coinMatch) coins = Number(coinMatch[1]) || 0;
+            if (!tokens && !coins) {
+                return `<span class="hub-ai-msg-usage">${_safeEsc(msg.usageText)}</span>`;
+            }
+        }
+        if (!tokens && !coins) return '';
+        const parts = [];
+        if (tokens > 0) parts.push(`<span>${tokens.toLocaleString()} tokens</span>`);
+        if (coins > 0) {
+            parts.push(`<span class="hub-ai-usage-coin" title="消耗 ${coins} 词币">${HUB_AI_COIN_SVG}<span>${coins}</span></span>`);
+        }
+        return `<span class="hub-ai-msg-usage">${parts.join('')}</span>`;
+    }
+
+    function _buildAssistantBodyHtml(msg, { streaming = false, msgIdx = -1 } = {}) {
+        const isPending = Boolean(msg.pending);
+        const isError = Boolean(msg.error);
+        const isStopped = Boolean(msg.stopped);
+        const hasContent = Boolean(msg.content);
+        const hasReasoning = Boolean(msg.reasoning);
+        if (isError) {
+            return _safeEsc(msg.content);
+        }
+        if (isPending && !hasContent && !hasReasoning) {
+            const pendingText = msg.pendingText || (msg.thinking ? '正在深度思考...' : '正在思考...');
+            return `<span class="smart-tr-item-pending-text"><span class="material-symbols-rounded smart-tr-spin" style="font-size:15px;" aria-hidden="true">sync</span>${_safeEsc(pendingText)}</span>`;
+        }
+        const isExpanded = !msg._thinkingCollapsed;
+        const thinkingOpenAttr = isExpanded ? ' open' : '';
+        const thinkingLabel = _formatThinkingLabel(msg, streaming);
+        const toggleAttr = msgIdx >= 0 ? ` ontoggle="toggleHubAiThinkingDetails(${msgIdx}, this.open)"` : '';
+        const reasoningHtml = hasReasoning
+            ? `<details class="hub-ai-thinking-details"${thinkingOpenAttr}${toggleAttr}><summary class="hub-ai-thinking-summary"><span class="material-symbols-rounded hub-ai-thinking-icon" aria-hidden="true">lightbulb</span><span class="hub-ai-thinking-label">${_safeEsc(thinkingLabel)}</span><span class="material-symbols-rounded hub-ai-thinking-chevron" aria-hidden="true">expand_more</span></summary><div class="hub-ai-thinking-content">${_renderSafeMarkdown(msg.reasoning)}${(streaming && !hasContent) ? '<span class="hub-ai-stream-cursor" aria-hidden="true"></span>' : ''}</div></details>`
+            : '';
+        const contentHtml = hasContent ? _renderSafeMarkdown(msg.content) : '';
+        const caretHtml = (streaming && hasContent) ? '<span class="hub-ai-stream-cursor" aria-hidden="true"></span>' : '';
+        const stoppedHtml = (!isPending && isStopped)
+            ? `<div class="hub-ai-stopped-note">${!hasContent && hasReasoning ? '已停止思考' : '已停止生成'}</div>`
+            : '';
+        return `${reasoningHtml}<div class="hub-ai-answer-body">${contentHtml}${caretHtml}${stoppedHtml}</div>`;
+    }
+
+    function toggleHubAiThinkingDetails(idx, isOpen) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg) return;
+        msg._thinkingCollapsed = !isOpen;
+    }
+    window.toggleHubAiThinkingDetails = toggleHubAiThinkingDetails;
+
+    function _renderActiveMessages({ scrollMode = 'preserve' } = {}) {
+        const listEl = document.getElementById('hub-ai-messages-list');
+        const titleEl = document.getElementById('hub-ai-active-title');
+        const scroller = document.getElementById('hub-ai-messages-scroll');
+        if (!listEl) return;
+
+        const prevScrollTop = scroller ? scroller.scrollTop : 0;
+        const session = _getActiveSession();
+        if (titleEl) {
+            titleEl.textContent = (session && session.messages && session.messages.length > 0 && session.title) ? session.title : '';
+        }
+
+        if (!session || !Array.isArray(session.messages) || session.messages.length === 0) {
+            const alreadyShowingSameWelcome = Boolean(
+                listEl.querySelector('.hub-ai-welcome') && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
+            );
+            if (alreadyShowingSameWelcome) return;
+            hubAiWelcomeRenderedSeq = hubAiWelcomeSeq;
+            listEl.innerHTML = `
+                <div class="hub-ai-welcome">
+                    <h3><span id="hub-ai-welcome-text"></span><span id="hub-ai-welcome-cursor" class="hub-ai-welcome-cursor" aria-hidden="true"></span></h3>
+                </div>
+            `;
+            _startWelcomeTypewriter(hubAiCurrentGreeting);
+            return;
+        }
+
+        _stopWelcomeTypewriter();
+        hubAiWelcomeRenderedSeq = 0;
+
+        listEl.innerHTML = session.messages.map((msg, idx) => {
+            const isUser = msg.role === 'user';
+            const isPending = Boolean(msg.pending);
+            const isError = Boolean(msg.error);
+            if (isUser) {
+                if (idx === hubAiEditingMsgIdx) {
+                    return `
+                        <div class="hub-ai-msg is-user" data-msg-idx="${idx}">
+                            <div class="hub-ai-user-edit-box">
+                                <textarea
+                                    id="hub-ai-edit-textarea-${idx}"
+                                    class="hub-ai-user-edit-textarea"
+                                    rows="2"
+                                    aria-label="编辑消息"
+                                    onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();submitEditHubAiMessage(${idx});}else if(event.key==='Escape'){event.preventDefault();cancelEditHubAiMessage();}"
+                                >${_safeEsc(msg.content)}</textarea>
+                                <div class="hub-ai-user-edit-actions">
+                                    <button type="button" class="btn btn-text btn-sm" onclick="cancelEditHubAiMessage()">取消</button>
+                                    <button type="button" class="btn btn-filled btn-sm hub-ai-edit-submit-btn" onclick="submitEditHubAiMessage(${idx})">发送</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+                const trimmedUser = String(msg.content || '').trim();
+                const hasCjkTrail = /[。，、；：）】》」』]$/.test(trimmedUser);
+                const userBubbleHtml = hasCjkTrail
+                    ? `${_safeEsc(trimmedUser.slice(0, -1))}<span class="hub-ai-cjk-trail">${_safeEsc(trimmedUser.slice(-1))}</span>`
+                    : _safeEsc(trimmedUser);
+                return `
+                    <div class="hub-ai-msg is-user" data-msg-idx="${idx}">
+                        <div class="hub-ai-msg-bubble">${userBubbleHtml}</div>
+                        <div class="hub-ai-user-actions">
+                            <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制消息">
+                                <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
+                            </button>
+                            ${!hubAiIsSending ? `
+                                <button type="button" class="hub-ai-icon-action-btn" onclick="startEditHubAiMessage(${idx})" title="编辑" aria-label="编辑消息">
+                                    <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            }
+            const modelTag = msg.modelLabel ? `<span class="smart-tr-source-badge ${isError ? 'is-warn' : 'is-ai'}">${_safeEsc(msg.modelLabel)}</span>` : '';
+            const searchTag = (!isError && msg.searched)
+                ? '<span class="hub-ai-search-tag"><span class="material-symbols-rounded" aria-hidden="true">language</span><span>已联网</span></span>'
+                : '';
+            const usageTag = _renderUsageHtml(msg);
+            const bubbleBody = _buildAssistantBodyHtml(msg, { streaming: Boolean(isPending && (msg.content || msg.reasoning)), msgIdx: idx });
+            const showActions = !isPending && (Boolean(msg.content) || Boolean(msg.reasoning) || Boolean(msg.stopped) || isError);
+            return `
+                <div class="hub-ai-msg is-assistant ${isError ? 'is-error' : ''}" data-msg-idx="${idx}">
+                    ${(modelTag || searchTag) ? `<div class="hub-ai-msg-meta">${modelTag}${searchTag}</div>` : ''}
+                    <div class="hub-ai-msg-bubble">${bubbleBody}</div>
+                    ${showActions ? `
+                        <div class="hub-ai-msg-actions">
+                            ${(!isError && msg.content) ? `
+                                <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制回复">
+                                    <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
+                                </button>
+                            ` : ''}
+                            ${!hubAiIsSending ? `
+                                <button type="button" class="hub-ai-icon-action-btn" onclick="retryHubAiMessage(${idx})" title="重试" aria-label="重新生成">
+                                    <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+                                </button>
+                            ` : ''}
+                            ${usageTag}
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }).join('');
+
+        if (hubAiEditingMsgIdx >= 0) {
+            if (scroller) {
+                hubAiIgnoreScrollUntil = performance.now() + 90;
+                scroller.scrollTop = prevScrollTop;
+            }
+            const editTa = document.getElementById(`hub-ai-edit-textarea-${hubAiEditingMsgIdx}`);
+            if (editTa) {
+                setTimeout(() => {
+                    try {
+                        editTa.focus();
+                        editTa.selectionStart = editTa.selectionEnd = editTa.value.length;
+                    } catch (e) { }
+                }, 0);
+            }
+            return;
+        }
+
+        if (scrollMode === 'bottom') {
+            _scrollMessagesToBottom({ force: true });
+        } else if (scrollMode === 'follow' && hubAiAutoFollowBottom) {
+            _scrollMessagesToBottom({ force: false });
+        } else if (scroller) {
+            hubAiIgnoreScrollUntil = performance.now() + 90;
+            scroller.scrollTop = prevScrollTop;
+        }
+    }
+
+    function _autoResizeComposer() {
+        const ta = document.getElementById('hub-ai-input');
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = Math.min(140, Math.max(44, ta.scrollHeight)) + 'px';
+    }
+
+    function _bindHubAiEventsOnce() {
+        if (hubAiInitialized) return;
+        hubAiInitialized = true;
+
+        const scroller = document.getElementById('hub-ai-messages-scroll');
+        if (scroller) {
+            scroller.addEventListener('wheel', (e) => {
+                if (e.deltaY < 0) {
+                    hubAiAutoFollowBottom = false;
+                }
+            }, { passive: true });
+            scroller.addEventListener('touchmove', () => {
+                const dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+                if (dist > 28) hubAiAutoFollowBottom = false;
+            }, { passive: true });
+            scroller.addEventListener('scroll', () => {
+                if (performance.now() < hubAiIgnoreScrollUntil) return;
+                const dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+                hubAiAutoFollowBottom = dist <= 24;
+            }, { passive: true });
+        }
+
+        const ta = document.getElementById('hub-ai-input');
+        if (ta) {
+            ta.addEventListener('input', () => {
+                _autoResizeComposer();
+                _updateComposerMetaUI();
+            });
+            ta.addEventListener('keydown', (e) => {
+                if (e.isComposing) return;
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                    if (!isCoarse) {
+                        e.preventDefault();
+                        handleHubAiSendClick();
+                    }
+                }
+            });
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const ws = document.getElementById('hub-ai-chat-workspace');
+                if (ws && ws.classList.contains('is-drawer-open')) {
+                    closeHubAiDrawer();
+                }
+            }
+        });
+    }
+
+    function openHubAiDrawer() {
+        const ws = document.getElementById('hub-ai-chat-workspace');
+        const sidebar = document.getElementById('hub-ai-sidebar');
+        const openBtn = document.getElementById('btn-hub-ai-drawer-open');
+        const closeBtn = document.getElementById('btn-hub-ai-drawer-close');
+        if (!ws || !sidebar) return;
+        ws.classList.add('is-drawer-open');
+        if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
+        if (window.innerWidth < 768) {
+            sidebar.setAttribute('role', 'dialog');
+            sidebar.setAttribute('aria-modal', 'true');
+            if (closeBtn && typeof closeBtn.focus === 'function') {
+                setTimeout(() => { try { closeBtn.focus({ preventScroll: true }); } catch (e) { } }, 40);
+            }
+        }
+    }
+    window.openHubAiDrawer = openHubAiDrawer;
+
+    function closeHubAiDrawer() {
+        const ws = document.getElementById('hub-ai-chat-workspace');
+        const sidebar = document.getElementById('hub-ai-sidebar');
+        const openBtn = document.getElementById('btn-hub-ai-drawer-open');
+        if (!ws) return;
+        const wasOpen = ws.classList.contains('is-drawer-open');
+        ws.classList.remove('is-drawer-open');
+        if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
+        if (sidebar) {
+            sidebar.removeAttribute('role');
+            sidebar.removeAttribute('aria-modal');
+        }
+        if (wasOpen && openBtn && window.innerWidth < 768 && typeof openBtn.focus === 'function') {
+            try { openBtn.focus({ preventScroll: true }); } catch (e) { }
+        }
+    }
+    window.closeHubAiDrawer = closeHubAiDrawer;
+
+    function createNewHubAiSession() {
+        _stopActiveRevealer();
+        if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
+        hubAiEditingMsgIdx = -1;
+        hubAiRenamingSessionId = null;
+        if (hubAiIsSending) {
+            hubAiRunId++;
+            hubAiIsSending = false;
+            if (hubAiAbortController) {
+                try { hubAiAbortController.abort(); } catch (e) { }
+                hubAiAbortController = null;
+            }
+        }
+        hubAiActiveSessionId = null;
+        _pickNextGreeting();
+        _applyModelForContext(null);
+        _renderHistoryList();
+        _renderActiveMessages();
+        _updateComposerMetaUI();
+        closeHubAiDrawer();
+        const ta = document.getElementById('hub-ai-input');
+        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 60);
+    }
+    window.createNewHubAiSession = createNewHubAiSession;
+
+    function selectHubAiSession(sessionId) {
+        if (!sessionId) return;
+        _stopActiveRevealer();
+        if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
+        hubAiEditingMsgIdx = -1;
+        hubAiRenamingSessionId = null;
+        if (hubAiIsSending) {
+            hubAiRunId++;
+            hubAiIsSending = false;
+            if (hubAiAbortController) {
+                try { hubAiAbortController.abort(); } catch (e) { }
+                hubAiAbortController = null;
+            }
+        }
+        hubAiActiveSessionId = sessionId;
+        _applyModelForContext(_getActiveSession());
+        _renderHistoryList();
+        _renderActiveMessages({ scrollMode: 'bottom' });
+        _updateComposerMetaUI();
+        closeHubAiDrawer();
+    }
+    window.selectHubAiSession = selectHubAiSession;
+
+    function deleteHubAiSession(sessionId, event) {
+        if (event) event.stopPropagation();
+        if (hubAiRenamingSessionId === sessionId) hubAiRenamingSessionId = null;
+        hubAiEditingMsgIdx = -1;
+        hubAiSessions = hubAiSessions.filter(s => s.id !== sessionId);
+        let activeChanged = false;
+        if (hubAiActiveSessionId === sessionId) {
+            _stopActiveRevealer();
+            hubAiActiveSessionId = hubAiSessions.length > 0 ? hubAiSessions[0].id : null;
+            if (!hubAiActiveSessionId) _pickNextGreeting();
+            activeChanged = true;
+        }
+        _saveSessions();
+        if (activeChanged) {
+            _applyModelForContext(_getActiveSession());
+            _updateComposerMetaUI();
+        }
+        _renderHistoryList();
+        _renderActiveMessages();
+    }
+    window.deleteHubAiSession = deleteHubAiSession;
+
+    function openAiChatRulesDialog() {
+        const dlg = document.getElementById('dialog-ai-chat-rules');
+        if (!dlg) return;
+        if (!hubAiRulesDialogBound) {
+            hubAiRulesDialogBound = true;
+            if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+                const isOutside = (e, el) => {
+                    const r = el.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                dlg.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e, dlg); });
+                dlg.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && isOutside(e, dlg)) dlg.close();
+                    pressedOutside = false;
+                });
+            }
+        }
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) dlg.showModal();
+        } else {
+            dlg.setAttribute('open', '');
+        }
+    }
+    window.openAiChatRulesDialog = openAiChatRulesDialog;
+
+    function copyHubAiMessage(idx) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg || !msg.content) return;
+        if (typeof copyTextWithFeedback === 'function') {
+            copyTextWithFeedback(msg.content);
+        }
+    }
+    window.copyHubAiMessage = copyHubAiMessage;
+
+    function _getSavedPasswordHash(username) {
+        if (!username) return '';
+        try {
+            const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? SafeStorage.getItem('vocab_device_accounts')
+                : localStorage.getItem('vocab_device_accounts');
+            const list = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(list)) {
+                const hit = list.find(a => a && a.username === username && a.type !== 'bilibili' && a.hashedPassword);
+                if (hit && hit.hashedPassword) return String(hit.hashedPassword).trim();
+            }
+        } catch (e) { }
+        return '';
+    }
+
+    function _createStreamRevealer(myRunId, msgIdx, pendingMsg) {
+        let targetReasoning = '';
+        let targetContent = '';
+        let shownReasoningLen = 0;
+        let shownContentLen = 0;
+        let thinkingStartAt = 0;
+        let streamFinished = false;
+        let cancelled = false;
+        let rafId = null;
+        let lastTickAt = 0;
+        let doneResolver = null;
+        const donePromise = new Promise(resolve => { doneResolver = resolve; });
+
+        const resolveDone = () => {
+            if (doneResolver) {
+                const fn = doneResolver;
+                doneResolver = null;
+                fn();
+            }
+        };
+
+        const finalizeThinkingTimer = () => {
+            if (thinkingStartAt && !pendingMsg.thinkingSeconds) {
+                pendingMsg.thinkingSeconds = Math.max(1, Math.round((Date.now() - thinkingStartAt) / 1000));
+            }
+        };
+
+        const syncDom = () => {
+            pendingMsg.reasoning = targetReasoning.slice(0, shownReasoningLen);
+            pendingMsg.content = targetContent.slice(0, shownContentLen);
+            const msgEl = document.querySelector(`#hub-ai-messages-list .hub-ai-msg[data-msg-idx="${msgIdx}"]`);
+            if (!msgEl) return;
+            const bubbleEl = msgEl.querySelector('.hub-ai-msg-bubble');
+            if (!bubbleEl) return;
+
+            const hasReasoning = Boolean(pendingMsg.reasoning);
+            const hasContent = Boolean(pendingMsg.content);
+            const existingDetails = bubbleEl.querySelector('.hub-ai-thinking-details');
+            const existingAnswer = bubbleEl.querySelector('.hub-ai-answer-body');
+
+            if ((!hasReasoning || existingDetails) && existingAnswer) {
+                if (hasReasoning && existingDetails) {
+                    const labelEl = existingDetails.querySelector('.hub-ai-thinking-label');
+                    if (labelEl) labelEl.textContent = _formatThinkingLabel(pendingMsg, true);
+                    const contentEl = existingDetails.querySelector('.hub-ai-thinking-content');
+                    if (contentEl) {
+                        contentEl.innerHTML = `${_renderSafeMarkdown(pendingMsg.reasoning)}${!hasContent ? '<span class="hub-ai-stream-cursor" aria-hidden="true"></span>' : ''}`;
+                    }
+                }
+                existingAnswer.innerHTML = hasContent
+                    ? `${_renderSafeMarkdown(pendingMsg.content)}<span class="hub-ai-stream-cursor" aria-hidden="true"></span>`
+                    : '';
+            } else {
+                bubbleEl.innerHTML = _buildAssistantBodyHtml(pendingMsg, { streaming: true, msgIdx });
+            }
+            _scrollMessagesToBottom({ force: false });
+        };
+
+        const calcStep = (backlog, dt) => {
+            if (_prefersReducedMotion()) return backlog;
+            if (backlog <= 6) {
+                return dt >= 28 ? 1 : 0;
+            }
+            if (backlog <= 28) {
+                return dt >= 20 ? Math.max(1, Math.ceil(backlog / 8)) : 0;
+            }
+            return Math.max(3, Math.ceil(backlog / 7));
+        };
+
+        const tick = (now) => {
+            rafId = null;
+            if (cancelled || myRunId !== hubAiRunId) {
+                resolveDone();
+                return;
+            }
+            const dt = lastTickAt ? (now - lastTickAt) : 32;
+            const remReasoning = targetReasoning.length - shownReasoningLen;
+            const remContent = targetContent.length - shownContentLen;
+
+            let advanced = false;
+            if (remReasoning > 0) {
+                const step = calcStep(remReasoning, dt);
+                if (step > 0) {
+                    shownReasoningLen = Math.min(targetReasoning.length, shownReasoningLen + step);
+                    advanced = true;
+                }
+            } else if (remContent > 0) {
+                const step = calcStep(remContent, dt);
+                if (step > 0) {
+                    shownContentLen = Math.min(targetContent.length, shownContentLen + step);
+                    advanced = true;
+                }
+            }
+
+            if (advanced) {
+                lastTickAt = now;
+                syncDom();
+            }
+
+            if (shownReasoningLen < targetReasoning.length || shownContentLen < targetContent.length) {
+                rafId = requestAnimationFrame(tick);
+            } else if (streamFinished) {
+                resolveDone();
+            }
+        };
+
+        const ensureLoop = () => {
+            if (!rafId && !cancelled) {
+                rafId = requestAnimationFrame(tick);
+            }
+        };
+
+        return {
+            pushDelta(delta) {
+                if (cancelled || myRunId !== hubAiRunId) return;
+                if (delta && typeof delta.reasoning === 'string' && delta.reasoning) {
+                    if (!thinkingStartAt) thinkingStartAt = Date.now();
+                    targetReasoning += delta.reasoning;
+                }
+                if (delta && typeof delta.content === 'string' && delta.content) {
+                    if (thinkingStartAt) finalizeThinkingTimer();
+                    targetContent += delta.content;
+                }
+                if (targetReasoning.length > shownReasoningLen || targetContent.length > shownContentLen) {
+                    ensureLoop();
+                }
+            },
+            setFinal(fullContent, fullReasoning) {
+                if (cancelled || myRunId !== hubAiRunId) return;
+                if (typeof fullReasoning === 'string' && fullReasoning.length > targetReasoning.length) {
+                    if (!thinkingStartAt) thinkingStartAt = Date.now() - 1000;
+                    targetReasoning = fullReasoning;
+                }
+                if (thinkingStartAt) finalizeThinkingTimer();
+                if (typeof fullContent === 'string' && fullContent.length > targetContent.length) {
+                    targetContent = fullContent;
+                }
+                streamFinished = true;
+                if (shownReasoningLen < targetReasoning.length || shownContentLen < targetContent.length) {
+                    ensureLoop();
+                } else {
+                    resolveDone();
+                }
+            },
+            waitUntilFinished() {
+                if (streamFinished && shownReasoningLen >= targetReasoning.length && shownContentLen >= targetContent.length) {
+                    return Promise.resolve();
+                }
+                return donePromise;
+            },
+            stopAndFinalize() {
+                if (thinkingStartAt) finalizeThinkingTimer();
+                pendingMsg.reasoning = targetReasoning.slice(0, shownReasoningLen).trim();
+                pendingMsg.content = targetContent.slice(0, shownContentLen).trim();
+                cancelled = true;
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                }
+                resolveDone();
+            },
+            cancel() {
+                cancelled = true;
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                }
+                resolveDone();
+            }
+        };
+    }
+
+    function startEditHubAiMessage(idx) {
+        if (hubAiIsSending) return;
+        const session = _getActiveSession();
+        if (!session || !session.messages || !session.messages[idx] || session.messages[idx].role !== 'user') return;
+        hubAiEditingMsgIdx = idx;
+        _renderActiveMessages();
+    }
+    window.startEditHubAiMessage = startEditHubAiMessage;
+
+    function cancelEditHubAiMessage() {
+        if (hubAiEditingMsgIdx < 0) return;
+        hubAiEditingMsgIdx = -1;
+        _renderActiveMessages();
+    }
+    window.cancelEditHubAiMessage = cancelEditHubAiMessage;
+
+    function submitEditHubAiMessage(idx) {
+        if (hubAiIsSending) return;
+        const session = _getActiveSession();
+        if (!session || !session.messages || !session.messages[idx] || session.messages[idx].role !== 'user') return;
+        const ta = document.getElementById(`hub-ai-edit-textarea-${idx}`);
+        const newText = ta ? ta.value.trim() : '';
+        if (!newText) {
+            if (ta) ta.focus();
+            return;
+        }
+        if (newText.length > 1500) {
+            if (typeof showToast === 'function') showToast('单次输入请控制在 1500 字符以内');
+            return;
+        }
+        hubAiEditingMsgIdx = -1;
+        session.messages = session.messages.slice(0, idx);
+        if (idx === 0) {
+            session.title = newText.replace(/\s+/g, ' ').slice(0, 22);
+        }
+        _dispatchHubAiPrompt(newText, { targetSession: session, clearComposer: false });
+    }
+    window.submitEditHubAiMessage = submitEditHubAiMessage;
+
+    function retryHubAiMessage(idx) {
+        if (hubAiIsSending) return;
+        const session = _getActiveSession();
+        if (!session || !Array.isArray(session.messages) || idx < 0 || idx >= session.messages.length) return;
+        let userIdx = -1;
+        for (let i = idx - 1; i >= 0; i--) {
+            if (session.messages[i] && session.messages[i].role === 'user' && session.messages[i].content) {
+                userIdx = i;
+                break;
+            }
+        }
+        if (userIdx < 0) return;
+        const userText = String(session.messages[userIdx].content || '').trim();
+        if (!userText) return;
+        hubAiEditingMsgIdx = -1;
+        session.messages = session.messages.slice(0, userIdx);
+        _dispatchHubAiPrompt(userText, { targetSession: session, clearComposer: false });
+    }
+    window.retryHubAiMessage = retryHubAiMessage;
+
+    async function _dispatchHubAiPrompt(text, { targetSession = null, clearComposer = true } = {}) {
+        if (!_isAiSupported()) {
+            if (typeof showToast === 'function') showToast('离线模式下暂不支持 AI 对话');
+            return;
+        }
+        const cleanText = String(text || '').trim();
+        if (!cleanText) return;
+        if (cleanText.length > 1500) {
+            if (typeof showToast === 'function') showToast('单次输入请控制在 1500 字符以内');
+            return;
+        }
+
+        const activeModel = _getActiveModelDef();
+        const isFree = Boolean(activeModel && activeModel.free);
+        const isToy = _isToyEnv();
+        const previewSession = targetSession || _getActiveSession();
+        const minNeedCoins = isFree ? 0 : _estimateMinChatReserve(previewSession, cleanText);
+
+        if (!isFree) {
+            if (!_isAuthorizedPaidAi()) {
+                if (typeof showToast === 'function') showToast('当前仅可使用免费模型 GLM-4.7-Flash');
+                hubAiSelectedModel = 'glm-4.7-flash';
+                _ensureModelSelect();
+                _updateComposerMetaUI();
+                return;
+            }
+            let bal = (typeof CoinManager !== 'undefined' && typeof CoinManager.getBalance === 'function') ? CoinManager.getBalance() : 0;
+            if (bal < minNeedCoins && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                await CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                bal = CoinManager.getBalance();
+            }
+            if (bal < minNeedCoins) {
+                _updateComposerMetaUI();
+                if (typeof showToast === 'function') showToast(`词币余额不足（当前 ${bal} 词币，本次至少需要 ${minNeedCoins} 词币）`);
+                return;
+            }
+        }
+
+        _loadSessionsForCurrentUser();
+        let session = targetSession || _getActiveSession();
+        if (!session) {
+            const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            session = {
+                id: newId,
+                title: cleanText.replace(/\s+/g, ' ').slice(0, 22),
+                lastModel: activeModel.value,
+                updatedAt: Date.now(),
+                messages: []
+            };
+            hubAiSessions.unshift(session);
+            hubAiActiveSessionId = newId;
+        } else {
+            session.lastModel = activeModel.value;
+            session.updatedAt = Date.now();
+            hubAiSessions = [session, ...hubAiSessions.filter(s => s.id !== session.id)];
+        }
+        if (!_loadSavedHubAiModel()) {
+            _saveHubAiModel(activeModel.value);
+        }
+
+        const historyForApi = _buildHistoryForApi(session.messages, cleanText);
+        const useThinking = Boolean(hubAiThinkingEnabled && _modelSupportsThinking(activeModel));
+        const useSearch = Boolean(hubAiSearchEnabled && _modelSupportsSearch(activeModel));
+        const initialPendingText = (useThinking && useSearch)
+            ? '正在联网并深度思考...'
+            : (useSearch ? '正在联网搜索...' : (useThinking ? '正在深度思考...' : '正在思考...'));
+
+        session.messages.push({ role: 'user', content: cleanText, ts: Date.now() });
+        const pendingMsg = {
+            role: 'assistant',
+            content: '',
+            reasoning: '',
+            model: activeModel.value,
+            modelLabel: activeModel.badgeLabel,
+            thinking: useThinking,
+            searched: useSearch,
+            pending: true,
+            pendingText: initialPendingText,
+            ts: Date.now()
+        };
+        session.messages.push(pendingMsg);
+        const pendingMsgIdx = session.messages.length - 1;
+        _saveSessions();
+
+        if (clearComposer) {
+            const ta = document.getElementById('hub-ai-input');
+            if (ta) {
+                ta.value = '';
+                _autoResizeComposer();
+            }
+        }
+
+        const myRunId = ++hubAiRunId;
+        hubAiIsSending = true;
+        hubAiEditingMsgIdx = -1;
+        hubAiAutoFollowBottom = true;
+        _renderHistoryList();
+        _renderActiveMessages({ scrollMode: 'bottom' });
+        _updateComposerMetaUI();
+
+        _stopActiveRevealer();
+        const revealer = _createStreamRevealer(myRunId, pendingMsgIdx, pendingMsg);
+        hubAiActiveRevealer = revealer;
+
+        if (hubAiAbortController) {
+            try { hubAiAbortController.abort(); } catch (e) { }
+        }
+        const controller = new AbortController();
+        hubAiAbortController = controller;
+
+        try {
+            if (isToy) {
+                if (typeof window.checkToyInputSafety === 'function') {
+                    const safety = await window.checkToyInputSafety(cleanText, { scene: 'ai_chat', silent: true });
+                    if (myRunId !== hubAiRunId) return;
+                    if (!safety.passed) {
+                        pendingMsg.pending = false;
+                        delete pendingMsg.pendingText;
+                        pendingMsg.error = true;
+                        pendingMsg.content = safety.message || '输入内容未通过安全检测，请修改后重试';
+                        _saveSessions();
+                        _renderActiveMessages();
+                        return;
+                    }
+                }
+                if (typeof callToyLlmChat !== 'function') {
+                    pendingMsg.pending = false;
+                    delete pendingMsg.pendingText;
+                    pendingMsg.error = true;
+                    pendingMsg.content = 'Toy AI 接口未就绪，请刷新后重试';
+                    _saveSessions();
+                    _renderActiveMessages();
+                    return;
+                }
+                let toyRes = null;
+                for (let attempt = 0; attempt <= HUB_AI_CONCURRENCY_MAX_RETRIES; attempt++) {
+                    toyRes = await callToyLlmChat({
+                        messages: [{ role: 'system', content: HUB_AI_TOY_SYSTEM_PROMPT }, ...historyForApi],
+                        maxTokens: 768,
+                        temperature: 0.7
+                    });
+                    if (myRunId !== hubAiRunId) return;
+                    const toyBusy = Boolean(
+                        toyRes && !toyRes.ok && (
+                            toyRes.code === 'vendor_rate_limited'
+                            || (typeof toyRes.message === 'string' && toyRes.message.includes('AI 服务当前并发较高，请稍后再试'))
+                        )
+                    );
+                    if (!toyBusy || attempt >= HUB_AI_CONCURRENCY_MAX_RETRIES) break;
+                    pendingMsg.pendingText = `并发较高，正在自动重试 (${attempt + 1}/${HUB_AI_CONCURRENCY_MAX_RETRIES})...`;
+                    _renderActiveMessages();
+                    await _sleepWithSignal(900 * (attempt + 1), controller.signal);
+                    if (myRunId !== hubAiRunId) return;
+                }
+                if (toyRes && toyRes.ok && toyRes.content) {
+                    revealer.setFinal(String(toyRes.content).trim(), '');
+                    await revealer.waitUntilFinished();
+                    if (myRunId !== hubAiRunId) return;
+                    pendingMsg.content = String(toyRes.content).trim();
+                } else {
+                    pendingMsg.error = true;
+                    pendingMsg.content = (toyRes && toyRes.message) ? toyRes.message : 'AI 回复失败，请稍后重试';
+                }
+                pendingMsg.pending = false;
+                delete pendingMsg.pendingText;
+                session.updatedAt = Date.now();
+                _saveSessions();
+                _renderHistoryList();
+                _renderActiveMessages();
+                return;
+            }
+
+            const streamFn = (typeof invokeSupabaseEdgeFunctionStream === 'function')
+                ? invokeSupabaseEdgeFunctionStream
+                : (typeof invokeSupabaseEdgeFunction === 'function' ? invokeSupabaseEdgeFunction : null);
+
+            if (!streamFn) {
+                pendingMsg.pending = false;
+                delete pendingMsg.pendingText;
+                pendingMsg.error = true;
+                pendingMsg.content = 'AI 服务未初始化，请刷新页面后重试';
+                _saveSessions();
+                _renderActiveMessages();
+                return;
+            }
+
+            const username = _getUserKey() === 'guest' ? '' : _getUserKey();
+            const savedPassHash = username ? _getSavedPasswordHash(username) : '';
+
+            let resp = null;
+            let data = {};
+            for (let attempt = 0; attempt <= HUB_AI_CONCURRENCY_MAX_RETRIES; attempt++) {
+                const requestId = _createRequestId('chat');
+                resp = await streamFn('ai-translate', {
+                    task: 'chat',
+                    model: activeModel.value,
+                    enableThinking: useThinking,
+                    enableSearch: useSearch,
+                    stream: true,
+                    messages: historyForApi,
+                    username,
+                    passwordHash: savedPassHash,
+                    requestId
+                }, {
+                    signal: controller.signal,
+                    onDelta: (delta) => revealer.pushDelta(delta)
+                });
+
+                if (myRunId !== hubAiRunId) return;
+                data = (resp && resp.data && typeof resp.data === 'object') ? resp.data : {};
+
+                if (resp && resp.ok && data.status === 'ok' && data.reply) {
+                    break;
+                }
+                const shouldRetry = _isConcurrencyBusyResponse(resp, data) && !data.retriesExhausted && attempt < HUB_AI_CONCURRENCY_MAX_RETRIES;
+                if (!shouldRetry) {
+                    break;
+                }
+                pendingMsg.pendingText = `并发较高，正在自动重试 (${attempt + 1}/${HUB_AI_CONCURRENCY_MAX_RETRIES})...`;
+                _renderActiveMessages();
+                await _sleepWithSignal(900 * (attempt + 1), controller.signal);
+                if (myRunId !== hubAiRunId) return;
+            }
+
+            if (resp && resp.ok && data.status === 'ok' && data.reply) {
+                let finalReply = String(data.reply).trim();
+                let finalReasoning = (typeof data.reasoning === 'string' && data.reasoning.trim()) ? data.reasoning.trim() : '';
+                if (!finalReasoning && finalReply.includes('<think>')) {
+                    const m = finalReply.match(/<think>([\s\S]*?)<\/think>/i);
+                    if (m) {
+                        finalReasoning = m[1].trim();
+                        finalReply = finalReply.replace(/<think>[\s\S]*?<\/think>/i, '').trim();
+                    }
+                }
+                revealer.setFinal(finalReply, finalReasoning);
+                await revealer.waitUntilFinished();
+                if (myRunId !== hubAiRunId) return;
+
+                pendingMsg.content = finalReply;
+                if (finalReasoning) pendingMsg.reasoning = finalReasoning;
+                else delete pendingMsg.reasoning;
+                if (typeof data.searched === 'boolean') {
+                    pendingMsg.searched = data.searched;
+                }
+
+                const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
+                const actualCost = isFree ? 0 : (Number(data.cost) || minNeedCoins);
+                if (!isFree && totalTokens > 0) {
+                    pendingMsg.usageTokens = totalTokens;
+                    pendingMsg.usageCoins = actualCost;
+                    pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
+                } else if (!isFree && actualCost > 0) {
+                    pendingMsg.usageCoins = actualCost;
+                    pendingMsg.usageText = `${actualCost} 词币`;
+                }
+                if (!isFree && actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
+                    CoinManager.applyAiTranslateBalanceUpdate({
+                        balance: typeof data.balance === 'number' ? data.balance : null,
+                        delta: -actualCost,
+                        title: totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话',
+                        sourceType: 'ai_translate'
+                    });
+                }
+            } else {
+                revealer.cancel();
+                if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
+                    CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
+                }
+                if (data.status === 'not_authorized' && typeof setUserAiTranslateAccess === 'function' && username) {
+                    setUserAiTranslateAccess(username, false);
+                }
+                pendingMsg.error = true;
+                pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 回复失败，请稍后重试');
+            }
+            pendingMsg.pending = false;
+            delete pendingMsg.pendingText;
+            session.updatedAt = Date.now();
+            _saveSessions();
+            _renderHistoryList();
+            _renderActiveMessages();
+        } catch (err) {
+            if (myRunId !== hubAiRunId) return;
+            if (err && err.name === 'AbortError') return;
+            revealer.cancel();
+            pendingMsg.pending = false;
+            delete pendingMsg.pendingText;
+            pendingMsg.error = true;
+            pendingMsg.content = 'AI 请求异常，请检查网络后重试';
+            _saveSessions();
+            _renderActiveMessages();
+        } finally {
+            if (hubAiActiveRevealer === revealer) {
+                hubAiActiveRevealer = null;
+            }
+            if (hubAiAbortController === controller) {
+                hubAiAbortController = null;
+            }
+            if (myRunId === hubAiRunId) {
+                hubAiIsSending = false;
+                _updateComposerMetaUI();
+                _renderActiveMessages({ scrollMode: 'follow' });
+            }
+        }
+    }
+
+    async function handleHubAiSendClick() {
+        if (hubAiIsSending) {
+            hubAiRunId++;
+            hubAiIsSending = false;
+            if (hubAiActiveRevealer && typeof hubAiActiveRevealer.stopAndFinalize === 'function') {
+                try { hubAiActiveRevealer.stopAndFinalize(); } catch (e) { }
+                hubAiActiveRevealer = null;
+            } else {
+                _stopActiveRevealer();
+            }
+            if (hubAiAbortController) {
+                try { hubAiAbortController.abort(); } catch (e) { }
+                hubAiAbortController = null;
+            }
+            const session = _getActiveSession();
+            if (session && session.messages.length > 0 && session.messages[session.messages.length - 1].pending) {
+                const lastMsg = session.messages[session.messages.length - 1];
+                lastMsg.pending = false;
+                lastMsg.stopped = true;
+                delete lastMsg.pendingText;
+                lastMsg.content = String(lastMsg.content || '').trim();
+                if (lastMsg.reasoning) {
+                    lastMsg.reasoning = String(lastMsg.reasoning).trim();
+                } else {
+                    delete lastMsg.reasoning;
+                }
+                session.updatedAt = Date.now();
+                _saveSessions();
+                _renderActiveMessages({ scrollMode: 'preserve' });
+            }
+            _updateComposerMetaUI();
+            return;
+        }
+
+        const ta = document.getElementById('hub-ai-input');
+        const text = ta ? ta.value.trim() : '';
+        if (!text) {
+            if (ta) ta.focus();
+            return;
+        }
+        await _dispatchHubAiPrompt(text, { clearComposer: true });
+    }
+    window.handleHubAiSendClick = handleHubAiSendClick;
+
+    function setHubDisplayMode(mode, { persist = true } = {}) {
+        const supported = _isAiSupported();
+        const target = (mode === 'ai' && supported) ? 'ai' : 'classic';
+        hubDisplayMode = target;
+
+        if (persist) {
+            try {
+                if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                    SafeStorage.setItem('vocab_hub_display_mode', target);
+                }
+                localStorage.setItem('vocab_hub_display_mode', target);
+            } catch (e) { }
+        }
+
+        const viewHub = document.getElementById('view-hub');
+        const workspace = document.getElementById('hub-ai-chat-workspace');
+        if (viewHub) viewHub.classList.toggle('is-hub-ai-mode', target === 'ai');
+        if (workspace) workspace.style.display = target === 'ai' ? 'flex' : 'none';
+        syncHubAiViewportLock();
+
+        document.querySelectorAll('#hub-mode-switch .hub-mode-switch-btn').forEach(btn => {
+            const isActive = btn.dataset.hubMode === target;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+
+        if (target === 'ai') {
+            _bindHubAiEventsOnce();
+            _loadSessionsForCurrentUser();
+            _applyModelForContext(_getActiveSession());
+            _applyHubAiSidebarCollapsedUI();
+            hubAiWelcomeSeq++;
+            _renderHistoryList();
+            _renderActiveMessages({ scrollMode: 'bottom' });
+            _updateComposerMetaUI();
+            if (!_isToyEnv() && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function' && !CoinManager.isGuest()) {
+                CoinManager.syncFromCloud({ force: false }).catch(() => { });
+            }
+        } else {
+            _stopWelcomeTypewriter();
+            if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
+            closeHubAiDrawer();
+        }
+
+        if (typeof syncHubAppBarCompactState === 'function') {
+            requestAnimationFrame(() => syncHubAppBarCompactState());
+        }
+    }
+    window.setHubDisplayMode = setHubDisplayMode;
+
+    function syncHubAiChatAccessUI() {
+        const supported = _isAiSupported();
+        const modeSwitch = document.getElementById('hub-mode-switch');
+        if (modeSwitch) {
+            modeSwitch.style.display = supported ? '' : 'none';
+        }
+        if (!supported && hubDisplayMode === 'ai') {
+            setHubDisplayMode('classic', { persist: false });
+            return;
+        }
+        if (hubDisplayMode === 'ai') {
+            const prevLoadedUser = hubAiLoadedUserKey;
+            _loadSessionsForCurrentUser();
+            if (prevLoadedUser !== hubAiLoadedUserKey) {
+                _applyModelForContext(_getActiveSession());
+            } else {
+                _ensureModelSelect();
+            }
+            _renderHistoryList();
+            _renderActiveMessages();
+            _updateComposerMetaUI();
+        }
+    }
+    window.syncHubAiChatAccessUI = syncHubAiChatAccessUI;
+
+    function initHubDisplayMode() {
+        _bindHubAiEventsOnce();
+        let saved = 'classic';
+        let savedThinking = '0';
+        let savedSearch = '0';
+        let savedCollapsed = '0';
+        try {
+            saved = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem('vocab_hub_display_mode') || localStorage.getItem('vocab_hub_display_mode') || 'classic')
+                : (localStorage.getItem('vocab_hub_display_mode') || 'classic');
+            savedThinking = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem('vocab_hub_ai_thinking') || localStorage.getItem('vocab_hub_ai_thinking') || '0')
+                : (localStorage.getItem('vocab_hub_ai_thinking') || '0');
+            savedSearch = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem('vocab_hub_ai_search') || localStorage.getItem('vocab_hub_ai_search') || '0')
+                : (localStorage.getItem('vocab_hub_ai_search') || '0');
+            savedCollapsed = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem('vocab_hub_ai_sidebar_collapsed') || localStorage.getItem('vocab_hub_ai_sidebar_collapsed') || '0')
+                : (localStorage.getItem('vocab_hub_ai_sidebar_collapsed') || '0');
+        } catch (e) { }
+        hubAiThinkingEnabled = savedThinking === '1';
+        hubAiSearchEnabled = savedSearch === '1';
+        hubAiSidebarCollapsed = savedCollapsed === '1';
+        _applyHubAiSidebarCollapsedUI();
+        setHubDisplayMode(saved === 'ai' ? 'ai' : 'classic', { persist: false });
+    }
+
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initHubDisplayMode);
+        } else {
+            initHubDisplayMode();
+        }
+    }
 })();

@@ -1617,7 +1617,7 @@ function endLocalDuel(winner, detailText) {
         ? `
             <div class="local-duel-mistakes-book-banner">
                 <div class="local-duel-mistakes-book-info">
-                    <span class="material-symbols-rounded" style="font-size:18px; color:var(--md-sys-color-primary); flex-shrink:0;">bookmark_added</span>
+                    <span class="material-symbols-rounded" style="font-size:18px; color:var(--md-sys-color-primary); flex-shrink:0;">bookmark_add</span>
                     <span id="local-duel-mistakes-book-status">正在将本局 ${uniqueCombinedCount} 个错题加入自建词书《${LOCAL_DUEL_MISTAKES_BOOK_NAME}》...</span>
                 </div>
                 <button type="button" class="btn btn-tonal btn-sm" onclick="openLocalDuelMistakesBook()" style="flex-shrink:0; height:32px; padding:0 12px;">

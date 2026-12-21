@@ -2978,7 +2978,7 @@ async function openBookContentPage(bookId, preloadedWords = null, prevView = nul
         }
     }
     const searchWrapEl = document.getElementById('bc-expandable-search-wrap');
-    if (searchWrapEl) searchWrapEl.classList.remove('expanded');
+    if (searchWrapEl) searchWrapEl.classList.add('expanded');
     document.querySelectorAll('#bc-toolbar-type-tabs .settings-cat-tab').forEach(ch => {
         ch.classList.toggle('active', ch.getAttribute('data-type') === 'all');
     });
@@ -3080,40 +3080,18 @@ function toggleBookContentSearchExpand(forceExpand = true, e = null) {
         clearTimeout(_bcSearchBlurTimer);
         _bcSearchBlurTimer = null;
     }
-    if (forceExpand) {
-        wrap.classList.add('expanded');
-        if (input) {
-            if (typeof focusSearchInputReliable === 'function') {
-                focusSearchInputReliable(input, () => wrap.classList.contains('expanded'), wrap);
-            } else {
-                void wrap.offsetWidth;
-                try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
-                requestAnimationFrame(() => {
-                    if (wrap.classList.contains('expanded') && document.activeElement !== input) {
-                        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
-                    }
-                });
-            }
-        }
-    } else {
+    wrap.classList.add('expanded');
+    if (forceExpand && input) {
+        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+    } else if (!forceExpand) {
         if (input) input.value = '';
         handleBookContentSearch('');
-        wrap.classList.remove('expanded');
     }
 }
 window.toggleBookContentSearchExpand = toggleBookContentSearchExpand;
 
 function handleBookContentSearchBlur() {
-    const wrap = document.getElementById('bc-expandable-search-wrap');
-    const input = document.getElementById('book-content-search-input');
-    if (!wrap || !input) return;
-    if (_bcSearchBlurTimer) clearTimeout(_bcSearchBlurTimer);
-    _bcSearchBlurTimer = setTimeout(() => {
-        _bcSearchBlurTimer = null;
-        if (!input.value.trim() && document.activeElement !== input) {
-            wrap.classList.remove('expanded');
-        }
-    }, 180);
+    // 词书内容页搜索框保持常驻展开状态，失焦不收起
 }
 window.handleBookContentSearchBlur = handleBookContentSearchBlur;
 
@@ -3121,23 +3099,18 @@ function handleBookContentSearch(val) {
     bookContentState.searchQuery = (val || '').trim();
     const clearBtn = document.getElementById('book-content-search-clear');
     if (clearBtn) {
-        clearBtn.style.display = 'inline-flex';
+        clearBtn.style.display = bookContentState.searchQuery ? 'inline-flex' : 'none';
     }
     applyBookContentFilters();
 }
 
 function clearBookContentSearch(e = null) {
     if (e) e.stopPropagation();
-    const wrap = document.getElementById('bc-expandable-search-wrap');
     const input = document.getElementById('book-content-search-input');
-    if (input && input.value.trim()) {
+    if (input) {
         input.value = '';
         handleBookContentSearch('');
         input.focus();
-    } else {
-        if (input) input.value = '';
-        handleBookContentSearch('');
-        if (wrap) wrap.classList.remove('expanded');
     }
 }
 

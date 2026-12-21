@@ -2019,12 +2019,25 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.0';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.1';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.1',
+        date: '2026-12-20',
+        badge: '当前版本',
+        items: [
+            '接入 AI 翻译与首页「经典 / AI模式」对话工作区（支持按会话与新对话智能记忆模型、Markdown 表格/可折叠代码块/行内 HTML/LaTeX 排版渲染、选词查词、无框限高思考、联网搜索、实时流式与中途停止重试），采用统一柔和 MD3 蓝调 UI。',
+            '优化查词结果页翻译标签样式，直接展示具体翻译来源并移除冗余胶囊与操作栏。',
+            '中英翻译页支持将翻译结果批量或单条添加到自建词书。',
+            '精简意见反馈与词条报错弹窗，词条内容直接填入描述框并新增「匿名」开关。',
+            '优化词书内容页筛选栏布局，搜索框常驻展开并移除伸缩动画。',
+            '修复同屏对决错题词书横幅图标显示异常，精简错误尝试记录样式。'
+        ]
+    },
     {
         version: 'v2.20.0',
         date: '2026-12-19',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '支持下载Android安装包并完成适配。',
             '优化管理词书与词书列表性能。',
@@ -2870,7 +2883,7 @@ const HOME_MODE_CARD_META = {
     'mode-dictation': { title: '英语默写', icon: 'spellcheck', bg: '#D1E4FF', color: '#0061A4' },
     'mode-shici': { title: '背实词', icon: 'history_edu', bg: '#E0F2FE', color: '#006874' },
     'mode-riddle': { title: 'Word Riddles', icon: 'grid_view', bg: '#E8DEF8', color: '#6750A4' },
-    'mode-translator': { title: '中英翻译', icon: 'translate', bg: '#E0F2FE', color: '#0284C7' }
+    'mode-translator': { title: '翻译', icon: 'translate', bg: '#E0F2FE', color: '#0284C7' }
 };
 
 function renderEditHomeSettings() {

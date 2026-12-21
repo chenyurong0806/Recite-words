@@ -125,6 +125,412 @@ sbClient = {
     }
 };
 
+async function invokeSupabaseEdgeFunction(functionName, payload = {}, options = {}) {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        return {
+            ok: false,
+            status: 0,
+            data: { status: 'offline', message: '当前处于离线模式，暂不支持 AI 翻译' }
+        };
+    }
+    if (_isToyNoSupabase() || !SUPABASE_URL || !SUPABASE_KEY) {
+        return {
+            ok: false,
+            status: 0,
+            data: { status: 'toy_disabled', message: '当前环境暂不支持 AI 翻译' }
+        };
+    }
+    const cleanName = String(functionName || '').replace(/^\/+|\/+$/g, '');
+    if (!cleanName) {
+        return { ok: false, status: 400, data: { status: 'invalid_function', message: '无效的服务入口' } };
+    }
+    const url = `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/${cleanName}`;
+    try {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'apikey': SUPABASE_KEY,
+                'Authorization': `Bearer ${SUPABASE_KEY}`
+            },
+            body: JSON.stringify(payload || {}),
+            signal: options && options.signal ? options.signal : undefined
+        });
+        const text = await resp.text();
+        let parsed = null;
+        try {
+            parsed = text ? JSON.parse(text) : null;
+        } catch (e) {
+            parsed = null;
+        }
+        return {
+            ok: resp.ok,
+            status: resp.status,
+            data: parsed || {
+                status: resp.ok ? 'ok' : 'http_error',
+                message: resp.ok ? '' : `服务请求失败（HTTP ${resp.status}）`
+            }
+        };
+    } catch (err) {
+        const isAbort = err && err.name === 'AbortError';
+        return {
+            ok: false,
+            status: 0,
+            aborted: isAbort,
+            data: {
+                status: isAbort ? 'aborted' : 'network_error',
+                message: isAbort ? '已停止 AI 翻译' : '网络连接异常，请检查网络后重试'
+            }
+        };
+    }
+}
+if (typeof window !== 'undefined') {
+    window.invokeSupabaseEdgeFunction = invokeSupabaseEdgeFunction;
+}
+
+async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, options = {}) {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) {
+        return {
+            ok: false,
+            status: 0,
+            data: { status: 'offline', message: '当前处于离线模式，暂不支持 AI 对话' }
+        };
+    }
+    if (_isToyNoSupabase() || !SUPABASE_URL || !SUPABASE_KEY) {
+        return {
+            ok: false,
+            status: 0,
+            data: { status: 'toy_disabled', message: '当前环境暂不支持 AI 对话' }
+        };
+    }
+    const cleanName = String(functionName || '').replace(/^\/+|\/+$/g, '');
+    if (!cleanName) {
+        return { ok: false, status: 400, data: { status: 'invalid_function', message: '无效的服务入口' } };
+    }
+    const url = `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/${cleanName}`;
+    const onDelta = (options && typeof options.onDelta === 'function') ? options.onDelta : null;
+    try {
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'text/event-stream, application/json',
+                'apikey': SUPABASE_KEY,
+                'Authorization': `Bearer ${SUPABASE_KEY}`
+            },
+            body: JSON.stringify(payload || {}),
+            signal: options && options.signal ? options.signal : undefined
+        });
+
+        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+        if (!resp.ok || !contentType.includes('text/event-stream') || !resp.body || typeof resp.body.getReader !== 'function') {
+            const text = await resp.text();
+            let parsed = null;
+            try { parsed = text ? JSON.parse(text) : null; } catch (e) { parsed = null; }
+            return {
+                ok: resp.ok,
+                status: resp.status,
+                streamed: false,
+                data: parsed || {
+                    status: resp.ok ? 'ok' : 'http_error',
+                    message: resp.ok ? '' : `服务请求失败（HTTP ${resp.status}）`
+                }
+            };
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let finalPayload = null;
+        let errorPayload = null;
+        let accContent = '';
+        let accReasoning = '';
+
+        const processLine = (rawLine) => {
+            const line = rawLine.trim();
+            if (!line || !line.startsWith('data:')) return;
+            const dataStr = line.slice(5).trim();
+            if (!dataStr || dataStr === '[DONE]') return;
+            try {
+                const ev = JSON.parse(dataStr);
+                if (!ev || typeof ev !== 'object') return;
+                if (ev.type === 'delta') {
+                    const c = typeof ev.content === 'string' ? ev.content : '';
+                    const r = typeof ev.reasoning === 'string' ? ev.reasoning : '';
+                    if (c) accContent += c;
+                    if (r) accReasoning += r;
+                    if ((c || r) && onDelta) {
+                        onDelta({ content: c, reasoning: r });
+                    }
+                } else if (ev.type === 'done') {
+                    finalPayload = ev;
+                } else if (ev.type === 'error') {
+                    errorPayload = ev;
+                }
+            } catch (e) { }
+        };
+
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let nlIdx = buffer.indexOf('\n');
+            while (nlIdx >= 0) {
+                processLine(buffer.slice(0, nlIdx));
+                buffer = buffer.slice(nlIdx + 1);
+                nlIdx = buffer.indexOf('\n');
+            }
+        }
+        if (buffer.trim()) processLine(buffer);
+
+        if (finalPayload) {
+            return { ok: true, status: 200, streamed: true, data: finalPayload };
+        }
+        if (errorPayload) {
+            return { ok: false, status: 502, streamed: true, data: errorPayload };
+        }
+        if (accContent.trim()) {
+            return {
+                ok: true,
+                status: 200,
+                streamed: true,
+                data: { status: 'ok', reply: accContent.trim(), reasoning: accReasoning.trim() || undefined }
+            };
+        }
+        return {
+            ok: false,
+            status: 502,
+            streamed: true,
+            data: { status: 'empty_response', message: 'AI 未返回有效回复，请稍后重试' }
+        };
+    } catch (err) {
+        const isAbort = err && err.name === 'AbortError';
+        return {
+            ok: false,
+            status: 0,
+            aborted: isAbort,
+            data: {
+                status: isAbort ? 'aborted' : 'network_error',
+                message: isAbort ? '已停止生成' : '网络连接异常，请检查网络后重试'
+            }
+        };
+    }
+}
+if (typeof window !== 'undefined') {
+    window.invokeSupabaseEdgeFunctionStream = invokeSupabaseEdgeFunctionStream;
+}
+
+/* ==========================================================================
+   1.0.1 DeepSeek AI 功能授权状态管理（仅授权云端用户可见，普通用户/Toy/离线隐藏）
+   ========================================================================== */
+const _aiAccessState = {
+    username: '',
+    authorized: false,
+    checkedAt: 0,
+    inFlight: null
+};
+
+function _getOnlineUsernameForAi() {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) return '';
+    if (_isToyNoSupabase()) return '';
+    if (typeof isToyEnvironment === 'function' && isToyEnvironment()) return '';
+    const profile = (typeof currentUserProfile !== 'undefined' && currentUserProfile)
+        ? currentUserProfile
+        : (typeof window !== 'undefined' ? window.currentUserProfile : null);
+    if (!profile || !profile.isLoggedIn) return '';
+    const type = String(profile.type || '').toLowerCase();
+    if (type !== 'cloud' && type !== 'bilibili') return '';
+    const u = String(profile.username || '').trim();
+    if (!u || u.startsWith('游客')) return '';
+    return u;
+}
+
+function isAiTranslateSupportedEnv() {
+    if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
+    if (_isToyNoSupabase() || (typeof isToyEnvironment === 'function' && isToyEnvironment())) {
+        return true;
+    }
+    return Boolean(SUPABASE_URL && SUPABASE_KEY);
+}
+
+function isUserAuthorizedForAiTranslate() {
+    if (!isAiTranslateSupportedEnv()) return false;
+    if (_isToyNoSupabase() || (typeof isToyEnvironment === 'function' && isToyEnvironment())) {
+        return false;
+    }
+    const u = _getOnlineUsernameForAi();
+    if (!u) return false;
+    return Boolean(_aiAccessState.username === u && _aiAccessState.authorized === true);
+}
+
+async function callToyLlmChat({ messages, maxTokens = 1024, temperature = 0.7 } = {}) {
+    if (typeof window === 'undefined' || !window.toy || typeof window.toy.llmChat !== 'function') {
+        return {
+            ok: false,
+            code: 'unsupported',
+            message: '当前容器暂不支持 Toy AI 接口，请在 B 站 App 或最新网页端打开'
+        };
+    }
+    if (typeof window.toy.isSupport === 'function') {
+        try {
+            const supported = await window.toy.isSupport('llmChat');
+            if (!supported) {
+                return {
+                    ok: false,
+                    code: 'unsupported',
+                    message: '当前环境暂不支持 Toy AI 接口'
+                };
+            }
+        } catch (e) { }
+    }
+    const cleanMessages = (Array.isArray(messages) ? messages : [])
+        .filter(m => m && (m.role === 'system' || m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+        .map(m => ({ role: m.role, content: m.content.trim() }));
+    if (cleanMessages.length === 0) {
+        return { ok: false, code: 'bad_request', message: '发送内容不能为空' };
+    }
+    const safeMaxTokens = Math.max(1, Math.min(2048, Math.round(Number(maxTokens) || 1024)));
+    const safeTemp = Math.max(0, Math.min(2, Number(temperature)));
+    try {
+        const res = await window.toy.llmChat({
+            messages: cleanMessages,
+            maxTokens: safeMaxTokens,
+            temperature: isNaN(safeTemp) ? 0.7 : safeTemp
+        });
+        const content = (res && typeof res.content === 'string') ? res.content.trim() : '';
+        if (!content) {
+            return { ok: false, code: 'empty_response', message: 'AI 未返回有效内容，请稍后重试' };
+        }
+        return {
+            ok: true,
+            content,
+            finishReason: (res && res.finishReason) || 'stop',
+            usage: (res && res.usage) || null
+        };
+    } catch (err) {
+        const llmCode = (err && (err.llmCode || err.type)) ? String(err.llmCode || err.type) : 'vendor_error';
+        let message = 'AI 服务暂时不可用，请稍后重试';
+        if (llmCode === 'not_login' || llmCode === 'not_logged_in') {
+            message = '请先登录 B 站账号后再使用 AI 功能';
+        } else if (llmCode === 'rate_limited' || llmCode === 'vendor_rate_limited') {
+            message = 'AI 请求过于频繁，请稍候片刻再试';
+        } else if (llmCode === 'up_quota_exceeded' || llmCode === 'insufficient_quota') {
+            message = '今日 AI 体验次数已用完，请明天再来';
+        } else if (llmCode === 'content_rejected') {
+            message = '输入或生成内容不符合平台规范，请修改后重试';
+        } else if (llmCode === 'no_credential' || llmCode === 'no_permission') {
+            message = '当前 Toy 尚未开启 AI 接口权限';
+        } else if (llmCode === 'bad_request' || llmCode === 'invalid_param') {
+            message = '输入内容过长或格式不合法，请精简后重试';
+        }
+        return { ok: false, code: llmCode, message };
+    }
+}
+
+function syncAiTranslateVisibilityUI() {
+    const supported = isAiTranslateSupportedEnv();
+    try {
+        const hubAiBtn = document.getElementById('btn-hub-ai-translate');
+        if (hubAiBtn) {
+            hubAiBtn.style.display = supported ? '' : 'none';
+        }
+        const engineTabs = document.getElementById('translator-engine-tabs');
+        if (engineTabs) {
+            engineTabs.style.display = supported ? '' : 'none';
+        }
+        const hubModeSwitch = document.getElementById('hub-mode-switch');
+        if (hubModeSwitch) {
+            hubModeSwitch.style.display = supported ? '' : 'none';
+        }
+        if (!supported && typeof window !== 'undefined' && typeof window.forceSmartTranslateMachineIfUnauthorized === 'function') {
+            window.forceSmartTranslateMachineIfUnauthorized();
+        }
+        if (typeof window !== 'undefined' && typeof window.updateSmartTranslatorAiBar === 'function') {
+            window.updateSmartTranslatorAiBar();
+        }
+        if (typeof window !== 'undefined' && typeof window.syncHubAiChatAccessUI === 'function') {
+            window.syncHubAiChatAccessUI();
+        }
+    } catch (e) { }
+}
+
+function setUserAiTranslateAccess(username, authorized) {
+    const u = String(username || '').trim();
+    _aiAccessState.username = u;
+    _aiAccessState.authorized = Boolean(u && authorized && !_isToyNoSupabase() && !(typeof isOfflineMode === 'function' && isOfflineMode()));
+    _aiAccessState.checkedAt = Date.now();
+    syncAiTranslateVisibilityUI();
+}
+
+async function refreshUserAiTranslateAccess({ force = false, username = null } = {}) {
+    const u = username ? String(username).trim() : _getOnlineUsernameForAi();
+    if (!u || _isToyNoSupabase() || (typeof isOfflineMode === 'function' && isOfflineMode()) || !sbClient) {
+        _aiAccessState.username = '';
+        _aiAccessState.authorized = false;
+        _aiAccessState.checkedAt = 0;
+        syncAiTranslateVisibilityUI();
+        return false;
+    }
+
+    if (!force && _aiAccessState.username === u && (Date.now() - _aiAccessState.checkedAt) < 30000) {
+        syncAiTranslateVisibilityUI();
+        return _aiAccessState.authorized;
+    }
+
+    if (_aiAccessState.inFlight && _aiAccessState.username === u && !force) {
+        return _aiAccessState.inFlight;
+    }
+
+    const job = (async () => {
+        let enabled = false;
+        try {
+            if (typeof sbClient.rpc === 'function') {
+                const { data, error } = await sbClient.rpc('get_user_ai_access', { p_username: u });
+                if (!error && data && typeof data === 'object' && typeof data.ai_pro_enabled === 'boolean') {
+                    enabled = data.ai_pro_enabled;
+                } else if (error) {
+                    const { data: row, error: selErr } = await sbClient
+                        .from('user_accounts')
+                        .select('ai_pro_enabled, is_banned')
+                        .eq('username', u)
+                        .maybeSingle();
+                    if (!selErr && row) {
+                        enabled = Boolean(row.ai_pro_enabled && !row.is_banned);
+                    }
+                }
+            }
+        } catch (e) {
+            // 网络波动时保留已确认的授权状态，避免模型列表被误降级为仅免费模型
+            enabled = Boolean(_aiAccessState.username === u && _aiAccessState.checkedAt > 0 && _aiAccessState.authorized);
+        } finally {
+            if (_aiAccessState.inFlight === job) {
+                _aiAccessState.inFlight = null;
+            }
+        }
+        // 避免异步返回时账号已切换
+        const currentOnline = _getOnlineUsernameForAi();
+        if (currentOnline === u) {
+            setUserAiTranslateAccess(u, enabled);
+        } else if (!currentOnline) {
+            setUserAiTranslateAccess('', false);
+        }
+        return isUserAuthorizedForAiTranslate();
+    })();
+
+    _aiAccessState.username = u;
+    _aiAccessState.inFlight = job;
+    return job;
+}
+
+if (typeof window !== 'undefined') {
+    window.isAiTranslateSupportedEnv = isAiTranslateSupportedEnv;
+    window.isUserAuthorizedForAiTranslate = isUserAuthorizedForAiTranslate;
+    window.callToyLlmChat = callToyLlmChat;
+    window.syncAiTranslateVisibilityUI = syncAiTranslateVisibilityUI;
+    window.setUserAiTranslateAccess = setUserAiTranslateAccess;
+    window.refreshUserAiTranslateAccess = refreshUserAiTranslateAccess;
+}
+
 /* ==========================================================================
    1.1 弱网连接质量监控与状态徽标 (红/黄/绿指示灯)
    ========================================================================== */
@@ -703,6 +1109,8 @@ async function supabaseLoginUser(arg1, arg2) {
         data.device_id = currentDevId;
     }
 
+    setUserAiTranslateAccess(cleanName, Boolean(data.ai_pro_enabled && !data.is_banned));
+
     return data;
 }
 
@@ -742,6 +1150,8 @@ async function supabaseLoginWithHash(username, hashedPassword) {
         sbClient.from('user_accounts').update({ device_id: currentDevId }).eq('username', cleanName).then(() => { }).catch(() => { });
         data.device_id = currentDevId;
     }
+
+    setUserAiTranslateAccess(cleanName, Boolean(data.ai_pro_enabled && !data.is_banned));
 
     return data;
 }
@@ -843,6 +1253,26 @@ async function supabaseUpdatePassword(username, oldPassword, newPassword) {
         .eq('username', username);
 
     if (error) throw new Error(error.message || '修改密码失败');
+
+    // 同步更新本地已保存账号的密码哈希，保证 AI 翻译等云端身份校验持续有效
+    try {
+        if (typeof SafeStorage !== 'undefined' && SafeStorage.getItem) {
+            const raw = SafeStorage.getItem('vocab_device_accounts');
+            const list = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(list)) {
+                let changed = false;
+                list.forEach(acc => {
+                    if (acc && acc.username === username && acc.type !== 'bilibili') {
+                        acc.hashedPassword = hashedNew;
+                        changed = true;
+                    }
+                });
+                if (changed) {
+                    SafeStorage.setItem('vocab_device_accounts', JSON.stringify(list));
+                }
+            }
+        }
+    } catch (e) { }
 }
 
 async function supabaseDeleteAccount(username, password = null) {
