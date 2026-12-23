@@ -348,7 +348,7 @@ function _getOnlineUsernameForAi() {
 function isAiTranslateSupportedEnv() {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
     if (_isToyNoSupabase() || (typeof isToyEnvironment === 'function' && isToyEnvironment())) {
-        return true;
+        return false;
     }
     return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
@@ -529,6 +529,18 @@ if (typeof window !== 'undefined') {
     window.syncAiTranslateVisibilityUI = syncAiTranslateVisibilityUI;
     window.setUserAiTranslateAccess = setUserAiTranslateAccess;
     window.refreshUserAiTranslateAccess = refreshUserAiTranslateAccess;
+    window.addEventListener('toy-sdk-ready', () => {
+        try { syncAiTranslateVisibilityUI(); } catch (e) { }
+    });
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                try { syncAiTranslateVisibilityUI(); } catch (e) { }
+            });
+        } else {
+            try { syncAiTranslateVisibilityUI(); } catch (e) { }
+        }
+    }
 }
 
 /* ==========================================================================

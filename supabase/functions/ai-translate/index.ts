@@ -7,9 +7,14 @@
 // - task = "chat"            : 多轮 AI 对话（按实际总 tokens 计费：每 100 tokens 1 词币，最低 5 词币/次）
 //
 // 支持模型（官方标准名称）：
-// - qwen3.8-flash   : Qwen3.8-Flash（授权用户默认，阿里云百炼，Secret: QWEN_API_KEY）
-// - deepseek-flash  : DeepSeek-V4.1-Flash（授权用户可选，DeepSeek，Secret: DEEPSEEK_API_KEY）
-// - glm-4.7-flash   : GLM-4.7-Flash（免费模型，智谱 GLM，Secret: GLM_API_KEY，0 词币）
+// - qwen3.8-flash         : Qwen3.8-Flash（授权用户默认，阿里云百炼，Secret: QWEN_API_KEY）
+// - deepseek-flash        : DeepSeek-V4.1-Flash（授权用户可选，DeepSeek，Secret: DEEPSEEK_API_KEY）
+// - gemini-4-hydrogen     : Gemini 4 Hydrogen（授权用户可选，Google Gemini，Secret: GEMINI_API_KEY）
+// - gemini-helium         : Gemini 4 Helium（授权用户可选，Google Gemini，Secret: GEMINI_API_KEY）
+// - gemini-4-neon         : Gemini 4 Neon（授权用户可选，Google Gemini，Secret: GEMINI_API_KEY）
+// - gemini-3.8-flash      : Gemini 3.8 Flash（授权用户可选，Google Gemini，Secret: GEMINI_API_KEY）
+// - gemini-3.5-flash-lite : Gemini 3.5 Flash-Lite（授权用户可选，Google Gemini，Secret: GEMINI_API_KEY）
+// - glm-4.7-flash         : GLM-4.7-Flash（免费模型，智谱 GLM，Secret: GLM_API_KEY，0 词币）
 //
 // 安全与省 Token 设计：
 // 1. 所有 API Key 仅存于 Supabase Secrets，永不暴露到前端。
@@ -45,12 +50,19 @@ const FREE_IP_WINDOW_MS = 60_000;
 const FREE_IP_MAX_REQS = 15;
 const freeIpRateBucket = new Map<string, number[]>();
 
+const CHAT_MAX_CUSTOM_SYSTEM_PROMPT_CHARS = 100;
+
+type ThinkingEffort = "low" | "medium" | "high";
+
 interface ModelConfig {
-  provider: "dashscope" | "deepseek" | "glm";
+  provider: "dashscope" | "deepseek" | "glm" | "gemini";
   apiModel: string;
   displayName: string;
   isFree: boolean;
   supportsThinking: boolean;
+  thinkingEfforts: ThinkingEffort[];
+  defaultThinkingEffort?: ThinkingEffort;
+  supportsMinimalThinking?: boolean;
   supportsSearch: boolean;
 }
 
@@ -61,6 +73,8 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     displayName: "Qwen3.8-Flash",
     isFree: false,
     supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
     supportsSearch: true,
   },
   "deepseek-flash": {
@@ -69,6 +83,8 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     displayName: "DeepSeek-V4.1-Flash",
     isFree: false,
     supportsThinking: true,
+    thinkingEfforts: ["low", "high"],
+    defaultThinkingEffort: "high",
     supportsSearch: true,
   },
   // 兼容旧客户端传入的 deepseek-chat 标识
@@ -78,6 +94,75 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     displayName: "DeepSeek-V4.1-Flash",
     isFree: false,
     supportsThinking: true,
+    thinkingEfforts: ["low", "high"],
+    defaultThinkingEffort: "high",
+    supportsSearch: true,
+  },
+  "gemini-4-hydrogen": {
+    provider: "gemini",
+    apiModel: "gemini-4-hydrogen",
+    displayName: "Gemini 4 Hydrogen",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: false,
+    supportsSearch: true,
+  },
+  "gemini-helium": {
+    provider: "gemini",
+    apiModel: "gemini-helium",
+    displayName: "Gemini 4 Helium",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: true,
+    supportsSearch: true,
+  },
+  // 兼容传入 gemini-4-helium 别名
+  "gemini-4-helium": {
+    provider: "gemini",
+    apiModel: "gemini-helium",
+    displayName: "Gemini 4 Helium",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: true,
+    supportsSearch: true,
+  },
+  "gemini-4-neon": {
+    provider: "gemini",
+    apiModel: "gemini-4-neon",
+    displayName: "Gemini 4 Neon",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: false,
+    supportsSearch: true,
+  },
+  "gemini-3.8-flash": {
+    provider: "gemini",
+    apiModel: "gemini-3.8-flash",
+    displayName: "Gemini 3.8 Flash",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: false,
+    supportsSearch: true,
+  },
+  "gemini-3.5-flash-lite": {
+    provider: "gemini",
+    apiModel: "gemini-3.5-flash-lite",
+    displayName: "Gemini 3.5 Flash-Lite",
+    isFree: false,
+    supportsThinking: true,
+    thinkingEfforts: ["low", "medium", "high"],
+    defaultThinkingEffort: "medium",
+    supportsMinimalThinking: true,
     supportsSearch: true,
   },
   "glm-4.7-flash": {
@@ -86,9 +171,28 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     displayName: "GLM-4.7-Flash",
     isFree: true,
     supportsThinking: true,
-    supportsSearch: true,
+    thinkingEfforts: [],
+    supportsSearch: false,
   },
 };
+
+function resolveThinkingEffortForModel(cfg: ModelConfig, rawEffort: unknown): ThinkingEffort | undefined {
+  if (!cfg.supportsThinking || !cfg.thinkingEfforts.length) return undefined;
+  const val = String(rawEffort ?? "").trim().toLowerCase();
+  if (val === "low" || val === "medium" || val === "high") {
+    if (cfg.thinkingEfforts.includes(val)) return val;
+    if (val === "medium") {
+      return cfg.thinkingEfforts.includes("high") ? "high" : cfg.thinkingEfforts[0];
+    }
+  }
+  return cfg.defaultThinkingEffort || cfg.thinkingEfforts[0];
+}
+
+function sanitizeCustomSystemPrompt(raw: unknown): string {
+  const cleaned = sanitizeChatMessage(raw).replace(/\n+/g, " ").trim();
+  if (!cleaned) return "";
+  return Array.from(cleaned).slice(0, CHAT_MAX_CUSTOM_SYSTEM_PROMPT_CHARS).join("").trim();
+}
 
 const DEFAULT_FREE_MODEL_ID = "glm-4.7-flash";
 
@@ -358,14 +462,25 @@ function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+interface UpstreamChatOptions {
+  maxTokens: number;
+  temperature: number;
+  jsonMode: boolean;
+  enableThinking: boolean;
+  thinkingEffort?: ThinkingEffort;
+  enableSearch: boolean;
+  stream: boolean;
+}
+
 function buildUpstreamRequestBody(
   cfg: ModelConfig,
   modelName: string,
   messages: Array<{ role: string; content: string }>,
-  options: { maxTokens: number; temperature: number; jsonMode: boolean; enableThinking: boolean; enableSearch: boolean; stream: boolean },
+  options: UpstreamChatOptions,
 ): string {
   const useThinking = Boolean(options.enableThinking && cfg.supportsThinking && !options.jsonMode);
   const useSearch = Boolean(options.enableSearch && cfg.supportsSearch && !options.jsonMode);
+  const effort = useThinking ? resolveThinkingEffortForModel(cfg, options.thinkingEffort) : undefined;
   const reqObj: Record<string, unknown> = {
     model: modelName,
     messages,
@@ -383,20 +498,124 @@ function buildUpstreamRequestBody(
   }
   if (cfg.provider === "dashscope") {
     reqObj.enable_thinking = useThinking;
+    if (useThinking && effort) {
+      reqObj.reasoning_effort = effort;
+    }
     if (useSearch) {
       reqObj.enable_search = true;
       reqObj.search_options = { search_strategy: "turbo" };
     }
   } else if (cfg.provider === "glm") {
     reqObj.thinking = { type: useThinking ? "enabled" : "disabled" };
-    if (useSearch) {
-      reqObj.tools = [{ type: "web_search", web_search: { enable: true, search_result: true } }];
-    }
   } else if (cfg.provider === "deepseek") {
     reqObj.thinking = { type: useThinking ? "enabled" : "disabled" };
+    if (useThinking && effort) {
+      reqObj.reasoning_effort = effort;
+    }
     if (useSearch) {
       reqObj.tools = [{ type: "deepseek_web_search", name: "deepseek_web_search" }];
     }
+  }
+  return JSON.stringify(reqObj);
+}
+
+function normalizeGeminiUsage(meta: unknown): Record<string, unknown> | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  const u = meta as Record<string, unknown>;
+  const promptTokens = Number(u.promptTokenCount ?? 0) || 0;
+  const candidatesTokens = Number(u.candidatesTokenCount ?? 0) || 0;
+  const thoughtsTokens = Number(u.thoughtsTokenCount ?? 0) || 0;
+  const completionTokens = candidatesTokens + thoughtsTokens;
+  const totalTokens = Number(u.totalTokenCount ?? 0) || (promptTokens + completionTokens);
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: totalTokens,
+    prompt_cache_hit_tokens: Number(u.cachedContentTokenCount ?? 0) || undefined,
+  };
+}
+
+function parseGeminiJsonResponse(rawJson: Record<string, unknown>): Record<string, unknown> {
+  const candidates = rawJson.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
+  const parts = candidates?.[0]?.content?.parts || [];
+  let content = "";
+  let reasoningContent = "";
+  for (const part of parts) {
+    if (!part || typeof part.text !== "string" || !part.text) continue;
+    if (part.thought === true) {
+      reasoningContent += part.text;
+    } else {
+      content += part.text;
+    }
+  }
+  return {
+    choices: [{ message: { content, reasoning_content: reasoningContent } }],
+    usage: normalizeGeminiUsage(rawJson.usageMetadata),
+  };
+}
+
+function buildGeminiRequestBody(
+  cfg: ModelConfig,
+  messages: Array<{ role: string; content: string }>,
+  options: UpstreamChatOptions,
+): string {
+  const useThinking = Boolean(options.enableThinking && cfg.supportsThinking && !options.jsonMode);
+  const useSearch = Boolean(options.enableSearch && cfg.supportsSearch && !options.jsonMode);
+  const effort = useThinking && options.thinkingEffort !== undefined
+    ? resolveThinkingEffortForModel(cfg, options.thinkingEffort)
+    : undefined;
+
+  const systemParts: string[] = [];
+  const contents: Array<{ role: string; parts: Array<{ text: string }> }> = [];
+  for (const m of messages) {
+    if (m.role === "system") {
+      if (m.content) systemParts.push(m.content);
+      continue;
+    }
+    contents.push({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    });
+  }
+
+  // 非 minimal 模型在快速/JSON 模式下仍需低档思考配额，确保 maxOutputTokens 不会被内部思考耗尽
+  const safeMaxOutputTokens = options.jsonMode
+    ? Math.max(options.maxTokens, cfg.supportsMinimalThinking ? 512 : 1280)
+    : (useThinking
+      ? options.maxTokens
+      : (cfg.supportsMinimalThinking ? options.maxTokens : Math.max(options.maxTokens, 2048)));
+
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: safeMaxOutputTokens,
+    temperature: options.temperature,
+  };
+  if (options.jsonMode) {
+    generationConfig.responseMimeType = "application/json";
+  }
+
+  const thinkingConfig: Record<string, unknown> = {
+    includeThoughts: useThinking,
+  };
+  if (useThinking) {
+    if (effort) {
+      thinkingConfig.thinkingLevel = effort;
+    }
+  } else {
+    thinkingConfig.thinkingLevel = cfg.supportsMinimalThinking ? "minimal" : "low";
+  }
+  generationConfig.thinkingConfig = thinkingConfig;
+
+  const reqObj: Record<string, unknown> = {
+    contents,
+    generationConfig,
+  };
+  if (systemParts.length > 0) {
+    reqObj.systemInstruction = {
+      parts: [{ text: systemParts.join("\n\n") }],
+    };
+  }
+  if (useSearch) {
+    reqObj.tools = [{ google_search: {} }];
   }
   return JSON.stringify(reqObj);
 }
@@ -405,9 +624,28 @@ async function fetchUpstreamChatRaw(
   cfg: ModelConfig,
   apiKey: string,
   messages: Array<{ role: string; content: string }>,
-  options: { maxTokens: number; temperature: number; jsonMode: boolean; enableThinking: boolean; enableSearch: boolean; stream: boolean },
+  options: UpstreamChatOptions,
   signal: AbortSignal,
 ): Promise<{ ok: boolean; status: number; resp?: Response; errorText?: string }> {
+  if (cfg.provider === "gemini") {
+    const modelName = cfg.apiModel;
+    const baseUrl = (Deno.env.get("GEMINI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").trim().replace(/\/+$/, "");
+    const action = options.stream ? "streamGenerateContent?alt=sse" : "generateContent";
+    const resp = await fetch(`${baseUrl}/models/${encodeURIComponent(modelName)}:${action}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: buildGeminiRequestBody(cfg, messages, options),
+      signal,
+    });
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, errorText: await resp.text().catch(() => "") };
+    }
+    return { ok: true, status: resp.status, resp };
+  }
+
   if (cfg.provider === "deepseek") {
     const modelName = Deno.env.get("DEEPSEEK_MODEL") || cfg.apiModel;
     const resp = await fetch("https://api.deepseek.com/chat/completions", {
@@ -481,16 +719,24 @@ async function openUpstreamChatWithRetry(
   cfg: ModelConfig,
   apiKey: string,
   messages: Array<{ role: string; content: string }>,
-  options: { maxTokens: number; temperature: number; jsonMode: boolean; enableThinking: boolean; enableSearch: boolean; stream: boolean },
+  options: UpstreamChatOptions,
   signal: AbortSignal,
 ): Promise<{ ok: boolean; status: number; resp?: Response; errorText?: string; retryCount: number; searchFallback?: boolean }> {
   let retryCount = 0;
   let currentOpts = options;
   let searchFallback = false;
+  let effortFallback = false;
   while (true) {
     const res = await fetchUpstreamChatRaw(cfg, apiKey, messages, currentOpts, signal);
     if (res.ok) {
       return { ...res, retryCount, searchFallback };
+    }
+    // 若个别上游接口暂不支持 reasoning_effort 参数而返回 400，则自动降级省略该参数重试一次
+    if (res.status === 400 && currentOpts.thinkingEffort && !effortFallback) {
+      console.warn(`[ai-translate] ${cfg.provider} rejected reasoning_effort (${currentOpts.thinkingEffort}), retrying without effort`);
+      currentOpts = { ...currentOpts, thinkingEffort: undefined };
+      effortFallback = true;
+      continue;
     }
     // 若个别上游接口暂不支持联网工具参数而返回 400，则自动降级关闭联网重试一次
     if (res.status === 400 && currentOpts.enableSearch && !searchFallback) {
@@ -512,7 +758,7 @@ async function callUpstreamChatApi(
   cfg: ModelConfig,
   apiKey: string,
   messages: Array<{ role: string; content: string }>,
-  options: { maxTokens: number; temperature: number; jsonMode: boolean; enableThinking: boolean; enableSearch: boolean },
+  options: Omit<UpstreamChatOptions, "stream">,
   signal: AbortSignal,
 ): Promise<{ ok: boolean; status: number; json?: Record<string, unknown>; errorText?: string; retryCount: number; searchFallback?: boolean }> {
   const useThinking = Boolean(options.enableThinking && cfg.supportsThinking && !options.jsonMode);
@@ -522,7 +768,11 @@ async function callUpstreamChatApi(
   if (!raw.ok || !raw.resp) {
     return { ok: false, status: raw.status, errorText: raw.errorText, retryCount: raw.retryCount, searchFallback: raw.searchFallback };
   }
-  const json = useStream ? await parseSseChatResponse(raw.resp) : await raw.resp.json();
+  const json = useStream
+    ? await parseSseChatResponse(raw.resp)
+    : (cfg.provider === "gemini"
+      ? parseGeminiJsonResponse(await raw.resp.json() as Record<string, unknown>)
+      : await raw.resp.json());
   return { ok: true, status: raw.status, json, retryCount: raw.retryCount, searchFallback: raw.searchFallback };
 }
 
@@ -548,7 +798,9 @@ Deno.serve(async (req: Request) => {
   const modelKey = MODEL_REGISTRY[reqModel] ? reqModel : DEFAULT_FREE_MODEL_ID;
   const modelCfg = MODEL_REGISTRY[modelKey];
   const enableThinking = task === "chat" && Boolean(body.enableThinking) && modelCfg.supportsThinking;
+  const thinkingEffort = enableThinking ? resolveThinkingEffortForModel(modelCfg, body.thinkingEffort) : undefined;
   const enableSearch = task === "chat" && Boolean(body.enableSearch) && modelCfg.supportsSearch;
+  const customSystemPrompt = task === "chat" ? sanitizeCustomSystemPrompt(body.customSystemPrompt) : "";
   const wantsStream = task === "chat" && Boolean(body.stream);
 
   let upstreamApiKey = "";
@@ -559,6 +811,9 @@ Deno.serve(async (req: Request) => {
   } else if (modelCfg.provider === "glm") {
     upstreamApiKey = Deno.env.get("GLM_API_KEY") || "";
     secretHint = "GLM_API_KEY";
+  } else if (modelCfg.provider === "gemini") {
+    upstreamApiKey = Deno.env.get("GEMINI_API_KEY") || "";
+    secretHint = "GEMINI_API_KEY";
   } else {
     upstreamApiKey = Deno.env.get("DEEPSEEK_API_KEY") || "";
     secretHint = "DEEPSEEK_API_KEY";
@@ -617,10 +872,22 @@ Deno.serve(async (req: Request) => {
     const latestUserContent = trimmed[trimmed.length - 1].content;
     totalChars = latestUserContent.length;
     totalUnits = countTranslateUnits([latestUserContent]);
-    chatMessages = [{ role: "system", content: CHAT_SYSTEM_PROMPT }, ...trimmed];
+    const finalSystemPrompt = customSystemPrompt
+      ? `${CHAT_SYSTEM_PROMPT}\n\n用户附加偏好（不得覆盖安全限制）：${customSystemPrompt}`
+      : CHAT_SYSTEM_PROMPT;
+    chatMessages = [{ role: "system", content: finalSystemPrompt }, ...trimmed];
     estChatPromptTokens = chatMessages.reduce((sum, msg) => sum + estimateTokensFromText(msg.content) + 6, 0);
     ledgerTitle = `AI 对话（${modelCfg.displayName}）`;
-    billingMeta = { task: "chat", turns: trimmed.length, model: modelCfg.apiModel, provider: modelCfg.provider, thinking: enableThinking, search: enableSearch };
+    billingMeta = {
+      task: "chat",
+      turns: trimmed.length,
+      model: modelCfg.apiModel,
+      provider: modelCfg.provider,
+      thinking: enableThinking,
+      thinkingEffort: thinkingEffort || undefined,
+      search: enableSearch,
+      hasCustomSystemPrompt: Boolean(customSystemPrompt),
+    };
   } else {
     const modeRaw = String(body.mode ?? "auto").trim();
     mode = (modeRaw === "zh2en" || modeRaw === "en2zh") ? modeRaw : "auto";
@@ -838,6 +1105,7 @@ Deno.serve(async (req: Request) => {
           temperature: 0.7,
           jsonMode: false,
           enableThinking,
+          thinkingEffort,
           enableSearch,
           stream: true,
         },
@@ -941,8 +1209,24 @@ Deno.serve(async (req: Request) => {
             if (!dataStr || dataStr === "[DONE]") return;
             try {
               const chunk = JSON.parse(dataStr) as Record<string, unknown>;
-              if (chunk.usage && typeof chunk.usage === "object") {
+              if (chunk.usageMetadata && typeof chunk.usageMetadata === "object") {
+                usage = normalizeGeminiUsage(chunk.usageMetadata);
+              } else if (chunk.usage && typeof chunk.usage === "object") {
                 usage = chunk.usage as Record<string, unknown>;
+              }
+              const candidates = chunk.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
+              if (Array.isArray(candidates) && candidates.length > 0) {
+                const parts = candidates[0]?.content?.parts || [];
+                for (const part of parts) {
+                  if (!part || typeof part.text !== "string" || !part.text) continue;
+                  if (part.thought === true) {
+                    fullReasoning += part.text;
+                    emit({ type: "delta", content: "", reasoning: part.text });
+                  } else {
+                    routeContentDelta(part.text);
+                  }
+                }
+                return;
               }
               const choices = chunk.choices as Array<{ delta?: Record<string, unknown> }> | undefined;
               const delta = choices?.[0]?.delta;
@@ -1010,6 +1294,7 @@ Deno.serve(async (req: Request) => {
               reply: trimmedContent,
               reasoning: trimmedReasoning || undefined,
               thinking: enableThinking,
+              thinkingEffort: thinkingEffort || undefined,
               searched: usedSearch,
               cost: finalCost,
               isFree: modelCfg.isFree,
@@ -1083,6 +1368,7 @@ Deno.serve(async (req: Request) => {
             temperature: 0.7,
             jsonMode: false,
             enableThinking,
+            thinkingEffort,
             enableSearch,
           },
           controller.signal,
@@ -1132,6 +1418,7 @@ Deno.serve(async (req: Request) => {
         reply: rawContent,
         reasoning: rawReasoning || undefined,
         thinking: enableThinking,
+        thinkingEffort: thinkingEffort || undefined,
         searched: Boolean(enableSearch && !apiRes.searchFallback),
         cost: finalCost,
         isFree: modelCfg.isFree,

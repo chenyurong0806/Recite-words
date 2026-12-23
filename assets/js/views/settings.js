@@ -2019,19 +2019,26 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.1';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.2';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.2',
+        date: '2026-12-23',
+        badge: '当前版本',
+        items: [
+            '搜索设置新增「搜索建议」开关，优化搜索性能。',
+            'AI 模式新增「临时对话」与自定义全局系统提示词，支持选择思考强度。',
+            '优化 AI 模式移动端体验。'
+        ]
+    },
     {
         version: 'v2.20.1',
         date: '2026-12-20',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
-            '接入 AI 翻译与首页「经典 / AI模式」对话工作区（支持按会话与新对话智能记忆模型、Markdown 表格/可折叠代码块/行内 HTML/LaTeX 排版渲染、选词查词、无框限高思考、联网搜索、实时流式与中途停止重试），采用统一柔和 MD3 蓝调 UI。',
-            '优化查词结果页翻译标签样式，直接展示具体翻译来源并移除冗余胶囊与操作栏。',
-            '中英翻译页支持将翻译结果批量或单条添加到自建词书。',
-            '精简意见反馈与词条报错弹窗，词条内容直接填入描述框并新增「匿名」开关。',
-            '优化词书内容页筛选栏布局，搜索框常驻展开并移除伸缩动画。',
-            '修复同屏对决错题词书横幅图标显示异常，精简错误尝试记录样式。'
+            '支持 AI 翻译，首页添加 AI 对话模式（toy暂不可用）。',
+            '支持将翻译结果批量或单条添加到自建词书。',
+            '优化意见反馈。',
         ]
     },
     {

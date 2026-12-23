@@ -828,6 +828,7 @@ function getSearchConfig() {
     const key = currentUser ? `vocab_search_config_${currentUser}` : 'vocab_search_config_guest';
     let cfg = {
         enableTabs: true,
+        enableSuggestions: true,
         enablePhrases: true,
         enableRelatedLinks: true,
         enableExamples: true,
@@ -1130,6 +1131,7 @@ window.renderSearchSettingsSourcesList = renderSearchSettingsSourcesList;
 function openSearchSettingsModal() {
     const cfg = getSearchConfig();
     const swTabs = document.getElementById('switch-search-enable-tabs');
+    const swSuggestions = document.getElementById('switch-search-enable-suggestions');
     const swPhrases = document.getElementById('switch-search-enable-phrases');
     const swRelated = document.getElementById('switch-search-enable-related');
     const swExamples = document.getElementById('switch-search-enable-examples');
@@ -1138,6 +1140,7 @@ function openSearchSettingsModal() {
     const swSelPopover = document.getElementById('switch-search-enable-selection-popover');
     const swKeyboard = document.getElementById('switch-search-enable-keyboard');
     if (swTabs) swTabs.checked = cfg.enableTabs !== false;
+    if (swSuggestions) swSuggestions.checked = cfg.enableSuggestions !== false;
     if (swPhrases) swPhrases.checked = cfg.enablePhrases !== false;
     if (swRelated) swRelated.checked = cfg.enableRelatedLinks !== false;
     if (swExamples) swExamples.checked = cfg.enableExamples !== false;
@@ -1160,6 +1163,11 @@ function updateSearchSetting(key, val) {
     cfg[key] = val;
     saveSearchConfig(cfg);
 
+    if (key === 'enableSuggestions' && !val) {
+        if (typeof cancelPendingSearchSuggestions === 'function') {
+            cancelPendingSearchSuggestions(true);
+        }
+    }
     if (key === 'enableVirtualKeyboard' && typeof updateSearchKeyboardButtonsVisibility === 'function') {
         updateSearchKeyboardButtonsVisibility();
     }
@@ -1316,6 +1324,7 @@ function renderSearchHistory() {
 }
 
 function showSearchHistoryView() {
+    if (typeof cancelPendingSearchSuggestions === 'function') cancelPendingSearchSuggestions(true);
     renderSearchHistory();
     const historyContainer = document.getElementById('search-history-container');
     const resultsContainer = document.getElementById('search-page-results');
@@ -1561,15 +1570,12 @@ function jumpToSearchFromSingle() {
 }
 
 function exitSearchPage() {
+    if (typeof cancelPendingSearchSuggestions === 'function') cancelPendingSearchSuggestions(true);
     if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover();
-    const suggs = document.getElementById('search-page-suggestions');
-    if (suggs) suggs.style.display = 'none';
     const hubInp = document.getElementById('hub-search-input');
     if (hubInp) hubInp.value = '';
     const clearBtnHub = document.getElementById('hub-search-clear-btn');
     if (clearBtnHub) clearBtnHub.style.display = 'none';
-    const suggsHub = document.getElementById('hub-search-suggestions');
-    if (suggsHub) suggsHub.style.display = 'none';
 
     const targetView = searchPreviousView || 'view-hub';
     const targetBookId = searchPreviousSettingsBookId;
@@ -1588,6 +1594,19 @@ function exitSearchPage() {
     }
 }
 
+function cancelPendingSearchSuggestions(hideDom = true) {
+    clearTimeout(hubSearchDebounceTimer);
+    hubSearchDebounceTimer = null;
+    _searchSuggestionSeq++;
+    _searchSuggestionsSuppressed = true;
+    if (hideDom) {
+        const suggsPage = document.getElementById('search-page-suggestions');
+        if (suggsPage) suggsPage.style.display = 'none';
+        const suggsHub = document.getElementById('hub-search-suggestions');
+        if (suggsHub) suggsHub.style.display = 'none';
+    }
+}
+
 function handleSearchPageInput(query) {
     const clearBtn = document.getElementById('search-page-clear-btn');
     const suggs = document.getElementById('search-page-suggestions');
@@ -1595,36 +1614,41 @@ function handleSearchPageInput(query) {
 
     clearTimeout(hubSearchDebounceTimer);
     if (!query || !query.trim()) {
-        if (suggs) suggs.style.display = 'none';
+        cancelPendingSearchSuggestions(true);
         showSearchHistoryView();
         return;
     }
 
+    const cfg = getSearchConfig();
+    if (cfg.enableSuggestions === false) {
+        cancelPendingSearchSuggestions(true);
+        return;
+    }
+
+    _searchSuggestionsSuppressed = false;
+    const trimmed = query.trim();
     hubSearchDebounceTimer = setTimeout(() => {
-        renderHubSearchSuggestions(query.trim());
-    }, 180);
+        renderHubSearchSuggestions(trimmed);
+    }, 120);
 }
 
 function handleSearchPageEnter(inputEl) {
     if (!inputEl) return;
-    clearTimeout(hubSearchDebounceTimer);
-    const suggs = document.getElementById('search-page-suggestions');
-    if (suggs) suggs.style.display = 'none';
+    cancelPendingSearchSuggestions(true);
     inputEl.blur();
     executeHubSearch(inputEl.value, true, true);
 }
 
 function clearSearchPageInput(e) {
     if (e) e.stopPropagation();
+    cancelPendingSearchSuggestions(true);
     const inp = document.getElementById('search-page-input');
     const clearBtn = document.getElementById('search-page-clear-btn');
-    const suggs = document.getElementById('search-page-suggestions');
     if (inp) {
         inp.value = '';
         inp.focus();
     }
     if (clearBtn) clearBtn.style.display = 'none';
-    if (suggs) suggs.style.display = 'none';
     showSearchHistoryView();
 }
 
@@ -1634,8 +1658,11 @@ function focusHubSearchInput() {
 }
 
 function handleHubSearchFocus() {
+    const cfg = getSearchConfig();
+    if (cfg.enableSuggestions === false) return;
     const inp = document.getElementById('hub-search-input');
     if (inp && inp.value && inp.value.trim()) {
+        _searchSuggestionsSuppressed = false;
         renderHubSearchSuggestions(inp.value.trim());
     }
 }
@@ -1643,46 +1670,49 @@ function handleHubSearchFocus() {
 function handleHubSearchBlur() {
     clearTimeout(hubSearchBlurTimer);
     hubSearchBlurTimer = setTimeout(() => {
-        const suggs = document.getElementById('hub-search-suggestions');
-        if (suggs) suggs.style.display = 'none';
+        cancelPendingSearchSuggestions(true);
     }, 220);
 }
 
 function clearHubSearch(e) {
     if (e) e.stopPropagation();
     clearTimeout(hubSearchBlurTimer);
+    cancelPendingSearchSuggestions(true);
     const inp = document.getElementById('hub-search-input');
     const clearBtn = document.getElementById('hub-search-clear-btn');
-    const suggs = document.getElementById('hub-search-suggestions');
     if (inp) {
         inp.value = '';
         inp.focus();
     }
     if (clearBtn) clearBtn.style.display = 'none';
-    if (suggs) suggs.style.display = 'none';
 }
 
 function handleHubSearchInput(query) {
     const clearBtn = document.getElementById('hub-search-clear-btn');
-    const suggs = document.getElementById('hub-search-suggestions');
     if (clearBtn) clearBtn.style.display = query ? 'flex' : 'none';
 
     clearTimeout(hubSearchDebounceTimer);
     if (!query || !query.trim()) {
-        if (suggs) suggs.style.display = 'none';
+        cancelPendingSearchSuggestions(true);
         return;
     }
 
+    const cfg = getSearchConfig();
+    if (cfg.enableSuggestions === false) {
+        cancelPendingSearchSuggestions(true);
+        return;
+    }
+
+    _searchSuggestionsSuppressed = false;
+    const trimmed = query.trim();
     hubSearchDebounceTimer = setTimeout(() => {
-        renderHubSearchSuggestions(query.trim());
-    }, 180);
+        renderHubSearchSuggestions(trimmed);
+    }, 120);
 }
 
 function handleHubSearchEnter(inputEl) {
     if (!inputEl) return;
-    clearTimeout(hubSearchDebounceTimer);
-    const suggs = document.getElementById('hub-search-suggestions');
-    if (suggs) suggs.style.display = 'none';
+    cancelPendingSearchSuggestions(true);
     inputEl.blur();
     executeHubSearch(inputEl.value, true, true);
 }
@@ -1711,14 +1741,16 @@ function closeHubSearchModal() {
 document.addEventListener('pointerdown', (e) => {
     const wrapHub = document.getElementById('hub-search-wrapper');
     const suggsHub = document.getElementById('hub-search-suggestions');
-    if (wrapHub && !wrapHub.contains(e.target)) {
-        if (suggsHub) suggsHub.style.display = 'none';
+    const outsideHub = Boolean(wrapHub && !wrapHub.contains(e.target));
+    if (outsideHub && suggsHub && suggsHub.style.display !== 'none') {
+        cancelPendingSearchSuggestions(true);
     }
 
     const wrapPage = document.getElementById('search-page-wrapper');
     const suggsPage = document.getElementById('search-page-suggestions');
-    if (wrapPage && !wrapPage.contains(e.target)) {
-        if (suggsPage) suggsPage.style.display = 'none';
+    const outsidePage = Boolean(wrapPage && !wrapPage.contains(e.target));
+    if (outsidePage && suggsPage && suggsPage.style.display !== 'none') {
+        cancelPendingSearchSuggestions(true);
     }
 });
 
@@ -1792,27 +1824,178 @@ function normalizeWordLoose(str) {
         .trim();
 }
 
-function fetchYoudaoSuggestJsonp(query, num = 10) {
+const _youdaoSuggestCache = new Map();
+const _youdaoSuggestInFlight = new Map();
+const YOUDAO_SUGGEST_CACHE_MAX = 150;
+const YOUDAO_SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
+
+let _cachedWordMeaningOverridesRaw = null;
+let _cachedWordMeaningOverridesObj = {};
+
+function getCachedWordMeaningOverrides() {
+    try {
+        const raw = localStorage.getItem('vocab_word_meaning_overrides') || '';
+        if (raw === _cachedWordMeaningOverridesRaw) {
+            return _cachedWordMeaningOverridesObj;
+        }
+        _cachedWordMeaningOverridesRaw = raw;
+        _cachedWordMeaningOverridesObj = raw ? JSON.parse(raw) : {};
+    } catch (e) {
+        _cachedWordMeaningOverridesObj = {};
+    }
+    return _cachedWordMeaningOverridesObj;
+}
+
+const _bookSearchIndexCache = new WeakMap();
+
+function _resolveSearchBookWords(b) {
+    if (!b) return null;
+    const normId = String(b.id || '').replace(/^books\//, '').replace(/\.json$/, '').toLowerCase();
+    let words = b.words || (BookManager.bookCache ? BookManager.bookCache[b.id] : null);
+    if (!words && b.path && BookManager.bookCache) words = BookManager.bookCache[b.path];
+    if (!words && BookManager.bookCache) {
+        const aliasKey = Object.keys(BookManager.bookCache).find(k => String(k).replace(/^books\//, '').replace(/\.json$/, '').toLowerCase() === normId);
+        if (aliasKey) words = BookManager.bookCache[aliasKey];
+    }
+    if (!words && (b.id === 'books/高中/高中考纲.json' || b.id === 'GaoKao3500' || normId === '高中/高中考纲' || normId === '考纲/高考3500' || normId === '高考3500' || b.id === 'builtin_default')) {
+        words = (BookManager.bookCache && (BookManager.bookCache['books/高中/高中考纲.json'] || BookManager.bookCache['builtin_default'])) || (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : null);
+    }
+    return Array.isArray(words) ? words : null;
+}
+
+function _getBookSearchIndex(words, bookId, bookName, isGaoKao, isCustom, overrides, overridesRaw) {
+    if (!Array.isArray(words) || words.length === 0) return null;
+    const cached = _bookSearchIndexCache.get(words);
+    if (cached && cached.len === words.length && cached.bookId === bookId && cached.overridesRaw === overridesRaw) {
+        return cached;
+    }
+    const entries = [];
+    const exactMap = new Map();
+    const phraseEntries = [];
+    const singleWordEntries = [];
+
+    for (let i = 0; i < words.length; i++) {
+        const w = words[i];
+        if (!w) continue;
+        const wordRaw = (w.word || w.name || '').trim();
+        if (!wordRaw) continue;
+        const wordLower = wordRaw.toLowerCase();
+        const wordNoParens = wordRaw.replace(/\s*\([^)]*\)/g, '').trim();
+        const meaning = extractWordMeaning(w, overrides, bookId);
+        const meaningLower = meaning ? String(meaning).toLowerCase() : '';
+        const isMultiWord = wordNoParens.includes(' ') || (wordNoParens.includes('-') && (!w.senses || w.senses.length === 0));
+        const item = {
+            bookId,
+            bookName,
+            isGaoKao,
+            isCustom,
+            word: wordRaw,
+            wordLower,
+            phone: w.phone || w.pinyin || '',
+            meaning,
+            meaningLower,
+            rawWord: w,
+            isMultiWord
+        };
+        entries.push(item);
+        if (isMultiWord) {
+            phraseEntries.push(item);
+        } else if (!wordRaw.includes(' ') && !wordRaw.includes('-')) {
+            singleWordEntries.push(item);
+        }
+        const addExact = (k) => {
+            if (!k) return;
+            let list = exactMap.get(k);
+            if (!list) {
+                list = [];
+                exactMap.set(k, list);
+            }
+            list.push(item);
+        };
+        addExact(wordLower);
+        const parenMatch = wordLower.match(/^(.+?)\s*\(([^()]+)\)$/);
+        if (parenMatch) {
+            addExact(parenMatch[1].trim());
+            addExact(parenMatch[2].trim());
+        }
+    }
+
+    const built = {
+        len: words.length,
+        bookId,
+        overridesRaw,
+        entries,
+        exactMap,
+        phraseEntries,
+        singleWordEntries
+    };
+    _bookSearchIndexCache.set(words, built);
+    return built;
+}
+
+function _getCachedYoudaoSuggest(cacheKey) {
+    const hit = _youdaoSuggestCache.get(cacheKey);
+    if (!hit) return undefined;
+    if (Date.now() - hit.ts > YOUDAO_SUGGEST_CACHE_TTL_MS) {
+        _youdaoSuggestCache.delete(cacheKey);
+        return undefined;
+    }
+    _youdaoSuggestCache.delete(cacheKey);
+    _youdaoSuggestCache.set(cacheKey, hit);
+    return hit.data;
+}
+
+function _setCachedYoudaoSuggest(cacheKey, data) {
+    if (_youdaoSuggestCache.has(cacheKey)) {
+        _youdaoSuggestCache.delete(cacheKey);
+    } else if (_youdaoSuggestCache.size >= YOUDAO_SUGGEST_CACHE_MAX) {
+        const oldest = _youdaoSuggestCache.keys().next().value;
+        _youdaoSuggestCache.delete(oldest);
+    }
+    _youdaoSuggestCache.set(cacheKey, { data, ts: Date.now() });
+}
+
+function fetchYoudaoSuggestJsonp(query, num = 10, timeoutMs = 4000) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         return Promise.resolve(null);
     }
     const cleanQuery = String(query || '').trim();
     if (!cleanQuery) return Promise.resolve(null);
 
-    // 优先通过 Electron 主进程直连有道接口，彻底避免浏览器 ORB / MIME / CORS 拦截
-    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.fetchYoudaoSuggest === 'function') {
-        return window.electronAPI.fetchYoudaoSuggest(cleanQuery, num).then(res => {
-            if (res && res.success && res.data && Array.isArray(res.data.entries)) {
-                return res.data;
-            }
-            return fetchYoudaoSuggestJsonpViaScript(cleanQuery, num);
-        }).catch(() => fetchYoudaoSuggestJsonpViaScript(cleanQuery, num));
+    const cacheKey = `${cleanQuery.toLowerCase()}::${num}`;
+    const cached = _getCachedYoudaoSuggest(cacheKey);
+    if (cached !== undefined) {
+        return Promise.resolve(cached);
+    }
+    if (_youdaoSuggestInFlight.has(cacheKey)) {
+        return _youdaoSuggestInFlight.get(cacheKey);
     }
 
-    return fetchYoudaoSuggestJsonpViaScript(cleanQuery, num);
+    const fetchPromise = (async () => {
+        // 优先通过 Electron 主进程直连有道接口，彻底避免浏览器 ORB / MIME / CORS 拦截
+        if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.fetchYoudaoSuggest === 'function') {
+            try {
+                const res = await window.electronAPI.fetchYoudaoSuggest(cleanQuery, num);
+                if (res && res.success && res.data && Array.isArray(res.data.entries)) {
+                    _setCachedYoudaoSuggest(cacheKey, res.data);
+                    return res.data;
+                }
+            } catch (e) { }
+        }
+        const data = await fetchYoudaoSuggestJsonpViaScript(cleanQuery, num, timeoutMs);
+        if (data && Array.isArray(data.entries)) {
+            _setCachedYoudaoSuggest(cacheKey, data);
+        }
+        return data;
+    })().finally(() => {
+        _youdaoSuggestInFlight.delete(cacheKey);
+    });
+
+    _youdaoSuggestInFlight.set(cacheKey, fetchPromise);
+    return fetchPromise;
 }
 
-function fetchYoudaoSuggestJsonpViaScript(query, num = 10) {
+function fetchYoudaoSuggestJsonpViaScript(query, num = 10, timeoutMs = 4000) {
     if (typeof isOfflineMode === 'function' && isOfflineMode()) {
         return Promise.resolve(null);
     }
@@ -1861,7 +2044,7 @@ function fetchYoudaoSuggestJsonpViaScript(query, num = 10) {
 
         timer = setTimeout(() => {
             finish(null);
-        }, 5000);
+        }, Math.max(1200, Number(timeoutMs) || 4000));
 
         script.src = `https://dict.youdao.com/suggest?q=${encodeURIComponent(query)}&num=${num}&doctype=json&callback=${cbName}`;
         document.head.appendChild(script);
@@ -1880,7 +2063,7 @@ async function searchYoudaoSuggest(query) {
     if (!clean) return null;
 
     try {
-        const jsonpData = await fetchYoudaoSuggestJsonp(clean, 10);
+        const jsonpData = await fetchYoudaoSuggestJsonp(clean, 10, 4200);
         if (jsonpData && Array.isArray(jsonpData.entries) && jsonpData.entries.length > 0) {
             return jsonpData;
         }
@@ -1890,7 +2073,7 @@ async function searchYoudaoSuggest(query) {
     const simplified = stripWordParentheses(clean).replace(/\b(?:sb\.|sth\.|one's|oneself)\b/gi, '').replace(/\s+/g, ' ').trim();
     if (simplified && simplified.toLowerCase() !== clean.toLowerCase()) {
         try {
-            const retryData = await fetchYoudaoSuggestJsonp(simplified, 10);
+            const retryData = await fetchYoudaoSuggestJsonp(simplified, 10, 3200);
             if (retryData && Array.isArray(retryData.entries) && retryData.entries.length > 0) {
                 return retryData;
             }
@@ -1900,84 +2083,106 @@ async function searchYoudaoSuggest(query) {
     return null;
 }
 
-function searchLocalBooks(query) {
+function searchLocalBooks(query, maxResults = 50) {
     if (!query) return [];
     const clean = query.trim().toLowerCase();
     const allTargetBooks = getAllUniqueBooks();
-    const results = [];
-
-    let overrides = {};
-    try {
-        overrides = JSON.parse(localStorage.getItem('vocab_word_meaning_overrides') || '{}');
-    } catch (e) { }
-
+    const exactMatches = [];
+    const prefixMatches = [];
+    const partialMatches = [];
+    const overrides = getCachedWordMeaningOverrides();
+    const overridesRaw = _cachedWordMeaningOverridesRaw || '';
     const seenBookWord = new Set();
 
-    allTargetBooks.forEach(b => {
-        if (!b) return;
-        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) return;
-        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) return;
+    for (let bi = 0; bi < allTargetBooks.length; bi++) {
+        const b = allTargetBooks[bi];
+        if (!b) continue;
+        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) continue;
+        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) continue;
         const bookName = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '');
-        const normId = String(b.id || '').replace(/^books\//, '').replace(/\.json$/, '').toLowerCase();
-        let words = b.words || (BookManager.bookCache ? BookManager.bookCache[b.id] : null);
-        if (!words && b.path && BookManager.bookCache) words = BookManager.bookCache[b.path];
-        if (!words && BookManager.bookCache) {
-            const aliasKey = Object.keys(BookManager.bookCache).find(k => String(k).replace(/^books\//, '').replace(/\.json$/, '').toLowerCase() === normId);
-            if (aliasKey) words = BookManager.bookCache[aliasKey];
-        }
-        if (!words && (b.id === 'books/高中/高中考纲.json' || b.id === 'GaoKao3500' || normId === '高中/高中考纲' || normId === '考纲/高考3500' || normId === '高考3500' || b.id === 'builtin_default')) {
-            words = (BookManager.bookCache && (BookManager.bookCache['books/高中/高中考纲.json'] || BookManager.bookCache['builtin_default'])) || (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : null);
-        }
-        if (!words && b.id && typeof BookManager !== 'undefined' && typeof BookManager.loadBookData === 'function' && !b._isPreloading) {
-            b._isPreloading = true;
-            BookManager.loadBookData(b.id).catch(() => {});
+        const words = _resolveSearchBookWords(b);
+        if (!words) {
+            if (b.id && typeof BookManager !== 'undefined' && typeof BookManager.loadBookData === 'function' && !b._isPreloading) {
+                b._isPreloading = true;
+                BookManager.loadBookData(b.id).catch(() => {});
+            }
+            continue;
         }
         const isGaoKaoBook = b.id === 'books/高中/高中考纲.json' || bookName === '高中考纲';
-        words = words || [];
-        words.forEach(w => {
-            if (!w) return;
-            const wordRaw = (w.word || w.name || '').trim();
-            if (!wordRaw) return;
-            const wordLower = wordRaw.toLowerCase();
-            const meaning = extractWordMeaning(w, overrides, b.id);
-            const meaningLower = String(meaning).toLowerCase();
-            const isHeadwordMatch = doesWordMatchHeadword(wordRaw, clean);
+        const isCustomBook = String(b.id).startsWith('custom_') || Boolean(window.customBooks && window.customBooks.some(cb => cb.id === b.id));
+        const idx = _getBookSearchIndex(words, b.id, bookName, isGaoKaoBook, isCustomBook, overrides, overridesRaw);
+        if (!idx) continue;
 
-            if (isHeadwordMatch || wordLower.includes(clean) || meaningLower.includes(clean)) {
-                const pairKey = `${b.id}::${wordLower}`;
+        // 1. O(1) 精确词头命中
+        const exactList = idx.exactMap.get(clean);
+        if (exactList) {
+            for (let ei = 0; ei < exactList.length; ei++) {
+                const it = exactList[ei];
+                const pairKey = `${it.bookId}::${it.wordLower}`;
                 if (!seenBookWord.has(pairKey)) {
                     seenBookWord.add(pairKey);
-                    results.push({
-                        bookId: b.id,
-                        bookName: bookName,
-                        isGaoKao: isGaoKaoBook,
-                        isCustom: String(b.id).startsWith('custom_') || (window.customBooks && window.customBooks.some(cb => cb.id === b.id)),
-                        word: wordRaw,
-                        phone: w.phone || w.pinyin || '',
-                        meaning: meaning,
-                        rawWord: w,
-                        isHeadwordMatch: isHeadwordMatch,
-                        exact: isHeadwordMatch || meaningLower === clean
+                    exactMatches.push({
+                        bookId: it.bookId,
+                        bookName: it.bookName,
+                        isGaoKao: it.isGaoKao,
+                        isCustom: it.isCustom,
+                        word: it.word,
+                        phone: it.phone,
+                        meaning: it.meaning,
+                        rawWord: it.rawWord,
+                        isHeadwordMatch: true,
+                        exact: true
                     });
                 }
             }
-        });
-    });
+        }
 
-    results.sort((a, b) => {
-        if (a.isHeadwordMatch && !b.isHeadwordMatch) return -1;
-        if (!a.isHeadwordMatch && b.isHeadwordMatch) return 1;
-        if (a.exact && !b.exact) return -1;
-        if (!a.exact && b.exact) return 1;
-        if (a.isGaoKao && !b.isGaoKao) return -1;
-        if (!a.isGaoKao && b.isGaoKao) return 1;
-        return 0;
-    });
+        // 2. 前缀 / 子串 / 释义扫描（使用预构建平铺小写索引，避免重复解析与分配）
+        const entries = idx.entries;
+        const partialCap = maxResults * 3;
+        for (let wi = 0; wi < entries.length; wi++) {
+            const it = entries[wi];
+            const wordMatchIdx = it.wordLower.indexOf(clean);
+            const meaningHit = wordMatchIdx === -1 && it.meaningLower && it.meaningLower.includes(clean);
+            if (wordMatchIdx === -1 && !meaningHit) continue;
+            const pairKey = `${it.bookId}::${it.wordLower}`;
+            if (seenBookWord.has(pairKey)) continue;
+            seenBookWord.add(pairKey);
 
-    return results.slice(0, 50);
+            const isExactMeaning = meaningHit && it.meaningLower === clean;
+            const resObj = {
+                bookId: it.bookId,
+                bookName: it.bookName,
+                isGaoKao: it.isGaoKao,
+                isCustom: it.isCustom,
+                word: it.word,
+                phone: it.phone,
+                meaning: it.meaning,
+                rawWord: it.rawWord,
+                isHeadwordMatch: false,
+                exact: isExactMeaning
+            };
+            if (isExactMeaning || wordMatchIdx === 0) {
+                prefixMatches.push(resObj);
+            } else if (partialMatches.length < partialCap) {
+                partialMatches.push(resObj);
+            }
+        }
+    }
+
+    const sortBucket = (arr) => arr.sort((a, b) => {
+        if (a.exact !== b.exact) return a.exact ? -1 : 1;
+        if (a.isGaoKao !== b.isGaoKao) return a.isGaoKao ? -1 : 1;
+        return a.word.length - b.word.length;
+    });
+    sortBucket(exactMatches);
+    sortBucket(prefixMatches);
+    sortBucket(partialMatches);
+
+    return exactMatches.concat(prefixMatches, partialMatches).slice(0, maxResults);
 }
 
-function findPhrasesContainingWord(searchWord) {
+function findPhrasesContainingWord(searchWord, maxResults = 30) {
     if (!searchWord) return [];
     const cleanWord = searchWord.trim().toLowerCase();
     const wholeWordRegex = new RegExp('(?:^|[;\\s,，；.。!?;:\'\"\\(\\[{/])' + escapeRegExp(cleanWord) + '(?:$|[;\\s,，；.。!?;:\'\"\\)\\]}/])', 'i');
@@ -1985,55 +2190,43 @@ function findPhrasesContainingWord(searchWord) {
     const allTargetBooks = getAllUniqueBooks();
     const phrases = [];
     const seenPhraseKeys = new Set();
+    const overrides = getCachedWordMeaningOverrides();
+    const overridesRaw = _cachedWordMeaningOverridesRaw || '';
 
-    let overrides = {};
-    try {
-        overrides = JSON.parse(localStorage.getItem('vocab_word_meaning_overrides') || '{}');
-    } catch (e) { }
-
-    allTargetBooks.forEach(b => {
-        if (!b) return;
-        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) return;
-        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) return;
+    for (let bi = 0; bi < allTargetBooks.length; bi++) {
+        const b = allTargetBooks[bi];
+        if (!b) continue;
+        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) continue;
+        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) continue;
         const bookName = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '');
-        const normId = String(b.id || '').replace(/^books\//, '').replace(/\.json$/, '').toLowerCase();
-        let words = b.words || (BookManager.bookCache ? BookManager.bookCache[b.id] : null);
-        if (!words && b.path && BookManager.bookCache) words = BookManager.bookCache[b.path];
-        if (!words && BookManager.bookCache) {
-            const aliasKey = Object.keys(BookManager.bookCache).find(k => String(k).replace(/^books\//, '').replace(/\.json$/, '').toLowerCase() === normId);
-            if (aliasKey) words = BookManager.bookCache[aliasKey];
-        }
-        if (!words && (b.id === 'books/高中/高中考纲.json' || b.id === 'GaoKao3500' || normId === '高中/高中考纲' || normId === '考纲/高考3500' || normId === '高考3500' || b.id === 'builtin_default')) {
-            words = (BookManager.bookCache && (BookManager.bookCache['books/高中/高中考纲.json'] || BookManager.bookCache['builtin_default'])) || (typeof DEFAULT_WORDS !== 'undefined' ? DEFAULT_WORDS : null);
-        }
+        const words = _resolveSearchBookWords(b);
+        if (!words) continue;
         const isGaoKaoBook = b.id === 'books/高中/高中考纲.json' || bookName === '高中考纲';
-        words = words || [];
-        words.forEach(w => {
-            if (!w) return;
-            const wName = (w.word || w.name || '').trim();
-            if (!wName) return;
-            if (doesWordMatchHeadword(wName, cleanWord)) return;
-            const wNoParens = wName.replace(/\s*\([^)]*\)/g, '').trim();
-            const isMultiWord = wNoParens.includes(' ') || (wNoParens.includes('-') && (!w.senses || w.senses.length === 0));
-            if (!isMultiWord) return;
+        const isCustomBook = String(b.id).startsWith('custom_') || Boolean(window.customBooks && window.customBooks.some(cb => cb.id === b.id));
+        const idx = _getBookSearchIndex(words, b.id, bookName, isGaoKaoBook, isCustomBook, overrides, overridesRaw);
+        if (!idx) continue;
 
-            if (wholeWordRegex.test(wName)) {
-                const uniqueKey = wName.toLowerCase() + '_' + b.id;
+        const pEntries = idx.phraseEntries;
+        for (let pi = 0; pi < pEntries.length; pi++) {
+            const it = pEntries[pi];
+            if (!it.wordLower.includes(cleanWord)) continue;
+            if (it.wordLower === cleanWord || doesWordMatchHeadword(it.word, cleanWord)) continue;
+            if (wholeWordRegex.test(it.word)) {
+                const uniqueKey = it.wordLower + '_' + it.bookId;
                 if (!seenPhraseKeys.has(uniqueKey)) {
                     seenPhraseKeys.add(uniqueKey);
-                    const meaning = extractWordMeaning(w, overrides, b.id);
                     phrases.push({
-                        phrase: wName,
-                        meaning: meaning,
-                        bookId: b.id,
-                        bookName: bookName,
-                        isGaoKao: isGaoKaoBook,
-                        rawWord: w
+                        phrase: it.word,
+                        meaning: it.meaning,
+                        bookId: it.bookId,
+                        bookName: it.bookName,
+                        isGaoKao: it.isGaoKao,
+                        rawWord: it.rawWord
                     });
                 }
             }
-        });
-    });
+        }
+    }
 
     phrases.sort((a, b) => {
         if (a.isGaoKao && !b.isGaoKao) return -1;
@@ -2041,7 +2234,7 @@ function findPhrasesContainingWord(searchWord) {
         return 0;
     });
 
-    return phrases.slice(0, 30);
+    return phrases.slice(0, maxResults);
 }
 
 function highlightPhraseKeyword(phrase, keyword) {
@@ -2074,45 +2267,49 @@ function findRelatedWords(searchWord, ydEntries = []) {
     const cleanWord = searchWord.trim().toLowerCase();
     const related = [];
     const seenWords = new Set();
+    const overrides = getCachedWordMeaningOverrides();
+    const overridesRaw = _cachedWordMeaningOverridesRaw || '';
 
-    let overrides = {};
-    try {
-        overrides = JSON.parse(localStorage.getItem('vocab_word_meaning_overrides') || '{}');
-    } catch (e) { }
-
-    const scanWord = (w, bookId = '') => {
-        if (!w) return;
-        const wName = (w.word || w.name || '').trim();
-        if (!wName) return;
-        const wLower = wName.toLowerCase();
+    const scanIndexedEntry = (it) => {
+        if (!it || related.length >= 24) return;
+        const wLower = it.wordLower;
         if (wLower === cleanWord) return;
-        if (wName.includes(' ') || wName.includes('-')) return;
-
-        const isVariant = (wLower.startsWith(cleanWord) || cleanWord.startsWith(wLower)) && Math.abs(wLower.length - cleanWord.length) <= 6;
-        if (isVariant && !seenWords.has(wLower)) {
+        if (Math.abs(wLower.length - cleanWord.length) > 6) return;
+        if ((wLower.startsWith(cleanWord) || cleanWord.startsWith(wLower)) && !seenWords.has(wLower)) {
             seenWords.add(wLower);
-            const meaning = extractWordMeaning(w, overrides, bookId);
             related.push({
-                word: wName,
-                meaning: meaning
+                word: it.word,
+                meaning: it.meaning
             });
         }
     };
 
     // 1. 检索默认词书
     if (typeof DEFAULT_WORDS !== 'undefined' && Array.isArray(DEFAULT_WORDS)) {
-        DEFAULT_WORDS.forEach(w => scanWord(w, 'builtin_default'));
+        const defIdx = _getBookSearchIndex(DEFAULT_WORDS, 'builtin_default', '高中考纲', true, false, overrides, overridesRaw);
+        if (defIdx) {
+            for (let i = 0; i < defIdx.singleWordEntries.length; i++) {
+                scanIndexedEntry(defIdx.singleWordEntries[i]);
+            }
+        }
     }
 
     // 2. 检索所有去重词书 (含高考3500完整词库与自定义词书)
     const booksToScan = getAllUniqueBooks();
-    booksToScan.forEach(b => {
-        if (!b) return;
-        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) return;
-        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) return;
-        const words = b.words || (BookManager.bookCache && BookManager.bookCache[b.id]) || [];
-        words.forEach(w => scanWord(w, b.id));
-    });
+    for (let bi = 0; bi < booksToScan.length; bi++) {
+        const b = booksToScan[bi];
+        if (!b || related.length >= 24) continue;
+        if (typeof isBookShiCi === 'function' && isBookShiCi(b)) continue;
+        if (b.category === '实词' || String(b.id || '').includes('实词') || String(b.name || '').includes('实词')) continue;
+        const words = _resolveSearchBookWords(b);
+        if (!words) continue;
+        const bookName = (b.rawName || b.name || '').replace(/^[📂📁\s]+/, '');
+        const idx = _getBookSearchIndex(words, b.id, bookName, false, false, overrides, overridesRaw);
+        if (!idx) continue;
+        for (let i = 0; i < idx.singleWordEntries.length; i++) {
+            scanIndexedEntry(idx.singleWordEntries[i]);
+        }
+    }
 
     // 3. 有道搜索联想补充 (词根衍生、变化形式)
     if (Array.isArray(ydEntries)) {
@@ -2138,6 +2335,8 @@ function findRelatedWords(searchWord, ydEntries = []) {
 }
 
 let _searchSuggestionSeq = 0;
+let _searchSuggestionsSuppressed = false;
+let _executeHubSearchSeq = 0;
 
 function computeSmartSuggestionScore(item, clean, cleanLower, isChineseQuery, historySet) {
     const word = String(item.word || '').trim();
@@ -2242,14 +2441,22 @@ function highlightSuggestionText(text, query) {
 }
 
 async function renderHubSearchSuggestions(query) {
+    const cfg = getSearchConfig();
     const suggsHub = document.getElementById('hub-search-suggestions');
     const suggsPage = document.getElementById('search-page-suggestions');
+    if (cfg.enableSuggestions === false) {
+        if (suggsHub) suggsHub.style.display = 'none';
+        if (suggsPage) suggsPage.style.display = 'none';
+        return;
+    }
+
     const inpPage = document.getElementById('search-page-input');
     const inpHub = document.getElementById('hub-search-input');
     const isSearchActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
     const activeSuggs = (document.activeElement === inpPage || isSearchActive) ? suggsPage : suggsHub;
+    const targetInp = (activeSuggs === suggsPage) ? inpPage : inpHub;
     if (!activeSuggs) return;
-    const clean = query.trim();
+    const clean = String(query || '').trim();
     if (!clean) {
         if (suggsHub) suggsHub.style.display = 'none';
         if (suggsPage) suggsPage.style.display = 'none';
@@ -2260,16 +2467,19 @@ async function renderHubSearchSuggestions(query) {
     const cleanLower = clean.toLowerCase();
     const isChineseQuery = /[\u4e00-\u9fa5]/.test(clean);
 
-    const [ydData, localMatches, localPhrases] = await Promise.all([
-        fetchYoudaoSuggestJsonp(clean, 10).catch(() => null),
-        Promise.resolve(searchLocalBooks(clean).slice(0, 24)),
-        Promise.resolve(findPhrasesContainingWord(clean).slice(0, 16))
-    ]);
-
-    // 丢弃过期异步请求，避免快速输入时建议列表闪回旧结果
-    if (reqSeq !== _searchSuggestionSeq) return;
-    const currentInputVal = ((activeSuggs === suggsPage ? inpPage?.value : inpHub?.value) || '').trim();
-    if (currentInputVal && currentInputVal.toLowerCase() !== cleanLower) return;
+    const isStillValidToShow = () => {
+        if (getSearchConfig().enableSuggestions === false) return false;
+        if (_searchSuggestionsSuppressed || reqSeq !== _searchSuggestionSeq) return false;
+        if (activeSuggs === suggsPage) {
+            const viewActive = (typeof currentView !== 'undefined' && currentView === 'view-search') || (document.getElementById('view-search') && document.getElementById('view-search').classList.contains('active'));
+            if (!viewActive) return false;
+        }
+        // 如果搜索框已失去焦点（例如已回车提交或点选结果），绝不再弹出建议列表覆盖结果页
+        if (targetInp && document.activeElement !== targetInp) return false;
+        const currentInputVal = (targetInp ? targetInp.value : '').trim();
+        if (!currentInputVal || currentInputVal.toLowerCase() !== cleanLower) return false;
+        return true;
+    };
 
     const candidateMap = new Map();
     const mergeCandidate = (word, patch) => {
@@ -2314,6 +2524,61 @@ async function renderHubSearchSuggestions(query) {
         }
     };
 
+    const historySet = new Set(
+        (typeof getSearchHistory === 'function' ? getSearchHistory() : [])
+            .map(h => String(typeof h === 'string' ? h : (h && h.word) || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+
+    const paintSuggestions = (allowEmptyFallback) => {
+        if (!isStillValidToShow()) return;
+        const candidateItems = Array.from(candidateMap.values());
+        candidateItems.forEach(it => {
+            it._smartScore = computeSmartSuggestionScore(it, clean, cleanLower, isChineseQuery, historySet);
+        });
+        candidateItems.sort((a, b) => {
+            if (b._smartScore !== a._smartScore) return b._smartScore - a._smartScore;
+            if (a.word.length !== b.word.length) return a.word.length - b.word.length;
+            return a.word.localeCompare(b.word);
+        });
+
+        if (candidateItems.length === 0) {
+            if (!allowEmptyFallback) return;
+            activeSuggs.innerHTML = `
+                <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(clean)}')">
+                    <span class="material-symbols-rounded suggestion-icon">search</span>
+                    <span class="suggestion-word">${escapeHtml(clean)}</span>
+                    <span class="suggestion-explain">按回车直接搜索有道词典与词库</span>
+                </div>
+            `;
+        } else {
+            activeSuggs.innerHTML = candidateItems.slice(0, 10).map(it => `
+                <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(it.word)}')">
+                    <span class="material-symbols-rounded suggestion-icon">search</span>
+                    <span class="suggestion-word">${highlightSuggestionText(it.word, clean)}</span>
+                    <span class="suggestion-explain" title="${escapeHtml(it.explain)}">${isChineseQuery ? highlightSuggestionText(it.explain, clean) : escapeHtml(it.explain)}</span>
+                    ${it.bookName
+                        ? `<span class="suggestion-badge" title="收录于《${escapeHtml(it.bookName)}》">《${escapeHtml(it.bookName)}》</span>`
+                        : (it.inYoudao ? `<span class="suggestion-badge suggestion-badge-youdao" title="来自有道词典">有道</span>` : '')}
+                </div>
+            `).join('');
+        }
+
+        const posInp = targetInp || inpPage || inpHub;
+        if (posInp && window.innerWidth <= 768) {
+            const rect = posInp.getBoundingClientRect();
+            activeSuggs.style.top = `${Math.round(rect.bottom + 6)}px`;
+        } else {
+            activeSuggs.style.top = '';
+        }
+        activeSuggs.style.display = 'block';
+    };
+
+    // 阶段 1：先用本地预构建索引毫秒级渲染建议，不等慢网有道接口阻塞交互
+    const ydPromise = fetchYoudaoSuggestJsonp(clean, 10, 2600).catch(() => null);
+    const localMatches = searchLocalBooks(clean, 24);
+    const localPhrases = findPhrasesContainingWord(clean, 16);
+
     localMatches.forEach(m => {
         if (!m || !m.word) return;
         const isHbs = Boolean(String(m.bookId || '').includes('红宝书(2027)') || String(m.bookName || '').includes('红宝书(2027)'));
@@ -2337,6 +2602,16 @@ async function renderHubSearchSuggestions(query) {
         });
     });
 
+    const isOffline = typeof isOfflineMode === 'function' && isOfflineMode();
+    if (candidateMap.size > 0 || isOffline) {
+        paintSuggestions(isOffline);
+    }
+
+    // 阶段 2：合并有道在线联想（若用户已提交搜索或切走，严格丢弃不再弹出）
+    if (isOffline) return;
+    const ydData = await ydPromise;
+    if (!isStillValidToShow()) return;
+
     if (ydData && Array.isArray(ydData.entries)) {
         ydData.entries.forEach((e, idx) => {
             if (!e || !e.entry) return;
@@ -2348,62 +2623,7 @@ async function renderHubSearchSuggestions(query) {
             });
         });
     }
-
-    const historySet = new Set(
-        (typeof getSearchHistory === 'function' ? getSearchHistory() : [])
-            .map(h => String(typeof h === 'string' ? h : (h && h.word) || '').trim().toLowerCase())
-            .filter(Boolean)
-    );
-
-    const candidateItems = Array.from(candidateMap.values());
-    candidateItems.forEach(it => {
-        it._smartScore = computeSmartSuggestionScore(it, clean, cleanLower, isChineseQuery, historySet);
-    });
-    candidateItems.sort((a, b) => {
-        if (b._smartScore !== a._smartScore) return b._smartScore - a._smartScore;
-        if (a.word.length !== b.word.length) return a.word.length - b.word.length;
-        return a.word.localeCompare(b.word);
-    });
-
-    if (candidateItems.length === 0) {
-        const emptyHtml = `
-                    <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(clean)}')">
-                        <span class="material-symbols-rounded suggestion-icon">search</span>
-                        <span class="suggestion-word">${escapeHtml(clean)}</span>
-                        <span class="suggestion-explain">按回车直接搜索有道词典与词库</span>
-                    </div>
-                `;
-        activeSuggs.innerHTML = emptyHtml;
-        const targetInp = (activeSuggs === suggsPage) ? (inpPage || inpHub) : (inpHub || inpPage);
-        if (targetInp && window.innerWidth <= 768) {
-            const rect = targetInp.getBoundingClientRect();
-            activeSuggs.style.top = `${Math.round(rect.bottom + 6)}px`;
-        } else {
-            activeSuggs.style.top = '';
-        }
-        activeSuggs.style.display = 'block';
-        return;
-    }
-
-    const suggHtml = candidateItems.slice(0, 10).map(it => `
-                <div class="hub-search-suggestion-item" onclick="executeHubSearch('${escapeJsStr(it.word)}')">
-                    <span class="material-symbols-rounded suggestion-icon">search</span>
-                    <span class="suggestion-word">${highlightSuggestionText(it.word, clean)}</span>
-                    <span class="suggestion-explain" title="${escapeHtml(it.explain)}">${isChineseQuery ? highlightSuggestionText(it.explain, clean) : escapeHtml(it.explain)}</span>
-                    ${it.bookName
-                        ? `<span class="suggestion-badge" title="收录于《${escapeHtml(it.bookName)}》">《${escapeHtml(it.bookName)}》</span>`
-                        : (it.inYoudao ? `<span class="suggestion-badge suggestion-badge-youdao" title="来自有道词典">有道</span>` : '')}
-                </div>
-            `).join('');
-    activeSuggs.innerHTML = suggHtml;
-    const targetInp = (activeSuggs === suggsPage) ? (inpPage || inpHub) : (inpHub || inpPage);
-    if (targetInp && window.innerWidth <= 768) {
-        const rect = targetInp.getBoundingClientRect();
-        activeSuggs.style.top = `${Math.round(rect.bottom + 6)}px`;
-    } else {
-        activeSuggs.style.top = '';
-    }
-    activeSuggs.style.display = 'block';
+    paintSuggestions(true);
 }
 
 function playWordVoice(word, type = null) {
@@ -2523,25 +2743,29 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
     const clean = query.trim();
     const cleanLower = clean.toLowerCase();
     const isQueryPhrase = clean.includes(' ') || clean.includes('-');
+    const execSeq = ++_executeHubSearchSeq;
 
-    clearTimeout(hubSearchDebounceTimer);
+    // 立即终止所有未完成的搜索建议请求并隐藏建议面板，杜绝结果页与建议列表同时弹出
+    cancelPendingSearchSuggestions(true);
     const inpPage = document.getElementById('search-page-input');
     const clearBtnPage = document.getElementById('search-page-clear-btn');
-    const suggsPage = document.getElementById('search-page-suggestions');
     const searchHistoryEl = document.getElementById('search-history-container');
     const inpageResults = document.getElementById('search-page-results') || document.getElementById('hub-search-inpage-results');
 
-    if (inpPage) inpPage.value = clean;
+    if (inpPage) {
+        inpPage.value = clean;
+        if (document.activeElement === inpPage) inpPage.blur();
+    }
     if (clearBtnPage) clearBtnPage.style.display = 'flex';
-    if (suggsPage) suggsPage.style.display = 'none';
     if (searchHistoryEl) searchHistoryEl.style.display = 'none';
 
     const inpHub = document.getElementById('hub-search-input');
     const clearBtnHub = document.getElementById('hub-search-clear-btn');
-    const suggsHub = document.getElementById('hub-search-suggestions');
-    if (inpHub) inpHub.value = ''; // 首页搜索框保持清空，不展示搜索内容
+    if (inpHub) {
+        inpHub.value = ''; // 首页搜索框保持清空，不展示搜索内容
+        if (document.activeElement === inpHub) inpHub.blur();
+    }
     if (clearBtnHub) clearBtnHub.style.display = 'none';
-    if (suggsHub) suggsHub.style.display = 'none';
 
     const searchConfig = getSearchConfig();
     if (searchConfig.enableTabs) {
@@ -2579,14 +2803,15 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
         try {
             await BookManager.loadBookData('books/高中/高中考纲.json');
         } catch (e) { }
+        if (execSeq !== _executeHubSearchSeq) return;
     }
 
-    // 并行检索：有道词典 + 本地词库 + 相关词组
-    const [ydData, localResults, phrasesResults] = await Promise.all([
-        searchYoudaoSuggest(clean),
-        Promise.resolve(searchLocalBooks(clean)),
-        Promise.resolve(findPhrasesContainingWord(clean))
-    ]);
+    // 并行检索：有道词典 + 本地词库 + 相关词组（若建议已命中缓存则 0ms 复用）
+    const ydPromise = searchYoudaoSuggest(clean);
+    const localResults = searchLocalBooks(clean);
+    const phrasesResults = findPhrasesContainingWord(clean);
+    const ydData = await ydPromise;
+    if (execSeq !== _executeHubSearchSeq) return;
     const relatedResults = findRelatedWords(clean, ydData?.entries);
 
     const isChineseQuery = /[\u4e00-\u9fa5]/.test(clean);
@@ -3159,6 +3384,7 @@ async function executeHubSearch(query, shouldUpdateTab = true, shouldScroll = tr
 }
 
 function closeInpageSearchResults() {
+    cancelPendingSearchSuggestions(true);
     const inpageResults = document.getElementById('search-page-results') || document.getElementById('hub-search-inpage-results');
     const searchInput = document.getElementById('search-page-input');
     const clearBtn = document.getElementById('search-page-clear-btn');
@@ -4365,8 +4591,13 @@ const AI_TRANSLATE_MAX_TOTAL_CHARS = 1500;
 const AI_TRANSLATE_MAX_TOTAL_UNITS = 400;
 const AI_TRANSLATE_CONCURRENCY_MAX_RETRIES = 3;
 const AI_TRANSLATE_MODELS = [
-    { value: 'qwen3.8-flash', label: 'Qwen3.8-Flash', badgeLabel: 'Qwen3.8-Flash', free: false },
+    { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', badgeLabel: 'Gemini 3.5 Flash-Lite', free: false },
+    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', badgeLabel: 'Gemini 3.8 Flash', free: false },
+    { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', badgeLabel: 'Gemini 4 Hydrogen', free: false },
+    { value: 'gemini-helium', label: 'Gemini 4 Helium', badgeLabel: 'Gemini 4 Helium', free: false },
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', badgeLabel: 'Gemini 4 Neon', free: false },
     { value: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash', badgeLabel: 'DeepSeek-V4.1-Flash', free: false },
+    { value: 'qwen3.8-flash', label: 'Qwen3.8-Flash', badgeLabel: 'Qwen3.8-Flash', free: false },
     { value: 'glm-4.7-flash', label: 'GLM-4.7-Flash (免费)', badgeLabel: 'GLM-4.7-Flash', free: true }
 ];
 let smartTranslateMode = 'auto'; // 'auto' | 'zh2en' | 'en2zh'
@@ -4467,17 +4698,7 @@ function getAiTranslateAccountContext() {
     const isToy = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled())
         || (typeof isToyEnvironment === 'function' && isToyEnvironment());
     if (isToy) {
-        return {
-            eligible: true,
-            supported: true,
-            isToy: true,
-            authorized: false,
-            isOnlineAccount: false,
-            username: '',
-            accountType: 'bilibili',
-            passwordHash: '',
-            balance: 0
-        };
+        return { eligible: false, supported: false, reason: 'toy_disabled', message: 'Toy 环境暂不支持 AI 翻译' };
     }
     if (typeof isAiTranslateSupportedEnv === 'function' && !isAiTranslateSupportedEnv()) {
         return { eligible: false, supported: false, reason: 'unsupported', message: '当前环境不支持 AI 翻译' };
@@ -4619,13 +4840,13 @@ function ensureSmartTranslateAiModelSelect() {
         if (savedModel && allowed.some(m => m.value === savedModel)) {
             smartTranslateAiModel = savedModel;
         } else {
-            // 授权用户默认选择 Qwen3.8-Flash；普通用户/游客自动切为免费模型 GLM-4.7-Flash
-            smartTranslateAiModel = authorized ? 'qwen3.8-flash' : 'glm-4.7-flash';
+            // 默认优先选中免费模型 GLM-4.7-Flash
+            smartTranslateAiModel = allowed.some(m => m.value === 'glm-4.7-flash') ? 'glm-4.7-flash' : allowed[0].value;
         }
     } else if (!isModelStillAllowed) {
         smartTranslateAiModel = (savedModel && allowed.some(m => m.value === savedModel))
             ? savedModel
-            : allowed[0].value;
+            : (allowed.some(m => m.value === 'glm-4.7-flash') ? 'glm-4.7-flash' : allowed[0].value);
     }
 
     if (wrap.dataset.rendered === '1' && prevTier === tier && wrap.dataset.selectedModel === smartTranslateAiModel) {
@@ -5326,7 +5547,9 @@ let smartTranslateSelectedIndices = new Set();
 const AI_COIN_ICON_SVG = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
 
 function forceSmartTranslateMachineIfUnauthorized() {
-    const supported = typeof isAiTranslateSupportedEnv === 'function' ? isAiTranslateSupportedEnv() : !(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled());
+    const isToy = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled())
+        || (typeof isToyEnvironment === 'function' && isToyEnvironment());
+    const supported = !isToy && (typeof isAiTranslateSupportedEnv === 'function' ? isAiTranslateSupportedEnv() : true);
     if (!supported && smartTranslateEngine === 'ai') {
         setSmartTranslateEngine('machine');
     }
@@ -5334,9 +5557,11 @@ function forceSmartTranslateMachineIfUnauthorized() {
 window.forceSmartTranslateMachineIfUnauthorized = forceSmartTranslateMachineIfUnauthorized;
 
 function updateSmartTranslatorAiBar() {
-    const supported = typeof isAiTranslateSupportedEnv === 'function'
+    const isToy = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled())
+        || (typeof isToyEnvironment === 'function' && isToyEnvironment());
+    const supported = !isToy && (typeof isAiTranslateSupportedEnv === 'function'
         ? isAiTranslateSupportedEnv()
-        : !(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && !(typeof isOfflineMode === 'function' && isOfflineMode());
+        : !(typeof isOfflineMode === 'function' && isOfflineMode()));
     if (!supported && smartTranslateEngine === 'ai') {
         smartTranslateEngine = 'machine';
         document.querySelectorAll('#translator-engine-tabs .settings-cat-tab').forEach(btn => {
@@ -5434,9 +5659,11 @@ function updateSmartTranslatorLineCounter() {
 }
 
 function setSmartTranslateEngine(engine) {
-    const supported = typeof isAiTranslateSupportedEnv === 'function'
+    const isToy = (typeof isSupabaseDisabled === 'function' && isSupabaseDisabled())
+        || (typeof isToyEnvironment === 'function' && isToyEnvironment());
+    const supported = !isToy && (typeof isAiTranslateSupportedEnv === 'function'
         ? isAiTranslateSupportedEnv()
-        : !(typeof isSupabaseDisabled === 'function' && isSupabaseDisabled()) && !(typeof isOfflineMode === 'function' && isOfflineMode());
+        : !(typeof isOfflineMode === 'function' && isOfflineMode()));
     const target = (engine === 'ai' && supported) ? 'ai' : 'machine';
     if (smartTranslateIsRunning) {
         smartTranslateRunId++;

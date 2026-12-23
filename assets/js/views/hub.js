@@ -1964,10 +1964,95 @@ function isEnglishBook(b) {
    ========================================================================== */
 (function () {
     const HUB_AI_MODELS = [
-        { value: 'qwen3.8-flash', label: 'Qwen3.8-Flash', badgeLabel: 'Qwen3.8-Flash', free: false, supportsThinking: true, supportsSearch: true },
-        { value: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash', badgeLabel: 'DeepSeek-V4.1-Flash', free: false, supportsThinking: true, supportsSearch: true },
-        { value: 'glm-4.7-flash', label: 'GLM-4.7-Flash (免费)', badgeLabel: 'GLM-4.7-Flash', free: true, supportsThinking: true, supportsSearch: true }
+        {
+            value: 'gemini-3.5-flash-lite',
+            label: 'Gemini 3.5 Flash-Lite',
+            badgeLabel: 'Gemini 3.5 Flash-Lite',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'gemini-3.8-flash',
+            label: 'Gemini 3.8 Flash',
+            badgeLabel: 'Gemini 3.8 Flash',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'gemini-4-hydrogen',
+            label: 'Gemini 4 Hydrogen',
+            badgeLabel: 'Gemini 4 Hydrogen',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'gemini-helium',
+            label: 'Gemini 4 Helium',
+            badgeLabel: 'Gemini 4 Helium',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'gemini-4-neon',
+            label: 'Gemini 4 Neon',
+            badgeLabel: 'Gemini 4 Neon',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'deepseek-flash',
+            label: 'DeepSeek-V4.1-Flash',
+            badgeLabel: 'DeepSeek-V4.1-Flash',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'high'],
+            defaultThinkingEffort: 'high',
+            supportsSearch: true
+        },
+        {
+            value: 'qwen3.8-flash',
+            label: 'Qwen3.8-Flash',
+            badgeLabel: 'Qwen3.8-Flash',
+            free: false,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true
+        },
+        {
+            value: 'glm-4.7-flash',
+            label: 'GLM-4.7-Flash (免费)',
+            badgeLabel: 'GLM-4.7-Flash',
+            free: true,
+            supportsThinking: true,
+            thinkingEfforts: [],
+            defaultThinkingEffort: '',
+            supportsSearch: false
+        }
     ];
+
+    const HUB_AI_EFFORT_META = {
+        low: { short: '低', label: '低', desc: '轻量推理，响应更快' },
+        medium: { short: '中', label: '中', desc: '均衡深度与速度' },
+        high: { short: '高', label: '高', desc: '深度推理，适合难题' }
+    };
+
+    const HUB_AI_MAX_SYSTEM_PROMPT_CHARS = 100;
 
     const HUB_AI_GREETINGS = [
         '今天想聊点什么？',
@@ -1977,14 +2062,20 @@ function isEnglishBook(b) {
         '随时告诉我你想了解的内容'
     ];
 
-    const HUB_AI_TOY_SYSTEM_PROMPT = '你是简洁、可靠的 AI 助手。直接回答问题，条理清晰、言简意赅；拒绝违法违规及不安全内容。';
-
     const HUB_AI_COIN_SVG = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
 
     let hubDisplayMode = 'classic'; // 'classic' | 'ai'
     let hubAiSelectedModel = 'glm-4.7-flash';
     let hubAiThinkingEnabled = false;
+    let hubAiThinkingEffort = 'medium'; // 'low' | 'medium' | 'high'
     let hubAiSearchEnabled = false;
+    let hubAiSystemPrompt = '';
+    let hubAiTempMode = false;
+    let hubAiTempSession = null;
+    let hubAiOpenMenu = null; // null | 'thinking' | 'model'
+    let hubAiThinkingSubmenuOpen = false;
+    let hubAiDrawerHideTimer = null;
+    let hubAiMobileKbOpen = false;
     let hubAiSidebarCollapsed = false;
     let hubAiCurrentGreeting = HUB_AI_GREETINGS[Math.floor(Math.random() * HUB_AI_GREETINGS.length)];
     let hubAiWelcomeSeq = 1;
@@ -2003,6 +2094,7 @@ function isEnglishBook(b) {
     let hubAiAbortController = null;
     let hubAiInitialized = false;
     let hubAiRulesDialogBound = false;
+    let hubAiSysPromptDialogBound = false;
 
     const HUB_AI_MIN_COINS = 5;
     const HUB_AI_TOKENS_PER_COIN = 100;
@@ -2079,9 +2171,40 @@ function isEnglishBook(b) {
         return Boolean(modelDef && modelDef.supportsThinking);
     }
 
+    function _getModelThinkingEfforts(modelDef) {
+        if (!modelDef || !Array.isArray(modelDef.thinkingEfforts)) return [];
+        return modelDef.thinkingEfforts;
+    }
+
+    function _resolveEffectiveThinkingEffort(modelDef, preferredEffort = hubAiThinkingEffort) {
+        const supported = _getModelThinkingEfforts(modelDef);
+        if (!supported.length) return '';
+        if (preferredEffort && supported.includes(preferredEffort)) return preferredEffort;
+        if (preferredEffort === 'medium') {
+            return supported.includes('high') ? 'high' : supported[0];
+        }
+        return modelDef.defaultThinkingEffort || supported[0];
+    }
+
     function _modelSupportsSearch(modelDef) {
         if (_isToyEnv()) return false;
         return Boolean(modelDef && modelDef.supportsSearch);
+    }
+
+    function _clampSystemPrompt(raw) {
+        const clean = String(raw || '').replace(/\r\n/g, '\n').replace(/\n+/g, ' ').trim();
+        if (!clean) return '';
+        return Array.from(clean).slice(0, HUB_AI_MAX_SYSTEM_PROMPT_CHARS).join('').trim();
+    }
+
+    function _saveHubAiSystemPrompt(val) {
+        hubAiSystemPrompt = _clampSystemPrompt(val);
+        try {
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_system_prompt', hubAiSystemPrompt);
+            }
+            localStorage.setItem('vocab_hub_ai_system_prompt', hubAiSystemPrompt);
+        } catch (e) { }
     }
 
     function _applyHubAiSidebarCollapsedUI() {
@@ -2145,10 +2268,74 @@ function isEnglishBook(b) {
         const active = Boolean(viewHub && viewHub.classList.contains('active') && viewHub.classList.contains('is-hub-ai-mode'));
         if (document.documentElement) document.documentElement.classList.toggle('hub-ai-mode-active', active);
         if (document.body) document.body.classList.toggle('hub-ai-mode-active', active);
+        if (!active) {
+            _resetHubAiMobileKeyboardState();
+        } else {
+            _syncHubAiMobileKeyboardLayout();
+        }
     }
     window.syncHubAiViewportLock = syncHubAiViewportLock;
 
+    function _resetHubAiMobileKeyboardState() {
+        hubAiMobileKbOpen = false;
+        if (document.documentElement) {
+            document.documentElement.classList.remove('hub-ai-kb-open');
+            document.documentElement.style.removeProperty('--hub-ai-vvh');
+        }
+        if (document.body) {
+            document.body.classList.remove('hub-ai-kb-open');
+        }
+    }
+
+    function _isHubAiInputFocused() {
+        const active = document.activeElement;
+        if (!active) return false;
+        if (active.id === 'hub-ai-input') return true;
+        if (active.classList && (active.classList.contains('hub-ai-user-edit-textarea') || active.classList.contains('hub-ai-history-rename-input'))) {
+            return true;
+        }
+        return false;
+    }
+
+    function _syncHubAiMobileKeyboardLayout() {
+        const viewHub = document.getElementById('view-hub');
+        const aiActive = Boolean(viewHub && viewHub.classList.contains('active') && viewHub.classList.contains('is-hub-ai-mode'));
+        if (!aiActive || window.innerWidth >= 768) {
+            _resetHubAiMobileKeyboardState();
+            return;
+        }
+        const vv = window.visualViewport;
+        const innerH = window.innerHeight || document.documentElement.clientHeight || 0;
+        const vvH = vv && vv.height ? Math.round(vv.height) : innerH;
+        const heightDiff = innerH - vvH;
+        const focused = _isHubAiInputFocused();
+        const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        const kbOpen = Boolean(heightDiff > 110 || (focused && isCoarse));
+
+        hubAiMobileKbOpen = kbOpen;
+        if (document.documentElement) {
+            document.documentElement.classList.toggle('hub-ai-kb-open', kbOpen);
+            if (vv && vv.height && (kbOpen || Math.abs(heightDiff) > 4)) {
+                document.documentElement.style.setProperty('--hub-ai-vvh', `${vvH}px`);
+            } else {
+                document.documentElement.style.removeProperty('--hub-ai-vvh');
+            }
+        }
+        if (document.body) {
+            document.body.classList.toggle('hub-ai-kb-open', kbOpen);
+        }
+        if (kbOpen) {
+            if (window.scrollY > 0 || (vv && vv.offsetTop > 0)) {
+                try { window.scrollTo(0, 0); } catch (e) { }
+            }
+            if (hubAiAutoFollowBottom) {
+                requestAnimationFrame(() => _scrollMessagesToBottom({ force: false }));
+            }
+        }
+    }
+
     function _isAiSupported() {
+        if (_isToyEnv()) return false;
         if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
         if (typeof isAiTranslateSupportedEnv === 'function') return isAiTranslateSupportedEnv();
         return true;
@@ -2222,7 +2409,7 @@ function isEnglishBook(b) {
             ? historyMessagesOverride
             : ((session && Array.isArray(session.messages)) ? session.messages : []);
         const packed = _buildHistoryForApi(baseMsgs, newText);
-        let tokens = 30;
+        let tokens = 30 + (hubAiSystemPrompt ? _estimateTokens(hubAiSystemPrompt) + 6 : 0);
         for (let i = 0; i < packed.length; i++) {
             tokens += _estimateTokens(packed[i].content) + 4;
         }
@@ -2266,6 +2453,7 @@ function isEnglishBook(b) {
     }
 
     function _getActiveSession() {
+        if (hubAiTempMode) return hubAiTempSession;
         if (!hubAiActiveSessionId) return null;
         return hubAiSessions.find(s => s.id === hubAiActiveSessionId) || null;
     }
@@ -3178,9 +3366,8 @@ function isEnglishBook(b) {
         if (savedModel && list.some(m => m.value === savedModel)) {
             return savedModel;
         }
-        const authorized = _isAuthorizedPaidAi();
-        if (authorized && list.some(m => m.value === 'qwen3.8-flash')) {
-            return 'qwen3.8-flash';
+        if (list.some(m => m.value === 'glm-4.7-flash')) {
+            return 'glm-4.7-flash';
         }
         return list[0].value;
     }
@@ -3191,9 +3378,57 @@ function isEnglishBook(b) {
         _ensureModelSelect({ forceSync: true });
     }
 
+    function _closeAllHubAiMenus(restoreFocusTo = null) {
+        const prev = hubAiOpenMenu;
+        hubAiOpenMenu = null;
+        hubAiThinkingSubmenuOpen = false;
+        const modelWrap = document.getElementById('hub-ai-model-wrap');
+        const thinkWrap = document.getElementById('hub-ai-thinking-wrap');
+        if (modelWrap) {
+            modelWrap.classList.remove('is-open');
+            const trig = modelWrap.querySelector('#hub-ai-model-trigger');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
+        if (thinkWrap) {
+            thinkWrap.classList.remove('is-open', 'is-submenu-open');
+            const trig = thinkWrap.querySelector('#btn-hub-ai-thinking-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+            const subTrig = thinkWrap.querySelector('#hub-ai-thinking-sub-trigger');
+            if (subTrig) subTrig.setAttribute('aria-expanded', 'false');
+        }
+        if (restoreFocusTo && typeof restoreFocusTo.focus === 'function') {
+            try { restoreFocusTo.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'thinking' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('btn-hub-ai-thinking-menu');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'model' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('hub-ai-model-trigger');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        }
+    }
+
+    function _syncHubAiMenuPosition(menuEl, triggerEl) {
+        if (!menuEl || !triggerEl) return;
+        menuEl.style.left = '';
+        menuEl.style.right = '';
+        requestAnimationFrame(() => {
+            if (!menuEl.offsetParent) return;
+            const rect = menuEl.getBoundingClientRect();
+            const vw = window.innerWidth || document.documentElement.clientWidth || 375;
+            const margin = 10;
+            if (rect.right > vw - margin) {
+                menuEl.style.left = 'auto';
+                menuEl.style.right = '0';
+            } else if (rect.left < margin) {
+                menuEl.style.left = '0';
+                menuEl.style.right = 'auto';
+            }
+        });
+    }
+
     function _ensureModelSelect({ forceSync = false } = {}) {
         const wrap = document.getElementById('hub-ai-model-wrap');
-        if (!wrap || typeof renderMd3SelectHtml !== 'function') return;
+        if (!wrap) return;
         const authorized = _isAuthorizedPaidAi();
         const tier = authorized ? 'auth' : 'free';
         const allowed = _getAllowedModels();
@@ -3214,46 +3449,291 @@ function isEnglishBook(b) {
             return;
         }
 
-        wrap.innerHTML = renderMd3SelectHtml({
-            id: 'hub-ai-model-select',
-            options: allowed.map(m => ({ value: m.value, label: m.label })),
-            defaultValue: hubAiSelectedModel,
-            onChange: 'handleHubAiModelChange',
-            triggerClass: 'smart-tr-model-trigger'
-        });
+        const activeDef = _getActiveModelDef();
+        const isOpen = hubAiOpenMenu === 'model';
+        wrap.classList.toggle('is-open', isOpen);
+        wrap.innerHTML = `
+            <button
+                type="button"
+                id="hub-ai-model-trigger"
+                class="hub-ai-menu-trigger hub-ai-model-trigger"
+                aria-haspopup="menu"
+                aria-expanded="${isOpen ? 'true' : 'false'}"
+                aria-controls="hub-ai-model-menu"
+                onclick="toggleHubAiModelMenu(event)"
+                title="${_safeEsc(activeDef.label)}"
+            >
+                <span class="hub-ai-menu-trigger-label">${_safeEsc(activeDef.badgeLabel || activeDef.label)}</span>
+                <span class="material-symbols-rounded hub-ai-menu-chevron" aria-hidden="true">expand_more</span>
+            </button>
+            <div id="hub-ai-model-menu" class="hub-ai-menu hub-ai-menu-end" role="menu" aria-labelledby="hub-ai-model-trigger" onclick="event.stopPropagation()">
+                ${allowed.map(m => {
+                    const selected = m.value === hubAiSelectedModel;
+                    return `
+                        <button
+                            type="button"
+                            class="hub-ai-menu-item ${selected ? 'is-selected' : ''}"
+                            role="menuitemradio"
+                            aria-checked="${selected ? 'true' : 'false'}"
+                            data-model-value="${_safeEsc(m.value)}"
+                            onclick="handleHubAiModelChange('${_safeEsc(m.value)}')"
+                        >
+                            <span class="hub-ai-menu-item-main">
+                                <span class="hub-ai-menu-item-title">${_safeEsc(m.badgeLabel || m.label)}</span>
+                                ${m.free ? '<span class="hub-ai-menu-meta-text is-free">免费</span>' : ''}
+                            </span>
+                            <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${selected ? 'check' : ''}</span>
+                        </button>
+                    `;
+                }).join('')}
+            </div>
+        `;
         wrap.dataset.rendered = '1';
         wrap.dataset.authTier = tier;
         wrap.dataset.optionCount = String(allowed.length);
         wrap.dataset.selectedModel = hubAiSelectedModel;
     }
 
+    function toggleHubAiModelMenu(event) {
+        if (event) event.stopPropagation();
+        const wrap = document.getElementById('hub-ai-model-wrap');
+        if (!wrap) return;
+        const willOpen = hubAiOpenMenu !== 'model';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'model';
+            wrap.classList.add('is-open');
+            const trig = wrap.querySelector('#hub-ai-model-trigger');
+            const menu = wrap.querySelector('#hub-ai-model-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'true');
+            _syncHubAiMenuPosition(menu, trig);
+        }
+    }
+    window.toggleHubAiModelMenu = toggleHubAiModelMenu;
+
     function handleHubAiModelChange(val) {
         const allowed = _getAllowedModels();
         const hit = allowed.find(m => m.value === val);
         hubAiSelectedModel = hit ? hit.value : allowed[0].value;
         _saveHubAiModel(hubAiSelectedModel);
-        const wrap = document.getElementById('hub-ai-model-wrap');
-        if (wrap) wrap.dataset.selectedModel = hubAiSelectedModel;
+        _closeAllHubAiMenus();
+        _ensureModelSelect({ forceSync: true });
         _updateComposerMetaUI();
     }
     window.handleHubAiModelChange = handleHubAiModelChange;
 
-    function toggleHubAiThinking() {
+    function _persistHubAiThinkingPrefs() {
+        try {
+            const enabledVal = hubAiThinkingEnabled ? '1' : '0';
+            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
+                SafeStorage.setItem('vocab_hub_ai_thinking', enabledVal);
+                SafeStorage.setItem('vocab_hub_ai_thinking_effort', hubAiThinkingEffort || 'medium');
+            }
+            localStorage.setItem('vocab_hub_ai_thinking', enabledVal);
+            localStorage.setItem('vocab_hub_ai_thinking_effort', hubAiThinkingEffort || 'medium');
+        } catch (e) { }
+    }
+
+    function _renderThinkingMenu() {
+        const wrap = document.getElementById('hub-ai-thinking-wrap');
+        if (!wrap) return;
+        const activeModel = _getActiveModelDef();
+        const supportsThinking = _modelSupportsThinking(activeModel);
+        if (!supportsThinking) {
+            wrap.style.display = 'none';
+            wrap.classList.remove('is-open', 'is-submenu-open');
+            if (hubAiOpenMenu === 'thinking') {
+                hubAiOpenMenu = null;
+                hubAiThinkingSubmenuOpen = false;
+            }
+            return;
+        }
+
+        wrap.style.display = 'inline-flex';
+        const efforts = _getModelThinkingEfforts(activeModel);
+        const hasEfforts = efforts.length > 0;
+        const effectiveEffort = hasEfforts ? _resolveEffectiveThinkingEffort(activeModel) : '';
+        const effortMeta = effectiveEffort ? HUB_AI_EFFORT_META[effectiveEffort] : null;
+
+        const isThinking = Boolean(hubAiThinkingEnabled);
+        const triggerIcon = isThinking ? 'lightbulb' : 'bolt';
+        const triggerLabelHtml = isThinking
+            ? (effortMeta
+                ? `<span>思考</span><span class="hub-ai-trigger-effort">${_safeEsc(effortMeta.short)}</span>`
+                : '思考')
+            : '快速';
+        const isOpen = hubAiOpenMenu === 'thinking';
+        const isSubOpen = Boolean(isOpen && hasEfforts && hubAiThinkingSubmenuOpen);
+
+        wrap.classList.toggle('is-open', isOpen);
+        wrap.classList.toggle('is-submenu-open', isSubOpen);
+
+        const thinkingItemHtml = hasEfforts
+            ? `
+                <div class="hub-ai-submenu-anchor" onmouseenter="hoverHubAiThinkingSubmenu(true)" onmouseleave="hoverHubAiThinkingSubmenu(false)">
+                    <button
+                        type="button"
+                        id="hub-ai-thinking-sub-trigger"
+                        class="hub-ai-menu-item hub-ai-submenu-trigger ${isThinking ? 'is-selected' : ''}"
+                        role="menuitem"
+                        aria-haspopup="menu"
+                        aria-expanded="${isSubOpen ? 'true' : 'false'}"
+                        aria-controls="hub-ai-thinking-submenu"
+                        onclick="toggleHubAiThinkingSubmenu(event)"
+                    >
+                        <span class="hub-ai-menu-item-leading material-symbols-rounded" aria-hidden="true">lightbulb</span>
+                        <span class="hub-ai-menu-item-main">
+                            <span class="hub-ai-menu-item-title">思考</span>
+                            ${isThinking && effortMeta ? `<span class="hub-ai-menu-meta-text">${_safeEsc(effortMeta.short)}</span>` : ''}
+                        </span>
+                        <span class="material-symbols-rounded hub-ai-submenu-arrow" aria-hidden="true">chevron_right</span>
+                    </button>
+                    <div id="hub-ai-thinking-submenu" class="hub-ai-menu hub-ai-submenu" role="menu" aria-labelledby="hub-ai-thinking-sub-trigger" onclick="event.stopPropagation()">
+                        <div class="hub-ai-menu-section-label">思考强度</div>
+                        ${efforts.map(level => {
+                            const meta = HUB_AI_EFFORT_META[level] || { label: level };
+                            const selected = isThinking && effectiveEffort === level;
+                            return `
+                                <button
+                                    type="button"
+                                    class="hub-ai-menu-item ${selected ? 'is-selected' : ''}"
+                                    role="menuitemradio"
+                                    aria-checked="${selected ? 'true' : 'false'}"
+                                    data-effort="${_safeEsc(level)}"
+                                    onclick="selectHubAiThinkingMode(true, '${_safeEsc(level)}')"
+                                >
+                                    <span class="hub-ai-menu-item-main">
+                                        <span class="hub-ai-menu-item-title">${_safeEsc(meta.label)}</span>
+                                        <span class="hub-ai-menu-item-en">${_safeEsc(level)}</span>
+                                    </span>
+                                    <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${selected ? 'check' : ''}</span>
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `
+            : `
+                <button
+                    type="button"
+                    class="hub-ai-menu-item ${isThinking ? 'is-selected' : ''}"
+                    role="menuitemradio"
+                    aria-checked="${isThinking ? 'true' : 'false'}"
+                    onclick="selectHubAiThinkingMode(true, '')"
+                >
+                    <span class="hub-ai-menu-item-leading material-symbols-rounded" aria-hidden="true">lightbulb</span>
+                    <span class="hub-ai-menu-item-main">
+                        <span class="hub-ai-menu-item-title">思考</span>
+                    </span>
+                    <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${isThinking ? 'check' : ''}</span>
+                </button>
+            `;
+
+        wrap.innerHTML = `
+            <button
+                type="button"
+                id="btn-hub-ai-thinking-menu"
+                class="hub-ai-menu-trigger hub-ai-thinking-trigger ${isThinking ? 'is-active' : ''}"
+                aria-haspopup="menu"
+                aria-expanded="${isOpen ? 'true' : 'false'}"
+                aria-controls="hub-ai-thinking-menu"
+                onclick="toggleHubAiThinkingMenu(event)"
+                title="${isThinking ? `思考模式${effortMeta ? `（${effortMeta.label}）` : ''}` : '快速模式'}"
+            >
+                <span class="material-symbols-rounded hub-ai-thinking-trigger-icon" aria-hidden="true">${triggerIcon}</span>
+                <span class="hub-ai-menu-trigger-label">${triggerLabelHtml}</span>
+                <span class="material-symbols-rounded hub-ai-menu-chevron" aria-hidden="true">expand_more</span>
+            </button>
+            <div id="hub-ai-thinking-menu" class="hub-ai-menu hub-ai-menu-start hub-ai-thinking-menu" role="menu" aria-labelledby="btn-hub-ai-thinking-menu" onclick="event.stopPropagation()">
+                <button
+                    type="button"
+                    class="hub-ai-menu-item ${!isThinking ? 'is-selected' : ''}"
+                    role="menuitemradio"
+                    aria-checked="${!isThinking ? 'true' : 'false'}"
+                    onclick="selectHubAiThinkingMode(false, '')"
+                >
+                    <span class="hub-ai-menu-item-leading material-symbols-rounded" aria-hidden="true">bolt</span>
+                    <span class="hub-ai-menu-item-main">
+                        <span class="hub-ai-menu-item-title">快速</span>
+                    </span>
+                    <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${!isThinking ? 'check' : ''}</span>
+                </button>
+                ${thinkingItemHtml}
+            </div>
+        `;
+    }
+
+    function toggleHubAiThinkingMenu(event) {
+        if (event) event.stopPropagation();
+        const wrap = document.getElementById('hub-ai-thinking-wrap');
+        if (!wrap) return;
+        const willOpen = hubAiOpenMenu !== 'thinking';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'thinking';
+            hubAiThinkingSubmenuOpen = false;
+            wrap.classList.add('is-open');
+            const trig = wrap.querySelector('#btn-hub-ai-thinking-menu');
+            const menu = wrap.querySelector('#hub-ai-thinking-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'true');
+            _syncHubAiMenuPosition(menu, trig);
+        }
+    }
+    window.toggleHubAiThinkingMenu = toggleHubAiThinkingMenu;
+
+    function _setHubAiThinkingSubmenuOpen(open) {
+        const wrap = document.getElementById('hub-ai-thinking-wrap');
+        if (!wrap || hubAiOpenMenu !== 'thinking') return;
+        hubAiThinkingSubmenuOpen = Boolean(open);
+        wrap.classList.toggle('is-submenu-open', hubAiThinkingSubmenuOpen);
+        const subTrig = wrap.querySelector('#hub-ai-thinking-sub-trigger');
+        if (subTrig) subTrig.setAttribute('aria-expanded', hubAiThinkingSubmenuOpen ? 'true' : 'false');
+        if (hubAiThinkingSubmenuOpen) {
+            const submenu = wrap.querySelector('#hub-ai-thinking-submenu');
+            if (submenu && window.innerWidth >= 768) {
+                submenu.classList.remove('is-flip-left');
+                requestAnimationFrame(() => {
+                    const rect = submenu.getBoundingClientRect();
+                    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+                    if (rect.right > vw - 10) {
+                        submenu.classList.add('is-flip-left');
+                    }
+                });
+            }
+        }
+    }
+
+    function hoverHubAiThinkingSubmenu(enter) {
+        if (window.matchMedia && !window.matchMedia('(hover: hover)').matches) return;
+        if (window.innerWidth < 768) return;
+        _setHubAiThinkingSubmenuOpen(enter);
+    }
+    window.hoverHubAiThinkingSubmenu = hoverHubAiThinkingSubmenu;
+
+    function toggleHubAiThinkingSubmenu(event) {
+        if (event) event.stopPropagation();
+        _setHubAiThinkingSubmenuOpen(!hubAiThinkingSubmenuOpen);
+    }
+    window.toggleHubAiThinkingSubmenu = toggleHubAiThinkingSubmenu;
+
+    function selectHubAiThinkingMode(enable, effort) {
         const activeModel = _getActiveModelDef();
         if (!_modelSupportsThinking(activeModel)) {
             hubAiThinkingEnabled = false;
-            _updateComposerMetaUI();
-            return;
-        }
-        hubAiThinkingEnabled = !hubAiThinkingEnabled;
-        try {
-            const val = hubAiThinkingEnabled ? '1' : '0';
-            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
-                SafeStorage.setItem('vocab_hub_ai_thinking', val);
+        } else {
+            hubAiThinkingEnabled = Boolean(enable);
+            if (enable && effort && ['low', 'medium', 'high'].includes(effort)) {
+                hubAiThinkingEffort = effort;
             }
-            localStorage.setItem('vocab_hub_ai_thinking', val);
-        } catch (e) { }
+        }
+        _persistHubAiThinkingPrefs();
+        _closeAllHubAiMenus();
         _updateComposerMetaUI();
+    }
+    window.selectHubAiThinkingMode = selectHubAiThinkingMode;
+
+    function toggleHubAiThinking() {
+        selectHubAiThinkingMode(!hubAiThinkingEnabled, hubAiThinkingEffort);
     }
     window.toggleHubAiThinking = toggleHubAiThinking;
 
@@ -3276,33 +3756,49 @@ function isEnglishBook(b) {
     }
     window.toggleHubAiSearch = toggleHubAiSearch;
 
+    function _updateTempAndPromptHeaderUI() {
+        const tempBtn = document.getElementById('btn-hub-ai-temp-chat');
+        const tempBadge = document.getElementById('hub-ai-temp-badge');
+        const composer = document.getElementById('hub-ai-composer');
+        const sysBtn = document.getElementById('btn-hub-ai-system-prompt');
+        const sysDot = document.getElementById('hub-ai-sysprompt-dot');
+
+        if (tempBtn) {
+            tempBtn.classList.toggle('is-active', Boolean(hubAiTempMode));
+            tempBtn.setAttribute('aria-pressed', hubAiTempMode ? 'true' : 'false');
+            tempBtn.setAttribute('title', hubAiTempMode ? '退出临时对话' : '开启临时对话（不保存历史）');
+        }
+        if (tempBadge) {
+            tempBadge.style.display = hubAiTempMode ? 'inline-flex' : 'none';
+        }
+        if (composer) {
+            composer.classList.toggle('is-temp-mode', Boolean(hubAiTempMode));
+        }
+        const hasSysPrompt = Boolean(hubAiSystemPrompt && hubAiSystemPrompt.trim());
+        if (sysBtn) {
+            sysBtn.classList.toggle('has-custom-prompt', hasSysPrompt);
+            sysBtn.setAttribute('title', hasSysPrompt ? `全局系统提示词（已设置：${hubAiSystemPrompt.slice(0, 20)}${hubAiSystemPrompt.length > 20 ? '…' : ''}）` : '全局系统提示词');
+        }
+        if (sysDot) {
+            sysDot.style.display = hasSysPrompt ? 'block' : 'none';
+        }
+    }
+
     function _updateComposerMetaUI() {
         const balancePill = document.getElementById('hub-ai-balance-pill');
         const sendBtn = document.getElementById('btn-hub-ai-send');
-        const thinkingBtn = document.getElementById('btn-hub-ai-thinking');
         const searchBtn = document.getElementById('btn-hub-ai-search');
 
         const activeModel = _getActiveModelDef();
         const isFree = Boolean(activeModel && activeModel.free);
-        const supportsThinking = _modelSupportsThinking(activeModel);
         const supportsSearch = _modelSupportsSearch(activeModel);
         const authorized = _isAuthorizedPaidAi();
         const balance = (authorized && typeof CoinManager !== 'undefined' && typeof CoinManager.getBalance === 'function')
             ? CoinManager.getBalance()
             : 0;
 
-        if (thinkingBtn) {
-            if (supportsThinking) {
-                thinkingBtn.style.display = 'inline-flex';
-                const checked = Boolean(hubAiThinkingEnabled);
-                thinkingBtn.setAttribute('aria-checked', checked ? 'true' : 'false');
-                thinkingBtn.classList.toggle('is-active', checked);
-            } else {
-                thinkingBtn.style.display = 'none';
-                thinkingBtn.setAttribute('aria-checked', 'false');
-                thinkingBtn.classList.remove('is-active');
-            }
-        }
+        _renderThinkingMenu();
+        _updateTempAndPromptHeaderUI();
 
         if (searchBtn) {
             if (supportsSearch) {
@@ -3348,7 +3844,7 @@ function isEnglishBook(b) {
             return;
         }
         listEl.innerHTML = hubAiSessions.map(s => {
-            const isActive = s.id === hubAiActiveSessionId;
+            const isActive = !hubAiTempMode && s.id === hubAiActiveSessionId;
             const isRenaming = s.id === hubAiRenamingSessionId;
             const safeId = _safeEsc(s.id);
             if (isRenaming) {
@@ -3521,12 +4017,27 @@ function isEnglishBook(b) {
         const prevScrollTop = scroller ? scroller.scrollTop : 0;
         const session = _getActiveSession();
         if (titleEl) {
-            titleEl.textContent = (session && session.messages && session.messages.length > 0 && session.title) ? session.title : '';
+            titleEl.textContent = (!hubAiTempMode && session && session.messages && session.messages.length > 0 && session.title) ? session.title : '';
         }
 
         if (!session || !Array.isArray(session.messages) || session.messages.length === 0) {
+            if (hubAiTempMode) {
+                const alreadyShowingTempWelcome = Boolean(
+                    listEl.querySelector('.hub-ai-welcome.is-temp-welcome') && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
+                );
+                if (alreadyShowingTempWelcome) return;
+                hubAiWelcomeRenderedSeq = hubAiWelcomeSeq;
+                listEl.innerHTML = `
+                    <div class="hub-ai-welcome is-temp-welcome">
+                        <h3><span id="hub-ai-welcome-text"></span><span id="hub-ai-welcome-cursor" class="hub-ai-welcome-cursor" aria-hidden="true"></span></h3>
+                        <p class="hub-ai-welcome-sub">临时对话不会保存到历史记录，退出后将被完全删除</p>
+                    </div>
+                `;
+                _startWelcomeTypewriter('已进入临时对话');
+                return;
+            }
             const alreadyShowingSameWelcome = Boolean(
-                listEl.querySelector('.hub-ai-welcome') && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
+                listEl.querySelector('.hub-ai-welcome:not(.is-temp-welcome)') && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
             );
             if (alreadyShowingSameWelcome) return;
             hubAiWelcomeRenderedSeq = hubAiWelcomeSeq;
@@ -3689,14 +4200,107 @@ function isEnglishBook(b) {
                     }
                 }
             });
+            ta.addEventListener('focus', () => {
+                _closeAllHubAiMenus();
+                setTimeout(_syncHubAiMobileKeyboardLayout, 40);
+                setTimeout(_syncHubAiMobileKeyboardLayout, 280);
+            });
+            ta.addEventListener('blur', () => {
+                setTimeout(_syncHubAiMobileKeyboardLayout, 120);
+                setTimeout(_syncHubAiMobileKeyboardLayout, 320);
+            });
         }
+
+        const ws = document.getElementById('hub-ai-chat-workspace');
+        if (ws) {
+            ws.addEventListener('focusin', (e) => {
+                if (e.target && e.target.matches && e.target.matches('.hub-ai-user-edit-textarea, .hub-ai-history-rename-input')) {
+                    setTimeout(_syncHubAiMobileKeyboardLayout, 60);
+                }
+            });
+            ws.addEventListener('focusout', () => {
+                setTimeout(_syncHubAiMobileKeyboardLayout, 140);
+            });
+        }
+
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', _syncHubAiMobileKeyboardLayout);
+            window.visualViewport.addEventListener('scroll', () => {
+                if (hubAiMobileKbOpen) _syncHubAiMobileKeyboardLayout();
+            });
+        }
+        window.addEventListener('resize', _syncHubAiMobileKeyboardLayout);
+
+        document.addEventListener('pointerdown', (e) => {
+            if (hubAiOpenMenu && !e.target.closest('.hub-ai-dropdown')) {
+                _closeAllHubAiMenus();
+            }
+        });
 
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                const ws = document.getElementById('hub-ai-chat-workspace');
-                if (ws && ws.classList.contains('is-drawer-open')) {
+                if (hubAiOpenMenu === 'thinking' && hubAiThinkingSubmenuOpen) {
+                    e.preventDefault();
+                    _setHubAiThinkingSubmenuOpen(false);
+                    const subTrig = document.getElementById('hub-ai-thinking-sub-trigger');
+                    if (subTrig) try { subTrig.focus({ preventScroll: true }); } catch (err) { }
+                    return;
+                }
+                if (hubAiOpenMenu) {
+                    e.preventDefault();
+                    _closeAllHubAiMenus('trigger');
+                    return;
+                }
+                const wsEl = document.getElementById('hub-ai-chat-workspace');
+                if (wsEl && wsEl.classList.contains('is-drawer-open')) {
                     closeHubAiDrawer();
                 }
+                return;
+            }
+            if (!hubAiOpenMenu) return;
+            const activeDropdown = document.getElementById(hubAiOpenMenu === 'thinking' ? 'hub-ai-thinking-wrap' : 'hub-ai-model-wrap');
+            if (!activeDropdown) return;
+
+            if (e.key === 'Tab') {
+                _closeAllHubAiMenus();
+                return;
+            }
+            if (e.key === 'ArrowRight' && hubAiOpenMenu === 'thinking') {
+                const subTrig = activeDropdown.querySelector('#hub-ai-thinking-sub-trigger');
+                if (subTrig && document.activeElement === subTrig) {
+                    e.preventDefault();
+                    _setHubAiThinkingSubmenuOpen(true);
+                    const firstSub = activeDropdown.querySelector('#hub-ai-thinking-submenu .hub-ai-menu-item');
+                    if (firstSub) try { firstSub.focus({ preventScroll: true }); } catch (err) { }
+                }
+                return;
+            }
+            if (e.key === 'ArrowLeft' && hubAiOpenMenu === 'thinking' && hubAiThinkingSubmenuOpen) {
+                const submenu = activeDropdown.querySelector('#hub-ai-thinking-submenu');
+                if (submenu && submenu.contains(document.activeElement)) {
+                    e.preventDefault();
+                    _setHubAiThinkingSubmenuOpen(false);
+                    const subTrig = activeDropdown.querySelector('#hub-ai-thinking-sub-trigger');
+                    if (subTrig) try { subTrig.focus({ preventScroll: true }); } catch (err) { }
+                }
+                return;
+            }
+            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+                const inSubmenu = Boolean(hubAiOpenMenu === 'thinking' && hubAiThinkingSubmenuOpen && activeDropdown.querySelector('#hub-ai-thinking-submenu')?.contains(document.activeElement));
+                const container = inSubmenu
+                    ? activeDropdown.querySelector('#hub-ai-thinking-submenu')
+                    : activeDropdown.querySelector('.hub-ai-menu');
+                if (!container) return;
+                const items = Array.from(container.querySelectorAll('.hub-ai-menu-item')).filter(el => el.closest('[role="menu"]') === container);
+                if (!items.length) return;
+                e.preventDefault();
+                const cur = items.indexOf(document.activeElement);
+                let nextIdx = 0;
+                if (e.key === 'Home') nextIdx = 0;
+                else if (e.key === 'End') nextIdx = items.length - 1;
+                else if (cur < 0) nextIdx = e.key === 'ArrowUp' ? items.length - 1 : 0;
+                else nextIdx = (cur + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+                try { items[nextIdx].focus({ preventScroll: true }); } catch (err) { }
             }
         });
     }
@@ -3704,12 +4308,26 @@ function isEnglishBook(b) {
     function openHubAiDrawer() {
         const ws = document.getElementById('hub-ai-chat-workspace');
         const sidebar = document.getElementById('hub-ai-sidebar');
+        const backdrop = document.getElementById('hub-ai-drawer-backdrop');
         const openBtn = document.getElementById('btn-hub-ai-drawer-open');
         const closeBtn = document.getElementById('btn-hub-ai-drawer-close');
         if (!ws || !sidebar) return;
+        _closeAllHubAiMenus();
+        if (hubAiDrawerHideTimer) {
+            clearTimeout(hubAiDrawerHideTimer);
+            hubAiDrawerHideTimer = null;
+        }
+        if (backdrop) {
+            backdrop.hidden = false;
+            void backdrop.offsetWidth;
+        }
         ws.classList.add('is-drawer-open');
         if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
         if (window.innerWidth < 768) {
+            const ta = document.getElementById('hub-ai-input');
+            if (ta && document.activeElement === ta) {
+                try { ta.blur(); } catch (e) { }
+            }
             sidebar.setAttribute('role', 'dialog');
             sidebar.setAttribute('aria-modal', 'true');
             if (closeBtn && typeof closeBtn.focus === 'function') {
@@ -3722,6 +4340,7 @@ function isEnglishBook(b) {
     function closeHubAiDrawer() {
         const ws = document.getElementById('hub-ai-chat-workspace');
         const sidebar = document.getElementById('hub-ai-sidebar');
+        const backdrop = document.getElementById('hub-ai-drawer-backdrop');
         const openBtn = document.getElementById('btn-hub-ai-drawer-open');
         if (!ws) return;
         const wasOpen = ws.classList.contains('is-drawer-open');
@@ -3731,13 +4350,30 @@ function isEnglishBook(b) {
             sidebar.removeAttribute('role');
             sidebar.removeAttribute('aria-modal');
         }
+        if (hubAiDrawerHideTimer) {
+            clearTimeout(hubAiDrawerHideTimer);
+            hubAiDrawerHideTimer = null;
+        }
+        if (backdrop) {
+            const hideBackdropNow = () => {
+                if (!ws.classList.contains('is-drawer-open')) {
+                    backdrop.hidden = true;
+                }
+                hubAiDrawerHideTimer = null;
+            };
+            if (!wasOpen || _prefersReducedMotion() || window.innerWidth >= 768) {
+                hideBackdropNow();
+            } else {
+                hubAiDrawerHideTimer = setTimeout(hideBackdropNow, 240);
+            }
+        }
         if (wasOpen && openBtn && window.innerWidth < 768 && typeof openBtn.focus === 'function') {
             try { openBtn.focus({ preventScroll: true }); } catch (e) { }
         }
     }
     window.closeHubAiDrawer = closeHubAiDrawer;
 
-    function createNewHubAiSession() {
+    function _abortActiveHubAiRequest() {
         _stopActiveRevealer();
         if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
         hubAiEditingMsgIdx = -1;
@@ -3750,6 +4386,43 @@ function isEnglishBook(b) {
                 hubAiAbortController = null;
             }
         }
+    }
+
+    function toggleHubAiTempChat() {
+        _closeAllHubAiMenus();
+        _abortActiveHubAiRequest();
+        if (hubAiTempMode) {
+            hubAiTempMode = false;
+            hubAiTempSession = null;
+            hubAiActiveSessionId = null;
+            _pickNextGreeting();
+            _applyModelForContext(null);
+        } else {
+            hubAiTempMode = true;
+            hubAiWelcomeSeq++;
+            hubAiTempSession = {
+                id: `temp_${Date.now().toString(36)}`,
+                isTemp: true,
+                title: '临时对话',
+                lastModel: hubAiSelectedModel,
+                updatedAt: Date.now(),
+                messages: []
+            };
+        }
+        _renderHistoryList();
+        _renderActiveMessages();
+        _updateComposerMetaUI();
+        closeHubAiDrawer();
+        const ta = document.getElementById('hub-ai-input');
+        if (ta && window.innerWidth >= 768) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 60);
+    }
+    window.toggleHubAiTempChat = toggleHubAiTempChat;
+
+    function createNewHubAiSession() {
+        _closeAllHubAiMenus();
+        _abortActiveHubAiRequest();
+        hubAiTempMode = false;
+        hubAiTempSession = null;
         hubAiActiveSessionId = null;
         _pickNextGreeting();
         _applyModelForContext(null);
@@ -3758,24 +4431,16 @@ function isEnglishBook(b) {
         _updateComposerMetaUI();
         closeHubAiDrawer();
         const ta = document.getElementById('hub-ai-input');
-        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 60);
+        if (ta && window.innerWidth >= 768) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 60);
     }
     window.createNewHubAiSession = createNewHubAiSession;
 
     function selectHubAiSession(sessionId) {
         if (!sessionId) return;
-        _stopActiveRevealer();
-        if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
-        hubAiEditingMsgIdx = -1;
-        hubAiRenamingSessionId = null;
-        if (hubAiIsSending) {
-            hubAiRunId++;
-            hubAiIsSending = false;
-            if (hubAiAbortController) {
-                try { hubAiAbortController.abort(); } catch (e) { }
-                hubAiAbortController = null;
-            }
-        }
+        _closeAllHubAiMenus();
+        _abortActiveHubAiRequest();
+        hubAiTempMode = false;
+        hubAiTempSession = null;
         hubAiActiveSessionId = sessionId;
         _applyModelForContext(_getActiveSession());
         _renderHistoryList();
@@ -3806,6 +4471,88 @@ function isEnglishBook(b) {
         _renderActiveMessages();
     }
     window.deleteHubAiSession = deleteHubAiSession;
+
+    function updateHubAiSystemPromptCounter() {
+        const ta = document.getElementById('input-hub-ai-system-prompt');
+        const counter = document.getElementById('hub-ai-sysprompt-count');
+        if (!ta) return;
+        const chars = Array.from(ta.value || '');
+        if (chars.length > HUB_AI_MAX_SYSTEM_PROMPT_CHARS) {
+            ta.value = chars.slice(0, HUB_AI_MAX_SYSTEM_PROMPT_CHARS).join('');
+        }
+        const len = Math.min(HUB_AI_MAX_SYSTEM_PROMPT_CHARS, chars.length);
+        if (counter) {
+            counter.textContent = `${len} / ${HUB_AI_MAX_SYSTEM_PROMPT_CHARS}`;
+            counter.classList.toggle('is-limit', len >= HUB_AI_MAX_SYSTEM_PROMPT_CHARS);
+        }
+    }
+    window.updateHubAiSystemPromptCounter = updateHubAiSystemPromptCounter;
+
+    function clearHubAiSystemPromptInput() {
+        const ta = document.getElementById('input-hub-ai-system-prompt');
+        if (ta) {
+            ta.value = '';
+            ta.focus();
+        }
+        updateHubAiSystemPromptCounter();
+    }
+    window.clearHubAiSystemPromptInput = clearHubAiSystemPromptInput;
+
+    function openAiSystemPromptDialog() {
+        _closeAllHubAiMenus();
+        const dlg = document.getElementById('dialog-ai-system-prompt');
+        const ta = document.getElementById('input-hub-ai-system-prompt');
+        if (!dlg) return;
+        if (!hubAiSysPromptDialogBound) {
+            hubAiSysPromptDialogBound = true;
+            if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+                const isOutside = (e, el) => {
+                    const r = el.getBoundingClientRect();
+                    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+                };
+                let pressedOutside = false;
+                dlg.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e, dlg); });
+                dlg.addEventListener('pointerup', (e) => {
+                    if (pressedOutside && isOutside(e, dlg)) dlg.close();
+                    pressedOutside = false;
+                });
+            }
+        }
+        if (ta) {
+            ta.value = hubAiSystemPrompt || '';
+        }
+        updateHubAiSystemPromptCounter();
+        if (typeof dlg.showModal === 'function') {
+            if (!dlg.open) dlg.showModal();
+        } else {
+            dlg.setAttribute('open', '');
+        }
+        if (ta) {
+            setTimeout(() => {
+                try {
+                    ta.focus();
+                    ta.selectionStart = ta.selectionEnd = ta.value.length;
+                } catch (e) { }
+            }, 40);
+        }
+    }
+    window.openAiSystemPromptDialog = openAiSystemPromptDialog;
+
+    function saveHubAiSystemPromptDialog() {
+        const dlg = document.getElementById('dialog-ai-system-prompt');
+        const ta = document.getElementById('input-hub-ai-system-prompt');
+        const raw = ta ? ta.value : '';
+        _saveHubAiSystemPrompt(raw);
+        _updateTempAndPromptHeaderUI();
+        if (dlg) {
+            if (typeof dlg.close === 'function') dlg.close();
+            else dlg.removeAttribute('open');
+        }
+        if (typeof showToast === 'function') {
+            showToast(hubAiSystemPrompt ? '已保存全局系统提示词' : '已恢复默认系统提示词');
+        }
+    }
+    window.saveHubAiSystemPromptDialog = saveHubAiSystemPromptDialog;
 
     function openAiChatRulesDialog() {
         const dlg = document.getElementById('dialog-ai-chat-rules');
@@ -4128,8 +4875,24 @@ function isEnglishBook(b) {
         }
 
         _loadSessionsForCurrentUser();
+        const isTemp = Boolean(hubAiTempMode || (targetSession && targetSession.isTemp));
         let session = targetSession || _getActiveSession();
-        if (!session) {
+        if (isTemp) {
+            if (!session || !session.isTemp) {
+                session = {
+                    id: `temp_${Date.now().toString(36)}`,
+                    isTemp: true,
+                    title: '临时对话',
+                    lastModel: activeModel.value,
+                    updatedAt: Date.now(),
+                    messages: []
+                };
+            } else {
+                session.lastModel = activeModel.value;
+                session.updatedAt = Date.now();
+            }
+            hubAiTempSession = session;
+        } else if (!session) {
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
@@ -4149,9 +4912,15 @@ function isEnglishBook(b) {
             _saveHubAiModel(activeModel.value);
         }
 
+        const saveIfPersistent = () => {
+            if (!isTemp) _saveSessions();
+        };
+
         const historyForApi = _buildHistoryForApi(session.messages, cleanText);
         const useThinking = Boolean(hubAiThinkingEnabled && _modelSupportsThinking(activeModel));
+        const effectiveEffort = useThinking ? _resolveEffectiveThinkingEffort(activeModel) : '';
         const useSearch = Boolean(hubAiSearchEnabled && _modelSupportsSearch(activeModel));
+        const customPrompt = _clampSystemPrompt(hubAiSystemPrompt);
         const initialPendingText = (useThinking && useSearch)
             ? '正在联网并深度思考...'
             : (useSearch ? '正在联网搜索...' : (useThinking ? '正在深度思考...' : '正在思考...'));
@@ -4164,6 +4933,7 @@ function isEnglishBook(b) {
             model: activeModel.value,
             modelLabel: activeModel.badgeLabel,
             thinking: useThinking,
+            thinkingEffort: effectiveEffort || undefined,
             searched: useSearch,
             pending: true,
             pendingText: initialPendingText,
@@ -4171,7 +4941,7 @@ function isEnglishBook(b) {
         };
         session.messages.push(pendingMsg);
         const pendingMsgIdx = session.messages.length - 1;
-        _saveSessions();
+        saveIfPersistent();
 
         if (clearComposer) {
             const ta = document.getElementById('hub-ai-input');
@@ -4201,62 +4971,11 @@ function isEnglishBook(b) {
 
         try {
             if (isToy) {
-                if (typeof window.checkToyInputSafety === 'function') {
-                    const safety = await window.checkToyInputSafety(cleanText, { scene: 'ai_chat', silent: true });
-                    if (myRunId !== hubAiRunId) return;
-                    if (!safety.passed) {
-                        pendingMsg.pending = false;
-                        delete pendingMsg.pendingText;
-                        pendingMsg.error = true;
-                        pendingMsg.content = safety.message || '输入内容未通过安全检测，请修改后重试';
-                        _saveSessions();
-                        _renderActiveMessages();
-                        return;
-                    }
-                }
-                if (typeof callToyLlmChat !== 'function') {
-                    pendingMsg.pending = false;
-                    delete pendingMsg.pendingText;
-                    pendingMsg.error = true;
-                    pendingMsg.content = 'Toy AI 接口未就绪，请刷新后重试';
-                    _saveSessions();
-                    _renderActiveMessages();
-                    return;
-                }
-                let toyRes = null;
-                for (let attempt = 0; attempt <= HUB_AI_CONCURRENCY_MAX_RETRIES; attempt++) {
-                    toyRes = await callToyLlmChat({
-                        messages: [{ role: 'system', content: HUB_AI_TOY_SYSTEM_PROMPT }, ...historyForApi],
-                        maxTokens: 768,
-                        temperature: 0.7
-                    });
-                    if (myRunId !== hubAiRunId) return;
-                    const toyBusy = Boolean(
-                        toyRes && !toyRes.ok && (
-                            toyRes.code === 'vendor_rate_limited'
-                            || (typeof toyRes.message === 'string' && toyRes.message.includes('AI 服务当前并发较高，请稍后再试'))
-                        )
-                    );
-                    if (!toyBusy || attempt >= HUB_AI_CONCURRENCY_MAX_RETRIES) break;
-                    pendingMsg.pendingText = `并发较高，正在自动重试 (${attempt + 1}/${HUB_AI_CONCURRENCY_MAX_RETRIES})...`;
-                    _renderActiveMessages();
-                    await _sleepWithSignal(900 * (attempt + 1), controller.signal);
-                    if (myRunId !== hubAiRunId) return;
-                }
-                if (toyRes && toyRes.ok && toyRes.content) {
-                    revealer.setFinal(String(toyRes.content).trim(), '');
-                    await revealer.waitUntilFinished();
-                    if (myRunId !== hubAiRunId) return;
-                    pendingMsg.content = String(toyRes.content).trim();
-                } else {
-                    pendingMsg.error = true;
-                    pendingMsg.content = (toyRes && toyRes.message) ? toyRes.message : 'AI 回复失败，请稍后重试';
-                }
                 pendingMsg.pending = false;
                 delete pendingMsg.pendingText;
-                session.updatedAt = Date.now();
-                _saveSessions();
-                _renderHistoryList();
+                pendingMsg.error = true;
+                pendingMsg.content = 'Toy 环境暂不支持 AI 对话';
+                saveIfPersistent();
                 _renderActiveMessages();
                 return;
             }
@@ -4270,7 +4989,7 @@ function isEnglishBook(b) {
                 delete pendingMsg.pendingText;
                 pendingMsg.error = true;
                 pendingMsg.content = 'AI 服务未初始化，请刷新页面后重试';
-                _saveSessions();
+                saveIfPersistent();
                 _renderActiveMessages();
                 return;
             }
@@ -4282,7 +5001,7 @@ function isEnglishBook(b) {
             let data = {};
             for (let attempt = 0; attempt <= HUB_AI_CONCURRENCY_MAX_RETRIES; attempt++) {
                 const requestId = _createRequestId('chat');
-                resp = await streamFn('ai-translate', {
+                const payload = {
                     task: 'chat',
                     model: activeModel.value,
                     enableThinking: useThinking,
@@ -4292,7 +5011,14 @@ function isEnglishBook(b) {
                     username,
                     passwordHash: savedPassHash,
                     requestId
-                }, {
+                };
+                if (useThinking && effectiveEffort) {
+                    payload.thinkingEffort = effectiveEffort;
+                }
+                if (customPrompt) {
+                    payload.customSystemPrompt = customPrompt;
+                }
+                resp = await streamFn('ai-translate', payload, {
                     signal: controller.signal,
                     onDelta: (delta) => revealer.pushDelta(delta)
                 });
@@ -4366,7 +5092,7 @@ function isEnglishBook(b) {
             pendingMsg.pending = false;
             delete pendingMsg.pendingText;
             session.updatedAt = Date.now();
-            _saveSessions();
+            saveIfPersistent();
             _renderHistoryList();
             _renderActiveMessages();
         } catch (err) {
@@ -4377,7 +5103,7 @@ function isEnglishBook(b) {
             delete pendingMsg.pendingText;
             pendingMsg.error = true;
             pendingMsg.content = 'AI 请求异常，请检查网络后重试';
-            _saveSessions();
+            saveIfPersistent();
             _renderActiveMessages();
         } finally {
             if (hubAiActiveRevealer === revealer) {
@@ -4421,7 +5147,7 @@ function isEnglishBook(b) {
                     delete lastMsg.reasoning;
                 }
                 session.updatedAt = Date.now();
-                _saveSessions();
+                if (!session.isTemp) _saveSessions();
                 _renderActiveMessages({ scrollMode: 'preserve' });
             }
             _updateComposerMetaUI();
@@ -4478,8 +5204,10 @@ function isEnglishBook(b) {
             }
         } else {
             _stopWelcomeTypewriter();
+            _closeAllHubAiMenus();
             if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
             closeHubAiDrawer();
+            _resetHubAiMobileKeyboardState();
         }
 
         if (typeof syncHubAppBarCompactState === 'function') {
@@ -4517,25 +5245,26 @@ function isEnglishBook(b) {
         _bindHubAiEventsOnce();
         let saved = 'classic';
         let savedThinking = '0';
+        let savedEffort = 'medium';
         let savedSearch = '0';
         let savedCollapsed = '0';
+        let savedSysPrompt = '';
         try {
-            saved = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                ? (SafeStorage.getItem('vocab_hub_display_mode') || localStorage.getItem('vocab_hub_display_mode') || 'classic')
-                : (localStorage.getItem('vocab_hub_display_mode') || 'classic');
-            savedThinking = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                ? (SafeStorage.getItem('vocab_hub_ai_thinking') || localStorage.getItem('vocab_hub_ai_thinking') || '0')
-                : (localStorage.getItem('vocab_hub_ai_thinking') || '0');
-            savedSearch = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                ? (SafeStorage.getItem('vocab_hub_ai_search') || localStorage.getItem('vocab_hub_ai_search') || '0')
-                : (localStorage.getItem('vocab_hub_ai_search') || '0');
-            savedCollapsed = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                ? (SafeStorage.getItem('vocab_hub_ai_sidebar_collapsed') || localStorage.getItem('vocab_hub_ai_sidebar_collapsed') || '0')
-                : (localStorage.getItem('vocab_hub_ai_sidebar_collapsed') || '0');
+            const readKey = (k, defVal) => (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                ? (SafeStorage.getItem(k) || localStorage.getItem(k) || defVal)
+                : (localStorage.getItem(k) || defVal);
+            saved = readKey('vocab_hub_display_mode', 'classic');
+            savedThinking = readKey('vocab_hub_ai_thinking', '0');
+            savedEffort = readKey('vocab_hub_ai_thinking_effort', 'medium');
+            savedSearch = readKey('vocab_hub_ai_search', '0');
+            savedCollapsed = readKey('vocab_hub_ai_sidebar_collapsed', '0');
+            savedSysPrompt = readKey('vocab_hub_ai_system_prompt', '');
         } catch (e) { }
         hubAiThinkingEnabled = savedThinking === '1';
+        hubAiThinkingEffort = ['low', 'medium', 'high'].includes(savedEffort) ? savedEffort : 'medium';
         hubAiSearchEnabled = savedSearch === '1';
         hubAiSidebarCollapsed = savedCollapsed === '1';
+        hubAiSystemPrompt = _clampSystemPrompt(savedSysPrompt);
         _applyHubAiSidebarCollapsedUI();
         setHubDisplayMode(saved === 'ai' ? 'ai' : 'classic', { persist: false });
     }

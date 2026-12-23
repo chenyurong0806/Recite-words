@@ -1430,7 +1430,7 @@
                 <div class="hub-search-wrapper" id="search-page-wrapper">
                     <div class="hub-search-bar" onclick="var inp=document.getElementById('search-page-input'); if(inp && event.target !== inp && document.activeElement !== inp){ if(typeof focusSearchInputElement==='function'){ focusSearchInputElement(inp, null, { selectAll: true }); } else { try{ inp.focus({preventScroll:true}); inp.select(); }catch(e){ inp.focus(); } } }">
                         <span class="material-symbols-rounded hub-search-icon" style="font-size:20px; width:20px; height:20px; line-height:1; display:inline-flex; align-items:center; justify-content:center; margin-right:8px; flex-shrink:0; cursor:pointer;">search</span>
-                        <input type="text" id="search-page-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" enterkeyhint="search" onfocus="if(typeof handleSearchInputAutoSelect==='function') handleSearchInputAutoSelect(this)" oninput="handleSearchPageInput(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();handleSearchPageEnter(this);}">
+                        <input type="text" id="search-page-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" enterkeyhint="search" onfocus="if(typeof handleSearchInputAutoSelect==='function') handleSearchInputAutoSelect(this)" oninput="handleSearchPageInput(this.value)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleSearchPageEnter(this);}">
                         <button type="button" class="hub-search-clear-btn" id="search-page-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="clearSearchPageInput(event)">
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
                         </button>
@@ -1632,7 +1632,7 @@
 
             <!-- 首页 AI 对话模式工作区（无外容器包裹，极简 MD3 布局） -->
             <section id="hub-ai-chat-workspace" class="hub-ai-workspace" aria-label="AI 对话" style="display:none;">
-                <div id="hub-ai-drawer-backdrop" class="hub-ai-drawer-backdrop" onclick="closeHubAiDrawer()" aria-hidden="true"></div>
+                <div id="hub-ai-drawer-backdrop" class="hub-ai-drawer-backdrop" onclick="closeHubAiDrawer()" aria-hidden="true" hidden></div>
                 <aside id="hub-ai-sidebar" class="hub-ai-sidebar" aria-label="对话历史">
                     <div class="hub-ai-sidebar-inner">
                         <div class="hub-ai-sidebar-head">
@@ -1666,6 +1666,7 @@
                                     <line x1="9" y1="4" x2="9" y2="20"></line>
                                 </svg>
                             </button>
+                            <span id="hub-ai-temp-badge" class="hub-ai-temp-badge" style="display:none;">临时对话</span>
                             <span id="hub-ai-active-title" class="hub-ai-active-title"></span>
                         </div>
                         <div class="hub-ai-chat-topbar-right">
@@ -1675,6 +1676,20 @@
                                     <path d="M12 8.5v7"></path>
                                     <path d="M8.5 12h7"></path>
                                 </svg>
+                            </button>
+                            <button type="button" class="hub-ai-icon-btn hub-ai-temp-btn" id="btn-hub-ai-temp-chat" onclick="toggleHubAiTempChat()" aria-pressed="false" aria-label="临时对话" title="开启/退出临时对话（不保存历史）">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L4 20.5l1-4.2A8.5 8.5 0 1 1 21 12Z" stroke-dasharray="3.2 2.6"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="hub-ai-icon-btn hub-ai-sysprompt-btn" id="btn-hub-ai-system-prompt" onclick="openAiSystemPromptDialog()" aria-label="全局系统提示词" title="全局系统提示词">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="4" y1="7" x2="20" y2="7"></line>
+                                    <circle cx="9" cy="7" r="2" fill="var(--md-sys-color-background, #f8f9fa)"></circle>
+                                    <line x1="4" y1="17" x2="20" y2="17"></line>
+                                    <circle cx="15" cy="17" r="2" fill="var(--md-sys-color-background, #f8f9fa)"></circle>
+                                </svg>
+                                <span id="hub-ai-sysprompt-dot" class="hub-ai-icon-dot" style="display:none;" aria-hidden="true"></span>
                             </button>
                             <button type="button" class="hub-ai-icon-btn hub-ai-rules-btn" onclick="openAiChatRulesDialog()" title="规则说明" aria-label="规则说明">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1692,7 +1707,7 @@
                     </div>
 
                     <div class="hub-ai-composer-wrap">
-                        <div class="hub-ai-composer">
+                        <div class="hub-ai-composer" id="hub-ai-composer">
                             <textarea
                                 id="hub-ai-input"
                                 class="hub-ai-input"
@@ -1702,17 +1717,15 @@
                             ></textarea>
                             <div class="hub-ai-composer-footer">
                                 <div class="hub-ai-composer-left">
-                                    <button type="button" id="btn-hub-ai-thinking" class="hub-ai-thinking-toggle" role="switch" aria-checked="false" onclick="toggleHubAiThinking()" title="开启或关闭深度思考" style="display:none;">
-                                        <span class="material-symbols-rounded" aria-hidden="true">lightbulb</span>
-                                        <span>深度思考</span>
-                                    </button>
+                                    <div id="hub-ai-thinking-wrap" class="hub-ai-dropdown hub-ai-thinking-wrap" style="display:none;"></div>
                                     <button type="button" id="btn-hub-ai-search" class="hub-ai-thinking-toggle" role="switch" aria-checked="false" onclick="toggleHubAiSearch()" title="开启或关闭联网搜索" style="display:none;">
                                         <span class="material-symbols-rounded" aria-hidden="true">language</span>
-                                        <span>联网搜索</span>
+                                        <span class="hub-ai-search-label-full">联网搜索</span>
+                                        <span class="hub-ai-search-label-short">联网</span>
                                     </button>
                                 </div>
                                 <div class="hub-ai-composer-right">
-                                    <div id="hub-ai-model-wrap" class="hub-ai-model-wrap"></div>
+                                    <div id="hub-ai-model-wrap" class="hub-ai-dropdown hub-ai-model-wrap"></div>
                                     <button type="button" class="hub-ai-send-btn" id="btn-hub-ai-send" onclick="handleHubAiSendClick()" title="发送" aria-label="发送消息">
                                         <span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>
                                     </button>
@@ -5334,6 +5347,19 @@
 
                 <div class="rule-group" style="display:flex; justify-content:space-between; align-items:center;">
                     <div>
+                        <span class="rule-label" style="margin:0;">搜索建议</span>
+                        <p style="font-size:0.8rem; color:var(--md-sys-color-outline); margin:2px 0 0 0;">输入时自动显示词库与词典联想建议</p>
+                    </div>
+                    <label class="md3-switch" id="switch-search-enable-suggestions-label">
+                        <input type="checkbox" id="switch-search-enable-suggestions" onchange="updateSearchSetting('enableSuggestions', this.checked)">
+                        <span class="md3-switch-track">
+                            <span class="md3-switch-thumb"></span>
+                        </span>
+                    </label>
+                </div>
+
+                <div class="rule-group" style="display:flex; justify-content:space-between; align-items:center;">
+                    <div>
                         <span class="rule-label" style="margin:0;">显示相关词组</span>
                     </div>
                     <label class="md3-switch" id="switch-search-enable-phrases-label">
@@ -6584,7 +6610,7 @@
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>付费模型</dt>
-                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash</dd>
+                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash / Gemini</dd>
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>计价标准</dt>
@@ -6597,7 +6623,7 @@
             </dl>
             <hr class="ai-rules-divider">
             <ul class="ai-tr-rules-list">
-                <li>付费模型仅对已授权云端账号开放，其余用户及 Toy 环境免费使用 GLM-4.7-Flash。</li>
+                <li>付费模型仅对已授权云端账号开放，其余用户免费使用 GLM-4.7-Flash。</li>
                 <li>汉字与英文单词各计 1 单位，空格与标点不计费；同会话重复翻译命中缓存免扣费。</li>
                 <li>付费模型调用失败或超时自动退回词币。</li>
             </ul>
@@ -6606,6 +6632,42 @@
             <form method="dialog" style="margin:0;">
                 <button type="submit" value="close" class="btn btn-filled btn-sm" autofocus style="border-radius:999px; padding:0 22px;">知道了</button>
             </form>
+        </div>
+    </dialog>
+
+    <!-- 原生模态弹窗：AI 全局系统提示词 -->
+    <dialog id="dialog-ai-system-prompt" class="shop-purchase-dialog ai-sysprompt-dialog" closedby="any" aria-labelledby="dialog-ai-sysprompt-title">
+        <div class="ai-sysprompt-shell">
+            <div class="ai-sysprompt-head">
+                <div class="ai-sysprompt-title-group">
+                    <h1 id="dialog-ai-sysprompt-title" class="shop-dialog-title">全局系统提示词</h1>
+                    <p class="ai-sysprompt-desc">应用于所有 AI 对话，留空使用默认设定</p>
+                </div>
+                <form method="dialog" style="margin:0;">
+                    <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </form>
+            </div>
+            <div class="ai-sysprompt-field">
+                <textarea
+                    id="input-hub-ai-system-prompt"
+                    class="ai-sysprompt-textarea"
+                    rows="3"
+                    maxlength="100"
+                    placeholder="输入自定义系统提示词..."
+                    aria-label="全局系统提示词"
+                    oninput="updateHubAiSystemPromptCounter()"
+                ></textarea>
+                <span id="hub-ai-sysprompt-count" class="ai-sysprompt-count coin-num-tabular">0 / 100</span>
+            </div>
+            <div class="ai-sysprompt-footer">
+                <button type="button" class="btn btn-text btn-sm ai-sysprompt-clear-btn" onclick="clearHubAiSystemPromptInput()">清空</button>
+                <form method="dialog" style="margin:0;">
+                    <button type="submit" value="cancel" class="btn btn-outlined btn-sm ai-sysprompt-cancel-btn">取消</button>
+                </form>
+                <button type="button" class="btn btn-filled btn-sm ai-sysprompt-save-btn" onclick="saveHubAiSystemPromptDialog()">保存</button>
+            </div>
         </div>
     </dialog>
 
@@ -6627,7 +6689,7 @@
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>付费模型</dt>
-                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash</dd>
+                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash / Gemini</dd>
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>计价标准</dt>
@@ -6641,7 +6703,7 @@
             <hr class="ai-rules-divider">
             <ul class="ai-tr-rules-list">
                 <li>付费模型按本轮实际输入、思考与输出总 tokens 结算（每 100 tokens 1 词币），发送前需保持余额不少于 5 词币。</li>
-                <li>未授权账号、游客及 Toy 环境免费使用 GLM-4.7-Flash；对话历史仅保存在本地。</li>
+                <li>未授权账号与游客免费使用 GLM-4.7-Flash（不支持联网搜索）；对话历史仅保存在本地，临时对话不会保存。</li>
                 <li>付费模型异常或超时失败时自动退回预扣词币。</li>
             </ul>
         </div>
