@@ -167,11 +167,14 @@ function collectFilesRecursively(baseDir, subRelDir, excludePatterns = []) {
 
 function extractLocalScriptsFromIndexHtml(htmlPath) {
     const html = fs.readFileSync(htmlPath, 'utf8');
-    const regex = /<script\b[^>]*\bsrc=["'](\.\/assets\/js\/[^"']+\.js)["'][^>]*>/gi;
+    const regex = /<script\b([^>]*)\bsrc=["'](\.\/assets\/js\/[^"']+\.js)["']([^>]*)>/gi;
     const scripts = [];
     let match;
     while ((match = regex.exec(html)) !== null) {
-        const rel = match[1].replace(/^\.\//, '');
+        const attrs = `${match[1] || ''} ${match[3] || ''}`;
+        // Toy 包彻底隔离 AI 模式脚本（含 hub-ai.js 与 ai-kb-manager.js）
+        if (/\bdata-ai-only\b/i.test(attrs)) continue;
+        const rel = match[2].replace(/^\.\//, '');
         if (!scripts.includes(rel)) scripts.push(rel);
     }
     return scripts;
@@ -262,7 +265,17 @@ function writeStageAndZip(bundleName, entries) {
     for (const entry of entries) {
         const dest = path.join(stageDir, entry.relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.client.js') {
+        if (isReciteMainBundle && entry.relPath === 'index.html') {
+            // Toy 包内彻底剔除 AI 模式工作区、弹窗与 data-ai-only 脚本引用
+            const orig = fs.readFileSync(entry.absPath, 'utf8');
+            const stripped = orig
+                .replace(/<!--\s*AI_MODE_ONLY_START\s*-->[\s\S]*?<!--\s*AI_MODE_ONLY_END\s*-->\s*/g, '')
+                .replace(/[ \t]*<script\b[^>]*\bdata-ai-only\b[^>]*>\s*<\/script>\r?\n?/gi, '');
+            const outBuf = Buffer.from(stripped, 'utf8');
+            fs.writeFileSync(dest, outBuf);
+            totalBytes += outBuf.length;
+            stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
+        } else if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.client.js') {
             // Toy 包内剔除 Supabase JS SDK，仅保留空占位文件确保首屏 script onload 正常完成
             const stub = Buffer.from('/* Bilibili Toy build: Supabase SDK omitted */\n', 'utf8');
             fs.writeFileSync(dest, stub);

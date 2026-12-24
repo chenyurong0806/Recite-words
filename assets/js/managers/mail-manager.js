@@ -19,6 +19,8 @@
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+        if (inToyEnv) return escaped;
         return escaped.replace(
             /(https?:\/\/[^\s<]+)/g,
             '<a href="$1" target="_blank" rel="noopener noreferrer" style="color:var(--md-sys-color-primary); text-decoration:underline; font-weight:600; word-break:break-all;">$1</a>'

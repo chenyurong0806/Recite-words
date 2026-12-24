@@ -1,11 +1,12 @@
 {
   "name": "recite-words",
-  "version": "2.20.2",
+  "version": "2.20.3",
   "description": "词迹 - 让背词更有趣",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "bundle": "node scripts/bundle.js",
+    "build:kb": "node scripts/build-ai-kb.js",
     "build:crisis": "node scripts/build-crisis-lexicon.js",
     "pack:toy": "node scripts/pack-toy.js",
     "pack:toy:min": "node scripts/pack-toy.js --minimal",

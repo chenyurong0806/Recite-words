@@ -1472,7 +1472,8 @@ function focusSearchFromHub() {
     openSearchPageFromHub(false);
 }
 
-function openSearchPageFromHub(showKeyboard = false) {
+function openSearchPageFromHub(showKeyboard = false, opts = {}) {
+    const skipFocus = Boolean(opts && opts.skipFocus);
     const searchInp = document.getElementById('search-page-input');
     const searchViewEl = document.getElementById('view-search');
     const isMobileViewport = (typeof isMobilePageTransitionViewport === 'function') && isMobilePageTransitionViewport();
@@ -1483,9 +1484,11 @@ function openSearchPageFromHub(showKeyboard = false) {
     };
 
     if (typeof currentView !== 'undefined' && currentView === 'view-search') {
-        focusSearchInputElement(searchInp, searchViewEl, focusOpts);
-        if (showKeyboard && typeof toggleVirtualKeyboardFromSearch === 'function') {
-            toggleVirtualKeyboardFromSearch(null, 'search-page-input');
+        if (!skipFocus) {
+            focusSearchInputElement(searchInp, searchViewEl, focusOpts);
+            if (showKeyboard && typeof toggleVirtualKeyboardFromSearch === 'function') {
+                toggleVirtualKeyboardFromSearch(null, 'search-page-input');
+            }
         }
         return;
     }
@@ -1505,6 +1508,7 @@ function openSearchPageFromHub(showKeyboard = false) {
     if (suggsHub) suggsHub.style.display = 'none';
 
     const tryFocusSearchPageInput = () => {
+        if (skipFocus) return;
         const inp = document.getElementById('search-page-input');
         const activeViewId = (typeof window !== 'undefined' && window.currentView) ? window.currentView : currentView;
         if (!inp || activeViewId !== 'view-search') return;
@@ -1520,7 +1524,7 @@ function openSearchPageFromHub(showKeyboard = false) {
     switchView('view-search', {
         direction: 'forward',
         onAfterDomUpdate: () => {
-            if (!searchInp) return;
+            if (!searchInp || skipFocus) return;
             focusSearchInputElement(searchInp, searchViewEl, focusOpts);
             if (showKeyboard && typeof toggleVirtualKeyboardFromSearch === 'function') {
                 toggleVirtualKeyboardFromSearch(null, 'search-page-input');
@@ -1534,7 +1538,7 @@ function openSearchPageFromHub(showKeyboard = false) {
             }
         },
         onTransitionEnd: () => {
-            if (document.activeElement !== searchInp) {
+            if (!skipFocus && document.activeElement !== searchInp) {
                 tryFocusSearchPageInput();
             }
         }
@@ -1570,6 +1574,9 @@ function jumpToSearchFromSingle() {
 }
 
 function exitSearchPage() {
+    if (typeof window !== 'undefined' && window.VoiceInput && typeof window.VoiceInput.cancel === 'function') {
+        window.VoiceInput.cancel();
+    }
     if (typeof cancelPendingSearchSuggestions === 'function') cancelPendingSearchSuggestions(true);
     if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover();
     const hubInp = document.getElementById('hub-search-input');
@@ -5756,6 +5763,9 @@ window.openTranslatorPage = openTranslatorPage;
 window.openSmartTranslatorModal = openTranslatorPage;
 
 function exitTranslatorPage() {
+    if (typeof window !== 'undefined' && window.VoiceInput && typeof window.VoiceInput.cancel === 'function') {
+        window.VoiceInput.cancel();
+    }
     smartTranslateRunId++;
     smartTranslateIsRunning = false;
     if (smartTranslateAiAbortController) {

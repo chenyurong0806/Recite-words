@@ -96,6 +96,23 @@ function bindGlobalAppListenersOnce() {
         });
     });
 
+    // 仅对应用自身的音频麦克风权限请求放行（支持桌面端语音输入）
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission, _requestingOrigin, details) => {
+        if (permission === 'media' && (!details || !details.mediaType || details.mediaType === 'audio')) {
+            return true;
+        }
+        return false;
+    });
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+        if (permission === 'media') {
+            const types = Array.isArray(details && details.mediaTypes) ? details.mediaTypes : [];
+            const audioOnly = types.length === 0 || types.every(t => t === 'audio');
+            callback(audioOnly);
+            return;
+        }
+        callback(false);
+    });
+
     setupAutoUpdater();
 }
 

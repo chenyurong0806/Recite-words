@@ -333,18 +333,19 @@ function renderSettingsMain() {
     }
 
     const isLocal = window.location.protocol === 'file:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
     const webRow = document.getElementById('settings-online-web-row');
-    const githubRow = document.querySelector('a[href*="github.com"]');
+    const githubRow = document.getElementById('settings-github-row') || document.querySelector('a[href*="github.com"]');
     const webBadge = document.getElementById('settings-online-badge');
     const webTip = document.getElementById('settings-online-tip');
-    
-    if (githubRow) githubRow.style.display = 'flex';
 
-    if (isBilibiliToy) {
-        // 在 B 站端隐藏外部网页版入口
+    if (inToyEnv) {
+        // 在 B 站 Toy 环境下隐藏所有站外跳转入口
+        if (githubRow) githubRow.style.display = 'none';
         if (webRow) webRow.style.display = 'none';
     } else {
         // 在个人站与离线端正常显示全部功能
+        if (githubRow) githubRow.style.display = 'flex';
         if (webRow) {
             webRow.style.display = 'flex';
             if (isLocal) {
@@ -2019,12 +2020,23 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.2';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.3';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.3',
+        date: '2026-12-24',
+        badge: '当前版本',
+        items: [
+            'B 站 Toy 环境下隐藏站外跳转链接，并隔离 AI 模块。',
+            '建立词迹 AI 知识库，AI 模式新增「词迹模式」与「AI 生图」。',
+            '接入语音输入功能（B 站 Toy 端暂不支持）。',
+            '优化 AI 模式移动端体验。'
+        ]
+    },
     {
         version: 'v2.20.2',
         date: '2026-12-23',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '搜索设置新增「搜索建议」开关，优化搜索性能。',
             'AI 模式新增「临时对话」与自定义全局系统提示词，支持选择思考强度。',
@@ -2640,7 +2652,12 @@ function formatChangelogInlineMarkdown(text) {
     html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
     html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     html = html.replace(/_([^_]+)_/g, '<em>$1</em>');
-    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="md-link">$1</a>');
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+    if (inToyEnv) {
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1');
+    } else {
+        html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="md-link">$1</a>');
+    }
     return html;
 }
 
@@ -2783,6 +2800,7 @@ function renderMarkdownChangelog(content) {
 window.renderMarkdownChangelog = renderMarkdownChangelog;
 
 function renderChangelogItems(container, list, isCloud = false) {
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
     const cardsHtml = list.map((entry, idx) => {
         const isHighlight = entry.isHighlight !== undefined ? entry.isHighlight : (idx === 0);
         return `
@@ -2794,7 +2812,7 @@ function renderChangelogItems(container, list, isCloud = false) {
                     </div>
                     <div style="display:flex; align-items:center; gap:8px;">
                         <span style="font-size:0.82rem; color:var(--md-sys-color-outline);">${safeEscapeChangelogHtml(entry.date)}</span>
-                        ${entry.htmlUrl ? `<a href="${entry.htmlUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem; color:var(--md-sys-color-primary); text-decoration:none; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-rounded" style="font-size:14px;">open_in_new</span>Release</a>` : ''}
+                        ${(!inToyEnv && entry.htmlUrl) ? `<a href="${entry.htmlUrl}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem; color:var(--md-sys-color-primary); text-decoration:none; display:inline-flex; align-items:center; gap:2px;"><span class="material-symbols-rounded" style="font-size:14px;">open_in_new</span>Release</a>` : ''}
                     </div>
                 </div>
                 ${renderMarkdownChangelog(entry.rawBody || entry.items)}
@@ -2810,13 +2828,20 @@ function filterSettingsRows(query) {
     if (clearBtn) {
         clearBtn.style.display = raw.length > 0 ? 'flex' : 'none';
     }
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
     const q = raw.trim().toLowerCase();
     const sections = document.querySelectorAll('#settings-subview-main .settings-card');
     const titles = document.querySelectorAll('#settings-subview-main .settings-section-title');
     if (!q) {
         sections.forEach(s => {
             s.style.display = '';
-            s.querySelectorAll('.settings-row').forEach(r => r.style.display = '');
+            s.querySelectorAll('.settings-row').forEach(r => {
+                if (inToyEnv && r.classList.contains('toy-external-link-hide')) {
+                    r.style.display = 'none';
+                } else {
+                    r.style.display = '';
+                }
+            });
         });
         titles.forEach(t => t.style.display = '');
         return;
@@ -2824,6 +2849,10 @@ function filterSettingsRows(query) {
     sections.forEach(card => {
         let matchCount = 0;
         card.querySelectorAll('.settings-row').forEach(row => {
+            if (inToyEnv && row.classList.contains('toy-external-link-hide')) {
+                row.style.display = 'none';
+                return;
+            }
             const text = (row.innerText || '').toLowerCase();
             if (text.includes(q)) {
                 row.style.display = '';

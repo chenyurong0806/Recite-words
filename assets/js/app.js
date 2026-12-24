@@ -376,6 +376,7 @@ function continueWithoutIcons() {
 }
 
 function downloadIconFontFile() {
+    if (typeof isToyEnvironment === 'function' && isToyEnvironment()) return;
     const directUrl = 'https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/assets/fonts/material-symbols-rounded.woff2';
     window.open(getGithubAssetUrl(directUrl), '_blank');
 }

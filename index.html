@@ -136,7 +136,16 @@
         html.is-toy-no-supabase #btn-shici-report,
         body.is-toy-no-supabase #btn-shici-report,
         html.is-toy-no-supabase .toy-no-supabase-hide,
-        body.is-toy-no-supabase .toy-no-supabase-hide {
+        body.is-toy-no-supabase .toy-no-supabase-hide,
+        html.is-toy-env .voice-trigger-btn,
+        body.is-toy-env .voice-trigger-btn {
+            display: none !important;
+        }
+        /* B 站 Toy 环境隐藏站外跳转链接 */
+        html.is-toy-env .toy-external-link-hide,
+        body.is-toy-env .toy-external-link-hide,
+        html.is-toy-no-supabase .toy-external-link-hide,
+        body.is-toy-no-supabase .toy-external-link-hide {
             display: none !important;
         }
     </style>
@@ -836,11 +845,13 @@
     <script src="./assets/js/core/supabase.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/voice-input.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/state.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
     <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/book-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/managers/ai-kb-manager.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/electron-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/tracker.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/managers/ebbinghaus.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -862,6 +873,7 @@
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
     <script src="./assets/js/views/auth.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -1416,7 +1428,7 @@
             </div>
             <footer class="site-global-footer">
                 <div>Copyright © 2026 词迹 All Rights Reserved.</div>
-                <div>网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
+                <div class="toy-external-link-hide">网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
             </footer>
         </div>
 
@@ -1433,6 +1445,9 @@
                         <input type="text" id="search-page-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" enterkeyhint="search" onfocus="if(typeof handleSearchInputAutoSelect==='function') handleSearchInputAutoSelect(this)" oninput="handleSearchPageInput(this.value)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();handleSearchPageEnter(this);}">
                         <button type="button" class="hub-search-clear-btn" id="search-page-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="clearSearchPageInput(event)">
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
+                        </button>
+                        <button type="button" class="hub-search-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="search-page-voice-btn" title="语音搜索" aria-label="语音搜索" aria-pressed="false" onclick="toggleSearchPageVoiceInput(event)">
+                            <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
                         </button>
                         <button type="button" class="hub-search-keyboard-btn" id="search-page-keyboard-btn" title="弹出虚拟键盘" onclick="toggleVirtualKeyboardFromSearch(event, 'search-page-input')">
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
@@ -1507,6 +1522,10 @@
                         </div>
                         <div class="smart-tr-input-actions">
                             <div id="smart-tr-ai-model-wrap" class="smart-tr-ai-model-wrap" style="display:none;"></div>
+                            <button type="button" class="btn btn-text btn-sm smart-tr-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="btn-smart-tr-voice" data-voice-label="语音" title="语音输入待翻译文本" aria-label="语音输入待翻译文本" aria-pressed="false" onclick="toggleSmartTranslatorVoiceInput(event)">
+                                <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                                <span class="voice-btn-label">语音</span>
+                            </button>
                             <button type="button" class="btn btn-text btn-sm smart-tr-clear-btn" onclick="clearSmartTranslator()" aria-label="清空输入和结果">
                                 <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">delete_outline</span>
                                 <span>清空</span>
@@ -1549,10 +1568,12 @@
                 <div id="hub-header-title-box">
                     <div class="hub-title-mode-row">
                         <h2 id="hub-header-title">首页</h2>
+                        <!-- AI_MODE_ONLY_START -->
                         <div class="hub-mode-switch offline-hide" id="hub-mode-switch" role="tablist" aria-label="首页模式">
                             <button type="button" class="hub-mode-switch-btn active" data-hub-mode="classic" role="tab" aria-selected="true" onclick="setHubDisplayMode('classic')">经典</button>
                             <button type="button" class="hub-mode-switch-btn" data-hub-mode="ai" role="tab" aria-selected="false" onclick="setHubDisplayMode('ai')">AI模式</button>
                         </div>
+                        <!-- AI_MODE_ONLY_END -->
                     </div>
                     <p id="hub-welcome" style="font-size:0.85rem;"></p>
                 </div>
@@ -1630,6 +1651,7 @@
                 </div>
             </div>
 
+            <!-- AI_MODE_ONLY_START -->
             <!-- 首页 AI 对话模式工作区（无外容器包裹，极简 MD3 布局） -->
             <section id="hub-ai-chat-workspace" class="hub-ai-workspace" aria-label="AI 对话" style="display:none;">
                 <div id="hub-ai-drawer-backdrop" class="hub-ai-drawer-backdrop" onclick="closeHubAiDrawer()" aria-hidden="true" hidden></div>
@@ -1689,7 +1711,6 @@
                                     <line x1="4" y1="17" x2="20" y2="17"></line>
                                     <circle cx="15" cy="17" r="2" fill="var(--md-sys-color-background, #f8f9fa)"></circle>
                                 </svg>
-                                <span id="hub-ai-sysprompt-dot" class="hub-ai-icon-dot" style="display:none;" aria-hidden="true"></span>
                             </button>
                             <button type="button" class="hub-ai-icon-btn hub-ai-rules-btn" onclick="openAiChatRulesDialog()" title="规则说明" aria-label="规则说明">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1708,24 +1729,97 @@
 
                     <div class="hub-ai-composer-wrap">
                         <div class="hub-ai-composer" id="hub-ai-composer">
-                            <textarea
+                            <div
+                                id="hub-ai-mention-popover"
+                                class="hub-ai-mention-popover"
+                                hidden
+                                onmousedown="event.preventDefault()"
+                            >
+                                <div
+                                    id="hub-ai-mention-list"
+                                    class="hub-ai-mention-list"
+                                    role="listbox"
+                                    aria-label="词迹词条候选列表"
+                                ></div>
+                            </div>
+                            <div
+                                id="hub-ai-link-editor"
+                                class="hub-ai-link-editor"
+                                hidden
+                                role="dialog"
+                                aria-label="编辑词条链接"
+                            >
+                                <div class="hub-ai-link-editor-head">
+                                    <div class="hub-ai-link-editor-info">
+                                        <span id="hub-ai-link-editor-word" class="hub-ai-link-editor-word"></span>
+                                        <span id="hub-ai-link-editor-books" class="hub-ai-link-editor-books"></span>
+                                    </div>
+                                    <div class="hub-ai-link-editor-actions">
+                                        <button type="button" class="hub-ai-link-editor-btn" onclick="openActiveHubAiLinkInDict()" title="查看词典" aria-label="查看词典">
+                                            <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>
+                                        </button>
+                                        <button type="button" class="hub-ai-link-editor-btn" onclick="unlinkActiveHubAiLink()" title="取消链接（保留文字）" aria-label="取消链接">
+                                            <span class="material-symbols-rounded" aria-hidden="true">text_fields</span>
+                                        </button>
+                                        <button type="button" class="hub-ai-link-editor-btn is-danger" onclick="deleteActiveHubAiLink()" title="删除词条" aria-label="删除词条">
+                                            <span class="material-symbols-rounded" aria-hidden="true">delete_outline</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="hub-ai-link-editor-meaning" class="hub-ai-link-editor-meaning"></div>
+                                <div class="hub-ai-link-editor-search-wrap">
+                                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                                    <input
+                                        type="text"
+                                        id="hub-ai-link-editor-input"
+                                        class="hub-ai-link-editor-input"
+                                        placeholder="搜索并更换词条..."
+                                        autocomplete="off"
+                                        aria-label="搜索更换词条"
+                                    >
+                                </div>
+                                <div id="hub-ai-link-editor-list" class="hub-ai-mention-list hub-ai-link-editor-list" role="listbox" aria-label="更换词条候选"></div>
+                            </div>
+                            <div
                                 id="hub-ai-input"
-                                class="hub-ai-input"
-                                rows="1"
-                                placeholder="输入问题..."
+                                class="hub-ai-input is-empty"
+                                contenteditable="true"
+                                role="textbox"
+                                aria-multiline="true"
+                                data-placeholder="输入问题..."
                                 aria-label="输入对话内容"
-                            ></textarea>
-                            <div class="hub-ai-composer-footer">
+                                aria-autocomplete="list"
+                                aria-controls="hub-ai-mention-list"
+                                aria-expanded="false"
+                                spellcheck="false"
+                            ></div>
+                            <div class="hub-ai-composer-footer" id="hub-ai-composer-footer">
                                 <div class="hub-ai-composer-left">
                                     <div id="hub-ai-thinking-wrap" class="hub-ai-dropdown hub-ai-thinking-wrap" style="display:none;"></div>
-                                    <button type="button" id="btn-hub-ai-search" class="hub-ai-thinking-toggle" role="switch" aria-checked="false" onclick="toggleHubAiSearch()" title="开启或关闭联网搜索" style="display:none;">
-                                        <span class="material-symbols-rounded" aria-hidden="true">language</span>
-                                        <span class="hub-ai-search-label-full">联网搜索</span>
-                                        <span class="hub-ai-search-label-short">联网</span>
+                                    <button type="button" id="btn-hub-ai-search" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiSearch()" title="联网搜索" style="display:none;">
+                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">language</span>
+                                        <span class="hub-ai-mode-label">联网搜索</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
+                                    <button type="button" id="btn-hub-ai-wordtrace" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiWordtraceMode()" title="词迹模式：聚焦英语学习，启用词迹知识库，支持输入 @ 检索并链接词条">
+                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
+                                        <span class="hub-ai-mode-label">词迹模式</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                                    </button>
+                                    <button type="button" id="btn-hub-ai-image" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiImageMode()" title="AI 生图（Nano Banana 3，按张计费）">
+                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
+                                        <span class="hub-ai-mode-label">AI 生图</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                                    </button>
+                                    <div id="hub-ai-img-ratio-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
+                                    <div id="hub-ai-img-size-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
+                                    <div id="hub-ai-img-more-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
                                 </div>
                                 <div class="hub-ai-composer-right">
                                     <div id="hub-ai-model-wrap" class="hub-ai-dropdown hub-ai-model-wrap"></div>
+                                    <button type="button" class="hub-ai-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="btn-hub-ai-voice" title="语音输入" aria-label="语音输入对话内容" aria-pressed="false" onclick="toggleHubAiVoiceInput(event)">
+                                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                                    </button>
                                     <button type="button" class="hub-ai-send-btn" id="btn-hub-ai-send" onclick="handleHubAiSendClick()" title="发送" aria-label="发送消息">
                                         <span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>
                                     </button>
@@ -1735,6 +1829,7 @@
                     </div>
                 </div>
             </section>
+            <!-- AI_MODE_ONLY_END -->
 
             <!-- 首页上方搜索栏 (点击直接进入独立查词/搜索页面) -->
             <div class="hub-search-wrapper" id="hub-search-wrapper">
@@ -1743,6 +1838,9 @@
                     <input type="text" id="hub-search-input" class="hub-search-input" placeholder="搜索单词、词组或释义..." autocomplete="off" tabindex="-1" style="pointer-events: none;" readonly>
                     <button type="button" class="hub-search-clear-btn" id="hub-search-clear-btn" style="display:none; width:28px; height:28px; padding:0; margin:0; flex-shrink:0; border:none; background:transparent; align-items:center; justify-content:center; border-radius:50%; cursor:pointer;" onclick="event.stopPropagation(); clearHubSearch(event)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
+                    </button>
+                    <button type="button" class="hub-search-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="hub-search-voice-btn" title="语音搜索" aria-label="语音搜索" aria-pressed="false" onclick="startHubSearchVoiceInput(event)">
+                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
                     </button>
                     <button type="button" class="hub-search-keyboard-btn" id="hub-search-keyboard-btn" title="弹出虚拟键盘" onclick="event.stopPropagation(); openSearchPageFromHub(true)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
@@ -4387,7 +4485,7 @@
                         </div>
                         <span class="material-symbols-rounded" style="color:var(--md-sys-color-outline);">arrow_forward_ios</span>
                     </div>
-                    <a class="settings-row clickable" href="https://github.com/chenyurong0806/Recite-words" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
+                    <a class="settings-row clickable toy-external-link-hide" id="settings-github-row" href="https://github.com/chenyurong0806/Recite-words" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
                         <div class="settings-row-left">
                             <div class="settings-icon-box" style="background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-on-surface);">
                                 <svg style="width:20px;height:20px;fill:currentColor;" viewBox="0 0 24 24"><path d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.1-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2z"/></svg>
@@ -4400,7 +4498,7 @@
                         <span class="material-symbols-rounded" style="color:var(--md-sys-color-outline);">open_in_new</span>
                     </a>
                     <!-- 在线网页版-->
-                    <a class="settings-row clickable" id="settings-online-web-row" href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
+                    <a class="settings-row clickable toy-external-link-hide" id="settings-online-web-row" href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
                         <div class="settings-row-left">
                             <div class="settings-icon-box" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-on-primary-container);">
                                 <span class="material-symbols-rounded">language</span>
@@ -4560,7 +4658,7 @@
             </div>
             <footer class="site-global-footer">
                 <div>Copyright © 2026 词迹 All Rights Reserved.</div>
-                <div>网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
+                <div class="toy-external-link-hide">网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
             </footer>
         </div>
 
@@ -6016,7 +6114,7 @@
             </div>
             <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 8px;">
                 <button type="button" class="btn btn-tonal" onclick="continueWithoutIcons()">继续使用 (隐藏图标)</button>
-                <button type="button" class="btn btn-filled" onclick="downloadIconFontFile()">下载字体文件</button>
+                <button type="button" class="btn btn-filled toy-external-link-hide" onclick="downloadIconFontFile()">下载字体文件</button>
             </div>
         </div>
     </div>
@@ -6635,6 +6733,7 @@
         </div>
     </dialog>
 
+    <!-- AI_MODE_ONLY_START -->
     <!-- 原生模态弹窗：AI 全局系统提示词 -->
     <dialog id="dialog-ai-system-prompt" class="shop-purchase-dialog ai-sysprompt-dialog" closedby="any" aria-labelledby="dialog-ai-sysprompt-title">
         <div class="ai-sysprompt-shell">
@@ -6696,6 +6795,10 @@
                     <dd class="coin-num-tabular">每 100 tokens 1 词币（最低 5 词币/次）</dd>
                 </div>
                 <div class="ai-rules-kv-row">
+                    <dt>AI 生图</dt>
+                    <dd class="coin-num-tabular">Nano Banana 3 · 1K 20 / 2K 35 / 4K 55 词币/张</dd>
+                </div>
+                <div class="ai-rules-kv-row">
                     <dt>上下文</dt>
                     <dd>保留近期多轮对话，超长自动裁剪</dd>
                 </div>
@@ -6704,7 +6807,9 @@
             <ul class="ai-tr-rules-list">
                 <li>付费模型按本轮实际输入、思考与输出总 tokens 结算（每 100 tokens 1 词币），发送前需保持余额不少于 5 词币。</li>
                 <li>未授权账号与游客免费使用 GLM-4.7-Flash（不支持联网搜索）；对话历史仅保存在本地，临时对话不会保存。</li>
-                <li>付费模型异常或超时失败时自动退回预扣词币。</li>
+                <li>开启「词迹模式」后聚焦英语学习并本地按需检索词迹知识库（严控注入长度，极省 tokens）；输入 <code>@</code> 可在全部词书中检索并直接链接词条。</li>
+                <li>开启「AI 生图」接入 Nano Banana 3 按张计费，支持自定义画面比例与清晰度；生成后可点击放大、下载或手机端长按保存至相册。</li>
+                <li>付费模型或生图异常超时失败时自动退回预扣词币。</li>
             </ul>
         </div>
         <div class="shop-dialog-footer">
@@ -6713,6 +6818,34 @@
             </form>
         </div>
     </dialog>
+
+    <!-- 原生模态弹窗：AI 生成图片放大查看器 -->
+    <dialog id="dialog-ai-image-preview" class="hub-ai-img-lightbox" closedby="any" aria-label="查看生成图片">
+        <div class="hub-ai-img-lightbox-shell">
+            <div class="hub-ai-img-lightbox-topbar">
+                <div id="hub-ai-img-lightbox-meta" class="hub-ai-img-lightbox-meta">Nano Banana 3</div>
+                <div class="hub-ai-img-lightbox-actions">
+                    <button type="button" class="hub-ai-img-lightbox-btn" id="btn-hub-ai-lightbox-download" onclick="downloadLightboxHubAiImage()" title="下载图片" aria-label="下载图片">
+                        <span class="material-symbols-rounded" aria-hidden="true">download</span>
+                        <span>下载</span>
+                    </button>
+                    <form method="dialog" style="margin:0;">
+                        <button type="submit" value="close" class="hub-ai-img-lightbox-close" aria-label="关闭预览" title="关闭">
+                            <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+            <div class="hub-ai-img-lightbox-stage">
+                <img id="hub-ai-img-lightbox-img" class="hub-ai-img-lightbox-img" alt="AI 生成图片" draggable="false">
+            </div>
+            <div class="hub-ai-img-lightbox-foot">
+                <span id="hub-ai-img-lightbox-prompt" class="hub-ai-img-lightbox-prompt"></span>
+                <span class="hub-ai-img-lightbox-tip">手机端长按图片可保存到相册</span>
+            </div>
+        </div>
+    </dialog>
+    <!-- AI_MODE_ONLY_END -->
 
     <!-- 原生模态确认弹窗：词币商店道具兑换确认 -->
     <dialog id="dialog-shop-purchase" class="shop-purchase-dialog" closedby="any" aria-labelledby="dialog-shop-purchase-title">

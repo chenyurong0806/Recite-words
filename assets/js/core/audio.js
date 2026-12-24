@@ -26,6 +26,7 @@ function isMobileAudioDevice() {
 // 手机端使用 playback 音频会话：确保 iPhone 静音拨片开启时依然能正常发出单词发音
 function ensureMobilePlaybackAudioSession() {
     if (!isMobileAudioDevice()) return;
+    if (typeof window !== 'undefined' && window.__isVoiceInputRecording) return;
     try {
         if (typeof navigator !== 'undefined' && navigator.audioSession) {
             if (navigator.audioSession.type !== 'playback') {
@@ -620,5 +621,7 @@ if (typeof window !== 'undefined') {
     window.preloadWordAudio = preloadWordAudio;
     window.playCurrentSingleWordAudio = playCurrentSingleWordAudio;
     window.playDictationAudio = playDictationAudio;
+    window.stopCurrentWordPlayback = stopCurrentWordPlayback;
+    window.ensureMobilePlaybackAudioSession = ensureMobilePlaybackAudioSession;
     if (typeof speakNative === 'function') window.speakNative = speakNative;
 }

@@ -17,11 +17,13 @@ const loadOrder = [
   'core/supabase.js',
   'core/storage.js',
   'core/audio.js',
+  'core/voice-input.js',
   'core/state.js',
 
   // 2. Managers
   'managers/sync-manager.js',
   'managers/book-manager.js',
+  'managers/ai-kb-manager.js',
   'managers/electron-manager.js',
   'managers/tracker.js',
   'managers/ebbinghaus.js',
@@ -43,6 +45,7 @@ const loadOrder = [
   // 4. Views
   'views/auth.js',
   'views/hub.js',
+  'views/hub-ai.js',
   'views/book-selector.js',
   'views/leaderboard.js',
   'views/riddle.js',

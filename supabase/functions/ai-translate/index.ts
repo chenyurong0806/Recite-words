@@ -5,6 +5,8 @@
 // 支持任务：
 // - task = "translate" (默认) : 批量中英翻译（20 词/字以内 5 词币，每增加 20 词/字 +5 词币）
 // - task = "chat"            : 多轮 AI 对话（按实际总 tokens 计费：每 100 tokens 1 词币，最低 5 词币/次）
+// - task = "image"           : AI 生图（Nano Banana 3，按张定价：1K 20 词币 / 2K 35 词币 / 4K 55 词币）
+// - task = "asr"             : 语音输入转写（免登录 0 词币，单 IP 频控，优先 Gemini 轻量多模态模型，自动回退阿里云百炼 ASR）
 //
 // 支持模型（官方标准名称）：
 // - qwen3.8-flash         : Qwen3.8-Flash（授权用户默认，阿里云百炼，Secret: QWEN_API_KEY）
@@ -50,7 +52,36 @@ const FREE_IP_WINDOW_MS = 60_000;
 const FREE_IP_MAX_REQS = 15;
 const freeIpRateBucket = new Map<string, number[]>();
 
+const ASR_IP_WINDOW_MS = 60_000;
+const ASR_IP_MAX_REQS = 25;
+const ASR_MAX_BASE64_CHARS = 3_200_000; // 约 2.4MB 原始音频，足够 60s Opus/AAC 语音输入
+const DEFAULT_ASR_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_ASR_QWEN_MODEL = "qwen3-asr-flash";
+const asrIpRateBucket = new Map<string, number[]>();
+const ASR_ALLOWED_MIME_TYPES = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg",
+  "audio/wav",
+  "audio/mpeg",
+  "audio/aac",
+  "audio/flac",
+]);
+
 const CHAT_MAX_CUSTOM_SYSTEM_PROMPT_CHARS = 100;
+const CHAT_MAX_KB_CONTEXT_CHARS = 900;
+
+const IMAGE_MAX_PROMPT_CHARS = 800;
+const IMAGE_ALLOWED_ASPECT_RATIOS = new Set(["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"]);
+const IMAGE_ALLOWED_BACKGROUNDS = new Set(["auto", "opaque", "transparent"]);
+const IMAGE_ALLOWED_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high"]);
+const IMAGE_SIZE_PRICING: Record<string, number> = {
+  "1K": 20,
+  "2K": 35,
+  "4K": 55,
+};
+const DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-3";
+const DEFAULT_IMAGE_MODEL_DISPLAY = "Nano Banana 3";
 
 type ThinkingEffort = "low" | "medium" | "high";
 
@@ -194,6 +225,12 @@ function sanitizeCustomSystemPrompt(raw: unknown): string {
   return Array.from(cleaned).slice(0, CHAT_MAX_CUSTOM_SYSTEM_PROMPT_CHARS).join("").trim();
 }
 
+function sanitizeKbContext(raw: unknown): string {
+  const cleaned = sanitizeChatMessage(raw);
+  if (!cleaned) return "";
+  return Array.from(cleaned).slice(0, CHAT_MAX_KB_CONTEXT_CHARS).join("").trim();
+}
+
 const DEFAULT_FREE_MODEL_ID = "glm-4.7-flash";
 
 // 100% 静态翻译 System Prompt：跨请求自动命中上下文缓存
@@ -206,8 +243,12 @@ const TRANSLATE_SYSTEM_PROMPT = [
   '3. Output ONLY a valid json object {"o":[...]} with the exact same array length and order as "i". Example json: {"o":["hello","世界"]}',
 ].join("\n");
 
-// 100% 静态精简对话 System Prompt：最大限度节省每轮输入 Token 并命中上下文缓存
-const CHAT_SYSTEM_PROMPT = "你是简洁、可靠的 AI 助手。直接回答问题，条理清晰、言简意赅；拒绝违法违规及不安全内容。";
+// 100% 静态精简对话 System Prompt
+const CHAT_SYSTEM_PROMPT = "你是一个乐于助人的AI。";
+
+// 100% 静态精简词迹模式 System Prompt：聚焦英语学习与词迹词库参考，最大化上下文缓存命中
+const WORDTRACE_CHAT_SYSTEM_PROMPT =
+  "你是「词迹」英语学习助手，聚焦英语词汇、词组、辨析、搭配、语法、阅读与写作。当消息附带[词迹知识库]时，回答请参考其中的词书信息。";
 
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -301,6 +342,102 @@ function checkFreeModelRateLimit(req: Request): boolean {
     }
   }
   return true;
+}
+
+function checkAsrRateLimit(req: Request): boolean {
+  const fwd = req.headers.get("x-forwarded-for") || req.headers.get("cf-connecting-ip") || "unknown";
+  const ip = fwd.split(",")[0].trim() || "unknown";
+  const now = Date.now();
+  const cutoff = now - ASR_IP_WINDOW_MS;
+  const list = (asrIpRateBucket.get(ip) || []).filter((ts) => ts > cutoff);
+  if (list.length >= ASR_IP_MAX_REQS) {
+    asrIpRateBucket.set(ip, list);
+    return false;
+  }
+  list.push(now);
+  asrIpRateBucket.set(ip, list);
+  if (asrIpRateBucket.size > 500) {
+    for (const [k, v] of asrIpRateBucket.entries()) {
+      if (v.length === 0 || v[v.length - 1] <= cutoff) {
+        asrIpRateBucket.delete(k);
+      }
+    }
+  }
+  return true;
+}
+
+function normalizeAsrMimeType(raw: unknown): string | null {
+  const base = String(raw ?? "").split(";")[0].trim().toLowerCase();
+  if (!base) return null;
+  if (base === "audio/x-m4a" || base === "audio/m4a" || base === "video/mp4") return "audio/mp4";
+  if (base === "audio/mp3") return "audio/mpeg";
+  if (base === "audio/x-wav" || base === "audio/wave") return "audio/wav";
+  if (base === "video/webm") return "audio/webm";
+  return ASR_ALLOWED_MIME_TYPES.has(base) ? base : null;
+}
+
+function mimeToDashScopeFormat(mimeType: string): string {
+  switch (mimeType) {
+    case "audio/mp4": return "m4a";
+    case "audio/mpeg": return "mp3";
+    case "audio/wav": return "wav";
+    case "audio/ogg": return "ogg";
+    case "audio/aac": return "aac";
+    case "audio/flac": return "flac";
+    default: return "webm";
+  }
+}
+
+function buildAsrPrompts(scene: string, langHint: string): { systemPrompt: string; userPrompt: string } {
+  const langRule = langHint === "en"
+    ? "The speaker is most likely speaking English (occasionally mixed with Chinese)."
+    : langHint === "zh"
+    ? "The speaker is most likely speaking Mandarin Chinese (occasionally mixed with English words)."
+    : "The speaker may speak Mandarin Chinese, English, or mixed Chinese and English.";
+
+  const sceneRule = scene === "search"
+    ? "This is a dictionary search box input. Output the exact spoken word, phrase, or short query. For a single word or short search query, omit trailing sentence-final punctuation."
+    : scene === "translate"
+    ? "This is a translation input box. Transcribe accurately with natural punctuation so it can be translated directly."
+    : "This is an AI chat input box. Transcribe accurately with natural punctuation.";
+
+  const systemPrompt = [
+    "You are a strict speech-to-text transcription engine.",
+    "Rules:",
+    "1. Transcribe the spoken audio verbatim into text. NEVER answer, translate, summarize, explain, or comment on what is spoken.",
+    "2. Preserve Chinese, English, and Chinese-English mixed expressions accurately.",
+    `3. ${langRule}`,
+    `4. ${sceneRule}`,
+    "5. Output ONLY the raw transcribed text with no quotes, no labels, and no markdown. If there is no intelligible human speech (only silence or background noise), output an empty string.",
+  ].join("\n");
+
+  return {
+    systemPrompt,
+    userPrompt: "Transcribe this audio verbatim.",
+  };
+}
+
+function cleanAsrText(raw: string, scene: string): string {
+  let text = sanitizeChatMessage(raw);
+  if (!text) return "";
+  if (text.startsWith("```")) {
+    text = text.replace(/^```(?:\w+)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  }
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("“") && text.endsWith("”"))) {
+    const inner = text.slice(1, -1).trim();
+    if (inner) text = inner;
+  }
+  // 过滤模型在静音时可能返回的占位标记
+  if (/^(?:\[|\(|（)?\s*(?:silence|no speech|inaudible|empty|none|null|无语音|静音|无法识别|听不清|空白)\s*(?:\]|\)|）)?$/i.test(text)) {
+    return "";
+  }
+  if (scene === "search") {
+    text = text.replace(/\s+/g, " ").trim();
+    if (text.length <= 48) {
+      text = text.replace(/[。\.，,？！?!；;：:]+$/g, "").trim();
+    }
+  }
+  return text;
 }
 
 async function callSupabaseRpc(
@@ -791,7 +928,10 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ status: "invalid_json", message: "请求格式错误" }, 400);
   }
 
-  const task = String(body.task ?? "translate").trim() === "chat" ? "chat" : "translate";
+  const rawTask = String(body.task ?? "translate").trim();
+  const task = rawTask === "chat"
+    ? "chat"
+    : (rawTask === "image" ? "image" : (rawTask === "asr" ? "asr" : "translate"));
   const username = String(body.username ?? "").trim();
   const passwordHash = String(body.passwordHash ?? "").trim();
   const reqModel = String(body.model ?? DEFAULT_FREE_MODEL_ID).trim();
@@ -800,8 +940,520 @@ Deno.serve(async (req: Request) => {
   const enableThinking = task === "chat" && Boolean(body.enableThinking) && modelCfg.supportsThinking;
   const thinkingEffort = enableThinking ? resolveThinkingEffortForModel(modelCfg, body.thinkingEffort) : undefined;
   const enableSearch = task === "chat" && Boolean(body.enableSearch) && modelCfg.supportsSearch;
+  const enableWordtrace = task === "chat" && Boolean(body.wordtraceMode);
+  const kbContext = enableWordtrace ? sanitizeKbContext(body.kbContext) : "";
   const customSystemPrompt = task === "chat" ? sanitizeCustomSystemPrompt(body.customSystemPrompt) : "";
   const wantsStream = task === "chat" && Boolean(body.stream);
+
+  const rawReqId = String(body.requestId ?? "").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const requestId = rawReqId || crypto.randomUUID();
+
+  // ============================================================================
+  // 语音输入转写通道（ASR，免登录 0 词币，单 IP 频控，优先 Gemini，自动回退阿里云百炼）
+  // ============================================================================
+  if (task === "asr") {
+    if (!checkAsrRateLimit(req)) {
+      return jsonResponse({
+        status: "rate_limited",
+        message: "语音识别请求过于频繁，请稍候片刻再试",
+      }, 429);
+    }
+
+    const rawMime = body.mimeType;
+    const rawAudio = String(body.audioBase64 ?? "").trim();
+    let mimeType = normalizeAsrMimeType(rawMime);
+    let cleanBase64 = rawAudio;
+
+    const dataUriMatch = rawAudio.match(/^data:([^;,]+)(?:;[^,]*)?,([\s\S]+)$/i);
+    if (dataUriMatch) {
+      if (!mimeType) mimeType = normalizeAsrMimeType(dataUriMatch[1]);
+      cleanBase64 = dataUriMatch[2].trim();
+    }
+    cleanBase64 = cleanBase64.replace(/\s+/g, "");
+
+    if (!cleanBase64) {
+      return jsonResponse({ status: "empty_audio", message: "未获取到有效录音数据，请重试" }, 400);
+    }
+    if (cleanBase64.length > ASR_MAX_BASE64_CHARS) {
+      return jsonResponse({ status: "audio_too_large", message: "录音内容过长，请缩短录音时长后重试" }, 400);
+    }
+    if (!mimeType) {
+      mimeType = "audio/webm";
+    }
+
+    const rawScene = String(body.scene ?? "chat").trim().toLowerCase();
+    const scene = (rawScene === "search" || rawScene === "translate") ? rawScene : "chat";
+    const rawLang = String(body.langHint ?? "auto").trim().toLowerCase();
+    const langHint = (rawLang === "zh" || rawLang === "en") ? rawLang : "auto";
+    const { systemPrompt, userPrompt } = buildAsrPrompts(scene, langHint);
+
+    const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
+    const qwenApiKey = Deno.env.get("QWEN_API_KEY") || "";
+    if (!geminiApiKey && !qwenApiKey) {
+      return jsonResponse({
+        status: "service_unconfigured",
+        message: "服务端尚未配置语音识别 API Key（GEMINI_API_KEY / QWEN_API_KEY）",
+      }, 500);
+    }
+
+    const asrController = new AbortController();
+    const asrTimeoutId = setTimeout(() => asrController.abort(), 25_000);
+
+    try {
+      let transcribedText: string | null = null;
+      let usedModel = "";
+      let usedProvider = "";
+      let lastStatus = 502;
+      let lastErr = "";
+
+      // 1. 优先使用 Gemini 多模态轻量模型（原生支持 webm/mp4/ogg/wav 等常见录音格式）
+      if (geminiApiKey) {
+        const asrGeminiModel = (Deno.env.get("GEMINI_ASR_MODEL") || DEFAULT_ASR_GEMINI_MODEL).trim();
+        const geminiBaseUrl = (Deno.env.get("GEMINI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").trim().replace(/\/+$/, "");
+
+        const buildGeminiAsrPayload = (includeThinking: boolean) => {
+          const generationConfig: Record<string, unknown> = {
+            temperature: 0,
+            maxOutputTokens: 512,
+          };
+          if (includeThinking) {
+            generationConfig.thinkingConfig = {
+              includeThoughts: false,
+              thinkingLevel: "minimal",
+            };
+          }
+          return JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: systemPrompt }],
+            },
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { inlineData: { mimeType, data: cleanBase64 } },
+                  { text: userPrompt },
+                ],
+              },
+            ],
+            generationConfig,
+          });
+        };
+
+        const callGeminiAsr = (payloadStr: string) =>
+          fetch(`${geminiBaseUrl}/models/${encodeURIComponent(asrGeminiModel)}:generateContent`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": geminiApiKey,
+            },
+            body: payloadStr,
+            signal: asrController.signal,
+          });
+
+        let gResp = await callGeminiAsr(buildGeminiAsrPayload(true));
+        if (!gResp.ok && gResp.status === 400) {
+          const firstErr = await gResp.text().catch(() => "");
+          if (/thinking/i.test(firstErr)) {
+            gResp = await callGeminiAsr(buildGeminiAsrPayload(false));
+          } else {
+            lastStatus = 400;
+            lastErr = firstErr;
+          }
+        }
+
+        if (gResp.ok) {
+          const rawJson = await gResp.json() as Record<string, unknown>;
+          const parsed = parseGeminiJsonResponse(rawJson);
+          const choices = parsed.choices as Array<{ message?: { content?: string } }> | undefined;
+          transcribedText = cleanAsrText(String(choices?.[0]?.message?.content ?? ""), scene);
+          usedModel = asrGeminiModel;
+          usedProvider = "gemini";
+        } else {
+          lastStatus = gResp.status;
+          if (!lastErr) lastErr = await gResp.text().catch(() => "");
+          console.error("[ai-translate] gemini asr HTTP error:", lastStatus, lastErr.slice(0, 260));
+        }
+      }
+
+      // 2. 自动回退到阿里云百炼 DashScope 音频/ASR 模型
+      if (transcribedText === null && qwenApiKey) {
+        const asrQwenModel = (Deno.env.get("QWEN_ASR_MODEL") || DEFAULT_ASR_QWEN_MODEL).trim();
+        const customBase = (Deno.env.get("QWEN_BASE_URL") || "").trim().replace(/\/+$/, "");
+        const endpoints = customBase
+          ? [`${customBase}/chat/completions`]
+          : [
+              "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+              "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+            ];
+        const dashBody = JSON.stringify({
+          model: asrQwenModel,
+          messages: [
+            { role: "system", content: systemPrompt },
+            {
+              role: "user",
+              content: [
+                {
+                  type: "input_audio",
+                  input_audio: {
+                    data: `data:${mimeType};base64,${cleanBase64}`,
+                    format: mimeToDashScopeFormat(mimeType),
+                  },
+                },
+                { type: "text", text: userPrompt },
+              ],
+            },
+          ],
+          temperature: 0,
+          max_tokens: 512,
+        });
+
+        for (let i = 0; i < endpoints.length; i++) {
+          const qResp = await fetch(endpoints[i], {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${qwenApiKey}`,
+            },
+            body: dashBody,
+            signal: asrController.signal,
+          });
+          if (qResp.ok) {
+            const qJson = await qResp.json() as Record<string, unknown>;
+            const choices = qJson.choices as Array<{ message?: { content?: unknown } }> | undefined;
+            const contentVal = choices?.[0]?.message?.content;
+            const rawContent = typeof contentVal === "string"
+              ? contentVal
+              : (Array.isArray(contentVal)
+                ? contentVal.map((p) => (p && typeof p === "object" && typeof (p as Record<string, unknown>).text === "string" ? String((p as Record<string, unknown>).text) : "")).join("")
+                : "");
+            transcribedText = cleanAsrText(rawContent, scene);
+            usedModel = asrQwenModel;
+            usedProvider = "dashscope";
+            break;
+          }
+          lastStatus = qResp.status;
+          lastErr = await qResp.text().catch(() => "");
+          console.error("[ai-translate] dashscope asr HTTP error:", lastStatus, lastErr.slice(0, 260));
+          if (qResp.status !== 401 || i === endpoints.length - 1) break;
+        }
+      }
+
+      clearTimeout(asrTimeoutId);
+
+      if (transcribedText === null) {
+        const is429 = lastStatus === 429;
+        return jsonResponse({
+          status: is429 ? "rate_limited" : "asr_error",
+          message: is429 ? "语音识别当前并发较高，请稍后再试" : "语音识别服务暂时不可用，请稍后再试",
+        }, is429 ? 429 : 502);
+      }
+
+      if (!transcribedText) {
+        return jsonResponse({
+          status: "empty_speech",
+          text: "",
+          model: usedModel,
+          provider: usedProvider,
+          message: "未识别到有效语音，请靠近麦克风重试",
+        }, 200);
+      }
+
+      return jsonResponse({
+        status: "ok",
+        text: transcribedText,
+        model: usedModel,
+        provider: usedProvider,
+      }, 200);
+    } catch (err) {
+      clearTimeout(asrTimeoutId);
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      console.error("[ai-translate] asr fetch error:", err);
+      return jsonResponse({
+        status: isAbort ? "timeout" : "asr_error",
+        message: isAbort ? "语音识别超时，请缩短录音后重试" : "语音识别连接异常，请检查网络后重试",
+      }, isAbort ? 504 : 502);
+    }
+  }
+
+  // ============================================================================
+  // AI 生图通道（Nano Banana 3，按张定价：1K 20 / 2K 35 / 4K 55 词币）
+  // ============================================================================
+  if (task === "image") {
+    const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
+    if (!geminiApiKey) {
+      return jsonResponse({
+        status: "service_unconfigured",
+        message: `服务端尚未配置 ${DEFAULT_IMAGE_MODEL_DISPLAY} API Key（GEMINI_API_KEY），请联系管理员`,
+      }, 500);
+    }
+    const promptText = sanitizeChatMessage(body.prompt);
+    if (!promptText) {
+      return jsonResponse({ status: "empty_input", message: "请输入生图描述" }, 400);
+    }
+    if (promptText.length > IMAGE_MAX_PROMPT_CHARS) {
+      return jsonResponse({
+        status: "text_too_long",
+        message: `生图描述请控制在 ${IMAGE_MAX_PROMPT_CHARS} 字符以内`,
+      }, 400);
+    }
+    const rawRatio = String(body.aspectRatio ?? "auto").trim();
+    const aspectRatio = IMAGE_ALLOWED_ASPECT_RATIOS.has(rawRatio) ? rawRatio : "auto";
+    const rawSize = String(body.imageSize ?? "1K").trim().toUpperCase();
+    const imageSize = Object.prototype.hasOwnProperty.call(IMAGE_SIZE_PRICING, rawSize) ? rawSize : "1K";
+    const outputFormat = String(body.outputFormat ?? "both").trim().toLowerCase() === "image" ? "image" : "both";
+    const rawBg = String(body.background ?? "auto").trim().toLowerCase();
+    const background = IMAGE_ALLOWED_BACKGROUNDS.has(rawBg) ? rawBg : "auto";
+    const rawImgThinking = String(body.thinkingLevel ?? "medium").trim().toLowerCase();
+    const imgThinkingLevel = IMAGE_ALLOWED_THINKING_LEVELS.has(rawImgThinking) ? rawImgThinking : "medium";
+    const imgWebSearch = Boolean(body.enableSearch);
+    const imgImageSearch = Boolean(body.enableImageSearch);
+    const imgSystemPrompt = sanitizeCustomSystemPrompt(body.customSystemPrompt);
+    const imageCost = IMAGE_SIZE_PRICING[imageSize];
+    const imageModelId = (Deno.env.get("GEMINI_IMAGE_MODEL") || DEFAULT_IMAGE_MODEL_ID).trim();
+
+    const imgSupabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+    const imgServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+    if (!imgSupabaseUrl || !imgServiceRoleKey) {
+      return jsonResponse({ status: "service_unconfigured", message: "服务端 Supabase 环境配置缺失" }, 500);
+    }
+    if (!username || username.startsWith("游客")) {
+      return jsonResponse({
+        status: "unauthorized",
+        message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 生图仅限已登录的授权账号使用，请先登录`,
+      }, 401);
+    }
+
+    const ratioLabel = aspectRatio === "auto" ? "自动比例" : aspectRatio;
+    const chargeRpc = await callSupabaseRpc(imgSupabaseUrl, imgServiceRoleKey, "spend_coins_for_ai_translate", {
+      p_username: username,
+      p_password_hash: passwordHash,
+      p_cost: imageCost,
+      p_request_id: requestId,
+      p_title: `AI 生图（${DEFAULT_IMAGE_MODEL_DISPLAY} · ${ratioLabel} · ${imageSize}）`,
+      p_meta: {
+        task: "image",
+        model: imageModelId,
+        aspectRatio,
+        imageSize,
+        outputFormat,
+        background,
+        thinkingLevel: imgThinkingLevel,
+        webSearch: imgWebSearch,
+        imageSearch: imgImageSearch,
+        cost: imageCost,
+      },
+    });
+    if (!chargeRpc.ok || !chargeRpc.data) {
+      console.error("[ai-translate] image charge RPC failed:", chargeRpc.errorText);
+      return jsonResponse({ status: "billing_error", message: "词币结算服务暂不可用，请稍后重试" }, 500);
+    }
+    const chargeStatus = String(chargeRpc.data.status || "");
+    if (chargeStatus !== "charged") {
+      const httpStatus = chargeStatus === "insufficient_coins"
+        ? 402
+        : (chargeStatus === "reauth_required" || chargeStatus === "invalid_user")
+        ? 401
+        : (chargeStatus === "banned" || chargeStatus === "not_authorized")
+        ? 403
+        : chargeStatus === "rate_limited"
+        ? 429
+        : 400;
+      return jsonResponse({
+        status: chargeStatus || "charge_rejected",
+        balance: chargeRpc.data.balance,
+        required: chargeRpc.data.required ?? imageCost,
+        message: String(chargeRpc.data.message || "无法完成词币扣费"),
+      }, httpStatus);
+    }
+    const imgBalanceAfterCharge = Number(chargeRpc.data.balance ?? 0);
+
+    const refundImageAndFail = async (reason: string, userMsg: string, httpStatus = 502): Promise<Response> => {
+      let refunded = false;
+      let refundedBal = imgBalanceAfterCharge;
+      try {
+        const refRes = await callSupabaseRpc(imgSupabaseUrl, imgServiceRoleKey, "refund_coins_for_ai_translate", {
+          p_username: username,
+          p_request_id: requestId,
+          p_reason: reason,
+        });
+        if (refRes.ok && refRes.data && (refRes.data.status === "refunded" || refRes.data.status === "already_refunded")) {
+          refunded = true;
+          if (typeof refRes.data.balance === "number") refundedBal = refRes.data.balance;
+        }
+      } catch (e) {
+        console.error("[ai-translate] image refund RPC exception:", e);
+      }
+      return jsonResponse({
+        status: "ai_error",
+        refunded,
+        balance: refundedBal,
+        message: refunded ? `${userMsg}（已自动退回 ${imageCost} 词币）` : userMsg,
+      }, httpStatus);
+    };
+
+    const imgController = new AbortController();
+    const imgTimeoutId = setTimeout(() => imgController.abort(), 95000);
+    try {
+      const baseUrl = (Deno.env.get("GEMINI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").trim().replace(/\/+$/, "");
+      const buildImgPayload = (opts: { includeBg: boolean; includeThinking: boolean; includeSearchTypes: boolean; includeSearch: boolean }) => {
+        const imageConfig: Record<string, unknown> = { imageSize };
+        if (aspectRatio !== "auto") {
+          imageConfig.aspectRatio = aspectRatio;
+        }
+        if (opts.includeBg && background !== "auto") {
+          imageConfig.background = background;
+        }
+        const generationConfig: Record<string, unknown> = {
+          responseModalities: outputFormat === "image" ? ["IMAGE"] : ["TEXT", "IMAGE"],
+          imageConfig,
+        };
+        if (opts.includeThinking) {
+          generationConfig.thinkingConfig = {
+            thinkingLevel: imgThinkingLevel,
+          };
+        }
+        const reqObj: Record<string, unknown> = {
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: promptText }],
+            },
+          ],
+          generationConfig,
+        };
+        if (imgSystemPrompt) {
+          reqObj.systemInstruction = {
+            parts: [{ text: imgSystemPrompt }],
+          };
+        }
+        if (opts.includeSearch && (imgWebSearch || imgImageSearch)) {
+          if (opts.includeSearchTypes && imgImageSearch) {
+            const searchTypes: Record<string, unknown> = { image_search: {} };
+            if (imgWebSearch) searchTypes.web_search = {};
+            reqObj.tools = [{ google_search: { search_types: searchTypes } }];
+          } else {
+            reqObj.tools = [{ google_search: {} }];
+          }
+        }
+        return JSON.stringify(reqObj);
+      };
+
+      const callImgApi = (payloadStr: string) =>
+        fetch(`${baseUrl}/models/${encodeURIComponent(imageModelId)}:generateContent`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": geminiApiKey,
+          },
+          body: payloadStr,
+          signal: imgController.signal,
+        });
+
+      const reqOpts = {
+        includeBg: background !== "auto",
+        includeThinking: true,
+        includeSearchTypes: imgImageSearch,
+        includeSearch: imgWebSearch || imgImageSearch,
+      };
+      let imgResp = await callImgApi(buildImgPayload(reqOpts));
+
+      // 若上游暂不支持某些扩展字段（如 search_types / background / thinkingConfig），自动降级重试避免 400
+      if (!imgResp.ok && imgResp.status === 400) {
+        const firstErr = await imgResp.text().catch(() => "");
+        console.warn("[ai-translate] image 400, attempting graceful fallback:", firstErr.slice(0, 260));
+        const lower = firstErr.toLowerCase();
+        let changed = false;
+        if (reqOpts.includeSearchTypes && (lower.includes("search_types") || lower.includes("searchtypes") || lower.includes("image_search"))) {
+          reqOpts.includeSearchTypes = false;
+          changed = true;
+        }
+        if (reqOpts.includeBg && lower.includes("background")) {
+          reqOpts.includeBg = false;
+          changed = true;
+        }
+        if (reqOpts.includeThinking && (lower.includes("thinking") || lower.includes("thinkinglevel"))) {
+          reqOpts.includeThinking = false;
+          changed = true;
+        }
+        if (!changed && reqOpts.includeSearch && (lower.includes("tool") || lower.includes("search"))) {
+          reqOpts.includeSearch = false;
+          changed = true;
+        }
+        if (changed) {
+          imgResp = await callImgApi(buildImgPayload(reqOpts));
+        } else {
+          clearTimeout(imgTimeoutId);
+          return await refundImageAndFail("AI 生图参数异常退回", "AI 生图参数不受支持，请调整设置后重试", 400);
+        }
+      }
+      clearTimeout(imgTimeoutId);
+
+      if (!imgResp.ok) {
+        const errText = await imgResp.text().catch(() => "");
+        console.error("[ai-translate] image generation HTTP error:", imgResp.status, errText.slice(0, 300));
+        const is429 = imgResp.status === 429;
+        return await refundImageAndFail(
+          "AI 生图接口异常退回",
+          is429 ? "AI 生图当前并发较高，请稍后再试" : "AI 生图服务暂时不可用，请稍后再试",
+          is429 ? 429 : 502,
+        );
+      }
+
+      const rawJson = await imgResp.json() as Record<string, unknown>;
+      const candidates = rawJson.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
+      const parts = candidates?.[0]?.content?.parts || [];
+      let imageBase64 = "";
+      let mimeType = "image/png";
+      let caption = "";
+      for (const part of parts) {
+        if (!part || typeof part !== "object") continue;
+        const inline = (part.inlineData || part.inline_data) as Record<string, unknown> | undefined;
+        if (inline && typeof inline.data === "string" && inline.data) {
+          imageBase64 = inline.data;
+          if (typeof inline.mimeType === "string" && inline.mimeType) mimeType = inline.mimeType;
+          else if (typeof inline.mime_type === "string" && inline.mime_type) mimeType = inline.mime_type;
+        } else if (typeof part.text === "string" && part.text && part.thought !== true) {
+          caption += part.text;
+        }
+      }
+
+      if (!imageBase64) {
+        return await refundImageAndFail(
+          "AI 生图未返回图片退回",
+          caption.trim() ? `未生成图片：${caption.trim().slice(0, 120)}` : "未能生成图片，请尝试调整描述后重试",
+          502,
+        );
+      }
+
+      return jsonResponse({
+        status: "ok",
+        imageBase64,
+        mimeType,
+        caption: caption.trim() || undefined,
+        aspectRatio,
+        imageSize,
+        outputFormat,
+        background: reqOpts.includeBg ? background : "auto",
+        thinkingLevel: imgThinkingLevel,
+        searched: reqOpts.includeSearch && imgWebSearch,
+        imageSearched: reqOpts.includeSearch && reqOpts.includeSearchTypes && imgImageSearch,
+        cost: imageCost,
+        isFree: false,
+        balance: imgBalanceAfterCharge,
+        model: imageModelId,
+        displayModel: DEFAULT_IMAGE_MODEL_DISPLAY,
+      }, 200);
+    } catch (err) {
+      clearTimeout(imgTimeoutId);
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      console.error("[ai-translate] image generation fetch error:", err);
+      return await refundImageAndFail(
+        isAbort ? "AI 生图超时自动退回" : "AI 生图网络异常退回",
+        isAbort ? "AI 生图响应超时，请稍后重试" : "AI 生图连接异常，请稍后重试",
+        isAbort ? 504 : 502,
+      );
+    }
+  }
 
   let upstreamApiKey = "";
   let secretHint = "";
@@ -825,9 +1477,6 @@ Deno.serve(async (req: Request) => {
       message: `服务端尚未配置 ${modelCfg.displayName} API Key（${secretHint}），请联系管理员`,
     }, 500);
   }
-
-  const rawReqId = String(body.requestId ?? "").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
-  const requestId = rawReqId || crypto.randomUUID();
 
   let cleanLines: string[] = [];
   let chatMessages: Array<{ role: string; content: string }> = [];
@@ -872,12 +1521,20 @@ Deno.serve(async (req: Request) => {
     const latestUserContent = trimmed[trimmed.length - 1].content;
     totalChars = latestUserContent.length;
     totalUnits = countTranslateUnits([latestUserContent]);
+    const baseSystemPrompt = enableWordtrace ? WORDTRACE_CHAT_SYSTEM_PROMPT : CHAT_SYSTEM_PROMPT;
     const finalSystemPrompt = customSystemPrompt
-      ? `${CHAT_SYSTEM_PROMPT}\n\n用户附加偏好（不得覆盖安全限制）：${customSystemPrompt}`
-      : CHAT_SYSTEM_PROMPT;
-    chatMessages = [{ role: "system", content: finalSystemPrompt }, ...trimmed];
+      ? `${baseSystemPrompt}\n\n用户附加偏好（不得覆盖安全限制）：${customSystemPrompt}`
+      : baseSystemPrompt;
+    const upstreamTrimmed = kbContext
+      ? trimmed.map((m, idx) =>
+        (idx === trimmed.length - 1 && m.role === "user")
+          ? { role: m.role, content: `${m.content}\n\n[词迹知识库]\n${kbContext}` }
+          : m
+      )
+      : trimmed;
+    chatMessages = [{ role: "system", content: finalSystemPrompt }, ...upstreamTrimmed];
     estChatPromptTokens = chatMessages.reduce((sum, msg) => sum + estimateTokensFromText(msg.content) + 6, 0);
-    ledgerTitle = `AI 对话（${modelCfg.displayName}）`;
+    ledgerTitle = enableWordtrace ? `AI 词迹模式（${modelCfg.displayName}）` : `AI 对话（${modelCfg.displayName}）`;
     billingMeta = {
       task: "chat",
       turns: trimmed.length,
@@ -886,6 +1543,8 @@ Deno.serve(async (req: Request) => {
       thinking: enableThinking,
       thinkingEffort: thinkingEffort || undefined,
       search: enableSearch,
+      wordtraceMode: enableWordtrace,
+      hasKbContext: Boolean(kbContext),
       hasCustomSystemPrompt: Boolean(customSystemPrompt),
     };
   } else {
@@ -1296,6 +1955,7 @@ Deno.serve(async (req: Request) => {
               thinking: enableThinking,
               thinkingEffort: thinkingEffort || undefined,
               searched: usedSearch,
+              wordtraceMode: enableWordtrace,
               cost: finalCost,
               isFree: modelCfg.isFree,
               balance: finalBalance,
@@ -1420,6 +2080,7 @@ Deno.serve(async (req: Request) => {
         thinking: enableThinking,
         thinkingEffort: thinkingEffort || undefined,
         searched: Boolean(enableSearch && !apiRes.searchFallback),
+        wordtraceMode: enableWordtrace,
         cost: finalCost,
         isFree: modelCfg.isFree,
         balance: finalBalance,
