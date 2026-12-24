@@ -29071,6 +29071,13 @@ function isEnglishBook(b) {
     const HUB_AI_IMAGE_MODEL_ID = 'gemini-nano-banana-3';
     const HUB_AI_IMAGE_MODEL_LABEL = 'Nano Banana 3';
     const HUB_AI_IMAGE_CACHE_NAME = 'wordtrace-ai-images-v1';
+    const HUB_AI_IMAGE_DB_NAME = 'WordTraceAiImagesDB';
+    const HUB_AI_IMAGE_STORE_NAME = 'images';
+    const HUB_AI_IMAGE_MAX_STORED = 80;
+    const HUB_AI_IMAGE_LS_PREFIX = 'vocab_hub_ai_img_';
+    const HUB_AI_IMG_PLACEHOLDER_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    let hubAiImageDbPromise = null;
+    let hubAiStoragePersistAsked = false;
     const HUB_AI_IMAGE_RATIOS = [
         { value: 'auto', label: '自动', desc: '模型自选' },
         { value: '1:1', label: '1:1', desc: '方图' },
@@ -32321,17 +32328,161 @@ function isEnglishBook(b) {
         hubAiLastScrollTop = targetTop;
     }
 
+    function _openAiImageDb() {
+        if (hubAiImageDbPromise) return hubAiImageDbPromise;
+        if (typeof window === 'undefined' || !window.indexedDB) {
+            return Promise.resolve(null);
+        }
+        hubAiImageDbPromise = new Promise((resolve) => {
+            try {
+                const req = window.indexedDB.open(HUB_AI_IMAGE_DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(HUB_AI_IMAGE_STORE_NAME)) {
+                        const store = db.createObjectStore(HUB_AI_IMAGE_STORE_NAME, { keyPath: 'id' });
+                        store.createIndex('ts', 'ts', { unique: false });
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => {
+                    hubAiImageDbPromise = null;
+                    resolve(null);
+                };
+                req.onblocked = () => resolve(null);
+            } catch (e) {
+                hubAiImageDbPromise = null;
+                resolve(null);
+            }
+        });
+        return hubAiImageDbPromise;
+    }
+
+    function _pruneAiImageDb(db) {
+        return new Promise((resolve) => {
+            try {
+                const tx = db.transaction(HUB_AI_IMAGE_STORE_NAME, 'readwrite');
+                const store = tx.objectStore(HUB_AI_IMAGE_STORE_NAME);
+                const countReq = store.count();
+                countReq.onsuccess = () => {
+                    const excess = (countReq.result || 0) - HUB_AI_IMAGE_MAX_STORED;
+                    if (excess <= 0) {
+                        resolve();
+                        return;
+                    }
+                    let removed = 0;
+                    const cursorReq = store.indexNames.contains('ts')
+                        ? store.index('ts').openCursor()
+                        : store.openCursor();
+                    cursorReq.onsuccess = () => {
+                        const cursor = cursorReq.result;
+                        if (cursor && removed < excess) {
+                            cursor.delete();
+                            removed++;
+                            cursor.continue();
+                        } else {
+                            resolve();
+                        }
+                    };
+                    cursorReq.onerror = () => resolve();
+                };
+                countReq.onerror = () => resolve();
+            } catch (e) {
+                resolve();
+            }
+        });
+    }
+
+    function _idbSaveAiImage(imageId, dataUrl) {
+        return _openAiImageDb().then(db => {
+            if (!db) return false;
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(HUB_AI_IMAGE_STORE_NAME, 'readwrite');
+                    tx.objectStore(HUB_AI_IMAGE_STORE_NAME).put({ id: imageId, dataUrl, ts: Date.now() });
+                    tx.oncomplete = () => {
+                        _pruneAiImageDb(db).catch(() => { });
+                        resolve(true);
+                    };
+                    tx.onerror = () => resolve(false);
+                    tx.onabort = () => resolve(false);
+                } catch (e) {
+                    resolve(false);
+                }
+            });
+        }).catch(() => false);
+    }
+
+    function _idbLoadAiImage(imageId) {
+        return _openAiImageDb().then(db => {
+            if (!db) return '';
+            return new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(HUB_AI_IMAGE_STORE_NAME, 'readonly');
+                    const req = tx.objectStore(HUB_AI_IMAGE_STORE_NAME).get(imageId);
+                    req.onsuccess = () => resolve(req.result && typeof req.result.dataUrl === 'string' ? req.result.dataUrl : '');
+                    req.onerror = () => resolve('');
+                } catch (e) {
+                    resolve('');
+                }
+            });
+        }).catch(() => '');
+    }
+
+    function _getAiImageCacheUrl(imageId) {
+        const rel = `/__ai_img__/${encodeURIComponent(imageId)}`;
+        try {
+            if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+                return new URL(rel, window.location.origin).href;
+            }
+        } catch (e) { }
+        return rel;
+    }
+
+    function _saveAiImageToLocalFallback(imageId, dataUrl) {
+        try {
+            if (!dataUrl || dataUrl.length > 1800000) return false;
+            const key = HUB_AI_IMAGE_LS_PREFIX + imageId;
+            // 仅保留最近 3 张兜底图，避免占满 localStorage 配额
+            const existing = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith(HUB_AI_IMAGE_LS_PREFIX)) existing.push(k);
+            }
+            while (existing.length >= 3) {
+                const dropKey = existing.shift();
+                try { localStorage.removeItem(dropKey); } catch (e) { }
+            }
+            localStorage.setItem(key, dataUrl);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     async function _saveAiImageToCache(imageId, dataUrl) {
         if (!imageId || !dataUrl) return;
         hubAiImageDataUrlMap.set(imageId, dataUrl);
+        if (!hubAiStoragePersistAsked && typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+            hubAiStoragePersistAsked = true;
+            navigator.storage.persist().catch(() => { });
+        }
+        // 1. 首选 IndexedDB（兼容 HTTPS / HTTP 局域网 / 手机端 / WebView，大容量且持久）
+        const savedIdb = await _idbSaveAiImage(imageId, dataUrl);
+        // 2. 镜像写入 CacheStorage（HTTPS 下提供双保险）
+        let savedCache = false;
         try {
             if (typeof window !== 'undefined' && window.caches && typeof window.caches.open === 'function') {
                 const cache = await window.caches.open(HUB_AI_IMAGE_CACHE_NAME);
-                await cache.put(`/__ai_img__/${encodeURIComponent(imageId)}`, new Response(dataUrl, {
+                await cache.put(_getAiImageCacheUrl(imageId), new Response(dataUrl, {
                     headers: { 'Content-Type': 'text/plain; charset=utf-8' }
                 }));
+                savedCache = true;
             }
         } catch (e) { }
+        // 3. 若两者均不可用（如受限无痕 WebView），回退到 localStorage 兜底
+        if (!savedIdb && !savedCache) {
+            _saveAiImageToLocalFallback(imageId, dataUrl);
+        }
     }
 
     async function _loadAiImageFromCache(imageId) {
@@ -32339,17 +32490,35 @@ function isEnglishBook(b) {
         if (hubAiImageDataUrlMap.has(imageId)) {
             return hubAiImageDataUrlMap.get(imageId) || '';
         }
+        // 1. 优先读取 IndexedDB
+        const idbUrl = await _idbLoadAiImage(imageId);
+        if (idbUrl) {
+            hubAiImageDataUrlMap.set(imageId, idbUrl);
+            return idbUrl;
+        }
+        // 2. 兼容读取旧版/HTTPS CacheStorage，并自动迁移回 IndexedDB
         try {
             if (typeof window !== 'undefined' && window.caches && typeof window.caches.open === 'function') {
                 const cache = await window.caches.open(HUB_AI_IMAGE_CACHE_NAME);
-                const resp = await cache.match(`/__ai_img__/${encodeURIComponent(imageId)}`);
+                const resp = (await cache.match(_getAiImageCacheUrl(imageId)))
+                    || (await cache.match(`/__ai_img__/${encodeURIComponent(imageId)}`));
                 if (resp) {
                     const dataUrl = await resp.text();
                     if (dataUrl) {
                         hubAiImageDataUrlMap.set(imageId, dataUrl);
+                        _idbSaveAiImage(imageId, dataUrl).catch(() => { });
                         return dataUrl;
                     }
                 }
+            }
+        } catch (e) { }
+        // 3. 读取 localStorage 兜底
+        try {
+            const lsUrl = localStorage.getItem(HUB_AI_IMAGE_LS_PREFIX + imageId);
+            if (lsUrl) {
+                hubAiImageDataUrlMap.set(imageId, lsUrl);
+                _idbSaveAiImage(imageId, lsUrl).catch(() => { });
+                return lsUrl;
             }
         } catch (e) { }
         return '';
@@ -32360,18 +32529,35 @@ function isEnglishBook(b) {
         imgs.forEach(img => {
             const imgId = img.dataset.imgId;
             if (!imgId || img.dataset.hydrated === '1') return;
-            const cached = hubAiImageDataUrlMap.get(imgId);
-            if (cached) {
-                img.src = cached;
+            const applyLoaded = (url) => {
+                if (!img.isConnected) return;
+                img.src = url;
+                if (img.dataset.altText) img.alt = img.dataset.altText;
                 img.dataset.hydrated = '1';
                 img.classList.remove('is-loading');
+            };
+            const cached = hubAiImageDataUrlMap.get(imgId);
+            if (cached) {
+                applyLoaded(cached);
                 return;
             }
             _loadAiImageFromCache(imgId).then(url => {
-                if (url && img.isConnected) {
-                    img.src = url;
-                    img.dataset.hydrated = '1';
-                    img.classList.remove('is-loading');
+                if (!img.isConnected) return;
+                if (url) {
+                    applyLoaded(url);
+                } else {
+                    const frame = img.closest('.hub-ai-gen-img-frame');
+                    const msgIdx = Number(img.dataset.msgIdx);
+                    if (frame) {
+                        frame.classList.remove('is-transparent-bg');
+                        frame.innerHTML = `
+                            <div class="hub-ai-gen-img-expired">
+                                <span class="material-symbols-rounded" aria-hidden="true">image_not_supported</span>
+                                <span>图片缓存已失效</span>
+                                ${Number.isFinite(msgIdx) && msgIdx >= 0 ? `<button type="button" class="hub-ai-gen-img-retry-btn" onclick="retryHubAiMessage(${msgIdx})">重新生成</button>` : ''}
+                            </div>
+                        `;
+                    }
                 }
             }).catch(() => { });
         });
@@ -32517,15 +32703,18 @@ function isEnglishBook(b) {
             const cachedUrl = hubAiImageDataUrlMap.get(msg.imageId) || '';
             const isTransparent = msg.imageBackground === 'transparent';
             const captionHtml = hasContent ? `<div class="hub-ai-gen-img-caption">${_renderSafeMarkdown(msg.content)}</div>` : '';
+            const safeAlt = _safeEsc(msg.imagePrompt || 'AI 生成图片');
             return `
                 <div class="hub-ai-gen-img-card">
                     <div class="hub-ai-gen-img-frame ${isTransparent ? 'is-transparent-bg' : ''}">
                         <img
                             class="hub-ai-gen-img ${cachedUrl ? '' : 'is-loading'}"
                             data-img-id="${_safeEsc(msg.imageId)}"
+                            data-msg-idx="${msgIdx}"
                             data-hydrated="${cachedUrl ? '1' : '0'}"
-                            ${cachedUrl ? `src="${cachedUrl}"` : ''}
-                            alt="${_safeEsc(msg.imagePrompt || 'AI 生成图片')}"
+                            data-alt-text="${safeAlt}"
+                            src="${cachedUrl || HUB_AI_IMG_PLACEHOLDER_SRC}"
+                            alt="${cachedUrl ? safeAlt : ''}"
                             onclick="openHubAiImageLightbox(${msgIdx})"
                             title="点击放大查看（手机端可长按保存到相册）"
                         >

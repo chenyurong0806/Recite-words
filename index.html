@@ -38,7 +38,7 @@
 
     <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/css/style.css" as="style">
+    <link rel="preload" href="./assets/css/style.css?v=2.20.3" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
@@ -770,7 +770,7 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.3" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
     <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
         html[data-crisis-return="true"] #view-hub {
@@ -873,7 +873,7 @@
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
     <script src="./assets/js/views/auth.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js?v=2.20.3" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>

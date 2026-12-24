@@ -26346,6 +26346,8 @@ body.hub-ai-mode-active .container {
 
 /* 互斥模式扁平按钮（联网搜索 / 词迹模式：无胶囊边框，启用后柔和着色并附带关闭按钮，隐藏互斥项） */
 .hub-ai-mode-btn {
+    appearance: none;
+    -webkit-appearance: none;
     height: 28px;
     min-height: 28px;
     padding: 0 8px;
@@ -26363,6 +26365,7 @@ body.hub-ai-mode-active .container {
     gap: 4px;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -26743,6 +26746,57 @@ body.hub-ai-mode-active .container {
     min-height: 180px;
     background: rgba(15, 23, 42, 0.05);
     opacity: 0.45;
+}
+
+.hub-ai-gen-img-expired {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(15, 23, 42, 0.04);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 0.8rem;
+    line-height: 1.3;
+}
+
+.hub-ai-gen-img-expired .material-symbols-rounded {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    color: var(--md-sys-color-outline);
+}
+
+.hub-ai-gen-img-retry-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 26px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 9999px;
+    background: var(--ai-accent-soft, rgba(26, 115, 232, 0.1));
+    color: var(--ai-accent, #1a73e8);
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+.hub-ai-gen-img-retry-btn:hover {
+    background: var(--ai-accent-container, rgba(26, 115, 232, 0.18));
+}
+
+[data-theme="dark"] .hub-ai-gen-img-expired {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #cbd5e1;
+}
+
+[data-theme="dark"] .hub-ai-gen-img-retry-btn {
+    background: rgba(138, 180, 248, 0.18);
+    color: #aecbfa;
 }
 
 .hub-ai-gen-img-caption {
@@ -27601,12 +27655,6 @@ dialog.hub-ai-img-lightbox::backdrop {
 #hub-ai-model-menu {
     max-height: min(360px, 60dvh);
     overflow-y: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-}
-
-#hub-ai-model-menu::-webkit-scrollbar {
-    display: none;
 }
 
 .hub-ai-send-btn {
@@ -27819,7 +27867,8 @@ dialog.hub-ai-img-lightbox::backdrop {
     .hub-ai-composer-footer {
         padding: 4px 8px 8px 10px;
         gap: 6px;
-        flex-wrap: nowrap;
+        row-gap: 6px;
+        flex-wrap: wrap;
     }
     .hub-ai-composer.is-collapsed .hub-ai-composer-footer {
         padding-top: 0;
@@ -27828,24 +27877,26 @@ dialog.hub-ai-img-lightbox::backdrop {
     .hub-ai-composer-left,
     .hub-ai-composer-right {
         gap: 4px;
-        flex-wrap: nowrap;
         min-width: 0;
     }
     .hub-ai-composer-left {
-        flex-shrink: 1;
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        row-gap: 5px;
     }
     .hub-ai-composer-right {
         flex: 0 0 auto;
+        flex-wrap: nowrap;
         margin-inline-start: auto;
         justify-content: flex-end;
     }
     .hub-ai-menu-trigger,
     .hub-ai-thinking-toggle,
     .hub-ai-mode-btn {
-        height: 32px;
-        min-height: 32px;
+        height: 30px;
+        min-height: 30px;
         padding: 0 7px;
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         gap: 3px;
     }
     .hub-ai-menu-trigger {
@@ -27869,24 +27920,19 @@ dialog.hub-ai-img-lightbox::backdrop {
     }
 
     .hub-ai-send-btn {
-        width: 34px;
-        height: 34px;
-        min-width: 34px;
-        min-height: 34px;
+        width: 30px;
+        height: 30px;
+        min-width: 30px;
+        min-height: 30px;
     }
     .hub-ai-send-btn .material-symbols-rounded {
-        font-size: 18px;
-        width: 18px;
-        height: 18px;
+        font-size: 17px;
+        width: 17px;
+        height: 17px;
     }
-    .hub-ai-menu {
-        max-height: min(320px, 54dvh);
+    .hub-ai-menu:not(.hub-ai-thinking-menu) {
+        max-height: min(300px, 50dvh);
         overflow-y: auto;
-        scrollbar-width: none;
-        -ms-overflow-style: none;
-    }
-    .hub-ai-menu::-webkit-scrollbar {
-        display: none;
     }
     .hub-ai-menu-item {
         min-height: 32px;
@@ -27909,6 +27955,7 @@ dialog.hub-ai-img-lightbox::backdrop {
 
 @media (max-width: 560px) {
     .hub-ai-composer-footer .hub-ai-mode-btn {
+        min-width: 30px;
         padding: 0 6px;
     }
     .hub-ai-composer-footer .hub-ai-mode-btn .hub-ai-mode-label {
@@ -28313,14 +28360,14 @@ dialog.hub-ai-img-lightbox::backdrop {
 
 @media (max-width: 767px) {
     .hub-ai-voice-btn {
-        width: 34px;
-        height: 34px;
-        min-width: 34px;
-        min-height: 34px;
+        width: 30px;
+        height: 30px;
+        min-width: 30px;
+        min-height: 30px;
     }
     .hub-ai-voice-btn .voice-btn-svg {
-        width: 19px;
-        height: 19px;
+        width: 17px;
+        height: 17px;
     }
     .voice-input-hud {
         bottom: max(76px, calc(env(safe-area-inset-bottom, 0px) + 72px));
