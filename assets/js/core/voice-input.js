@@ -29,7 +29,7 @@
         'audio/aac'
     ];
 
-    const MIC_SVG = '<svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg>';
+    const MIC_SVG = '<svg class="voice-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>';
     const STOP_SVG = '<svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect fill="currentColor" x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg>';
     const SPINNER_SVG = '<svg class="voice-btn-svg voice-btn-spinner" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="36 22"/></svg>';
 
@@ -259,11 +259,11 @@
 
         if (statusEl) {
             if (state === 'requesting') {
-                statusEl.textContent = '正在开启麦克风…';
+                statusEl.textContent = '正在开启麦克风';
             } else if (state === 'recording') {
-                statusEl.textContent = `正在聆听 · ${sceneTitle}`;
+                statusEl.textContent = `正在聆听`;
             } else if (state === 'transcribing') {
-                statusEl.textContent = '正在识别语音…';
+                statusEl.textContent = '正在识别';
             }
         }
         if (timerEl) {

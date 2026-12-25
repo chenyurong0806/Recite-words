@@ -1462,7 +1462,11 @@
                         ? 'storefront'
                         : (entry.source_type === 'ai_translate'
                             ? 'auto_awesome'
-                            : (entry.source_type === 'ai_translate_refund' ? 'replay' : 'celebration')));
+                            : (entry.source_type === 'ai_translate_refund'
+                                ? 'replay'
+                                : (['mail_reward', 'admin_reward', 'feedback_reward', 'bug_feedback_reward'].includes(entry.source_type)
+                                    ? 'mail'
+                                    : 'celebration'))));
                 return `
                     <div class="coin-ledger-row">
                         <div class="coin-ledger-icon ${isGain ? 'is-gain' : 'is-spend'}">
@@ -2129,13 +2133,56 @@
                 ActivityManager.updateBadge();
             }
 
-            // 3. 刷新中英翻译页 AI 词币状态条与首页 AI 对话栏
-            if (typeof window !== 'undefined' && typeof window.updateSmartTranslatorAiBar === 'function') {
-                try { window.updateSmartTranslatorAiBar(); } catch (e) { }
-            }
+            // 3. 刷新首页 AI 对话栏词币状态
             if (typeof window !== 'undefined' && typeof window.syncHubAiChatAccessUI === 'function') {
                 try { window.syncHubAiChatAccessUI(); } catch (e) { }
             }
+        },
+
+        applyMailCoinReward({ balance = null, totalEarned = null, delta = 0, title = '邮件奖励', sourceType = 'mail_reward', ledgerEntry = null } = {}) {
+            const u = this.getCurrentUsername();
+            if (!u || this.isGuest()) return;
+            const numDelta = Math.max(0, Math.round(Number(delta) || 0));
+            const prevBal = Math.max(0, Number(this._wallet.balance) || 0);
+            const nextBal = (typeof balance === 'number' && !isNaN(balance))
+                ? Math.max(0, Math.round(balance))
+                : prevBal + numDelta;
+            const prevEarned = Math.max(0, Number(this._wallet.totalEarned) || 0);
+            const nextEarned = (typeof totalEarned === 'number' && !isNaN(totalEarned))
+                ? Math.max(0, Math.round(totalEarned))
+                : prevEarned + numDelta;
+
+            this._wallet.balance = nextBal;
+            this._wallet.totalEarned = nextEarned;
+
+            if (numDelta > 0) {
+                const entry = (ledgerEntry && typeof ledgerEntry === 'object')
+                    ? {
+                        id: ledgerEntry.id || (Date.now() + Math.floor(Math.random() * 1000)),
+                        delta: Number(ledgerEntry.delta) || numDelta,
+                        balance_after: typeof ledgerEntry.balance_after === 'number' ? ledgerEntry.balance_after : nextBal,
+                        source_type: ledgerEntry.source_type || sourceType,
+                        title: ledgerEntry.title || title,
+                        meta: ledgerEntry.meta || null,
+                        created_at: ledgerEntry.created_at || new Date().toISOString()
+                    }
+                    : {
+                        id: Date.now() + Math.floor(Math.random() * 1000),
+                        delta: numDelta,
+                        balance_after: nextBal,
+                        source_type: sourceType,
+                        title: title || '邮件奖励',
+                        created_at: new Date().toISOString()
+                    };
+                const existing = Array.isArray(this._wallet.ledger) ? this._wallet.ledger : [];
+                const filtered = existing.filter(item => !item || String(item.id) !== String(entry.id));
+                this._wallet.ledger = [entry, ...filtered].slice(0, 40);
+            }
+
+            this._wallet.syncedAt = Date.now();
+            this._saveLocalState(u);
+            this.updateAllBadges();
+            this._rerenderActiveViews();
         },
 
         applyAiTranslateBalanceUpdate({ balance = null, delta = 0, title = 'AI 翻译', sourceType = 'ai_translate' } = {}) {

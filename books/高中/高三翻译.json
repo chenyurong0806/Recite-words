@@ -7193,5 +7193,1056 @@
         }
       ]
     }
+  ],
+  "翻译加油站4": [
+    {
+      "name": "greatly appreciate sth.",
+      "trans": [
+        "非常感激某事（注意：一般不直接加 that 从句）"
+      ],
+      "mistake": [
+        "thank",
+        "appreciate it",
+        "that"
+      ],
+      "examples": [
+        {
+          "en": "We greatly appreciate the efforts (that/which) they have made to protect/preserve the Shanghai dialect.",
+          "zh": "我们非常感激他们为保护上海方言所做的努力。"
+        }
+      ]
+    },
+    {
+      "name": "preserve the Shanghai dialect",
+      "trans": [
+        "保护上海方言"
+      ],
+      "mistake": [
+        "reserve",
+        "protect",
+        "language"
+      ],
+      "examples": [
+        {
+          "en": "We greatly appreciate the efforts (that/which) they have made to protect/preserve the Shanghai dialect.",
+          "zh": "我们非常感激他们为保护上海方言所做的努力。"
+        }
+      ]
+    },
+    {
+      "name": "As is introduced in the brochure",
+      "trans": [
+        "与手册上说的一样"
+      ],
+      "mistake": [
+        "Like",
+        "What",
+        "manual"
+      ],
+      "examples": [
+        {
+          "en": "As is introduced in the brochure, the motorists/drivers here all have the habit of giving way to pedestrians.",
+          "zh": "与手册上说的一样，这里的司机都有礼让行人的习惯。"
+        }
+      ]
+    },
+    {
+      "name": "have the habit of giving way to pedestrians",
+      "trans": [
+        "有礼让行人的习惯"
+      ],
+      "mistake": [
+        "give",
+        "path",
+        "walkers"
+      ],
+      "examples": [
+        {
+          "en": "As is introduced in the brochure, the motorists/drivers here all have the habit of giving way to pedestrians.",
+          "zh": "与手册上说的一样，这里的司机都有礼让行人的习惯。"
+        }
+      ]
+    },
+    {
+      "name": "make it a rule to do sth.",
+      "trans": [
+        "雷打不动地做某事",
+        "规定做某事"
+      ],
+      "mistake": [
+        "set",
+        "doing",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "Every Wednesday, these university students make it a rule to go to the orphanage and do volunteer/voluntary service, teaching children paper cutting and knitting.",
+          "zh": "每周三，这些大学生雷打不动地前往孤儿院做志愿者服务，教孩子们剪纸和编织。"
+        }
+      ]
+    },
+    {
+      "name": "go to the orphanage",
+      "trans": [
+        "前往孤儿院"
+      ],
+      "mistake": [
+        "orphan",
+        "home",
+        "visit"
+      ],
+      "examples": [
+        {
+          "en": "Every Wednesday, these university students make it a rule to go to the orphanage and do volunteer/voluntary service, teaching children paper cutting and knitting.",
+          "zh": "每周三，这些大学生雷打不动地前往孤儿院做志愿者服务，教孩子们剪纸和编织。"
+        }
+      ]
+    },
+    {
+      "name": "do volunteer/voluntary service",
+      "trans": [
+        "做志愿者服务"
+      ],
+      "mistake": [
+        "make",
+        "help",
+        "volunteer"
+      ],
+      "examples": [
+        {
+          "en": "Every Wednesday, these university students make it a rule to go to the orphanage and do volunteer/voluntary service, teaching children paper cutting and knitting.",
+          "zh": "每周三，这些大学生雷打不动地前往孤儿院做志愿者服务，教孩子们剪纸和编织。"
+        }
+      ]
+    },
+    {
+      "name": "paper cutting and knitting",
+      "trans": [
+        "剪纸和编织"
+      ],
+      "mistake": [
+        "cut",
+        "knit",
+        "weaving"
+      ],
+      "examples": [
+        {
+          "en": "Every Wednesday, these university students make it a rule to go to the orphanage and do volunteer/voluntary service, teaching children paper cutting and knitting.",
+          "zh": "每周三，这些大学生雷打不动地前往孤儿院做志愿者服务，教孩子们剪纸和编织。"
+        }
+      ]
+    },
+    {
+      "name": "be first released",
+      "trans": [
+        "首发",
+        "首映"
+      ],
+      "mistake": [
+        "publish",
+        "firstly",
+        "relieve"
+      ],
+      "examples": [
+        {
+          "en": "When first released at the art festival this year, this song caused a sensation with its lively rhythm and witty style, but it was just a flash in the pan.",
+          "zh": "当这首歌在今年艺术节上首发时，因为它节奏明快、风格诙谐而引发轰动，然而这只是昙花一现。"
+        }
+      ]
+    },
+    {
+      "name": "cause a sensation",
+      "trans": [
+        "引发轰动"
+      ],
+      "mistake": [
+        "make",
+        "sense",
+        "excited"
+      ],
+      "examples": [
+        {
+          "en": "When first released at the art festival this year, this song caused a sensation with its lively rhythm and witty style, but it was just a flash in the pan.",
+          "zh": "当这首歌在今年艺术节上首发时，因为它节奏明快、风格诙谐而引发轰动，然而这只是昙花一现。"
+        }
+      ]
+    },
+    {
+      "name": "lively rhythm and witty style",
+      "trans": [
+        "节奏明快、风格诙谐"
+      ],
+      "mistake": [
+        "living",
+        "active",
+        "humorous"
+      ],
+      "examples": [
+        {
+          "en": "When first released at the art festival this year, this song caused a sensation with its lively rhythm and witty style, but it was just a flash in the pan.",
+          "zh": "当这首歌在今年艺术节上首发时，因为它节奏明快、风格诙谐而引发轰动，然而这只是昙花一现。"
+        }
+      ]
+    },
+    {
+      "name": "a flash in the pan",
+      "trans": [
+        "昙花一现"
+      ],
+      "mistake": [
+        "light",
+        "pot",
+        "moment"
+      ],
+      "examples": [
+        {
+          "en": "When first released at the art festival this year, this song caused a sensation with its lively rhythm and witty style, but it was just a flash in the pan.",
+          "zh": "当这首歌在今年艺术节上首发时，因为它节奏明快、风格诙谐而引发轰动，然而这只是昙花一现。"
+        }
+      ]
+    },
+    {
+      "name": "As was revealed at the awards ceremony",
+      "trans": [
+        "正如在颁奖典礼上所透露的"
+      ],
+      "mistake": [
+        "Like",
+        "award",
+        "relieved"
+      ],
+      "examples": [
+        {
+          "en": "As was revealed at the awards ceremony, the director's latest film will be first released at the Beijing Film Festival.",
+          "zh": "正如在颁奖典礼上所透露的，该导演的最新电影将会在北京电影节上首映。"
+        }
+      ]
+    },
+    {
+      "name": "preserve his mother tongue",
+      "trans": [
+        "保护他的母语"
+      ],
+      "mistake": [
+        "native",
+        "reserve",
+        "mouth"
+      ],
+      "examples": [
+        {
+          "en": "Although Phil speaks English at the international school, his parents have made it a rule to speak Indonesian at home to preserve his mother tongue.",
+          "zh": "虽然 Phil 在国际学校说英语，但是为了保护母语，父母规定在家必须说印度尼西亚语。"
+        }
+      ]
+    },
+    {
+      "name": "sb. seems to do sth. / It seems that ...",
+      "trans": [
+        "某人似乎……"
+      ],
+      "mistake": [
+        "looks",
+        "like",
+        "as"
+      ],
+      "examples": [
+        {
+          "en": "The boy seems to take it for granted that his parents give him whatever he asks for.",
+          "zh": "小男孩似乎觉得父母对他有求必应是再正常不过的事情。"
+        }
+      ]
+    },
+    {
+      "name": "take it for granted that ...",
+      "trans": [
+        "觉得……是理所当然/再正常不过的事"
+      ],
+      "mistake": [
+        "grant",
+        "this",
+        "natural"
+      ],
+      "examples": [
+        {
+          "en": "The boy seems to take it for granted that his parents give him whatever he asks for.",
+          "zh": "小男孩似乎觉得父母对他有求必应是再正常不过的事情。"
+        }
+      ]
+    },
+    {
+      "name": "give sb. whatever sb. asks for",
+      "trans": [
+        "对某人有求必应"
+      ],
+      "mistake": [
+        "anything",
+        "demands",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "The boy seems to take it for granted that his parents give him whatever he asks for.",
+          "zh": "小男孩似乎觉得父母对他有求必应是再正常不过的事情。"
+        }
+      ]
+    },
+    {
+      "name": "be impressed with/by ...",
+      "trans": [
+        "对……印象深刻"
+      ],
+      "mistake": [
+        "in",
+        "on",
+        "impress"
+      ],
+      "examples": [
+        {
+          "en": "Impressed with/by his extraordinary courage, witty/smart response and profound planning, the interviewers decided to hire him without hesitation.",
+          "zh": "面试官对他的过人胆识、机智应答和深远谋划印象深刻，毫不犹豫地决定录用他。"
+        }
+      ]
+    },
+    {
+      "name": "extraordinary courage",
+      "trans": [
+        "过人胆识",
+        "非凡的勇气"
+      ],
+      "mistake": [
+        "ordinary",
+        "bravery",
+        "extreme"
+      ],
+      "examples": [
+        {
+          "en": "Impressed with/by his extraordinary courage, witty/smart response and profound planning, the interviewers decided to hire him without hesitation.",
+          "zh": "面试官对他的过人胆识、机智应答和深远谋划印象深刻，毫不犹豫地决定录用他。"
+        }
+      ]
+    },
+    {
+      "name": "witty/smart response",
+      "trans": [
+        "机智应答"
+      ],
+      "mistake": [
+        "clever",
+        "reply",
+        "quick"
+      ],
+      "examples": [
+        {
+          "en": "Impressed with/by his extraordinary courage, witty/smart response and profound planning, the interviewers decided to hire him without hesitation.",
+          "zh": "面试官对他的过人胆识、机智应答和深远谋划印象深刻，毫不犹豫地决定录用他。"
+        }
+      ]
+    },
+    {
+      "name": "profound planning",
+      "trans": [
+        "深远谋划"
+      ],
+      "mistake": [
+        "deep",
+        "plan",
+        "far"
+      ],
+      "examples": [
+        {
+          "en": "Impressed with/by his extraordinary courage, witty/smart response and profound planning, the interviewers decided to hire him without hesitation.",
+          "zh": "面试官对他的过人胆识、机智应答和深远谋划印象深刻，毫不犹豫地决定录用他。"
+        }
+      ]
+    },
+    {
+      "name": "without hesitation",
+      "trans": [
+        "毫不犹豫地"
+      ],
+      "mistake": [
+        "hesitate",
+        "for",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Impressed with/by his extraordinary courage, witty/smart response and profound planning, the interviewers decided to hire him without hesitation.",
+          "zh": "面试官对他的过人胆识、机智应答和深远谋划印象深刻，毫不犹豫地决定录用他。"
+        }
+      ]
+    },
+    {
+      "name": "the management",
+      "trans": [
+        "管理层"
+      ],
+      "mistake": [
+        "manager",
+        "control",
+        "leaders"
+      ],
+      "examples": [
+        {
+          "en": "While/Although/Though the management is well aware that the company is losing money, they want to make a last attempt.",
+          "zh": "尽管管理层很清楚公司在赔钱，他们还想做最后的尝试。"
+        }
+      ]
+    },
+    {
+      "name": "be well aware that ...",
+      "trans": [
+        "很清楚……",
+        "充分意识到……"
+      ],
+      "mistake": [
+        "of",
+        "know",
+        "clear"
+      ],
+      "examples": [
+        {
+          "en": "While/Although/Though the management is well aware that the company is losing money, they want to make a last attempt.",
+          "zh": "尽管管理层很清楚公司在赔钱，他们还想做最后的尝试。"
+        }
+      ]
+    },
+    {
+      "name": "lose money / make a loss / run at a loss",
+      "trans": [
+        "赔钱",
+        "亏损"
+      ],
+      "mistake": [
+        "fail",
+        "in",
+        "lost"
+      ],
+      "examples": [
+        {
+          "en": "While/Although/Though the management is well aware that the company is losing money, they want to make a last attempt.",
+          "zh": "尽管管理层很清楚公司在赔钱，他们还想做最后的尝试。"
+        }
+      ]
+    },
+    {
+      "name": "fail to cover its costs",
+      "trans": [
+        "收不抵支",
+        "入不敷出"
+      ],
+      "mistake": [
+        "cost",
+        "pay",
+        "afford"
+      ],
+      "examples": [
+        {
+          "en": "While/Although/Though the management is well aware that the company is losing money, they want to make a last attempt.",
+          "zh": "尽管管理层很清楚公司在赔钱，他们还想做最后的尝试。"
+        }
+      ]
+    },
+    {
+      "name": "make a last attempt",
+      "trans": [
+        "做最后的尝试"
+      ],
+      "mistake": [
+        "take",
+        "try",
+        "final"
+      ],
+      "examples": [
+        {
+          "en": "While/Although/Though the management is well aware that the company is losing money, they want to make a last attempt.",
+          "zh": "尽管管理层很清楚公司在赔钱，他们还想做最后的尝试。"
+        }
+      ]
+    },
+    {
+      "name": "sitting/seated in the front row",
+      "trans": [
+        "坐在前排的"
+      ],
+      "mistake": [
+        "sat",
+        "seating",
+        "on"
+      ],
+      "examples": [
+        {
+          "en": "Two of the students sitting/seated in the front row kept whispering, which annoyed the professor who was delivering a lecture.",
+          "zh": "坐在前排的两名学生一直在窃窃私语，这让正在讲课的教授十分不悦。"
+        }
+      ]
+    },
+    {
+      "name": "keep whispering",
+      "trans": [
+        "一直在窃窃私语"
+      ],
+      "mistake": [
+        "whisper",
+        "to",
+        "speaking"
+      ],
+      "examples": [
+        {
+          "en": "Two of the students sitting/seated in the front row kept whispering, which annoyed the professor who was delivering a lecture.",
+          "zh": "坐在前排的两名学生一直在窃窃私语，这让正在讲课的教授十分不悦。"
+        }
+      ]
+    },
+    {
+      "name": "annoy the professor who is delivering a lecture",
+      "trans": [
+        "让正在讲课的教授十分不悦"
+      ],
+      "mistake": [
+        "annoying",
+        "making",
+        "speech"
+      ],
+      "examples": [
+        {
+          "en": "Two of the students sitting/seated in the front row kept whispering, which annoyed the professor who was delivering a lecture.",
+          "zh": "坐在前排的两名学生一直在窃窃私语，这让正在讲课的教授十分不悦。"
+        }
+      ]
+    }
+  ],
+  "Wordbank 13": [
+    {
+      "name": "relieve global warming",
+      "trans": [
+        "缓解全球变暖"
+      ],
+      "mistake": [
+        "release",
+        "ease",
+        "warm"
+      ],
+      "examples": [
+        {
+          "en": "In order to relieve global warming, every country is searching for new energy sources that can substitute for petrol.",
+          "zh": "为了缓解全球变暖，各国都在寻找能够替代汽油的新能源。"
+        }
+      ]
+    },
+    {
+      "name": "search for ...",
+      "trans": [
+        "寻找……",
+        "搜寻……"
+      ],
+      "mistake": [
+        "find",
+        "look",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "In order to relieve global warming, every country is searching for new energy sources that can substitute for petrol.",
+          "zh": "为了缓解全球变暖，各国都在寻找能够替代汽油的新能源。"
+        }
+      ]
+    },
+    {
+      "name": "substitute for ...",
+      "trans": [
+        "替代……",
+        "取代……"
+      ],
+      "mistake": [
+        "replace",
+        "with",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "In order to relieve global warming, every country is searching for new energy sources that can substitute for petrol.",
+          "zh": "为了缓解全球变暖，各国都在寻找能够替代汽油的新能源。"
+        }
+      ]
+    },
+    {
+      "name": "be short of funds",
+      "trans": [
+        "缺乏足够的资金"
+      ],
+      "mistake": [
+        "lack",
+        "in",
+        "fund"
+      ],
+      "examples": [
+        {
+          "en": "Because of being short of funds, he was reluctant to risk investing his lifelong savings in the stock market.",
+          "zh": "由于缺乏足够的资金，他不愿意冒险将一生的积蓄投资股市。"
+        }
+      ]
+    },
+    {
+      "name": "be reluctant to do sth.",
+      "trans": [
+        "不愿意做某事"
+      ],
+      "mistake": [
+        "doing",
+        "for",
+        "unwilling"
+      ],
+      "examples": [
+        {
+          "en": "Because of being short of funds, he was reluctant to risk investing his lifelong savings in the stock market.",
+          "zh": "由于缺乏足够的资金，他不愿意冒险将一生的积蓄投资股市。"
+        }
+      ]
+    },
+    {
+      "name": "risk investing ... in ...",
+      "trans": [
+        "冒险将……投资于……"
+      ],
+      "mistake": [
+        "to",
+        "into",
+        "on"
+      ],
+      "examples": [
+        {
+          "en": "Because of being short of funds, he was reluctant to risk investing his lifelong savings in the stock market.",
+          "zh": "由于缺乏足够的资金，他不愿意冒险将一生的积蓄投资股市。"
+        }
+      ]
+    },
+    {
+      "name": "lifelong savings",
+      "trans": [
+        "一生的积蓄"
+      ],
+      "mistake": [
+        "saving",
+        "lifetime",
+        "save"
+      ],
+      "examples": [
+        {
+          "en": "Because of being short of funds, he was reluctant to risk investing his lifelong savings in the stock market.",
+          "zh": "由于缺乏足够的资金，他不愿意冒险将一生的积蓄投资股市。"
+        }
+      ]
+    },
+    {
+      "name": "shortly after ...",
+      "trans": [
+        "在……之后不久"
+      ],
+      "mistake": [
+        "soon",
+        "short",
+        "before"
+      ],
+      "examples": [
+        {
+          "en": "Shortly after the new immigrants settled down in North America, they found it hard to survive in winter.",
+          "zh": "新移民在美洲安顿下来之后，就发现很难在冬天生存。"
+        }
+      ]
+    },
+    {
+      "name": "settle down",
+      "trans": [
+        "安顿下来",
+        "定居"
+      ],
+      "mistake": [
+        "live",
+        "in",
+        "up"
+      ],
+      "examples": [
+        {
+          "en": "Shortly after the new immigrants settled down in North America, they found it hard to survive in winter.",
+          "zh": "新移民在美洲安顿下来之后，就发现很难在冬天生存。"
+        }
+      ]
+    },
+    {
+      "name": "find it hard to survive",
+      "trans": [
+        "发现很难生存"
+      ],
+      "mistake": [
+        "that",
+        "living",
+        "hardly"
+      ],
+      "examples": [
+        {
+          "en": "Shortly after the new immigrants settled down in North America, they found it hard to survive in winter.",
+          "zh": "新移民在美洲安顿下来之后，就发现很难在冬天生存。"
+        }
+      ]
+    },
+    {
+      "name": "be similar to ...",
+      "trans": [
+        "与……相似/很像"
+      ],
+      "mistake": [
+        "with",
+        "as",
+        "like"
+      ],
+      "examples": [
+        {
+          "en": "The Spring Festival in China is similar to Christmas in western countries, when people have family reunions.",
+          "zh": "中国的春节和西方国家的圣诞节很像，都是家庭团聚的日子。"
+        }
+      ]
+    },
+    {
+      "name": "have family reunions",
+      "trans": [
+        "家庭团聚"
+      ],
+      "mistake": [
+        "union",
+        "together",
+        "gather"
+      ],
+      "examples": [
+        {
+          "en": "The Spring Festival in China is similar to Christmas in western countries, when people have family reunions.",
+          "zh": "中国的春节和西方国家的圣诞节很像，都是家庭团聚的日子。"
+        }
+      ]
+    },
+    {
+      "name": "make it a rule that ...",
+      "trans": [
+        "制定制度/规定……"
+      ],
+      "mistake": [
+        "set",
+        "for",
+        "which"
+      ],
+      "examples": [
+        {
+          "en": "The company has made it a rule that anyone who comes late must be fined.",
+          "zh": "公司制定了一个制度：凡是迟到的人都要罚款。"
+        }
+      ]
+    },
+    {
+      "name": "must be fined",
+      "trans": [
+        "必须/都要被罚款"
+      ],
+      "mistake": [
+        "punish",
+        "fine",
+        "pay"
+      ],
+      "examples": [
+        {
+          "en": "The company has made it a rule that anyone who comes late must be fined.",
+          "zh": "公司制定了一个制度：凡是迟到的人都要罚款。"
+        }
+      ]
+    },
+    {
+      "name": "risk losing their lives",
+      "trans": [
+        "冒着生命危险"
+      ],
+      "mistake": [
+        "to",
+        "lose",
+        "life"
+      ],
+      "examples": [
+        {
+          "en": "The firemen risked losing their lives to rush into the building on fire and rescued the residents trapped inside successfully.",
+          "zh": "消防员战士冒着生命危险冲进了着火的大楼，成功地营救出被困在里面的居民。"
+        }
+      ]
+    },
+    {
+      "name": "the building on fire",
+      "trans": [
+        "着火的大楼"
+      ],
+      "mistake": [
+        "in",
+        "firing",
+        "burned"
+      ],
+      "examples": [
+        {
+          "en": "The firemen risked losing their lives to rush into the building on fire and rescued the residents trapped inside successfully.",
+          "zh": "消防员战士冒着生命危险冲进了着火的大楼，成功地营救出被困在里面的居民。"
+        }
+      ]
+    },
+    {
+      "name": "rescue the residents trapped inside",
+      "trans": [
+        "营救被困在里面的居民"
+      ],
+      "mistake": [
+        "save",
+        "trapping",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "The firemen risked losing their lives to rush into the building on fire and rescued the residents trapped inside successfully.",
+          "zh": "消防员战士冒着生命危险冲进了着火的大楼，成功地营救出被困在里面的居民。"
+        }
+      ]
+    },
+    {
+      "name": "There is no denying that ...",
+      "trans": [
+        "不可否认……"
+      ],
+      "mistake": [
+        "deny",
+        "to",
+        "which"
+      ],
+      "examples": [
+        {
+          "en": "There is no denying that the rapid development of digital products has given rise to a series of revolutionary changes in other fields.",
+          "zh": "不可否认，数码产品的迅速发展已经导致了其他领域里的一系列革命性的变化。"
+        }
+      ]
+    },
+    {
+      "name": "give rise to a series of ...",
+      "trans": [
+        "导致一系列……"
+      ],
+      "mistake": [
+        "raise",
+        "arise",
+        "serial"
+      ],
+      "examples": [
+        {
+          "en": "There is no denying that the rapid development of digital products has given rise to a series of revolutionary changes in other fields.",
+          "zh": "不可否认，数码产品的迅速发展已经导致了其他领域里的一系列革命性的变化。"
+        }
+      ]
+    },
+    {
+      "name": "revolutionary changes",
+      "trans": [
+        "革命性的变化"
+      ],
+      "mistake": [
+        "revolution",
+        "change",
+        "radical"
+      ],
+      "examples": [
+        {
+          "en": "There is no denying that the rapid development of digital products has given rise to a series of revolutionary changes in other fields.",
+          "zh": "不可否认，数码产品的迅速发展已经导致了其他领域里的一系列革命性的变化。"
+        }
+      ]
+    },
+    {
+      "name": "take ... seriously",
+      "trans": [
+        "认真对待……"
+      ],
+      "mistake": [
+        "serious",
+        "with",
+        "carefully"
+      ],
+      "examples": [
+        {
+          "en": "Only when the government takes the drought seriously can they avoid more severe natural disasters in the future.",
+          "zh": "只有当政府认真对待此次旱灾，才能避免以后遭遇更严重的自然灾害。"
+        }
+      ]
+    },
+    {
+      "name": "severe natural disasters",
+      "trans": [
+        "严重的自然灾害"
+      ],
+      "mistake": [
+        "serious",
+        "nature",
+        "disaster"
+      ],
+      "examples": [
+        {
+          "en": "Only when the government takes the drought seriously can they avoid more severe natural disasters in the future.",
+          "zh": "只有当政府认真对待此次旱灾，才能避免以后遭遇更严重的自然灾害。"
+        }
+      ]
+    },
+    {
+      "name": "scold sb. for doing sth.",
+      "trans": [
+        "因做某事指责/责骂某人"
+      ],
+      "mistake": [
+        "blame",
+        "to",
+        "of"
+      ],
+      "examples": [
+        {
+          "en": "The professor scolded the students for using the devices in the lab without permission.",
+          "zh": "教授指责那些学生未经允许使用了实验室里的仪器。"
+        }
+      ]
+    },
+    {
+      "name": "without permission",
+      "trans": [
+        "未经允许"
+      ],
+      "mistake": [
+        "permit",
+        "allow",
+        "for"
+      ],
+      "examples": [
+        {
+          "en": "The professor scolded the students for using the devices in the lab without permission.",
+          "zh": "教授指责那些学生未经允许使用了实验室里的仪器。"
+        }
+      ]
+    },
+    {
+      "name": "It seemed that ...",
+      "trans": [
+        "似乎……"
+      ],
+      "mistake": [
+        "looks",
+        "like",
+        "as"
+      ],
+      "examples": [
+        {
+          "en": "It seemed that it was because of loving Chinese culture that Mr. Smith chose to settle down in Beijing.",
+          "zh": "似乎正是因为热爱中国文化，史密斯先生选择在北京定居。"
+        }
+      ]
+    },
+    {
+      "name": "choose to settle down in ...",
+      "trans": [
+        "选择在……定居"
+      ],
+      "mistake": [
+        "decide",
+        "choosing",
+        "live"
+      ],
+      "examples": [
+        {
+          "en": "It seemed that it was because of loving Chinese culture that Mr. Smith chose to settle down in Beijing.",
+          "zh": "似乎正是因为热爱中国文化，史密斯先生选择在北京定居。"
+        }
+      ]
+    },
+    {
+      "name": "see to it that ...",
+      "trans": [
+        "确保……"
+      ],
+      "mistake": [
+        "make",
+        "sure",
+        "to"
+      ],
+      "examples": [
+        {
+          "en": "However difficult it is, we must see to it that all the relief supplies will be sent to the disaster area before the heavy snow.",
+          "zh": "无论有多困难，我们也要确保所有的救援物资能在大雪来临前送到灾区。"
+        }
+      ]
+    },
+    {
+      "name": "relief supplies",
+      "trans": [
+        "救援物资"
+      ],
+      "mistake": [
+        "supply",
+        "rescue",
+        "aid"
+      ],
+      "examples": [
+        {
+          "en": "However difficult it is, we must see to it that all the relief supplies will be sent to the disaster area before the heavy snow.",
+          "zh": "无论有多困难，我们也要确保所有的救援物资能在大雪来临前送到灾区。"
+        }
+      ]
+    },
+    {
+      "name": "rob your hair of its shiny beauty",
+      "trans": [
+        "夺走你头发的光泽"
+      ],
+      "mistake": [
+        "from",
+        "steal",
+        "shine"
+      ],
+      "examples": [
+        {
+          "en": "Improper lifestyle will rob your hair of its shiny beauty, so for the sake of your hair health, you should have a balanced diet and exercise regularly.",
+          "zh": "不良的生活方式夺走你头发的光泽。因此，为了头发的健康，你应该均衡饮食，经常锻炼身体。"
+        }
+      ]
+    },
+    {
+      "name": "for the sake of ...",
+      "trans": [
+        "为了……",
+        "看在……的份上"
+      ],
+      "mistake": [
+        "benefit",
+        "good",
+        "in"
+      ],
+      "examples": [
+        {
+          "en": "Improper lifestyle will rob your hair of its shiny beauty, so for the sake of your hair health, you should have a balanced diet and exercise regularly.",
+          "zh": "不良的生活方式夺走你头发的光泽。因此，为了头发的健康，你应该均衡饮食，经常锻炼身体。"
+        }
+      ]
+    },
+    {
+      "name": "have a balanced diet",
+      "trans": [
+        "均衡饮食"
+      ],
+      "mistake": [
+        "balance",
+        "healthy",
+        "food"
+      ],
+      "examples": [
+        {
+          "en": "Improper lifestyle will rob your hair of its shiny beauty, so for the sake of your hair health, you should have a balanced diet and exercise regularly.",
+          "zh": "不良的生活方式夺走你头发的光泽。因此，为了头发的健康，你应该均衡饮食，经常锻炼身体。"
+        }
+      ]
+    }
   ]
 }

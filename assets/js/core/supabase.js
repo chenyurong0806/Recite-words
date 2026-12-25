@@ -434,19 +434,9 @@ function syncAiTranslateVisibilityUI() {
         if (hubAiBtn) {
             hubAiBtn.style.display = supported ? '' : 'none';
         }
-        const engineTabs = document.getElementById('translator-engine-tabs');
-        if (engineTabs) {
-            engineTabs.style.display = supported ? '' : 'none';
-        }
         const hubModeSwitch = document.getElementById('hub-mode-switch');
         if (hubModeSwitch) {
             hubModeSwitch.style.display = supported ? '' : 'none';
-        }
-        if (!supported && typeof window !== 'undefined' && typeof window.forceSmartTranslateMachineIfUnauthorized === 'function') {
-            window.forceSmartTranslateMachineIfUnauthorized();
-        }
-        if (typeof window !== 'undefined' && typeof window.updateSmartTranslatorAiBar === 'function') {
-            window.updateSmartTranslatorAiBar();
         }
         if (typeof window !== 'undefined' && typeof window.syncHubAiChatAccessUI === 'function') {
             window.syncHubAiChatAccessUI();

@@ -23,7 +23,7 @@ const BookManager = {
     fallbackBooks: [
         { id: 'builtin_default', name: '默认词书', category: '内置', count: DEFAULT_WORDS.length, words: DEFAULT_WORDS, path: '', isCloud: false, syncStatus: 'downloaded' },
         { id: 'books/高中/高中考纲.json', name: '高中考纲', category: '高中', count: 6481, phraseCount: 2187, phraseRatio: 0.3374, wordDifficulty: 3.8, phraseBonus: 0.27, path: 'books/高中/高中考纲.json', isCloud: true, size: 3562729, updatedAt: 1793539457084, sections: ['a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u','v','w','x','y','z'], stars: 4, difficulty: 4.1, difficultyLabel: '高中全纲' },
-        { id: 'books/高中/高三翻译.json', name: '高三翻译', category: '高中', count: 414, phraseCount: 407, phraseRatio: 0.9831, wordDifficulty: 3.5, phraseBonus: 0.79, path: 'books/高中/高三翻译.json', isCloud: true, size: 186915, updatedAt: 1796380748866, sections: ['Daily 5', 'Weekly 4', 'Wordbank 1', 'Wordbank 3', 'Wordbank 7', 'Wordbank 8', '语法-名词性从句', '周测二', 'Wordbank 9', '概要写作', '11月期中考试', '翻译加油站1', '翻译加油站2', 'Wordbank 10', '翻译加油站3', 'Wordbank 11'], stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
+        { id: 'books/高中/高三翻译.json', name: '高三翻译', category: '高中', count: 475, phraseCount: 468, phraseRatio: 0.9853, wordDifficulty: 3.5, phraseBonus: 0.79, path: 'books/高中/高三翻译.json', isCloud: true, size: 217064, updatedAt: 1798203707129, sections: ['Daily 5', 'Weekly 4', 'Wordbank 1', 'Wordbank 3', 'Wordbank 7', 'Wordbank 8', '语法-名词性从句', '周测二', 'Wordbank 9', '概要写作', '11月期中考试', '翻译加油站1', '翻译加油站2', 'Wordbank 10', '翻译加油站3', 'Wordbank 11', '翻译加油站4', 'Wordbank 13'], stars: 4.5, difficulty: 4.3, difficultyLabel: '高三翻译' },
         { id: 'books/高中/SSP翻译.json', name: 'SSP翻译', category: '高中', count: 107, phraseCount: 107, phraseRatio: 1, wordDifficulty: 3.5, phraseBonus: 0.8, path: 'books/高中/SSP翻译.json', isCloud: true, size: 56286, updatedAt: 1796050525736, sections: ['10月刊', '11月刊'], stars: 4.5, difficulty: 4.3, difficultyLabel: 'SSP翻译' },
         { id: 'books/高中/高中翻译.json', name: '高中翻译', category: '高中', count: 107, phraseCount: 104, phraseRatio: 0.972, wordDifficulty: 3.0, phraseBonus: 0.78, path: 'books/高中/高中翻译.json', isCloud: true, size: 13350, updatedAt: 1790774698937, stars: 4, difficulty: 3.8, difficultyLabel: '高中翻译' },
         { id: 'books/高中/高中考纲词组.json', name: '高中考纲词组', category: '高中', count: 1200, phraseCount: 1199, phraseRatio: 0.9992, wordDifficulty: 3.4, phraseBonus: 0.8, path: 'books/高中/高中考纲词组.json', isCloud: true, size: 101004, updatedAt: 1789287225149, stars: 4, difficulty: 4.2, difficultyLabel: '考纲词组' },
@@ -63,19 +63,19 @@ const BookManager = {
         'books/大学/四级词汇.json': { stars: 4, wordDifficulty: 4.0, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.0, difficultyLabel: '大学四级', defaultCount: 2607 },
         'books/高中/高中考纲.json': { stars: 4, wordDifficulty: 3.8, phraseCount: 2187, phraseRatio: 0.3374, phraseBonus: 0.27, difficulty: 4.1, difficultyLabel: '高中全纲', defaultCount: 6481 },
         'books/高中/高中考纲词组.json': { stars: 4, wordDifficulty: 3.4, phraseCount: 1199, phraseRatio: 0.9992, phraseBonus: 0.8, difficulty: 4.2, difficultyLabel: '考纲词组', defaultCount: 1200 },
-        'books/高中/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 407, phraseRatio: 0.9831, phraseBonus: 0.79, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 414 },
+        'books/高中/高三翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 468, phraseRatio: 0.9853, phraseBonus: 0.79, difficulty: 4.3, difficultyLabel: '高三翻译', defaultCount: 475 },
         'books/高中/SSP翻译.json': { stars: 4.5, wordDifficulty: 3.5, phraseCount: 107, phraseRatio: 1, phraseBonus: 0.8, difficulty: 4.3, difficultyLabel: 'SSP翻译', defaultCount: 107 },
         'books/实词/高中300实词.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '高中实词', defaultCount: 300 },
         'books/大学/六级词汇.json': { stars: 4.5, wordDifficulty: 4.5, phraseCount: 0, phraseRatio: 0, phraseBonus: 0, difficulty: 4.5, difficultyLabel: '大学六级', defaultCount: 2345 },
         'books/大学/考研高频词组.json': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 484, phraseRatio: 0.9918, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '考研词组', defaultCount: 488 },
         'books/大学/考研/红宝书(2027).json': { stars: 5, wordDifficulty: 5.0, phraseCount: 1190, phraseRatio: 0.3813, phraseBonus: 0.31, difficulty: 5.0, difficultyLabel: '考研红宝书', defaultCount: 3121 },
         // Doris 内部排位词书（按实际词条难度、超纲词占比与词组占比综合评定，仅已解锁 Doris 权限的用户可见与选用）
-        'doris_基础闯关': { stars: 3.5, wordDifficulty: 3.1, phraseCount: 137, phraseRatio: 0.258, phraseBonus: 0.21, difficulty: 3.3, difficultyLabel: '考纲核心', defaultCount: 531, isDoris: true },
-        'doris_词汇测试': { stars: 3.5, wordDifficulty: 3.3, phraseCount: 282, phraseRatio: 0.4974, phraseBonus: 0.4, difficulty: 3.7, difficultyLabel: '词组进阶', defaultCount: 567, isDoris: true },
-        'doris_wordbank': { stars: 4, wordDifficulty: 3.4, phraseCount: 436, phraseRatio: 0.6687, phraseBonus: 0.53, difficulty: 3.9, difficultyLabel: '综合词库', defaultCount: 652, isDoris: true },
+        'doris_基础闯关': { stars: 3.5, wordDifficulty: 3.1, phraseCount: 137, phraseRatio: 0.2318, phraseBonus: 0.19, difficulty: 3.3, difficultyLabel: '考纲核心', defaultCount: 591, isDoris: true },
+        'doris_词汇测试': { stars: 3.5, wordDifficulty: 3.3, phraseCount: 306, phraseRatio: 0.4888, phraseBonus: 0.39, difficulty: 3.7, difficultyLabel: '词组进阶', defaultCount: 626, isDoris: true },
+        'doris_wordbank': { stars: 4, wordDifficulty: 3.4, phraseCount: 539, phraseRatio: 0.6901, phraseBonus: 0.55, difficulty: 4.0, difficultyLabel: '综合词库', defaultCount: 781, isDoris: true },
         'doris_高一高二': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 791, phraseRatio: 0.7747, phraseBonus: 0.62, difficulty: 4.4, difficultyLabel: '拓展笔记', defaultCount: 1021, isDoris: true },
-        'doris_高三': { stars: 4.5, wordDifficulty: 3.9, phraseCount: 608, phraseRatio: 0.7308, phraseBonus: 0.58, difficulty: 4.5, difficultyLabel: '拓展笔记', defaultCount: 832, isDoris: true },
-        'doris_小测': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 177, phraseRatio: 0.9888, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '高阶短语', defaultCount: 179, isDoris: true }
+        'doris_高三': { stars: 4.5, wordDifficulty: 3.9, phraseCount: 796, phraseRatio: 0.7559, phraseBonus: 0.6, difficulty: 4.5, difficultyLabel: '拓展笔记', defaultCount: 1053, isDoris: true },
+        'doris_小测': { stars: 4.5, wordDifficulty: 3.8, phraseCount: 187, phraseRatio: 0.9894, phraseBonus: 0.79, difficulty: 4.6, difficultyLabel: '高阶短语', defaultCount: 189, isDoris: true }
     },
 
     // 旧版词书 ID / 路径映射至最新路径
@@ -494,12 +494,12 @@ const BookManager = {
     },
 
     dorisFallbackBooks: [
-        { id: 'doris_wordbank', name: 'Wordbank', category: 'Doris', path: 'books/Doris/Wordbank.json', count: 652, sections: ['Wordbank 1', 'Wordbank 3', 'Wordbank 4', 'Wordbank 7', 'Wordbank 8', 'Wordbank 9', 'Wordbank 11', 'Wordbank 12'], stars: 4, difficulty: 3.9, difficultyLabel: '综合词库', isCloud: true, isDoris: true },
-        { id: 'doris_基础闯关', name: '基础闯关', category: 'Doris', path: 'books/Doris/基础闯关.json', count: 531, sections: ['基础闯关1(a-as)', '基础闯关2(ash-b)', '基础闯关3(b-c)', '基础闯关4(c-d)', '基础闯关5(d-e)', '基础闯关6(f-g)', '基础闯关7(g-h)', '基础闯关8(i-launch)', '基础闯关9(l-m)', '基础闯关10(m-o)', '基础闯关11(p-prohibit)', '基础闯关12(pudding-rid)'], stars: 3.5, difficulty: 3.3, difficultyLabel: '考纲核心', isCloud: true, isDoris: true },
-        { id: 'doris_小测', name: '小测', category: 'Doris', path: 'books/Doris/小测.json', count: 179, sections: ['10.12小测', '10.13小测', '10.15小测', '10.20小测', '10.22小测', '10.23小测(作文)', '10.27小测', '10.29小测', '11.11小测', '11.13小测', '11.16小测', '11.25小测', '12.1小测'], stars: 4.5, difficulty: 4.6, difficultyLabel: '高阶短语', isCloud: true, isDoris: true },
-        { id: 'doris_词汇测试', name: '词汇测试', category: 'Doris', path: 'books/Doris/词汇测试.json', count: 567, sections: ['词汇测试1', '词汇测试2', '词汇测试3', '词汇测试4', '词汇测试5', '词汇测试6', '词汇测试7', '词汇测试8', '词汇测试9', '词汇测试11'], stars: 3.5, difficulty: 3.7, difficultyLabel: '词组进阶', isCloud: true, isDoris: true },
+        { id: 'doris_wordbank', name: 'Wordbank', category: 'Doris', path: 'books/Doris/Wordbank.json', count: 781, sections: ['Wordbank 1', 'Wordbank 3', 'Wordbank 4', 'Wordbank 7', 'Wordbank 8', 'Wordbank 9', 'Wordbank 11', 'Wordbank 12', 'Wordbank 13'], stars: 4, difficulty: 4.0, difficultyLabel: '综合词库', isCloud: true, isDoris: true },
+        { id: 'doris_基础闯关', name: '基础闯关', category: 'Doris', path: 'books/Doris/基础闯关.json', count: 591, sections: ['基础闯关1(a-as)', '基础闯关2(ash-b)', '基础闯关3(b-c)', '基础闯关4(c-d)', '基础闯关5(d-e)', '基础闯关6(f-g)', '基础闯关7(g-h)', '基础闯关8(i-launch)', '基础闯关9(l-m)', '基础闯关10(m-o)', '基础闯关11(p-prohibit)', '基础闯关12(pudding-rid)', '基础闯关13(ride-smash)'], stars: 3.5, difficulty: 3.3, difficultyLabel: '考纲核心', isCloud: true, isDoris: true },
+        { id: 'doris_小测', name: '小测', category: 'Doris', path: 'books/Doris/小测.json', count: 189, sections: ['10.12小测', '10.13小测', '10.15小测', '10.20小测', '10.22小测', '10.23小测(作文)', '10.27小测', '10.29小测', '11.11小测', '11.13小测', '11.16小测', '11.25小测', '12.1小测', '12.22小测'], stars: 4.5, difficulty: 4.6, difficultyLabel: '高阶短语', isCloud: true, isDoris: true },
+        { id: 'doris_词汇测试', name: '词汇测试', category: 'Doris', path: 'books/Doris/词汇测试.json', count: 626, sections: ['词汇测试1', '词汇测试2', '词汇测试3', '词汇测试4', '词汇测试5', '词汇测试6', '词汇测试7', '词汇测试8', '词汇测试9', '词汇测试11', '词汇测试13'], stars: 3.5, difficulty: 3.7, difficultyLabel: '词组进阶', isCloud: true, isDoris: true },
         { id: 'doris_高一高二', name: '高一高二', category: 'Doris', path: 'books/Doris/高一高二.json', count: 1021, stars: 4.5, difficulty: 4.4, difficultyLabel: '拓展笔记', isCloud: true, isDoris: true },
-        { id: 'doris_高三', name: '高三', category: 'Doris', path: 'books/Doris/高三.json', count: 832, stars: 4.5, difficulty: 4.5, difficultyLabel: '拓展笔记', isCloud: true, isDoris: true }
+        { id: 'doris_高三', name: '高三', category: 'Doris', path: 'books/Doris/高三.json', count: 1053, stars: 4.5, difficulty: 4.5, difficultyLabel: '拓展笔记', isCloud: true, isDoris: true }
     ],
 
     /**

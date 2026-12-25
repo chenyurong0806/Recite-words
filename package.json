@@ -1,6 +1,6 @@
 {
   "name": "recite-words",
-  "version": "2.20.3",
+  "version": "2.20.4",
   "description": "词迹 - 让背词更有趣",
   "main": "main.js",
   "scripts": {

@@ -6,11 +6,38 @@
  * 1. 首页右上角“邮箱”入口徽标与未读邮件数管理（离线模式不显示）
  * 2. 云端 Supabase 邮件数据同步与多目标筛选 (全体用户 / B站用户 / Supabase云端账号 / 指定用户)
  * 3. 邮件详情查看、自动标记已读
- * 4. 邮件附件道具领取并自动存入“我的道具” (支持排位保护卡、段位保护卡等)
+ * 4. 邮件附件词币与道具统一手动领取，自动存入词币钱包与“我的道具” (支持词币、排位保护卡、段位保护卡、排位翻倍卡等)
  */
 
 (function (window) {
     'use strict';
+
+    const COIN_ICON_SVG = '<svg class="coin-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm.75 15.1v.9a.75.75 0 0 1-1.5 0v-.92c-1.15-.16-2.06-.78-2.42-1.7a.75.75 0 1 1 1.4-.53c.24.64.89.95 1.82.95 1.07 0 1.65-.45 1.65-1.1 0-.62-.42-.97-1.7-1.26l-.52-.12c-1.58-.36-2.46-1.08-2.46-2.4 0-1.23.85-2.16 2.23-2.43V7.5a.75.75 0 0 1 1.5 0v.9c.96.17 1.72.7 2.08 1.46a.75.75 0 1 1-1.36.64c-.25-.53-.75-.8-1.47-.8-.92 0-1.5.42-1.5 1.03 0 .58.42.9 1.66 1.18l.53.12c1.73.39 2.51 1.15 2.51 2.48 0 1.32-.93 2.3-2.45 2.59Z"/></svg>';
+
+    function safeEscapeMailHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function isCoinPseudoItemType(itemType) {
+        const t = String(itemType || '').trim().toLowerCase();
+        return t === 'coin' || t === 'coins' || t === 'word_coins';
+    }
+
+    function isRpcMissingError(error) {
+        if (!error) return false;
+        const code = String(error.code || '');
+        const msg = String(error.message || error.details || error.hint || '');
+        return code === 'PGRST202' ||
+            code === '42883' ||
+            msg.includes('Could not find the function') ||
+            (msg.includes('claim_mail_reward') && msg.includes('does not exist'));
+    }
 
     function formatMailContent(rawContent) {
         if (!rawContent) return '';
@@ -37,7 +64,37 @@
         _isFetching: false,
         _lastCheckedRankRewardKey: '',
 
-        // 解析邮件中的全部附件道具（兼容新版多道具 reward_items JSON 数组与旧版单道具字段）
+        // 解析邮件中的可领取词币数量（优先读取 reward_coins 列，兼容 reward_items 中的词币项）
+        getMailRewardCoins(mail) {
+            if (!mail) return 0;
+            const directCoins = Math.max(0, Math.floor(Number(mail.reward_coins) || 0));
+            if (directCoins > 0) return directCoins;
+
+            let rawItems = mail.reward_items;
+            if (typeof rawItems === 'string' && rawItems.trim()) {
+                try {
+                    rawItems = JSON.parse(rawItems);
+                } catch (e) {
+                    rawItems = null;
+                }
+            }
+            if (Array.isArray(rawItems) && rawItems.length > 0) {
+                let sum = 0;
+                rawItems.forEach(it => {
+                    if (it && isCoinPseudoItemType(it.item_type)) {
+                        const qty = Math.max(0, Math.floor(Number(it.count != null ? it.count : it.amount) || 0));
+                        sum += qty;
+                    }
+                });
+                if (sum > 0) return sum;
+            }
+            if (isCoinPseudoItemType(mail.reward_item_type)) {
+                return Math.max(0, Math.floor(Number(mail.reward_item_count) || 0));
+            }
+            return 0;
+        },
+
+        // 解析邮件中的全部附件道具（兼容新版多道具 reward_items JSON 数组与旧版单道具字段，自动排除词币项）
         getMailRewardItems(mail) {
             if (!mail) return [];
             let rawItems = mail.reward_items;
@@ -50,7 +107,7 @@
             }
             if (Array.isArray(rawItems) && rawItems.length > 0) {
                 return rawItems
-                    .filter(it => it && it.item_type)
+                    .filter(it => it && it.item_type && !isCoinPseudoItemType(it.item_type))
                     .map(it => {
                         const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
                         return {
@@ -61,7 +118,7 @@
                         };
                     });
             }
-            if (mail.reward_item_type) {
+            if (mail.reward_item_type && !isCoinPseudoItemType(mail.reward_item_type)) {
                 const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[mail.reward_item_type] : null;
                 return [{
                     item_type: String(mail.reward_item_type),
@@ -73,10 +130,21 @@
             return [];
         },
 
+        hasMailRewards(mail) {
+            return this.getMailRewardCoins(mail) > 0 || this.getMailRewardItems(mail).length > 0;
+        },
+
         formatMailRewardSummary(mail) {
+            const parts = [];
+            const coins = this.getMailRewardCoins(mail);
+            if (coins > 0) {
+                parts.push(`${coins} 词币`);
+            }
             const items = this.getMailRewardItems(mail);
-            if (!items.length) return '';
-            return items.map(it => `${it.item_name} ×${it.count}`).join('、');
+            items.forEach(it => {
+                parts.push(`${it.item_name} ×${it.count}`);
+            });
+            return parts.join('、');
         },
 
         /**
@@ -460,10 +528,10 @@
             return this._mails.filter(m => !m.is_read).length;
         },
 
-        // 获取待领取附件的邮件数量
+        // 获取待领取附件的邮件数量（含词币或道具）
         getUnclaimedCount() {
             if (!this.isAvailable()) return 0;
-            return this._mails.filter(m => this.getMailRewardItems(m).length > 0 && !m.is_claimed).length;
+            return this._mails.filter(m => this.hasMailRewards(m) && !m.is_claimed).length;
         },
 
         // 更新未读徽标
@@ -519,10 +587,12 @@
             const html = this._mails.map(mail => {
                 const idStr = String(mail.id);
                 const isRead = Boolean(mail.is_read);
+                const rewardCoins = this.getMailRewardCoins(mail);
                 const rewardItems = this.getMailRewardItems(mail);
-                const hasReward = rewardItems.length > 0;
+                const hasReward = rewardCoins > 0 || rewardItems.length > 0;
                 const rewardSummaryText = hasReward ? this.formatMailRewardSummary(mail) : '';
                 const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr)));
+                const isCoinOnly = rewardCoins > 0 && rewardItems.length === 0;
 
                 // 格式化时间
                 let timeStr = '刚刚';
@@ -537,22 +607,34 @@
                     }
                 }
 
-                const sender = mail.sender || '系统管理员';
+                const sender = safeEscapeMailHtml(mail.sender || '系统管理员');
+                const safeTitle = safeEscapeMailHtml(mail.title || '系统通知');
+                const safePreview = safeEscapeMailHtml((mail.content || '').replace(/<[^>]+>/g, ''));
+                const safeId = safeEscapeMailHtml(idStr);
+
+                const rewardChipClass = isClaimed
+                    ? 'mail-reward-chip is-claimed'
+                    : (isCoinOnly ? 'mail-reward-chip is-coin' : 'mail-reward-chip');
+                const rewardChipIcon = isClaimed
+                    ? '<span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">check_circle</span>'
+                    : (isCoinOnly
+                        ? COIN_ICON_SVG
+                        : '<span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">featured_seasonal_and_gifts</span>');
 
                 return `
-                    <div class="card mail-item-card clickable" onclick="MailManager.openMailDetail('${mail.id}')" style="padding:16px 18px; border-radius:var(--md-shape-l); background:var(--md-sys-color-surface); border:1.5px solid var(--md-sys-color-outline-variant); display:flex; flex-direction:column; gap:10px; cursor:pointer; position:relative; overflow:hidden; transition:all 0.2s ease;">
+                    <div class="card mail-item-card clickable" onclick="MailManager.openMailDetail('${safeId}')" style="padding:16px 18px; border-radius:var(--md-shape-l); background:var(--md-sys-color-surface); border:1.5px solid var(--md-sys-color-outline-variant); display:flex; flex-direction:column; gap:10px; cursor:pointer; position:relative; overflow:hidden; transition:all 0.2s ease;">
                         ${!isRead ? '<span style="position:absolute; top:12px; right:12px; width:8px; height:8px; border-radius:50%; background:#ef4444;" title="未读邮件"></span>' : ''}
                         <div style="display:flex; align-items:flex-start; gap:12px;">
                             <div style="width:44px; height:44px; border-radius:12px; background:${!isRead ? '#fee2e2' : 'var(--md-sys-color-surface-container)'}; color:${!isRead ? '#dc2626' : 'var(--md-sys-color-primary)'}; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
-                                <span class="material-symbols-rounded" style="font-size:24px;">${!isRead ? 'mark_email_unread' : 'mail'}</span>
+                                <span class="material-symbols-rounded" style="font-size:24px;" aria-hidden="true">${!isRead ? 'mark_email_unread' : 'mail'}</span>
                             </div>
                             <div style="min-width:0; flex:1; display:flex; flex-direction:column; gap:4px;">
                                 <!-- 第一行：标题在左，删除按钮在右（已读时显示） -->
                                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                                    <h3 style="margin:0; font-size:1.02rem; font-weight:${!isRead ? '800' : '700'}; color:var(--md-sys-color-on-surface); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">${mail.title || '系统通知'}</h3>
+                                    <h3 style="margin:0; font-size:1.02rem; font-weight:${!isRead ? '800' : '700'}; color:var(--md-sys-color-on-surface); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">${safeTitle}</h3>
                                     ${isRead ? `
-                                        <button type="button" class="mail-card-delete-btn" onclick="MailManager.deleteMail('${mail.id}', event)" title="删除邮件" style="flex-shrink:0;">
-                                            <span class="material-symbols-rounded" style="font-size:18px;">delete</span>
+                                        <button type="button" class="mail-card-delete-btn" onclick="MailManager.deleteMail('${safeId}', event)" title="删除邮件" aria-label="删除邮件" style="flex-shrink:0;">
+                                            <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">delete</span>
                                         </button>
                                     ` : ''}
                                 </div>
@@ -565,14 +647,14 @@
                         </div>
 
                         ${hasReward ? `
-                            <div style="background:${isClaimed ? '#f1f5f9' : '#f0fdf4'}; border:1px solid ${isClaimed ? '#cbd5e1' : '#bbf7d0'}; border-radius:var(--md-shape-s); padding:5px 10px; display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:${isClaimed ? '#64748b' : '#166534'}; font-weight:600; width:fit-content; max-width:100%; flex-wrap:wrap;">
-                                <span class="material-symbols-rounded" style="font-size:16px; color:${isClaimed ? '#94a3b8' : '#16a34a'}; flex-shrink:0;">${isClaimed ? 'check_circle' : 'featured_seasonal_and_gifts'}</span>
-                                <span>${isClaimed ? '' : '可领取：'}${rewardSummaryText}${isClaimed ? '（已领取）' : ''}</span>
+                            <div class="${rewardChipClass}">
+                                ${rewardChipIcon}
+                                <span>${isClaimed ? '' : '可领取：'}${safeEscapeMailHtml(rewardSummaryText)}${isClaimed ? '（已领取）' : ''}</span>
                             </div>
                         ` : ''}
 
                         <div style="font-size:0.83rem; color:var(--md-sys-color-on-surface-variant); line-height:1.45; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
-                            ${(mail.content || '').replace(/<[^>]+>/g, '')}
+                            ${safePreview}
                         </div>
                     </div>
                 `;
@@ -624,7 +706,10 @@
             const container = document.getElementById('mail-detail-content');
             if (!container) return;
 
-            const sender = mail.sender || '系统管理员';
+            const idStr = String(mail.id);
+            const safeId = safeEscapeMailHtml(idStr);
+            const sender = safeEscapeMailHtml(mail.sender || '系统管理员');
+            const safeTitle = safeEscapeMailHtml(mail.title || '系统通知');
             let timeStr = '刚刚';
             if (mail.created_at) {
                 const d = new Date(mail.created_at);
@@ -633,59 +718,100 @@
                 }
             }
 
+            const rewardCoins = this.getMailRewardCoins(mail);
             const rewardItems = this.getMailRewardItems(mail);
-            const hasReward = rewardItems.length > 0;
-            const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(String(mail.id))));
+            const hasReward = rewardCoins > 0 || rewardItems.length > 0;
+            const totalRewardEntries = (rewardCoins > 0 ? 1 : 0) + rewardItems.length;
+            const isClaimed = Boolean(mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr)));
+            const isClaiming = Boolean(this._claimingIds && this._claimingIds.has(idStr));
+            const isCoinOnly = rewardCoins > 0 && rewardItems.length === 0;
 
             let rewardHtml = '';
             if (hasReward) {
-                const itemsListHtml = rewardItems.map(it => {
+                const entriesHtmlList = [];
+                if (rewardCoins > 0) {
+                    entriesHtmlList.push(`
+                        <div class="mail-reward-entry mail-reward-entry--coin">
+                            <div class="mail-reward-icon-box mail-reward-icon-box--coin" aria-hidden="true">
+                                ${COIN_ICON_SVG}
+                            </div>
+                            <div class="mail-reward-entry-info">
+                                <div class="mail-reward-entry-title">
+                                    词币 ×<span class="coin-num-tabular">${rewardCoins}</span>
+                                </div>
+                                <div class="mail-reward-entry-sub">
+                                    领取后将存入钱包
+                                </div>
+                            </div>
+                        </div>
+                    `);
+                }
+
+                rewardItems.forEach(it => {
                     const def = (typeof ItemManager !== 'undefined' && ItemManager.DEFINITIONS) ? ItemManager.DEFINITIONS[it.item_type] : null;
                     const iconName = (def && def.icon) ? def.icon : 'featured_seasonal_and_gifts';
                     const iconBg = (def && def.bgColor) ? def.bgColor : '#dcfce7';
                     const iconColor = (def && def.color) ? def.color : '#15803d';
-                    return `
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <div style="width:40px; height:40px; border-radius:11px; background:${iconBg}; color:${iconColor}; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                    entriesHtmlList.push(`
+                        <div class="mail-reward-entry">
+                            <div class="mail-reward-icon-box" style="background:${iconBg}; color:${iconColor};" aria-hidden="true">
                                 <span class="material-symbols-rounded" style="font-size:22px;">${iconName}</span>
                             </div>
-                            <div>
-                                <div style="font-weight:700; font-size:0.93rem; color:#166534;">
-                                    【${it.item_name}】×${it.count}
+                            <div class="mail-reward-entry-info">
+                                <div class="mail-reward-entry-title">
+                                    【${safeEscapeMailHtml(it.item_name)}】×${it.count}
                                 </div>
-                                <div style="font-size:0.76rem; color:#15803d; margin-top:1px;">
+                                <div class="mail-reward-entry-sub">
                                     领取后 ${it.days} 天内有效
                                 </div>
                             </div>
                         </div>
+                    `);
+                });
+
+                const boxClass = isClaimed
+                    ? 'mail-reward-box is-claimed'
+                    : (isCoinOnly ? 'mail-reward-box is-coin' : 'mail-reward-box');
+
+                let actionBtnHtml = '';
+                if (isClaimed) {
+                    actionBtnHtml = `
+                        <button type="button" class="btn btn-tonal btn-sm mail-claim-btn" disabled>
+                            <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">check</span>
+                            <span>已领取</span>
+                        </button>
                     `;
-                }).join('');
+                } else if (isClaiming) {
+                    actionBtnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm mail-claim-btn" disabled>
+                            <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;" aria-hidden="true">sync</span>
+                            <span>领取中...</span>
+                        </button>
+                    `;
+                } else {
+                    actionBtnHtml = `
+                        <button type="button" class="btn btn-filled btn-sm mail-claim-btn mail-claim-btn--active ${isCoinOnly ? 'is-coin' : ''}" onclick="MailManager.claimMailReward('${safeId}')">
+                            <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">redeem</span>
+                            <span>${totalRewardEntries > 1 ? '一键领取全部' : '立即领取'}</span>
+                        </button>
+                    `;
+                }
 
                 rewardHtml = `
-                    <div style="margin-top:20px; padding:14px 16px; background:#f0fdf4; border:1.5px solid #86efac; border-radius:var(--md-shape-m);">
-                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                            <div style="display:flex; flex-direction:column; gap:10px;">
-                                ${itemsListHtml}
+                    <div class="${boxClass}">
+                        <div class="mail-reward-box-inner">
+                            <div class="mail-reward-entries-list">
+                                ${entriesHtmlList.join('')}
                             </div>
-                            <div>
-                                ${isClaimed ? `
-                                    <button type="button" class="btn btn-tonal btn-sm" disabled style="opacity:0.65; cursor:not-allowed;">
-                                        <span class="material-symbols-rounded" style="font-size:16px;">check</span>
-                                        <span>已领取</span>
-                                    </button>
-                                ` : `
-                                    <button type="button" class="btn btn-filled btn-sm" onclick="MailManager.claimMailReward('${mail.id}')" style="background:#16a34a; color:#fff; font-weight:700; box-shadow:0 2px 8px rgba(22,163,74,0.3);">
-                                        <span class="material-symbols-rounded" style="font-size:16px;">redeem</span>
-                                        <span>${rewardItems.length > 1 ? '一键领取全部' : '立即领取'}</span>
-                                    </button>
-                                `}
+                            <div class="mail-reward-action-col">
+                                ${actionBtnHtml}
                             </div>
                         </div>
                     </div>
                 `;
             }
 
-            container.innerHTML = `<div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:14px;"><div style="width:48px; height:48px; border-radius:14px; background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); display:flex; align-items:center; justify-content:center; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:26px;">mail</span></div><div><h3 style="margin:0; font-size:1.2rem; font-weight:800; color:var(--md-sys-color-on-surface); line-height:1.35;">${mail.title || '系统通知'}</h3><div style="display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; font-size:0.8rem; color:var(--md-sys-color-outline); margin-top:4px;"><span style="font-weight:normal; color:var(--md-sys-color-outline);">发件人：${sender}</span><span style="font-weight:normal; color:var(--md-sys-color-outline); font-variant-numeric:tabular-nums;">${timeStr}</span></div></div></div><div style="padding:0 !important; margin:0 !important; background:var(--md-sys-color-surface-container-lowest, #fbfcfe); border-radius:var(--md-shape-m); font-size:0.92rem; line-height:1.7; color:var(--md-sys-color-on-surface); white-space:pre-wrap; word-break:break-word; min-height:80px; text-align:left !important; display:block; width:100%; box-sizing:border-box;">${formatMailContent(mail.content)}</div>${rewardHtml}`;
+            container.innerHTML = `<div style="display:flex; align-items:flex-start; gap:14px; margin-bottom:14px;"><div style="width:48px; height:48px; border-radius:14px; background:var(--md-sys-color-primary-container); color:var(--md-sys-color-primary); display:flex; align-items:center; justify-content:center; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:26px;" aria-hidden="true">mail</span></div><div><h3 style="margin:0; font-size:1.2rem; font-weight:800; color:var(--md-sys-color-on-surface); line-height:1.35;">${safeTitle}</h3><div style="display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; font-size:0.8rem; color:var(--md-sys-color-outline); margin-top:4px;"><span style="font-weight:normal; color:var(--md-sys-color-outline);">发件人：${sender}</span><span style="font-weight:normal; color:var(--md-sys-color-outline); font-variant-numeric:tabular-nums;">${timeStr}</span></div></div></div><div style="padding:0 !important; margin:0 !important; background:var(--md-sys-color-surface-container-lowest, #fbfcfe); border-radius:var(--md-shape-m); font-size:0.92rem; line-height:1.7; color:var(--md-sys-color-on-surface); white-space:pre-wrap; word-break:break-word; min-height:80px; text-align:left !important; display:block; width:100%; box-sizing:border-box;">${formatMailContent(mail.content)}</div>${rewardHtml}`;
 
             // 更新模态框底部（给已读邮件提供删除邮件按钮，居右与关闭对齐）
             const footer = document.querySelector('#modal-mail-detail .modal-footer');
@@ -695,8 +821,8 @@
                 footer.style.alignItems = 'center';
                 footer.style.gap = '10px';
                 footer.innerHTML = `
-                    <button type="button" class="btn btn-text btn-sm" onclick="MailManager.deleteMail('${mail.id}')" style="color:#dc2626; display:inline-flex; align-items:center; gap:4px; padding:0 12px; height:36px; min-height:36px;">
-                        <span class="material-symbols-rounded" style="font-size:18px;">delete</span>
+                    <button type="button" class="btn btn-text btn-sm" onclick="MailManager.deleteMail('${safeId}')" style="color:#dc2626; display:inline-flex; align-items:center; gap:4px; padding:0 12px; height:36px; min-height:36px;">
+                        <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">delete</span>
                         <span>删除邮件</span>
                     </button>
                     <button type="button" class="btn btn-outlined btn-sm" onclick="MailManager.closeMailDetail()" style="height:36px; min-height:36px; padding:0 16px;">关闭</button>
@@ -720,8 +846,8 @@
                 return;
             }
 
-            // 若有未领取的道具，弹出确认
-            if (this.getMailRewardItems(mail).length > 0 && !mail.is_claimed) {
+            // 若有未领取的词币或道具奖励，弹出确认
+            if (this.hasMailRewards(mail) && !mail.is_claimed) {
                 const confirmed = window.confirm('该邮件内含有未领取的奖励，删除后将无法领取。确定要删除吗？');
                 if (!confirmed) return;
             }
@@ -759,79 +885,174 @@
             await this._syncStatusToCloud(idStr, { is_deleted: true, deleted_at: new Date().toISOString() });
         },
 
-        // 领取邮件附件中的道具
+        // 标记邮件为已领取并同步至本地缓存
+        _markMailClaimedLocally(mail, claimedAtIso) {
+            const idStr = String(mail.id);
+            const ts = claimedAtIso || new Date().toISOString();
+            if (!this._claimedMailIds) this._claimedMailIds = new Set();
+            this._claimedMailIds.add(idStr);
+            mail.is_read = true;
+            mail.is_claimed = true;
+            mail.claimed_at = ts;
+            if (!this._mailStatusMap[idStr]) {
+                this._mailStatusMap[idStr] = { is_read: true, is_claimed: true, read_at: ts, claimed_at: ts };
+            } else {
+                this._mailStatusMap[idStr].is_read = true;
+                this._mailStatusMap[idStr].is_claimed = true;
+                this._mailStatusMap[idStr].claimed_at = ts;
+            }
+            this.saveLocalCache();
+        },
+
+        // 领取邮件附件（支持词币 + 道具，优先走服务端原子 RPC claim_mail_reward）
         async claimMailReward(mailId) {
             const idStr = String(mailId);
             const mail = this._mails.find(m => String(m.id) === idStr);
             if (!mail) return;
 
             // 1. 严格检查是否已领取或正在处理，杜绝网络延迟期间重复点击
-            if (mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr)) || (this._claimingIds && this._claimingIds.has(idStr))) {
-                if (typeof showToast === 'function') showToast('该邮件的附件道具已经领取过了！');
+            if (mail.is_claimed || (this._claimedMailIds && this._claimedMailIds.has(idStr))) {
+                if (typeof showToast === 'function') showToast('该邮件的奖励已经领取过了！');
+                return;
+            }
+            if (this._claimingIds && this._claimingIds.has(idStr)) {
                 return;
             }
 
+            const rewardCoins = this.getMailRewardCoins(mail);
             const rewardItems = this.getMailRewardItems(mail);
-            if (rewardItems.length === 0) {
-                if (typeof showToast === 'function') showToast('此邮件无附件道具');
+            if (rewardCoins <= 0 && rewardItems.length === 0) {
+                if (typeof showToast === 'function') showToast('此邮件无可领取的奖励');
                 return;
             }
 
             const user = this.getCurrentUser();
             if (!user.isLoggedIn || !user.username) {
-                if (typeof showToast === 'function') showToast('请先登录账号后再领取道具！');
+                if (typeof showToast === 'function') showToast('请先登录账号后再领取奖励！');
                 return;
             }
 
-            // 2. 立即上锁并记录已领取状态，杜绝任何并发冲突与界面闪烁
+            // 2. 事务上锁并重绘按钮为“领取中...”
             if (!this._claimingIds) this._claimingIds = new Set();
-            if (!this._claimedMailIds) this._claimedMailIds = new Set();
             this._claimingIds.add(idStr);
-            this._claimedMailIds.add(idStr);
-
-            const nowIso = new Date().toISOString();
-            mail.is_claimed = true;
-            mail.claimed_at = nowIso;
-
-            if (!this._mailStatusMap[idStr]) {
-                this._mailStatusMap[idStr] = { is_read: true, is_claimed: true, claimed_at: nowIso };
-            } else {
-                this._mailStatusMap[idStr].is_claimed = true;
-                this._mailStatusMap[idStr].claimed_at = nowIso;
-            }
-
-            this.saveLocalCache();
-
-            // 3. 立即重绘弹窗和邮件列表，使“领取奖励”按钮毫秒级锁定为“已领取”禁用状态
             this.renderMailDetailContent(mail);
-            this.renderMailboxView();
-            this.updateBadge();
 
             try {
-                // 4. 调用道具管理器批量发放全部附件道具
-                if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
-                    for (const reward of rewardItems) {
-                        const count = reward.count || 1;
-                        const days = reward.days || 30;
-                        for (let i = 0; i < count; i++) {
-                            await ItemManager.grantItem(user.username, reward.item_type, days);
+                const nowIso = new Date().toISOString();
+
+                // 3. 优先调用 Supabase 原子 RPC（在同一数据库事务中防重 + 发放词币与道具）
+                if (typeof sbClient !== 'undefined' && sbClient && typeof sbClient.rpc === 'function') {
+                    const { data, error } = await sbClient.rpc('claim_mail_reward', {
+                        p_username: user.username,
+                        p_mail_id: idStr
+                    });
+
+                    if (!error && data && typeof data === 'object') {
+                        if (data.status === 'claimed') {
+                            this._markMailClaimedLocally(mail, data.claimed_at || nowIso);
+
+                            const coinsCredited = Math.max(0, Number(data.coins_rewarded) || 0);
+                            if (coinsCredited > 0 && typeof CoinManager !== 'undefined') {
+                                if (typeof CoinManager.applyMailCoinReward === 'function') {
+                                    CoinManager.applyMailCoinReward({
+                                        balance: typeof data.balance === 'number' ? data.balance : null,
+                                        totalEarned: typeof data.total_earned === 'number' ? data.total_earned : null,
+                                        delta: coinsCredited,
+                                        title: mail.reward_ledger_title || `邮件领取：${mail.title || '系统奖励'}`,
+                                        ledgerEntry: data.ledger_entry || null
+                                    });
+                                } else if (typeof CoinManager.syncFromCloud === 'function') {
+                                    CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                                }
+                            }
+
+                            if (rewardItems.length > 0 && typeof ItemManager !== 'undefined' && typeof ItemManager.fetchUserItems === 'function') {
+                                ItemManager.fetchUserItems(true).catch(() => { });
+                            }
+
+                            if (typeof showToast === 'function') {
+                                let msg = data.message;
+                                if (!msg) {
+                                    if (coinsCredited > 0 && rewardItems.length > 0) {
+                                        msg = `领取成功！获得 ${coinsCredited} 词币，道具已存入我的道具`;
+                                    } else if (coinsCredited > 0) {
+                                        msg = `领取成功！获得 ${coinsCredited} 词币，已存入钱包`;
+                                    } else {
+                                        msg = '领取成功！已存入我的道具';
+                                    }
+                                }
+                                showToast(msg, 4500);
+                            }
+                            return;
                         }
+
+                        if (data.status === 'already_claimed') {
+                            this._markMailClaimedLocally(mail, data.claimed_at || nowIso);
+                            if (typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function') {
+                                CoinManager.syncFromCloud({ force: true }).catch(() => { });
+                            }
+                            if (typeof showToast === 'function') {
+                                showToast(data.message || '该邮件的奖励已经领取过了！');
+                            }
+                            return;
+                        }
+
+                        // 明确拒绝（已过期 / 不在名单 / 封禁等），不标记已领取
+                        if (typeof showToast === 'function') {
+                            showToast(data.message || '领取失败，请稍后重试');
+                        }
+                        return;
                     }
-                }
 
-                // 5. 异步同步 Supabase user_mail_status
-                await this._syncStatusToCloud(idStr, { is_claimed: true, claimed_at: nowIso });
+                    // RPC 尚未部署时的安全兼容策略
+                    if (error && isRpcMissingError(error)) {
+                        if (rewardCoins > 0) {
+                            console.warn('[MailManager] 未检测到 Supabase claim_mail_reward RPC，请在 SQL Editor 执行 scripts/supabase_mail_coin_rewards.sql。');
+                            if (typeof showToast === 'function') {
+                                showToast('云端词币邮件领取服务暂未就绪，请稍后重试', 4500);
+                            }
+                            return;
+                        }
+                        // 纯道具邮件回退旧版前端发道具流程，保持向下兼容
+                        this._markMailClaimedLocally(mail, nowIso);
+                        if (typeof ItemManager !== 'undefined' && typeof ItemManager.grantItem === 'function') {
+                            for (const reward of rewardItems) {
+                                const count = reward.count || 1;
+                                const days = reward.days || 30;
+                                for (let i = 0; i < count; i++) {
+                                    await ItemManager.grantItem(user.username, reward.item_type, days);
+                                }
+                            }
+                        }
+                        await this._syncStatusToCloud(idStr, { is_claimed: true, claimed_at: nowIso });
+                        if (typeof showToast === 'function') {
+                            showToast('领取成功！已存入我的道具', 4500);
+                        }
+                        return;
+                    }
 
-                if (typeof showToast === 'function') {
-                    showToast('领取成功！已存入我的道具', 4500);
+                    if (error) {
+                        console.error('[MailManager] claim_mail_reward rpc error:', error);
+                        if (typeof showToast === 'function') {
+                            showToast('领取失败，网络波动，请稍后重试');
+                        }
+                        return;
+                    }
+                } else {
+                    if (typeof showToast === 'function') {
+                        showToast('云端连接未就绪，请稍后重试');
+                    }
                 }
             } catch (e) {
                 console.error('[MailManager] claimMailReward error:', e);
-                if (typeof showToast === 'function') showToast('领取过程中网络波动，请检查背包');
+                if (typeof showToast === 'function') showToast('领取过程中网络波动，请稍后重试');
             } finally {
                 if (this._claimingIds) {
                     this._claimingIds.delete(idStr);
                 }
+                this.renderMailDetailContent(mail);
+                this.renderMailboxView();
+                this.updateBadge();
             }
         },
 

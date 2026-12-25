@@ -2020,12 +2020,24 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.3';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.4';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.4',
+        date: '2026-12-25',
+        badge: '当前版本',
+        items: [
+            '升级站内邮件系统。',
+            'AI 模式支持后台生成。',
+            'AI 对话新增「翻译模式」。',
+            '修复若干 bug。',
+            '更新词书：「翻译加油站4」「基础闯关13」「词汇测试13」「Wordbank 13」「12.22小测」及高三笔记。'
+        ]
+    },
     {
         version: 'v2.20.3',
         date: '2026-12-24',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             'B 站 Toy 环境下隐藏站外跳转链接，并隔离 AI 模块。',
             '建立词迹 AI 知识库，AI 模式新增「词迹模式」与「AI 生图」。',

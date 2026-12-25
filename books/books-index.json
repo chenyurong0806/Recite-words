@@ -1,6 +1,6 @@
 {
   "version": "2.10.0",
-  "generatedAt": 1797345504463,
+  "generatedAt": 1798203745530,
   "categories": [
     "高中",
     "初中",
@@ -78,11 +78,11 @@
       "name": "高三翻译",
       "category": "高中",
       "path": "books/高中/高三翻译.json",
-      "count": 414,
-      "phraseCount": 407,
-      "phraseRatio": 0.9831,
-      "size": 186915,
-      "updatedAt": 1796380748866,
+      "count": 475,
+      "phraseCount": 468,
+      "phraseRatio": 0.9853,
+      "size": 217064,
+      "updatedAt": 1798203707129,
       "sections": [
         "Daily 5",
         "Weekly 4",
@@ -99,7 +99,9 @@
         "翻译加油站2",
         "Wordbank 10",
         "翻译加油站3",
-        "Wordbank 11"
+        "Wordbank 11",
+        "翻译加油站4",
+        "Wordbank 13"
       ],
       "wordDifficulty": 3.5,
       "phraseBonus": 0.79,

@@ -5352,29 +5352,27 @@ function _isPopoverToastOpen(el) {
 function _syncSystemToastsStacking() {
     const updateEl = document.getElementById('version-update-toast');
     const inviteEl = document.getElementById('match-invite-toast');
-    if (!updateEl || !inviteEl) return;
-
-    const updateOpen = _isPopoverToastOpen(updateEl);
-    const inviteOpen = _isPopoverToastOpen(inviteEl);
-
-    if (!updateOpen || !inviteOpen) {
-        updateEl.style.setProperty('--toast-stack-offset', '0px');
-        inviteEl.style.setProperty('--toast-stack-offset', '0px');
-        return;
-    }
-
-    if (_isMobileToastViewport()) {
-        // 手机端都在顶部弹出：邀请通知避让更新通知高度，避免重叠
-        const h = Math.ceil(updateEl.getBoundingClientRect().height || 66);
-        updateEl.style.setProperty('--toast-stack-offset', '0px');
-        inviteEl.style.setProperty('--toast-stack-offset', `${h + 10}px`);
-    } else {
-        // 电脑端都在右下角：更新通知自动向上让位，邀请通知与更新通知右缘严格对齐
-        const h = Math.ceil(inviteEl.getBoundingClientRect().height || 176);
-        inviteEl.style.setProperty('--toast-stack-offset', '0px');
-        updateEl.style.setProperty('--toast-stack-offset', `${h + 12}px`);
+    const aiDoneEl = document.getElementById('hub-ai-done-toast');
+    const mobile = _isMobileToastViewport();
+    const list = mobile
+        ? [updateEl, aiDoneEl, inviteEl]
+        : [inviteEl, updateEl, aiDoneEl];
+    const gap = mobile ? 10 : 12;
+    let offset = 0;
+    for (let i = 0; i < list.length; i++) {
+        const el = list[i];
+        if (!el) continue;
+        if (_isPopoverToastOpen(el)) {
+            el.style.setProperty('--toast-stack-offset', `${offset}px`);
+            const h = Math.ceil(el.getBoundingClientRect().height || 68);
+            offset += h + gap;
+        } else {
+            el.style.setProperty('--toast-stack-offset', '0px');
+        }
     }
 }
+window._syncSystemToastsStacking = _syncSystemToastsStacking;
+window._attachMobileSwipeUpDismiss = _attachMobileSwipeUpDismiss;
 
 function _attachMobileSwipeUpDismiss(toastEl, options = {}) {
     if (!toastEl || toastEl.dataset.swipeBound === '1') return;

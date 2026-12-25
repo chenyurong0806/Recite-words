@@ -1447,7 +1447,7 @@
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
                         </button>
                         <button type="button" class="hub-search-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="search-page-voice-btn" title="语音搜索" aria-label="语音搜索" aria-pressed="false" onclick="toggleSearchPageVoiceInput(event)">
-                            <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                            <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg></span>
                         </button>
                         <button type="button" class="hub-search-keyboard-btn" id="search-page-keyboard-btn" title="弹出虚拟键盘" onclick="toggleVirtualKeyboardFromSearch(event, 'search-page-input')">
                             <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
@@ -1485,30 +1485,10 @@
                         </button>
                         <h3>中英翻译</h3>
                     </div>
-                    <div class="settings-category-tabs bc-type-tabs smart-tr-engine-tabs offline-hide" id="translator-engine-tabs" role="tablist" aria-label="翻译引擎">
-                        <button type="button" class="settings-cat-tab active" data-engine="machine" role="tab" aria-selected="true" onclick="setSmartTranslateEngine('machine')">
-                            <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">translate</span>
-                            <span>机器翻译</span>
-                        </button>
-                        <button type="button" class="settings-cat-tab" data-engine="ai" role="tab" aria-selected="false" onclick="setSmartTranslateEngine('ai')">
-                            <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">auto_awesome</span>
-                            <span>AI 翻译</span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="smart-tr-sub-toolbar" id="smart-tr-sub-toolbar">
-                    <div id="smart-tr-ai-balance-pill" class="smart-tr-ai-balance-pill" style="display:none;" aria-live="polite"></div>
-                    <div class="smart-tr-sub-toolbar-left">
-                        <button type="button" class="btn btn-tonal btn-sm smart-tr-ai-rules-btn" id="btn-smart-tr-ai-rules" onclick="openAiTranslateRulesDialog()" style="display:none;">
-                            <span class="material-symbols-rounded" aria-hidden="true">info</span>
-                            <span>规则说明</span>
-                        </button>
-                        <div class="settings-category-tabs bc-type-tabs" id="translator-mode-tabs" role="tablist" aria-label="翻译方向" style="margin:0;">
-                            <button type="button" class="settings-cat-tab active" data-mode="auto" role="tab" aria-selected="true" onclick="setSmartTranslateMode('auto')">自动</button>
-                            <button type="button" class="settings-cat-tab" data-mode="zh2en" role="tab" aria-selected="false" onclick="setSmartTranslateMode('zh2en')">中→英</button>
-                            <button type="button" class="settings-cat-tab" data-mode="en2zh" role="tab" aria-selected="false" onclick="setSmartTranslateMode('en2zh')">英→中</button>
-                        </div>
+                    <div class="settings-category-tabs bc-type-tabs" id="translator-mode-tabs" role="tablist" aria-label="翻译方向" style="margin:0;">
+                        <button type="button" class="settings-cat-tab active" data-mode="auto" role="tab" aria-selected="true" onclick="setSmartTranslateMode('auto')">自动</button>
+                        <button type="button" class="settings-cat-tab" data-mode="zh2en" role="tab" aria-selected="false" onclick="setSmartTranslateMode('zh2en')">中→英</button>
+                        <button type="button" class="settings-cat-tab" data-mode="en2zh" role="tab" aria-selected="false" onclick="setSmartTranslateMode('en2zh')">英→中</button>
                     </div>
                 </div>
 
@@ -1517,13 +1497,11 @@
                     <div class="smart-tr-input-footer">
                         <div class="smart-tr-input-meta">
                             <span id="smart-tr-line-count" class="smart-tr-line-count"></span>
-                            <span id="smart-tr-cost-preview" class="smart-tr-cost-preview" style="display:none;"></span>
                             <span class="smart-tr-shortcut-hint">Ctrl+Enter 翻译</span>
                         </div>
                         <div class="smart-tr-input-actions">
-                            <div id="smart-tr-ai-model-wrap" class="smart-tr-ai-model-wrap" style="display:none;"></div>
                             <button type="button" class="btn btn-text btn-sm smart-tr-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="btn-smart-tr-voice" data-voice-label="语音" title="语音输入待翻译文本" aria-label="语音输入待翻译文本" aria-pressed="false" onclick="toggleSmartTranslatorVoiceInput(event)">
-                                <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                                <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg></span>
                                 <span class="voice-btn-label">语音</span>
                             </button>
                             <button type="button" class="btn btn-text btn-sm smart-tr-clear-btn" onclick="clearSmartTranslator()" aria-label="清空输入和结果">
@@ -1728,6 +1706,24 @@
                     </div>
 
                     <div class="hub-ai-composer-wrap">
+                        <div class="hub-ai-floating-modes" id="hub-ai-floating-modes" hidden aria-label="快捷模式">
+                            <button type="button" id="btn-hub-ai-float-search" class="hub-ai-float-mode-btn" onclick="toggleHubAiSearch()" title="联网搜索" style="display:none;">
+                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">language</span>
+                                <span>联网搜索</span>
+                            </button>
+                            <button type="button" id="btn-hub-ai-float-wordtrace" class="hub-ai-float-mode-btn" onclick="toggleHubAiWordtraceMode()" title="词迹模式">
+                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
+                                <span>词迹模式</span>
+                            </button>
+                            <button type="button" id="btn-hub-ai-float-translate" class="hub-ai-float-mode-btn" onclick="toggleHubAiTranslateMode()" title="翻译模式">
+                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">translate</span>
+                                <span>翻译</span>
+                            </button>
+                            <button type="button" id="btn-hub-ai-float-image" class="hub-ai-float-mode-btn" onclick="toggleHubAiImageMode()" title="AI 生图">
+                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
+                                <span>AI 生图</span>
+                            </button>
+                        </div>
                         <div class="hub-ai-composer" id="hub-ai-composer">
                             <div
                                 id="hub-ai-mention-popover"
@@ -1747,7 +1743,7 @@
                                 class="hub-ai-link-editor"
                                 hidden
                                 role="dialog"
-                                aria-label="编辑词条链接"
+                                aria-label="词条释义"
                             >
                                 <div class="hub-ai-link-editor-head">
                                     <div class="hub-ai-link-editor-info">
@@ -1755,30 +1751,18 @@
                                         <span id="hub-ai-link-editor-books" class="hub-ai-link-editor-books"></span>
                                     </div>
                                     <div class="hub-ai-link-editor-actions">
-                                        <button type="button" class="hub-ai-link-editor-btn" onclick="openActiveHubAiLinkInDict()" title="查看词典" aria-label="查看词典">
-                                            <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>
+                                        <button type="button" id="btn-hub-ai-link-search" class="hub-ai-link-editor-btn" onclick="openActiveHubAiLinkInDict()" title="在词典中搜索" aria-label="在词典中搜索">
+                                            <span class="material-symbols-rounded" aria-hidden="true">search</span>
                                         </button>
-                                        <button type="button" class="hub-ai-link-editor-btn" onclick="unlinkActiveHubAiLink()" title="取消链接（保留文字）" aria-label="取消链接">
+                                        <button type="button" id="btn-hub-ai-link-unlink" class="hub-ai-link-editor-btn" onclick="unlinkActiveHubAiLink()" title="取消链接（保留文字）" aria-label="取消链接">
                                             <span class="material-symbols-rounded" aria-hidden="true">text_fields</span>
                                         </button>
-                                        <button type="button" class="hub-ai-link-editor-btn is-danger" onclick="deleteActiveHubAiLink()" title="删除词条" aria-label="删除词条">
+                                        <button type="button" id="btn-hub-ai-link-delete" class="hub-ai-link-editor-btn is-danger" onclick="deleteActiveHubAiLink()" title="删除词条" aria-label="删除词条">
                                             <span class="material-symbols-rounded" aria-hidden="true">delete_outline</span>
                                         </button>
                                     </div>
                                 </div>
                                 <div id="hub-ai-link-editor-meaning" class="hub-ai-link-editor-meaning"></div>
-                                <div class="hub-ai-link-editor-search-wrap">
-                                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
-                                    <input
-                                        type="text"
-                                        id="hub-ai-link-editor-input"
-                                        class="hub-ai-link-editor-input"
-                                        placeholder="搜索并更换词条..."
-                                        autocomplete="off"
-                                        aria-label="搜索更换词条"
-                                    >
-                                </div>
-                                <div id="hub-ai-link-editor-list" class="hub-ai-mention-list hub-ai-link-editor-list" role="listbox" aria-label="更换词条候选"></div>
                             </div>
                             <div
                                 id="hub-ai-input"
@@ -1806,19 +1790,23 @@
                                         <span class="hub-ai-mode-label">词迹模式</span>
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
-                                    <button type="button" id="btn-hub-ai-image" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiImageMode()" title="AI 生图（Nano Banana 3，按张计费）">
-                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
-                                        <span class="hub-ai-mode-label">AI 生图</span>
+                                    <button type="button" id="btn-hub-ai-translate-mode" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiTranslateMode()" title="翻译模式：仅输出双语对照译文，关闭思考更省 token">
+                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">translate</span>
+                                        <span class="hub-ai-mode-label">翻译</span>
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
-                                    <div id="hub-ai-img-ratio-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
-                                    <div id="hub-ai-img-size-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
+                                    <div id="hub-ai-tr-lang-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
+                                    <button type="button" id="btn-hub-ai-image" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiImageMode()" title="AI 生图（Nano Banana 3，按张计费）">
+                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
+                                        <span class="hub-ai-mode-label">生图</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                                    </button>
                                     <div id="hub-ai-img-more-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
                                 </div>
                                 <div class="hub-ai-composer-right">
                                     <div id="hub-ai-model-wrap" class="hub-ai-dropdown hub-ai-model-wrap"></div>
                                     <button type="button" class="hub-ai-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="btn-hub-ai-voice" title="语音输入" aria-label="语音输入对话内容" aria-pressed="false" onclick="toggleHubAiVoiceInput(event)">
-                                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg></span>
                                     </button>
                                     <button type="button" class="hub-ai-send-btn" id="btn-hub-ai-send" onclick="handleHubAiSendClick()" title="发送" aria-label="发送消息">
                                         <span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>
@@ -1840,7 +1828,7 @@
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">close</span>
                     </button>
                     <button type="button" class="hub-search-voice-btn voice-trigger-btn toy-no-supabase-hide offline-hide" id="hub-search-voice-btn" title="语音搜索" aria-label="语音搜索" aria-pressed="false" onclick="startHubSearchVoiceInput(event)">
-                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5.91-3a.75.75 0 0 0-.75.75 5.16 5.16 0 0 1-10.32 0 .75.75 0 0 0-1.5 0 6.67 6.67 0 0 0 5.91 6.62V20.5H8.75a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-2.5v-2.13a6.67 6.67 0 0 0 5.91-6.62.75.75 0 0 0-.75-.75Z"/></svg></span>
+                        <span class="voice-btn-icon" aria-hidden="true"><svg class="voice-btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg></span>
                     </button>
                     <button type="button" class="hub-search-keyboard-btn" id="hub-search-keyboard-btn" title="弹出虚拟键盘" onclick="event.stopPropagation(); openSearchPageFromHub(true)">
                         <span class="material-symbols-rounded" style="font-size:18px; width:18px; height:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center;">keyboard</span>
@@ -2024,7 +2012,7 @@
                             <span class="material-symbols-rounded" aria-hidden="true">translate</span>
                             <span class="btn-label-text">中英翻译</span>
                         </button>
-                        <button type="button" class="btn btn-tonal hub-btn-ai-translate offline-hide" id="btn-hub-ai-translate" style="flex: 1;" onclick="openTranslatorPage('', false, null, 'ai')">
+                        <button type="button" class="btn btn-tonal hub-btn-ai-translate offline-hide" id="btn-hub-ai-translate" style="flex: 1;" onclick="openHubAiTranslateMode()">
                             <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
                             <span class="btn-label-text">AI翻译</span>
                         </button>
@@ -5192,6 +5180,27 @@
             <span class="mobile-toast-swipe-handle" aria-hidden="true"></span>
         </div>
 
+        <!-- AI_MODE_ONLY_START -->
+        <div id="hub-ai-done-toast" class="version-update-toast hub-ai-done-toast" popover="manual" aria-label="AI 生成完成通知">
+            <div class="version-update-toast-row">
+                <button type="button" class="version-update-toast-main" id="btn-hub-ai-done-toast-open" onclick="openHubAiSessionFromToast()">
+                    <span class="version-update-toast-icon hub-ai-done-toast-icon" id="hub-ai-done-toast-icon" aria-hidden="true">
+                        <span class="material-symbols-rounded" style="font-size:20px;">auto_awesome</span>
+                    </span>
+                    <span class="version-update-toast-text">
+                        <span class="version-update-toast-title" id="hub-ai-done-toast-title">AI 回复已完成</span>
+                        <span class="version-update-toast-desc" id="hub-ai-done-toast-desc">点击跳转至会话查看</span>
+                    </span>
+                    <span class="material-symbols-rounded version-update-toast-arrow" aria-hidden="true">arrow_forward</span>
+                </button>
+                <button type="button" class="version-update-toast-close" id="btn-hub-ai-done-toast-close" popovertarget="hub-ai-done-toast" popovertargetaction="hide" onclick="closeHubAiDoneToast(event)" aria-label="关闭通知" title="关闭">
+                    <span class="material-symbols-rounded" style="font-size:18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <span class="mobile-toast-swipe-handle" aria-hidden="true"></span>
+        </div>
+        <!-- AI_MODE_ONLY_END -->
+
         <div id="match-invite-toast" class="match-invite-toast" popover="manual" aria-label="对战邀请通知">
             <div class="match-invite-toast-top">
                 <button type="button" class="match-invite-toast-summary" id="btn-match-invite-expand" onclick="toggleMatchInviteDetails(event)" aria-expanded="false" aria-controls="match-invite-details-panel">
@@ -6690,49 +6699,6 @@
         </div>
     </dialog>
 
-    <!-- 原生模态弹窗：AI 翻译规则 -->
-    <dialog id="dialog-ai-translate-rules" class="shop-purchase-dialog ai-tr-rules-dialog" closedby="any" aria-labelledby="dialog-ai-translate-rules-title">
-        <div class="shop-dialog-header">
-            <h1 id="dialog-ai-translate-rules-title" class="shop-dialog-title">AI 翻译规则</h1>
-            <form method="dialog" style="margin:0;">
-                <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
-                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
-                </button>
-            </form>
-        </div>
-        <div class="shop-dialog-body ai-tr-rules-body">
-            <dl class="ai-rules-kv-list">
-                <div class="ai-rules-kv-row">
-                    <dt>免费模型</dt>
-                    <dd class="is-free">GLM-4.7-Flash（0 词币）</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>付费模型</dt>
-                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash / Gemini</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>计价标准</dt>
-                    <dd class="coin-num-tabular">每 20 词/字 5 词币（不足按 20 计）</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>单次上限</dt>
-                    <dd class="coin-num-tabular">40 行 · 400 词/字</dd>
-                </div>
-            </dl>
-            <hr class="ai-rules-divider">
-            <ul class="ai-tr-rules-list">
-                <li>付费模型仅对已授权云端账号开放，其余用户免费使用 GLM-4.7-Flash。</li>
-                <li>汉字与英文单词各计 1 单位，空格与标点不计费；同会话重复翻译命中缓存免扣费。</li>
-                <li>付费模型调用失败或超时自动退回词币。</li>
-            </ul>
-        </div>
-        <div class="shop-dialog-footer">
-            <form method="dialog" style="margin:0;">
-                <button type="submit" value="close" class="btn btn-filled btn-sm" autofocus style="border-radius:999px; padding:0 22px;">知道了</button>
-            </form>
-        </div>
-    </dialog>
-
     <!-- AI_MODE_ONLY_START -->
     <!-- 原生模态弹窗：AI 全局系统提示词 -->
     <dialog id="dialog-ai-system-prompt" class="shop-purchase-dialog ai-sysprompt-dialog" closedby="any" aria-labelledby="dialog-ai-sysprompt-title">
@@ -6773,7 +6739,7 @@
     <!-- 原生模态弹窗：AI 对话规则 -->
     <dialog id="dialog-ai-chat-rules" class="shop-purchase-dialog ai-tr-rules-dialog" closedby="any" aria-labelledby="dialog-ai-chat-rules-title">
         <div class="shop-dialog-header">
-            <h1 id="dialog-ai-chat-rules-title" class="shop-dialog-title">AI 对话规则</h1>
+            <h1 id="dialog-ai-chat-rules-title" class="shop-dialog-title">规则</h1>
             <form method="dialog" style="margin:0;">
                 <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
                     <span class="material-symbols-rounded" aria-hidden="true">close</span>
@@ -6783,33 +6749,26 @@
         <div class="shop-dialog-body ai-tr-rules-body">
             <dl class="ai-rules-kv-list">
                 <div class="ai-rules-kv-row">
-                    <dt>免费模型</dt>
-                    <dd class="is-free">GLM-4.7-Flash（0 词币）</dd>
+                    <dt>限时免费</dt>
+                    <dd class="is-free">GLM-4.7-Flash（0词币）</dd>
                 </div>
                 <div class="ai-rules-kv-row">
-                    <dt>付费模型</dt>
-                    <dd>Qwen3.8-Flash / DeepSeek-V4.1-Flash / Gemini</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>计价标准</dt>
-                    <dd class="coin-num-tabular">每 100 tokens 1 词币（最低 5 词币/次）</dd>
+                    <dt>付费规则</dt>
+                    <dd class="coin-num-tabular">100 tokens/词币（最低5词币）</dd>
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>AI 生图</dt>
-                    <dd class="coin-num-tabular">Nano Banana 3 · 1K 20 / 2K 35 / 4K 55 词币/张</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>上下文</dt>
-                    <dd>保留近期多轮对话，超长自动裁剪</dd>
+                    <dd class="coin-num-tabular">1K 40词币；2K 60词币</dd>
                 </div>
             </dl>
             <hr class="ai-rules-divider">
             <ul class="ai-tr-rules-list">
-                <li>付费模型按本轮实际输入、思考与输出总 tokens 结算（每 100 tokens 1 词币），发送前需保持余额不少于 5 词币。</li>
-                <li>未授权账号与游客免费使用 GLM-4.7-Flash（不支持联网搜索）；对话历史仅保存在本地，临时对话不会保存。</li>
-                <li>开启「词迹模式」后聚焦英语学习并本地按需检索词迹知识库（严控注入长度，极省 tokens）；输入 <code>@</code> 可在全部词书中检索并直接链接词条。</li>
-                <li>开启「AI 生图」接入 Nano Banana 3 按张计费，支持自定义画面比例与清晰度；生成后可点击放大、下载或手机端长按保存至相册。</li>
-                <li>付费模型或生图异常超时失败时自动退回预扣词币。</li>
+                <li>对话记录保存在本地，临时对话不保存。</li>
+                <li>请求异常或超时自动退回词币。</li>
+                <li>输入 <code>@</code> 可链接词条。</li>
+                <li><strong>词迹模式</strong>：回答将参考词迹知识库。</li>
+                <li><strong>AI 翻译</strong>：仅输出双语对照，译为中/英文时优先参考词迹知识库。</li>
+                <li><strong>AI 生图</strong>：独立上下文，按张计费。</li>
             </ul>
         </div>
         <div class="shop-dialog-footer">
