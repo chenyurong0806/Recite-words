@@ -442,13 +442,19 @@
 
         if (typeof window !== 'undefined' && window.toy && typeof window.toy.getQrCode === 'function') {
             try {
-                let res = await window.toy.getQrCode({ path: '' });
-                if (!res) {
-                    res = await window.toy.getQrCode();
+                let canQr = true;
+                if (typeof window.toy.isSupport === 'function') {
+                    canQr = await window.toy.isSupport('getQrCode').catch(() => false);
                 }
-                if (res) {
-                    if (res.base64) base64 = res.base64;
-                    if (res.url) url = res.url;
+                if (canQr) {
+                    let res = await window.toy.getQrCode({ path: '' });
+                    if (!res) {
+                        res = await window.toy.getQrCode();
+                    }
+                    if (res) {
+                        if (res.base64) base64 = res.base64;
+                        if (res.url) url = res.url;
+                    }
                 }
             } catch (e) {
                 console.warn('[Toy] getQrCode error:', e);

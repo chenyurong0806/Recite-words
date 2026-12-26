@@ -166,11 +166,14 @@ function updateNavVisibilityForState(viewId = null, subviewKey = null) {
     const resolvedSub = subviewKey || resolveCurrentSubviewKey(resolvedView);
     const isMobile = isMobilePageTransitionViewport();
     const isLoggedOutAuth = (typeof currentUser !== 'undefined' ? !currentUser : false) && resolvedView === 'view-auth';
+    const viewHubEl = typeof document !== 'undefined' ? document.getElementById('view-hub') : null;
+    const isAiModeOnHub = resolvedView === 'view-hub'
+        && Boolean(viewHubEl && viewHubEl.classList.contains('is-hub-ai-mode'));
 
     let shouldHideNav = false;
     if (isMobile) {
-        // 手机端：仅首页、个人中心主页、设置主页保留底部栏；进入所有新页面与二级子页面一律隐藏底部栏/左侧栏
-        shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isLoggedOutAuth;
+        // 手机端：仅首页（经典模式）、个人中心主页、设置主页保留底部栏；进入 AI 模式及所有新页面与二级子页面一律隐藏底部栏/左侧栏
+        shouldHideNav = !isRootNavState(resolvedView, resolvedSub) || isAiModeOnHub || isLoggedOutAuth;
     } else {
         const hideNavViews = ['view-auth', 'view-single', 'view-game', 'view-local-duel', 'view-dictation', 'view-riddle', 'view-shici', 'view-search', 'view-translator', 'view-book-selector', 'view-manage-books', 'view-book-content', 'view-online', 'view-result', 'view-leaderboard', 'view-riddle-history', 'view-activity', 'view-activity-detail', 'view-shop', 'view-coin-rules', 'view-mailbox'];
         shouldHideNav = hideNavViews.includes(resolvedView) || isLoggedOutAuth;

@@ -868,14 +868,20 @@ const ShiCiManager = {
             relPath = `books/实词/${bookId}.json`;
         }
         const encodedRel = encodeURI(relPath);
-        const urls = [
-            `./${encodedRel}`,
-            `./${relPath}`,
-            `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
-            `https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
-            `https://gcore.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
-            `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodedRel}`
-        ];
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+        const urls = inToyEnv
+            ? [
+                `./${encodedRel}`,
+                `./${relPath}`
+            ]
+            : [
+                `./${encodedRel}`,
+                `./${relPath}`,
+                `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
+                `https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
+                `https://gcore.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`,
+                `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodedRel}`
+            ];
 
         for (const u of urls) {
             try {

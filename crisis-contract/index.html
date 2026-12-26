@@ -16,7 +16,7 @@
     (function () {
       try {
         var host = (window.location && window.location.hostname) || '';
-        if (window.location.protocol === 'file:' || /bilibili|bilibilitoy/i.test(host)) return;
+        if (window.location.protocol === 'file:' || /bilibili|bilibilitoy|hdslb/i.test(host)) return;
         var tz = '';
         try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
         if (/Shanghai|Chongqing|Harbin|Urumqi/i.test(tz)) return;
@@ -121,15 +121,31 @@
         }
       }
     });
-    if (window.location.protocol !== 'file:') {
-      var toyScript = document.createElement('script');
-      toyScript.async = true;
-      toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
-      toyScript.onload = function () {
-        try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (_) {}
-      };
-      document.head.appendChild(toyScript);
-    }
+    /* TOY_SDK_LOADER_START */
+    (function () {
+      try {
+        if (window.location.protocol === 'file:') return;
+        var host = (window.location.hostname || '').toLowerCase();
+        var pathname = (window.location.pathname || '').toLowerCase();
+        var params = new URLSearchParams(window.location.search || '');
+        var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        var ref = (typeof document !== 'undefined' && document.referrer) ? document.referrer : '';
+        var isToyHost = params.has('bilibili') || params.has('bili_toy') || params.has('toy') ||
+          host.indexOf('bilibili.com') !== -1 || host.indexOf('bilibilitoy.com') !== -1 || host.indexOf('hdslb.com') !== -1 ||
+          pathname.indexOf('/toy/') !== -1 ||
+          ref.indexOf('bilibili.com') !== -1 || ref.indexOf('bilibilitoy.com') !== -1 ||
+          /bili/i.test(ua);
+        if (!isToyHost) return;
+        var toyScript = document.createElement('script');
+        toyScript.async = true;
+        toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
+        toyScript.onload = function () {
+          try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (_) {}
+        };
+        document.head.appendChild(toyScript);
+      } catch (_) {}
+    })();
+    /* TOY_SDK_LOADER_END */
   </script>
 </head>
 

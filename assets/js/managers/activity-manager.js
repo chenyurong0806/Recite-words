@@ -1024,6 +1024,10 @@ function openActivityModal() {
 
             try {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.getAuthorRelation === 'function') {
+                    if (typeof window.toy.isSupport === 'function') {
+                        const supported = await window.toy.isSupport('getAuthorRelation').catch(() => false);
+                        if (!supported) return false;
+                    }
                     const res = await window.toy.getAuthorRelation();
                     let isFollowing = false;
                     if (res) {
@@ -1075,6 +1079,10 @@ function openActivityModal() {
 
             if (!this.canDetectTasks()) return;
             if (!window.toy || typeof window.toy.getVideoUserActions !== 'function') return;
+            if (typeof window.toy.isSupport === 'function') {
+                const supported = await window.toy.isSupport('getVideoUserActions').catch(() => false);
+                if (!supported) return;
+            }
 
             let bvids = [];
             if (typeof targetBvids === 'string' && targetBvids.trim()) {
@@ -1504,7 +1512,7 @@ function openActivityModal() {
             }
         },
 
-        openVideo(bvid) {
+        async openVideo(bvid) {
             if (!bvid) return;
             if (!this.isToyPlatform()) {
                 if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，无法参与');
@@ -1517,7 +1525,15 @@ function openActivityModal() {
             const cleanBvid = String(bvid).trim();
             if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
                 try {
-                    window.toy.navigate({
+                    if (typeof window.toy.isSupport === 'function') {
+                        const ok = await window.toy.isSupport('navigate.video').catch(() => false)
+                            || await window.toy.isSupport('navigate').catch(() => false);
+                        if (!ok) {
+                            if (typeof showToast === 'function') showToast('当前环境暂不支持跳转视频页面');
+                            return;
+                        }
+                    }
+                    await window.toy.navigate({
                         type: 'video',
                         id: cleanBvid
                     });
@@ -1526,10 +1542,10 @@ function openActivityModal() {
                     console.warn('[Toy] navigate to video failed:', e);
                 }
             }
-            window.open(`https://www.bilibili.com/video/${encodeURIComponent(cleanBvid)}/`, '_blank');
+            if (typeof showToast === 'function') showToast('当前环境暂不支持跳转视频页面');
         },
 
-        doActivityAction(action, payload = null) {
+        async doActivityAction(action, payload = null) {
             if (!this.isToyPlatform()) {
                 if (typeof showToast === 'function') showToast('非 Toy 环境仅支持查看活动内容，请前往 B站 Toy 参与');
                 return;
@@ -1542,7 +1558,15 @@ function openActivityModal() {
             if (action === 'follow_author') {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
                     try {
-                        window.toy.navigate({
+                        if (typeof window.toy.isSupport === 'function') {
+                            const ok = await window.toy.isSupport('navigate.space').catch(() => false)
+                                || await window.toy.isSupport('navigate').catch(() => false);
+                            if (!ok) {
+                                if (typeof showToast === 'function') showToast('当前环境暂不支持跳转作者空间');
+                                return;
+                            }
+                        }
+                        await window.toy.navigate({
                             type: 'space',
                             id: String(AUTHOR_MID)
                         });
@@ -1551,12 +1575,12 @@ function openActivityModal() {
                         console.warn('[Toy] navigate to space failed:', e);
                     }
                 }
-                window.open(`https://space.bilibili.com/${AUTHOR_MID}`, '_blank');
+                if (typeof showToast === 'function') showToast('当前环境暂不支持跳转作者空间');
                 return;
             }
 
             if (action === 'open_video' && payload) {
-                this.openVideo(payload);
+                await this.openVideo(payload);
             }
         },
 
@@ -3582,7 +3606,7 @@ function openActivityModal() {
                 }
 
                 if (myRankEl) {
-                    if (myOfficialRank && myOfficialRank.ranked && Number(myOfficialRank.score) > 0) {
+                    if (myOfficialRank && myOfficialRank.ranked) {
                         const myScore = Math.max(0, Math.round(Number(myOfficialRank.score) || 0));
                         myRankEl.hidden = false;
                         myRankEl.innerHTML = `
@@ -3906,7 +3930,7 @@ function openActivityModal() {
             }
         },
 
-        launchCrisisContract() {
+        async launchCrisisContract() {
             const act = (this._activities || []).find(a => a.id === 'act_crisis_contract');
             const baseEntryUrl = (act && act.entryUrl) || './crisis-contract/index.html?from=recite';
             const syncToken = this._consumeCachedCrisisHandoffToken();
@@ -3928,61 +3952,46 @@ function openActivityModal() {
                 } catch (e) { }
 
                 try {
-                    if (window.top && window.top !== window) {
-                        try {
-                            window.top.location.replace(destUrl);
-                            return;
-                        } catch (_) { }
-                        try {
-                            window.top.location.href = destUrl;
-                            return;
-                        } catch (_) { }
-                    }
-                } catch (_) { }
-
-                try {
                     window.location.replace(destUrl);
                 } catch (e) {
                     try {
                         window.location.href = destUrl;
-                    } catch (_) {
-                        window.open(destUrl, '_self');
-                    }
+                    } catch (_) { }
                 }
             };
 
             const navigateToyFallback = () => {
-                if (toySlug && (isBiliToyUrl || inToyPlatform)) {
-                    const tokenPart = syncToken ? `&syncToken=${encodeURIComponent(syncToken)}` : '';
-                    const toyUrl = `https://www.bilibili.com/toy/${encodeURIComponent(toySlug)}/index.html?from=recite&returnToy=${encodeURIComponent(RECITE_WORDS_TOY_SLUG)}${tokenPart}`;
-                    navigateSameTab(toyUrl);
+                if (inToyPlatform) {
+                    if (typeof showToast === 'function') showToast('当前环境暂不支持跳转至危机合约 Toy');
                     return;
                 }
                 navigateSameTab(targetUrl);
             };
 
-            const navigateViaBiliAppToy = () => {
+            const navigateViaToySdk = async () => {
                 if (typeof window.toy !== 'undefined' && typeof window.toy.navigate === 'function') {
                     try {
+                        if (typeof window.toy.isSupport === 'function') {
+                            const ok = await window.toy.isSupport('navigate.toy').catch(() => false)
+                                || await window.toy.isSupport('navigate').catch(() => false);
+                            if (!ok) {
+                                navigateToyFallback();
+                                return false;
+                            }
+                        }
                         const navExtra = {
                             from: 'recite',
                             returnToy: RECITE_WORDS_TOY_SLUG
                         };
                         if (syncToken) navExtra.syncToken = syncToken;
-                        const navPromise = window.toy.navigate({
+                        await window.toy.navigate({
                             type: 'toy',
                             id: toySlug,
                             extra: navExtra
                         });
-                        if (navPromise && typeof navPromise.then === 'function') {
-                            navPromise.catch((err) => {
-                                console.warn('[ActivityManager] Toy navigate to crisis-contract rejected, falling back:', err);
-                                navigateToyFallback();
-                            });
-                        }
                         return true;
                     } catch (e) {
-                        console.warn('[ActivityManager] Toy navigate to crisis-contract threw, falling back:', e);
+                        console.warn('[ActivityManager] Toy navigate to crisis-contract failed, falling back:', e);
                         navigateToyFallback();
                         return true;
                     }
@@ -4001,10 +4010,11 @@ function openActivityModal() {
                     try {
                         const closePromise = window.toy.closeBrowser();
                         if (closePromise && typeof closePromise.then === 'function') {
-                            closePromise.catch((err) => {
+                            closePromise.catch(async (err) => {
                                 console.warn('[ActivityManager] closeBrowser back to crisis-contract rejected, falling back:', err);
                                 window.__toyCanCloseBrowser = false;
-                                if (!navigateViaBiliAppToy()) navigateToyFallback();
+                                const jumped = await navigateViaToySdk();
+                                if (!jumped) navigateToyFallback();
                             });
                         }
                         return;
@@ -4013,10 +4023,11 @@ function openActivityModal() {
                         window.__toyCanCloseBrowser = false;
                     }
                 }
-                if (navigateViaBiliAppToy()) return;
+                if (await navigateViaToySdk()) return;
             }
 
             if (toySlug && (inToyPlatform || isBiliToyUrl)) {
+                if (await navigateViaToySdk()) return;
                 navigateToyFallback();
                 return;
             }

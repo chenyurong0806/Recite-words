@@ -446,16 +446,7 @@
     const inToyEnv = _isToyReady || isToyHostEnvironment();
     const hasToyApi = typeof window !== 'undefined' && window.toy && typeof window.toy.checkInputSafety === 'function';
 
-    let shouldCheck = inToyEnv;
-    if (!shouldCheck && hasToyApi && typeof window.toy.isSupport === 'function') {
-      const supportedOutside = await window.toy.isSupport('checkInputSafety').catch(() => false);
-      if (supportedOutside) {
-        _isToyReady = true;
-        shouldCheck = true;
-      }
-    }
-
-    if (!shouldCheck) {
+    if (!inToyEnv) {
       return { passed: true, status: 'skipped', skipped: true, message: '' };
     }
 
@@ -767,15 +758,10 @@
     root.style.setProperty('--toy-safe-left', `${left}px`);
     root.style.setProperty('--toy-safe-right', `${right}px`);
 
-    if (isImmersive) {
-      root.style.setProperty('--toy-header-safe-top', isLandscape ? '0px' : `${top}px`);
-      root.style.setProperty('--toy-top-capsule-gap', isLandscape ? '0px' : '44px');
-      root.style.setProperty('--toy-top-right-capsule-gap', isLandscape ? '108px' : '0px');
-    } else {
-      root.style.setProperty('--toy-header-safe-top', `${top}px`);
-      root.style.setProperty('--toy-top-capsule-gap', '0px');
-      root.style.setProperty('--toy-top-right-capsule-gap', '0px');
-    }
+    // 官方文档说明：容器右上角胶囊按钮已计入 safeArea.top，按 safeArea 留白即可，不再额外叠加固定留白
+    root.style.setProperty('--toy-header-safe-top', isLandscape ? '0px' : `${top}px`);
+    root.style.setProperty('--toy-top-capsule-gap', '0px');
+    root.style.setProperty('--toy-top-right-capsule-gap', '0px');
 
     syncViewportOrientation();
   }
@@ -1847,40 +1833,28 @@
     return false;
   }
 
-  function navigateToExternalUrl(url) {
-    try {
-      if (window.top && window.top !== window) {
-        try {
-          window.top.location.replace(url);
-          return;
-        } catch (_) {}
-        try {
-          window.top.location.href = url;
-          return;
-        } catch (_) {}
-      }
-    } catch (_) {}
+  function navigateToSameOriginUrl(url) {
     try {
       window.location.replace(url);
     } catch (_) {
       try {
         window.location.href = url;
-      } catch (__) {
-        window.open(url, '_self');
-      }
+      } catch (__) {}
     }
   }
 
   function fallbackToReciteUrl(slug) {
     if (isSubfolderDeployment()) {
-      navigateToExternalUrl('../index.html?from=crisis&activity=act_crisis_contract');
+      navigateToSameOriginUrl('../index.html?from=crisis&activity=act_crisis_contract');
       return;
     }
-    if (slug) {
-      navigateToExternalUrl(buildToyPageUrl(slug, 'from=crisis&activity=act_crisis_contract'));
+    if (slug && !isToyHostEnvironment()) {
+      navigateToSameOriginUrl(buildToyPageUrl(slug, 'from=crisis&activity=act_crisis_contract'));
       return;
     }
-    navigateToExternalUrl('../index.html?from=crisis&activity=act_crisis_contract');
+    if (!isToyHostEnvironment()) {
+      navigateToSameOriginUrl('../index.html?from=crisis&activity=act_crisis_contract');
+    }
   }
 
   function cameFromReciteWords() {
@@ -1938,7 +1912,7 @@
     if (!slug) return false;
 
     const navigateViaToyFallback = () => {
-      if (isBiliAppHost() && typeof window !== 'undefined' && window.toy && typeof window.toy.navigate === 'function' && _canToyNavigate !== false) {
+      if (isToyHostEnvironment() && typeof window !== 'undefined' && window.toy && typeof window.toy.navigate === 'function' && _canToyNavigate !== false) {
         try {
           const navPromise = window.toy.navigate({
             type: 'toy',
@@ -2011,7 +1985,7 @@
         const target = returnUrl.includes('activity=')
           ? returnUrl
           : `${returnUrl}${sep}from=crisis&activity=act_crisis_contract`;
-        navigateToExternalUrl(target);
+        navigateToSameOriginUrl(target);
         return;
       }
       fallbackToReciteUrl(getReciteWordsToySlug());

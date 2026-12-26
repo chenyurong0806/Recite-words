@@ -2586,7 +2586,7 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
 
             <div style="display:flex; justify-content:center; align-items:center; margin-top:4px;">
                 <button type="button" id="btn-bili-force-preview" style="background:transparent; border:none; cursor:pointer; font-size:0.78rem; color:#94a3b8; text-decoration:underline; padding:4px 8px;">
-                    仍要在应用内预览 PDF
+                    尝试直接下载 PDF
                 </button>
             </div>
         </div>
@@ -2611,6 +2611,13 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
         if (!window.toy || typeof window.toy.saveImageToAlbum !== 'function' || pageImages.length === 0) {
             if (typeof showToast === 'function') showToast('当前环境不支持直接保存相册');
             return;
+        }
+        if (typeof window.toy.isSupport === 'function') {
+            const supported = await window.toy.isSupport('saveImageToAlbum').catch(() => false);
+            if (!supported) {
+                if (typeof showToast === 'function') showToast('当前环境暂不支持保存至系统相册');
+                return;
+            }
         }
         try {
             if (typeof showToast === 'function') showToast('正在校验体积并保存报告至系统相册...');
@@ -2727,22 +2734,23 @@ function showBiliPdfExportDialog(blob, filename, extra = {}) {
         closeModal();
     });
 
-    // 5. 仍要在应用内预览
+    // 5. 使用标准浏览器下载触发（避免在新标签页打开触发 Toy 沙箱外链拦截）
     modal.querySelector('#btn-bili-force-preview')?.addEventListener('click', () => {
         closeModal();
         try {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.target = '_blank';
+            a.download = `词迹学习报告_${Date.now()}.pdf`;
+            a.style.display = 'none';
             document.body.appendChild(a);
             a.click();
             setTimeout(() => {
                 if (document.body.contains(a)) document.body.removeChild(a);
                 URL.revokeObjectURL(url);
-            }, 500);
+            }, 1500);
         } catch (e) {
-            if (typeof showToast === 'function') showToast('打开预览失败: ' + (e.message || '未知错误'));
+            if (typeof showToast === 'function') showToast('下载失败: ' + (e.message || '请改用保存相册长图或复制文本'));
         }
     });
 }

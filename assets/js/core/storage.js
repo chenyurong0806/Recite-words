@@ -16,11 +16,7 @@ function safeJsonParse(str) {
         try {
             return JSON.parse(cleaned);
         } catch (e2) {
-            try {
-                return (new Function('return (' + trimmed + ');'))();
-            } catch (e3) {
-                throw e1;
-            }
+            throw e1;
         }
     }
 }
@@ -114,6 +110,12 @@ const ToyCloudStorageQueue = {
 
         this._flushing = true;
         try {
+            if (typeof window.toy.isSupport === 'function') {
+                if (this._setCloudSupported === undefined) {
+                    this._setCloudSupported = await window.toy.isSupport('setCloudStorage').catch(() => false);
+                }
+                if (!this._setCloudSupported) return;
+            }
             await window.toy.setCloudStorage(batch);
             Object.keys(batch).forEach((k) => {
                 this._lastWritten[k] = batch[k];

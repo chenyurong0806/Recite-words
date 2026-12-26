@@ -38,7 +38,7 @@
 
     <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/css/style.css?v=2.20.3" as="style">
+    <link rel="preload" href="./assets/css/style.css?v=2.20.5" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
@@ -770,7 +770,7 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.3" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.5" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
     <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
         html[data-crisis-return="true"] #view-hub {
@@ -807,7 +807,7 @@
         (function () {
             try {
                 var host = (window.location && window.location.hostname) || '';
-                if (window.location.protocol === 'file:' || /bilibili|bilibilitoy/i.test(host)) return;
+                if (window.location.protocol === 'file:' || /bilibili|bilibilitoy|hdslb/i.test(host)) return;
                 var tz = '';
                 try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { }
                 if (/Shanghai|Chongqing|Harbin|Urumqi/i.test(tz)) return;
@@ -825,19 +825,36 @@
             } catch (e) { }
         })();
     </script>
-    <!-- Bilibili Toy JS SDK (非 file: 协议环境下异步动态加载，提升关键异步脚本优先级以避免阻塞首屏并加快 Toy 初始化) -->
+    <!-- Bilibili Toy JS SDK (仅在 B 站 Toy 宿主环境动态加载，避免非 Toy 站点误加载触发握手异常或内容检测误报) -->
+    <!-- TOY_SDK_LOADER_START -->
     <script>
-        if (window.location.protocol !== 'file:') {
-            var toyScript = document.createElement('script');
-            toyScript.async = true;
-            toyScript.fetchPriority = 'high';
-            toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
-            toyScript.onload = function () {
-                try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (e) { }
-            };
-            document.head.appendChild(toyScript);
-        }
+        (function () {
+            try {
+                if (window.location.protocol === 'file:') return;
+                var host = (window.location.hostname || '').toLowerCase();
+                var pathname = (window.location.pathname || '').toLowerCase();
+                var search = (window.location.search || '');
+                var params = new URLSearchParams(search);
+                var ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+                var ref = (typeof document !== 'undefined' && document.referrer) ? document.referrer : '';
+                var isToyHost = params.has('bilibili') || params.has('bili_toy') || params.has('toy') ||
+                    host.indexOf('bilibili.com') !== -1 || host.indexOf('bilibilitoy.com') !== -1 || host.indexOf('hdslb.com') !== -1 ||
+                    pathname.indexOf('/toy/') !== -1 ||
+                    ref.indexOf('bilibili.com') !== -1 || ref.indexOf('bilibilitoy.com') !== -1 ||
+                    /bili/i.test(ua);
+                if (!isToyHost) return;
+                var toyScript = document.createElement('script');
+                toyScript.async = true;
+                toyScript.fetchPriority = 'high';
+                toyScript.src = 'https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js';
+                toyScript.onload = function () {
+                    try { window.dispatchEvent(new Event('toy-sdk-ready')); } catch (e) { }
+                };
+                document.head.appendChild(toyScript);
+            } catch (e) { }
+        })();
     </script>
+    <!-- TOY_SDK_LOADER_END -->
     <!-- Supabase JS Client 与业务脚本全部使用 defer 按序加载（html2pdf 906KB 已由 export-data.js 按需动态懒加载，不再阻塞首屏） -->
     <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
@@ -846,6 +863,7 @@
     <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/voice-input.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/ai-live-audio.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/state.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
@@ -873,7 +891,8 @@
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
     <script src="./assets/js/views/auth.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai.js?v=2.20.3" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -1428,7 +1447,9 @@
             </div>
             <footer class="site-global-footer">
                 <div>Copyright © 2026 词迹 All Rights Reserved.</div>
+                <!-- TOY_EXTERNAL_LINK_START -->
                 <div class="toy-external-link-hide">网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
+                <!-- TOY_EXTERNAL_LINK_END -->
             </footer>
         </div>
 
@@ -1690,6 +1711,16 @@
                                     <circle cx="15" cy="17" r="2" fill="var(--md-sys-color-background, #f8f9fa)"></circle>
                                 </svg>
                             </button>
+                            <div id="hub-ai-tts-settings-wrap" class="hub-ai-dropdown hub-ai-topbar-dropdown">
+                                <button type="button" class="hub-ai-icon-btn hub-ai-tts-settings-btn" id="btn-hub-ai-tts-settings" aria-haspopup="menu" aria-expanded="false" aria-controls="hub-ai-tts-settings-menu" onclick="toggleHubAiTtsSettingsMenu(event)" aria-label="朗读设置" title="朗读设置（速度、音色、音调）">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
+                                        <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+                                        <path d="M18.5 5.8a9 9 0 0 1 0 12.4"></path>
+                                    </svg>
+                                </button>
+                                <div id="hub-ai-tts-settings-menu" class="hub-ai-menu hub-ai-menu-end hub-ai-tts-settings-menu" role="menu" aria-labelledby="btn-hub-ai-tts-settings" onclick="event.stopPropagation()"></div>
+                            </div>
                             <button type="button" class="hub-ai-icon-btn hub-ai-rules-btn" onclick="openAiChatRulesDialog()" title="规则说明" aria-label="规则说明">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <circle cx="12" cy="12" r="9"></circle>
@@ -1705,23 +1736,33 @@
                         <div id="hub-ai-messages-list" class="hub-ai-messages-list"></div>
                     </div>
 
+                    <div id="hub-ai-studio-stage" class="hub-ai-studio-stage" hidden aria-live="polite"></div>
+
                     <div class="hub-ai-composer-wrap">
                         <div class="hub-ai-floating-modes" id="hub-ai-floating-modes" hidden aria-label="快捷模式">
                             <button type="button" id="btn-hub-ai-float-search" class="hub-ai-float-mode-btn" onclick="toggleHubAiSearch()" title="联网搜索" style="display:none;">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">language</span>
-                                <span>联网搜索</span>
-                            </button>
-                            <button type="button" id="btn-hub-ai-float-wordtrace" class="hub-ai-float-mode-btn" onclick="toggleHubAiWordtraceMode()" title="词迹模式">
-                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
-                                <span>词迹模式</span>
+                                <span>搜索</span>
                             </button>
                             <button type="button" id="btn-hub-ai-float-translate" class="hub-ai-float-mode-btn" onclick="toggleHubAiTranslateMode()" title="翻译模式">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">translate</span>
                                 <span>翻译</span>
                             </button>
+                            <button type="button" id="btn-hub-ai-float-wordtrace" class="hub-ai-float-mode-btn" onclick="toggleHubAiWordtraceMode()" title="词迹模式">
+                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
+                                <span>词迹</span>
+                            </button>
                             <button type="button" id="btn-hub-ai-float-image" class="hub-ai-float-mode-btn" onclick="toggleHubAiImageMode()" title="AI 生图">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
-                                <span>AI 生图</span>
+                                <span>生图</span>
+                            </button>
+                            <button type="button" id="btn-hub-ai-float-dictate" class="hub-ai-float-mode-btn" onclick="toggleHubAiDictateMode()" title="AI 听写">
+                                <svg class="hub-ai-mode-icon hub-ai-mode-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>
+                                <span>听写</span>
+                            </button>
+                            <button type="button" id="btn-hub-ai-float-live" class="hub-ai-float-mode-btn" onclick="toggleHubAiLiveMode()" title="实时对话">
+                                <svg class="hub-ai-mode-icon hub-ai-mode-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6.5" x2="8" y2="17.5"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+                                <span>实时对话</span>
                             </button>
                         </div>
                         <div class="hub-ai-composer" id="hub-ai-composer">
@@ -1776,6 +1817,7 @@
                                 aria-controls="hub-ai-mention-list"
                                 aria-expanded="false"
                                 spellcheck="false"
+                                enterkeyhint="enter"
                             ></div>
                             <div class="hub-ai-composer-footer" id="hub-ai-composer-footer">
                                 <div class="hub-ai-composer-left">
@@ -1790,12 +1832,23 @@
                                         <span class="hub-ai-mode-label">词迹模式</span>
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
-                                    <button type="button" id="btn-hub-ai-translate-mode" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiTranslateMode()" title="翻译模式：仅输出双语对照译文，关闭思考更省 token">
+                                    <button type="button" id="btn-hub-ai-translate-mode" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiTranslateMode()" title="AI 翻译：支持自动判断目标语言，可选仅译文或单行对照">
                                         <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">translate</span>
                                         <span class="hub-ai-mode-label">翻译</span>
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
                                     <div id="hub-ai-tr-lang-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
+                                    <div id="hub-ai-tr-format-wrap" class="hub-ai-tr-format-wrap" style="display:none;"></div>
+                                    <button type="button" id="btn-hub-ai-dictate" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiDictateMode()" title="AI 听写">
+                                        <svg class="hub-ai-mode-icon hub-ai-mode-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>
+                                        <span class="hub-ai-mode-label">听写</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                                    </button>
+                                    <button type="button" id="btn-hub-ai-live" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiLiveMode()" title="实时对话">
+                                        <svg class="hub-ai-mode-icon hub-ai-mode-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6.5" x2="8" y2="17.5"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>
+                                        <span class="hub-ai-mode-label">实时对话</span>
+                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+                                    </button>
                                     <button type="button" id="btn-hub-ai-image" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiImageMode()" title="AI 生图（Nano Banana 3，按张计费）">
                                         <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
                                         <span class="hub-ai-mode-label">生图</span>
@@ -4473,6 +4526,7 @@
                         </div>
                         <span class="material-symbols-rounded" style="color:var(--md-sys-color-outline);">arrow_forward_ios</span>
                     </div>
+                    <!-- TOY_EXTERNAL_LINK_START -->
                     <a class="settings-row clickable toy-external-link-hide" id="settings-github-row" href="https://github.com/chenyurong0806/Recite-words" target="_blank" rel="noopener noreferrer" style="text-decoration:none; color:inherit;">
                         <div class="settings-row-left">
                             <div class="settings-icon-box" style="background:var(--md-sys-color-surface-container-high); color:var(--md-sys-color-on-surface);">
@@ -4500,6 +4554,7 @@
                         </div>
                         <span class="material-symbols-rounded" style="color:var(--md-sys-color-outline);">open_in_new</span>
                     </a>
+                    <!-- TOY_EXTERNAL_LINK_END -->
                     <!-- 作者互动 (并入关于卡片) -->
                     <div class="settings-row clickable" onclick="handleToyFollowAuthor()">
                         <div class="settings-row-left">
@@ -4527,19 +4582,23 @@
                         </button>
                         <h3 style="margin:0; font-size:1.15rem; font-weight:700;">更新日志</h3>
                     </div>
+                    <!-- TOY_EXTERNAL_LINK_START -->
                     <button type="button" class="btn btn-filled btn-sm" id="btn-changelog-action"
                         onclick="handleChangelogSyncAction()">
                         <span class="material-symbols-rounded" id="btn-changelog-action-icon" style="font-size:16px;">sync</span>
                         <span class="btn-label-text" id="btn-changelog-action-text">同步云端</span>
                     </button>
+                    <!-- TOY_EXTERNAL_LINK_END -->
                 </div>
 
                 <!-- 切换云端日志 / 本地日志 Tab -->
                 <div class="book-selector-tabs-row" style="margin: 14px 0 16px; padding-bottom: 8px; justify-content: flex-start; gap: 8px; border-bottom: none;">
+                    <!-- TOY_EXTERNAL_LINK_START -->
                     <button type="button" class="book-selector-tab active" id="tab-changelog-cloud" onclick="switchChangelogTab('cloud')">
                         <span class="material-symbols-rounded" style="font-size:20px;">cloud</span>
                         <span>云端日志</span>
                     </button>
+                    <!-- TOY_EXTERNAL_LINK_END -->
                     <button type="button" class="book-selector-tab" id="tab-changelog-local" onclick="switchChangelogTab('local')">
                         <span class="material-symbols-rounded" style="font-size:20px;">folder</span>
                         <span>本地日志</span>
@@ -4646,7 +4705,9 @@
             </div>
             <footer class="site-global-footer">
                 <div>Copyright © 2026 词迹 All Rights Reserved.</div>
+                <!-- TOY_EXTERNAL_LINK_START -->
                 <div class="toy-external-link-hide">网址：<a href="https://www.bilibili.com/toy/cyr/index.html" target="_blank" rel="noopener noreferrer">https://www.bilibili.com/toy/cyr/index.html</a></div>
+                <!-- TOY_EXTERNAL_LINK_END -->
             </footer>
         </div>
 
@@ -6749,26 +6810,29 @@
         <div class="shop-dialog-body ai-tr-rules-body">
             <dl class="ai-rules-kv-list">
                 <div class="ai-rules-kv-row">
-                    <dt>限时免费</dt>
-                    <dd class="is-free">GLM-4.7-Flash（0词币）</dd>
+                    <dt>免费模型</dt>
+                    <dd class="is-free">GLM-4.7-Flash、Gemini Transcribe 1、Gemini Transcribe Live 1、Gemini 4 Live Translate、Gemini 4 Live、Gemini 3.8 Live Extended Thinking（免费层 0 词币）</dd>
                 </div>
                 <div class="ai-rules-kv-row">
-                    <dt>付费规则</dt>
-                    <dd class="coin-num-tabular">100 tokens/词币（最低5词币）</dd>
+                    <dt>对话计费</dt>
+                    <dd class="coin-num-tabular">Qwen3.8-Flash 200 tokens/词币；DeepSeek-V4.1-Flash 100 tokens/词币；Gemini 3.5 Flash-Lite 250 / Gemini 3.8 Flash 120 / Gemini 4 Helium 80 / Gemini 4 Hydrogen 70 / Gemini 4 Neon 40 tokens/词币</dd>
+                </div>
+                <div class="ai-rules-kv-row">
+                    <dt>听写 / 实时 / 朗读</dt>
+                    <dd class="coin-num-tabular">Gemini 3.5 Transcribe 3词币；Gemini 3.5 Flash-Lite 批量翻译 3词币/20词·字；Live 翻译 5词币；Live 对话 6~8词币；Gemini 3.8 Flash-Lite TTS 2词币</dd>
                 </div>
                 <div class="ai-rules-kv-row">
                     <dt>AI 生图</dt>
-                    <dd class="coin-num-tabular">1K 40词币；2K 60词币</dd>
+                    <dd class="coin-num-tabular">Nano Banana 3：1K 40词币；2K 60词币</dd>
                 </div>
             </dl>
             <hr class="ai-rules-divider">
             <ul class="ai-tr-rules-list">
-                <li>对话记录保存在本地，临时对话不保存。</li>
-                <li>请求异常或超时自动退回词币。</li>
-                <li>输入 <code>@</code> 可链接词条。</li>
-                <li><strong>词迹模式</strong>：回答将参考词迹知识库。</li>
-                <li><strong>AI 翻译</strong>：仅输出双语对照，译为中/英文时优先参考词迹知识库。</li>
-                <li><strong>AI 生图</strong>：独立上下文，按张计费。</li>
+                <li>所有 Google 模型优先使用免费层 API，达到限速配额后自动切换付费层；免费模型超额切付费层时按对应词币价格结算。</li>
+                <li>少于 100 字的 AI 回答支持朗读，直接使用 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层（2 词币/次，同条回复重复播放免费）。</li>
+                <li>实时对话回话配音优先使用 4 个 Google TTS 免费层，用完自动切换 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层。</li>
+                <li>对话记录保存在本地，临时对话不保存；请求异常或超时自动退回词币。</li>
+                <li>输入 <code>@</code> 可链接词条；<strong>词迹模式</strong>与中英<strong>AI 翻译</strong>优先参考词迹知识库。</li>
             </ul>
         </div>
         <div class="shop-dialog-footer">

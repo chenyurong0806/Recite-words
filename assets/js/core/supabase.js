@@ -262,6 +262,14 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
                     if ((c || r) && onDelta) {
                         onDelta({ content: c, reasoning: r });
                     }
+                } else if (ev.type === 'audio') {
+                    const audioData = typeof ev.data === 'string' ? ev.data : '';
+                    const mimeType = typeof ev.mimeType === 'string' ? ev.mimeType : 'audio/L16;rate=24000';
+                    if (audioData && onDelta) {
+                        onDelta({ audio: audioData, mimeType });
+                    }
+                } else if (ev.type === 'meta') {
+                    if (onDelta) onDelta({ meta: ev });
                 } else if (ev.type === 'done') {
                     finalPayload = ev;
                 } else if (ev.type === 'error') {
@@ -1281,6 +1289,10 @@ async function supabaseDeleteAccount(username, password = null) {
     if (_isToyNoSupabase()) {
         if (typeof window !== 'undefined' && window.toy && typeof window.toy.removeCloudStorage === 'function') {
             try {
+                if (typeof window.toy.isSupport === 'function') {
+                    const ok = await window.toy.isSupport('removeCloudStorage').catch(() => false);
+                    if (!ok) return;
+                }
                 const keysToDel = ['rw_meta', 'rw_stats', 'rw_cfg', 'rw_coin', 'rw_act'];
                 for (let i = 0; i < 8; i++) keysToDel.push(`rw_mis_${i}`);
                 for (let i = 0; i < 4; i++) keysToDel.push(`rw_items_${i}`);
@@ -2364,6 +2376,10 @@ async function biliLogin() {
     if (typeof window.toy === 'undefined' || typeof window.toy.getUserProfile !== 'function') {
         throw new Error('当前未检测到 B 站 Toy JS SDK 环境');
     }
+    if (typeof window.toy.isSupport === 'function') {
+        const ok = await window.toy.isSupport('getUserProfile').catch(() => false);
+        if (!ok) throw new Error('当前环境暂不支持获取 B 站账号资料');
+    }
     const profile = await window.toy.getUserProfile();
     if (!profile || !profile.nickname) {
         throw new Error('获取 B 站用户资料失败或用户已取消授权');
@@ -2665,6 +2681,10 @@ async function toySyncAllUserDataToCloud(targetUsername = null, options = {}) {
     }
 
     try {
+        if (typeof window.toy.isSupport === 'function') {
+            const ok = await window.toy.isSupport('setCloudStorage').catch(() => false);
+            if (!ok) return { success: false, reason: 'toy_cloud_unsupported' };
+        }
         if (options.manual || options.force) {
             await window.toy.setCloudStorage(batch);
         } else if (typeof ToyCloudStorageQueue !== 'undefined' && typeof ToyCloudStorageQueue.enqueue === 'function') {
@@ -2707,6 +2727,14 @@ async function toyPullAndMergeUserDataFromCloud(targetUsername = null, options =
 
     const job = (async () => {
         try {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = await window.toy.isSupport('getCloudStorage').catch(() => false);
+                if (!ok) {
+                    if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
+                    window._cloudRestoreDone[u] = true;
+                    return { success: false, reason: 'toy_cloud_unsupported' };
+                }
+            }
             const kv = await window.toy.getCloudStorage();
             if (!kv || typeof kv !== 'object') {
                 if (!window._cloudRestoreDone) window._cloudRestoreDone = {};
@@ -2974,6 +3002,10 @@ async function biliSaveCloudData(data) {
 async function biliLoadCloudData() {
     if (_isToyNoSupabase() && typeof window !== 'undefined' && window.toy && typeof window.toy.getCloudStorage === 'function') {
         try {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = await window.toy.isSupport('getCloudStorage').catch(() => false);
+                if (!ok) return null;
+            }
             return await window.toy.getCloudStorage();
         } catch (e) {
             return null;

@@ -16,6 +16,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const zlib = require('zlib');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -180,6 +181,33 @@ function extractLocalScriptsFromIndexHtml(htmlPath) {
     return scripts;
 }
 
+function collectPublicBookEntries() {
+    const booksIndexPath = path.join(ROOT_DIR, 'books', 'books-index.json');
+    if (!fs.existsSync(booksIndexPath)) {
+        throw new Error('未找到 books/books-index.json，无法内置词书');
+    }
+    const indexJson = JSON.parse(fs.readFileSync(booksIndexPath, 'utf8'));
+    const list = Array.isArray(indexJson.books) ? indexJson.books : [];
+    const results = [{ relPath: 'books/books-index.json', absPath: booksIndexPath }];
+    const seen = new Set(['books/books-index.json']);
+
+    for (const item of list) {
+        const rawRel = String((item && (item.path || item.id)) || '').replace(/\\/g, '/').replace(/^\.\//, '');
+        if (!rawRel || seen.has(rawRel)) continue;
+        // 严格仅打包 JSON 公开词书，排除 PDF、AI 知识库与 Doris 私有词书
+        if (!rawRel.endsWith('.json')) continue;
+        if (/(^|\/)ai-kb\.json$/i.test(rawRel)) continue;
+        if (/^books\/Doris(\/|$)/i.test(rawRel)) continue;
+        const abs = path.join(ROOT_DIR, rawRel);
+        if (!fs.existsSync(abs)) {
+            throw new Error(`books-index.json 引用的词书文件缺失: ${rawRel}`);
+        }
+        seen.add(rawRel);
+        results.push({ relPath: rawRel, absPath: abs });
+    }
+    return results;
+}
+
 function collectReciteToyEntries() {
     const indexPath = path.join(ROOT_DIR, 'index.html');
     const relPaths = new Set([
@@ -215,6 +243,9 @@ function collectReciteToyEntries() {
         }
         entries.push({ relPath: rel, absPath: abs });
     }
+
+    // 直接内置公开词书（含 books-index.json），不再依赖 GitHub/CDN
+    entries.push(...collectPublicBookEntries());
 
     // 可选：内嵌危机合约子目录
     if (withCrisis) {
@@ -259,45 +290,136 @@ function writeStageAndZip(bundleName, entries) {
     }
     fs.mkdirSync(stageDir, { recursive: true });
 
+    const TOY_SDK_SYNC_SCRIPT = '<script src="https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>';
+
+    function transformToyEntry(bundleName, entry) {
+        const isReciteMainBundle = bundleName.startsWith('recite-words-toy');
+        const rel = entry.relPath;
+        const orig = fs.readFileSync(entry.absPath, 'utf8');
+
+        // 1. 主站 index.html：剔除 AI 模式、全部站外跳转链接，并改为 <head> 同步加载 Toy SDK
+        if (isReciteMainBundle && rel === 'index.html') {
+            return orig
+                .replace(/<!--\s*AI_MODE_ONLY_START\s*-->[\s\S]*?<!--\s*AI_MODE_ONLY_END\s*-->\s*/g, '')
+                .replace(/<!--\s*TOY_EXTERNAL_LINK_START\s*-->[\s\S]*?<!--\s*TOY_EXTERNAL_LINK_END\s*-->\s*/g, '')
+                .replace(/<!--\s*TOY_SDK_LOADER_START\s*-->[\s\S]*?<!--\s*TOY_SDK_LOADER_END\s*-->/g, TOY_SDK_SYNC_SCRIPT)
+                .replace(/[ \t]*<script\b[^>]*\bdata-ai-only\b[^>]*>\s*<\/script>\r?\n?/gi, '');
+        }
+
+        // 2. 危机合约 index.html：改为 <head> 同步加载 Toy SDK
+        if ((bundleName === 'crisis-contract-toy' && rel === 'index.html') ||
+            (isReciteMainBundle && rel === 'crisis-contract/index.html')) {
+            return orig.replace(
+                /\/\* TOY_SDK_LOADER_START \*\/[\s\S]*?\/\* TOY_SDK_LOADER_END \*\//g,
+                `/* Bilibili Toy build: SDK loaded synchronously below */`
+            ).replace(
+                /(<\/script>\s*<\/head>)/i,
+                `</script>\n  ${TOY_SDK_SYNC_SCRIPT}\n</head>`
+            );
+        }
+
+        // 3. 剔除 Supabase SDK 与连接配置（同时兼容 --crisis-only 与 --with-crisis）
+        if (isReciteMainBundle && rel === 'assets/js/core/supabase.client.js') {
+            return '/* Bilibili Toy build: Supabase SDK omitted */\n';
+        }
+        if ((isReciteMainBundle && rel === 'assets/js/core/supabase.js') ||
+            (bundleName === 'crisis-contract-toy' && rel === 'js/toy-bridge.js') ||
+            (isReciteMainBundle && rel === 'crisis-contract/js/toy-bridge.js')) {
+            return orig
+                .replace(/const SUPABASE_URL\s*=\s*['"][^'"]*['"];/, "const SUPABASE_URL = '';")
+                .replace(/const SUPABASE_KEY\s*=\s*['"][^'"]*['"];/, "const SUPABASE_KEY = '';");
+        }
+
+        // 4. 剔除主站 version-card.js（Toy 版本由平台托管，不请求 GitHub Releases）
+        if (isReciteMainBundle && rel === 'assets/js/components/version-card.js') {
+            return `/* Bilibili Toy build: GitHub release checker disabled */\n` +
+                `function semverCompare(vA, vB) { const pA = String(vA || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0); const pB = String(vB || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pA.length, pB.length); for (let i = 0; i < len; i++) { const a = pA[i] || 0, b = pB[i] || 0; if (a > b) return 1; if (a < b) return -1; } return 0; }\n` +
+                `async function checkCloudVersion(manual = false) { if (manual && typeof showToast === 'function') showToast('当前已是最新版本 v' + APP_VERSION); }\n` +
+                `window.semverCompare = semverCompare;\nwindow.checkCloudVersion = checkCloudVersion;\n`;
+        }
+
+        // 5. 剔除主站 app.js 中的 GitHub 镜像与字体外链 window.open
+        if (isReciteMainBundle && rel === 'assets/js/app.js') {
+            return orig
+                .replace(/function getGithubAssetUrl\(url\)\s*\{[\s\S]*?\n\}/, "function getGithubAssetUrl(url) { return ''; }")
+                .replace(/function downloadIconFontFile\(\)\s*\{[\s\S]*?\n\}/, "function downloadIconFontFile() { return; }");
+        }
+
+        // 6. 剔除主站 book-manager.js 与 shici.js 中的 GitHub/jsDelivr 词书远程地址（Toy 包已内置公开词书）
+        if (isReciteMainBundle && rel === 'assets/js/managers/book-manager.js') {
+            return orig
+                .replace(/const indexSources = inToyEnv[\s\S]*?\];/, "const indexSources = ['./books/books-index.json'];")
+                .replace(/cdnUrl:[^\n]+,/, "cdnUrl: `./${encodeURI(pathStr)}`,")
+                .replace(/downloadUrl:[^\n]+,/, "downloadUrl: `./${encodeURI(pathStr)}`,")
+                .replace(/if \(inToyEnv\) \{[\s\S]*?sources\.push\(`\.\/\$\{relPath\}`\);\s*\}\s*\}/, "sources.push(`./${encodedRel}`);\n        sources.push(`./${relPath}`);");
+        }
+        if (isReciteMainBundle && rel === 'assets/js/views/shici.js') {
+            return orig.replace(
+                /const urls = inToyEnv[\s\S]*?\];/,
+                "const urls = [`./${encodedRel}`, `./${relPath}`];"
+            );
+        }
+
+        // 7. 剔除主站 mail-manager.js 中的外链 <a target="_blank">
+        if (isReciteMainBundle && rel === 'assets/js/managers/mail-manager.js') {
+            return orig.replace(
+                /return escaped\.replace\(\s*\/\(https\?:\\\/\\\/\[\^\\s<\]\+\)\/g,\s*'[^']*'\s*\);/,
+                'return escaped;'
+            );
+        }
+
+        // 8. 剔除主站 settings.js 中的 GitHub 链接、GitHub Releases 拉取、target="_blank" 和 window.open
+        if (isReciteMainBundle && rel === 'assets/js/views/settings.js') {
+            return orig
+                .replace(/webRow\.href = getGithubAssetUrl\([^)]+\);/, "webRow.removeAttribute('href');")
+                .replace(/window\.open\(`https:\/\/space\.bilibili\.com\/[^)]+\);/, "if (typeof showToast === 'function') showToast('请在 B 站 App 内打开以关注作者');")
+                .replace(/const ghRes = await fetch\('https:\/\/api\.github\.com\/[^']+',\s*\{[\s\S]*?\}\)\.catch\(\(\) => null\);/, 'const ghRes = null;')
+                .replace(/html = html\.replace\(\/\\\[[^\n]+target="_blank"[^\n]+\);/g, "html = html.replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)/g, '$1');")
+                .replace(/\$\{\(!inToyEnv && entry\.htmlUrl\) \? `[^`]*target="_blank"[^`]*` : ''\}/g, '');
+        }
+
+        return null;
+    }
+
+    function verifyToyCompliance(stageDir, entries) {
+        const forbiddenChecks = [
+            { name: 'supabase.co 域名残留', re: /supabase\.co/i },
+            { name: 'target="_blank" 外链', re: /target\s*=\s*["']_blank["']/i },
+            { name: 'window.open 调用', re: /window\.open\s*\(/ },
+            { name: 'window.top.location 调用', re: /window\.top\.location/ },
+            { name: 'github.com 链接', re: /github\.com/i },
+            { name: 'raw.githubusercontent.com 链接', re: /raw\.githubusercontent\.com/i },
+            { name: 'ghfast.top 镜像', re: /ghfast\.top/i },
+            { name: 'jsdelivr 词书 CDN 残留', re: /(cdn|testingcf|gcore)\.jsdelivr\.net/i }
+        ];
+        const issues = [];
+        for (const entry of entries) {
+            if (!/\.(html|js|css|json)$/i.test(entry.relPath)) continue;
+            if (entry.relPath.endsWith('html2pdf.bundle.min.js')) continue;
+            if (entry.relPath.startsWith('books/')) continue;
+            const content = fs.readFileSync(path.join(stageDir, entry.relPath), 'utf8');
+            for (const chk of forbiddenChecks) {
+                if (chk.re.test(content)) {
+                    issues.push(`${entry.relPath} -> ${chk.name}`);
+                }
+            }
+        }
+        if (issues.length > 0) {
+            throw new Error(`Toy 产物合规校验失败：\n  - ${issues.join('\n  - ')}`);
+        }
+    }
+
     let totalBytes = 0;
-    const isReciteMainBundle = bundleName.startsWith('recite-words-toy');
     const stagedEntries = [];
     for (const entry of entries) {
         const dest = path.join(stageDir, entry.relPath);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        if (isReciteMainBundle && entry.relPath === 'index.html') {
-            // Toy 包内彻底剔除 AI 模式工作区、弹窗与 data-ai-only 脚本引用
-            const orig = fs.readFileSync(entry.absPath, 'utf8');
-            const stripped = orig
-                .replace(/<!--\s*AI_MODE_ONLY_START\s*-->[\s\S]*?<!--\s*AI_MODE_ONLY_END\s*-->\s*/g, '')
-                .replace(/[ \t]*<script\b[^>]*\bdata-ai-only\b[^>]*>\s*<\/script>\r?\n?/gi, '');
-            const outBuf = Buffer.from(stripped, 'utf8');
-            fs.writeFileSync(dest, outBuf);
-            totalBytes += outBuf.length;
-            stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
-        } else if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.client.js') {
-            // Toy 包内剔除 Supabase JS SDK，仅保留空占位文件确保首屏 script onload 正常完成
-            const stub = Buffer.from('/* Bilibili Toy build: Supabase SDK omitted */\n', 'utf8');
-            fs.writeFileSync(dest, stub);
-            totalBytes += stub.length;
-            stagedEntries.push({ ...entry, absPath: dest, contentBuf: stub });
-        } else if (isReciteMainBundle && entry.relPath === 'assets/js/core/supabase.js') {
-            // Toy 包内清空 Supabase URL 与 KEY，确保打包产物零 supabase.co 域名残留
-            const orig = fs.readFileSync(entry.absPath, 'utf8');
-            const stripped = orig
-                .replace(/const SUPABASE_URL\s*=\s*['"][^'"]*['"];/, "const SUPABASE_URL = '';")
-                .replace(/const SUPABASE_KEY\s*=\s*['"][^'"]*['"];/, "const SUPABASE_KEY = '';");
-            const outBuf = Buffer.from(stripped, 'utf8');
-            fs.writeFileSync(dest, outBuf);
-            totalBytes += outBuf.length;
-            stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
-        } else if (bundleName === 'crisis-contract-toy' && entry.relPath === 'js/toy-bridge.js') {
-            // 危机合约 Toy 包内清空 Supabase URL 与 KEY，确保打包产物零 supabase.co 域名残留
-            const orig = fs.readFileSync(entry.absPath, 'utf8');
-            const stripped = orig
-                .replace(/const SUPABASE_URL\s*=\s*['"][^'"]*['"];/, "const SUPABASE_URL = '';")
-                .replace(/const SUPABASE_KEY\s*=\s*['"][^'"]*['"];/, "const SUPABASE_KEY = '';");
-            const outBuf = Buffer.from(stripped, 'utf8');
+        const transformed = transformToyEntry(bundleName, entry);
+        if (transformed !== null) {
+            if (entry.relPath.endsWith('.js')) {
+                new vm.Script(transformed, { filename: entry.relPath });
+            }
+            const outBuf = Buffer.from(transformed, 'utf8');
             fs.writeFileSync(dest, outBuf);
             totalBytes += outBuf.length;
             stagedEntries.push({ ...entry, absPath: dest, contentBuf: outBuf });
@@ -307,6 +429,8 @@ function writeStageAndZip(bundleName, entries) {
             stagedEntries.push(entry);
         }
     }
+
+    verifyToyCompliance(stageDir, stagedEntries);
 
     createZip(stagedEntries, zipPath);
     const zipBytes = fs.statSync(zipPath).size;

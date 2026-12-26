@@ -335,7 +335,7 @@ function renderSettingsMain() {
     const isLocal = window.location.protocol === 'file:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
     const webRow = document.getElementById('settings-online-web-row');
-    const githubRow = document.getElementById('settings-github-row') || document.querySelector('a[href*="github.com"]');
+    const githubRow = document.getElementById('settings-github-row');
     const webBadge = document.getElementById('settings-online-badge');
     const webTip = document.getElementById('settings-online-tip');
 
@@ -440,6 +440,14 @@ async function initToyFeedbackSection() {
 async function handleToyFollowAuthor() {
     if (window.toy && typeof window.toy.navigate === 'function') {
         try {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = await window.toy.isSupport('navigate.space').catch(() => false)
+                    || await window.toy.isSupport('navigate').catch(() => false);
+                if (!ok) {
+                    if (typeof showToast === 'function') showToast('当前环境暂不支持跳转作者空间');
+                    return;
+                }
+            }
             const targetId = toyAuthorMid || (toyAuthorProfile && toyAuthorProfile.mid ? String(toyAuthorProfile.mid) : '1569750390');
             await window.toy.navigate({
                 type: 'space',
@@ -449,6 +457,11 @@ async function handleToyFollowAuthor() {
         } catch (e) {
             console.warn('[Toy] navigate to space failed:', e);
         }
+    }
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+    if (inToyEnv) {
+        if (typeof showToast === 'function') showToast('请在 B 站 App 内打开以关注作者');
+        return;
     }
     window.open(`https://space.bilibili.com/${toyAuthorMid || '1569750390'}`, '_blank');
 }
@@ -2020,12 +2033,26 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.4';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.5';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.5',
+        date: '2026-12-26',
+        badge: '当前版本',
+        items: [
+            '更新模型定价。',
+            '升级「语音转文字」。',
+            '升级「AI 翻译」，新增「实时语音译语音」。',
+            '增加朗读功能。',
+            '修复非 B 站 Toy 环境注册时误触发内容安全检测的问题。',
+            'B 站 Toy 打包内置全部公开词书，不再依赖 GitHub 加载。',
+            '优化 AI 模式 UI。'
+        ]
+    },
     {
         version: 'v2.20.4',
         date: '2026-12-25',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '升级站内邮件系统。',
             'AI 模式支持后台生成。',
@@ -2508,6 +2535,8 @@ let cachedCloudChangelog = null;
 let isFetchingCloudChangelog = false;
 
 function switchChangelogTab(tab) {
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+    if (inToyEnv) tab = 'local';
     if (tab !== 'cloud' && tab !== 'local') tab = 'cloud';
     settingsChangelogActiveTab = tab;
     try {
@@ -2516,6 +2545,11 @@ function switchChangelogTab(tab) {
 
     const tabCloud = document.getElementById('tab-changelog-cloud');
     const tabLocal = document.getElementById('tab-changelog-local');
+    const actionBtn = document.getElementById('btn-changelog-action');
+    if (inToyEnv) {
+        if (tabCloud) tabCloud.style.display = 'none';
+        if (actionBtn) actionBtn.style.display = 'none';
+    }
     if (tabCloud) tabCloud.classList.toggle('active', tab === 'cloud');
     if (tabLocal) tabLocal.classList.toggle('active', tab === 'local');
 
@@ -2536,6 +2570,12 @@ function switchChangelogTab(tab) {
 async function fetchAndRenderCloudChangelog(forceRefresh = false) {
     const container = document.getElementById('settings-changelog-container');
     if (!container) return;
+
+    const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+    if (inToyEnv) {
+        renderChangelogItems(container, APP_CHANGELOG, false);
+        return;
+    }
 
     if (isFetchingCloudChangelog) return;
     isFetchingCloudChangelog = true;

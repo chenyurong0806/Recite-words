@@ -18,6 +18,7 @@ const loadOrder = [
   'core/storage.js',
   'core/audio.js',
   'core/voice-input.js',
+  'core/ai-live-audio.js',
   'core/state.js',
 
   // 2. Managers
@@ -46,6 +47,7 @@ const loadOrder = [
   'views/auth.js',
   'views/hub.js',
   'views/hub-ai.js',
+  'views/hub-ai-studio.js',
   'views/book-selector.js',
   'views/leaderboard.js',
   'views/riddle.js',

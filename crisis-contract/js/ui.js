@@ -5084,7 +5084,7 @@
             <button type="button" class="lb-inline-link-btn" data-lb-open-auth="official">去登录</button>
           `;
         }
-      } else if (lb.myRank && lb.myRank.ranked && lb.myRank.score > 0) {
+      } else if (lb.myRank && lb.myRank.ranked) {
         myRankEl.hidden = false;
         myRankEl.innerHTML = `
           <span>官方排位：<strong>#${lb.myRank.rank}</strong></span>

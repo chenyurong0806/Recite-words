@@ -225,13 +225,16 @@ const BookManager = {
         }
         let fetchedBooks = null;
 
-        // 优先从 books-index.json 读取云端词书索引 (记录最新更新时间与分类)
-        const indexSources = [
-            './books/books-index.json',
-            'https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/books/books-index.json',
-            'https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/books/books-index.json',
-            'https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/books/books-index.json'
-        ];
+        // 优先从 books-index.json 读取词书索引；B站 Toy 环境仅读取包内本地文件，不再访问 GitHub/CDN
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
+        const indexSources = inToyEnv
+            ? ['./books/books-index.json']
+            : [
+                './books/books-index.json',
+                'https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/books/books-index.json',
+                'https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/books/books-index.json',
+                'https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/books/books-index.json'
+            ];
 
         for (const url of indexSources) {
             try {
@@ -278,8 +281,8 @@ const BookManager = {
                 stars: diffMeta ? diffMeta.stars : ((typeof item.stars === 'number' && item.stars > 0) ? item.stars : null),
                 difficulty: diffMeta ? diffMeta.difficulty : ((typeof item.difficulty === 'number' && item.difficulty > 0) ? item.difficulty : null),
                 difficultyLabel: (diffMeta && diffMeta.difficultyLabel) || item.difficultyLabel || '',
-                cdnUrl: `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodeURI(pathStr)}`,
-                downloadUrl: `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodeURI(pathStr)}`,
+                cdnUrl: inToyEnv ? `./${encodeURI(pathStr)}` : `https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodeURI(pathStr)}`,
+                downloadUrl: inToyEnv ? `./${encodeURI(pathStr)}` : `https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodeURI(pathStr)}`,
                 isCloud: true,
                 syncStatus: 'not_downloaded'
             };
@@ -750,24 +753,31 @@ const BookManager = {
         }
 
         const encodedRel = encodeURI(relPath);
+        const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
         const sources = [];
 
-        // 1. 如果在标准静态 Web 环境 (非 Toy 容器，且非 file 协议)，尝试读取同域文件
-        if (typeof window !== 'undefined' && window.location.protocol !== 'file:' && typeof isBilibiliToy !== 'undefined' && !isBilibiliToy) {
+        if (inToyEnv) {
+            // B站 Toy 包内已内置全部公开词书，仅从本地相对路径读取，不再链接 GitHub/CDN
             sources.push(`./${encodedRel}`);
             sources.push(`./${relPath}`);
-        }
+        } else {
+            // 1. 标准静态 Web 环境 (非 file 协议) 优先读取同域文件
+            if (typeof window !== 'undefined' && window.location.protocol !== 'file:') {
+                sources.push(`./${encodedRel}`);
+                sources.push(`./${relPath}`);
+            }
 
-        // 2. 线上公网 CDN 与 GitHub Raw (首选通道，避免 Toy 静态包缺失引发 404)
-        sources.push(`https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
-        sources.push(`https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodedRel}`);
-        sources.push(`https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
-        sources.push(`https://gcore.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
+            // 2. 线上公网 CDN 与 GitHub Raw
+            sources.push(`https://cdn.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
+            sources.push(`https://raw.githubusercontent.com/chenyurong0806/Recite-words/main/${encodedRel}`);
+            sources.push(`https://testingcf.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
+            sources.push(`https://gcore.jsdelivr.net/gh/chenyurong0806/Recite-words@main/${encodedRel}`);
 
-        // 3. 本地 file 协议下备选
-        if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
-            sources.push(`./${encodedRel}`);
-            sources.push(`./${relPath}`);
+            // 3. 本地 file 协议下备选
+            if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+                sources.push(`./${encodedRel}`);
+                sources.push(`./${relPath}`);
+            }
         }
 
         for (const url of sources) {

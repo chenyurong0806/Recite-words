@@ -82,7 +82,13 @@ async function bootstrapApp() {
 
     let toyCloudResolvedInBoot = false;
     const toyCloudRawPromise = hasToyApi
-        ? Promise.resolve().then(() => window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name'])).catch(() => null)
+        ? Promise.resolve().then(async () => {
+            if (typeof window.toy.isSupport === 'function') {
+                const ok = await window.toy.isSupport('getCloudStorage').catch(() => false);
+                if (!ok) return null;
+            }
+            return window.toy.getCloudStorage(['guest_id', 'auth_session', 'device_accounts', 'current_user', 'toy_stats', 'vocab_auth_session', 'vocab_device_accounts', 'vocab_pk_user', 'vocab_guest_name']);
+        }).catch(() => null)
         : Promise.resolve(null);
     const toyCloudJob = hasToyApi
         ? Promise.race([

@@ -1886,8 +1886,8 @@
                         ${shopRowsHtml}
                         ${(typeof isUserAuthorizedForAiTranslate === 'function' && isUserAuthorizedForAiTranslate()) ? `
                             <div class="coin-rules-kv-row">
-                                <span class="coin-rules-kv-label">AI 翻译（每 20 单词/汉字 +5 词币）</span>
-                                <span class="coin-rules-kv-val coin-num-tabular">5 词币起/次</span>
+                                <span class="coin-rules-kv-label">AI 对话 / 批量翻译 / 听写 / 实时 / 朗读</span>
+                                <span class="coin-rules-kv-val coin-num-tabular">按模型分级计费（2 词币起）</span>
                             </div>
                         ` : ''}
                     </div>
