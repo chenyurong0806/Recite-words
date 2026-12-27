@@ -245,6 +245,7 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
         let errorPayload = null;
         let accContent = '';
         let accReasoning = '';
+        let receivedAudio = false;
 
         const processLine = (rawLine) => {
             const line = rawLine.trim();
@@ -265,8 +266,9 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
                 } else if (ev.type === 'audio') {
                     const audioData = typeof ev.data === 'string' ? ev.data : '';
                     const mimeType = typeof ev.mimeType === 'string' ? ev.mimeType : 'audio/L16;rate=24000';
-                    if (audioData && onDelta) {
-                        onDelta({ audio: audioData, mimeType });
+                    if (audioData) {
+                        receivedAudio = true;
+                        if (onDelta) onDelta({ audio: audioData, mimeType });
                     }
                 } else if (ev.type === 'meta') {
                     if (onDelta) onDelta({ meta: ev });
@@ -289,13 +291,15 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
                 nlIdx = buffer.indexOf('\n');
             }
         }
+        buffer += decoder.decode();
         if (buffer.trim()) processLine(buffer);
 
         if (finalPayload) {
             return { ok: true, status: 200, streamed: true, data: finalPayload };
         }
         if (errorPayload) {
-            return { ok: false, status: 502, streamed: true, data: errorPayload };
+            const errHttpStatus = Number(errorPayload.httpStatus) || (errorPayload.status === 'rate_limited' ? 429 : 502);
+            return { ok: false, status: errHttpStatus, streamed: true, data: errorPayload };
         }
         if (accContent.trim()) {
             return {
@@ -309,7 +313,11 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
             ok: false,
             status: 502,
             streamed: true,
-            data: { status: 'empty_response', message: 'AI 未返回有效回复，请稍后重试' }
+            data: {
+                status: receivedAudio ? 'stream_interrupted' : 'empty_response',
+                partial: receivedAudio,
+                message: receivedAudio ? '语音流式合成中断，请稍后重试' : 'AI 未返回有效回复，请稍后重试'
+            }
         };
     } catch (err) {
         const isAbort = err && err.name === 'AbortError';

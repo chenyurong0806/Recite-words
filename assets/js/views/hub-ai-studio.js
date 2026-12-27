@@ -569,12 +569,7 @@
         if (typeof window.canReadHubAiShortText === 'function') {
             return Boolean(window.canReadHubAiShortText(s));
         }
-        const cjk = s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g);
-        const nonCjk = s.replace(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g, ' ');
-        const words = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
-        const total = (cjk ? cjk.length : 0) + (words ? words.length : 0);
-        const units = total > 0 ? total : Array.from(s).length;
-        return units > 0 && units < 200;
+        return s.length > 0;
     }
 
     function _getDictateTtsState() {
@@ -2106,45 +2101,197 @@
             });
             player.warmUp();
 
-            try {
-                const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
-                    task: 'tts',
-                    ttsMode: 'live_voiceover',
-                    stream: true,
-                    thinkingLevel: 'minimal',
-                    text: turn.text.slice(0, 780),
-                    voiceName: liveDialogVoice,
-                    username: auth.username,
-                    passwordHash: auth.passwordHash,
-                    requestId: _makeRequestId('live_tts')
-                }, {
-                    signal: abortCtrl.signal,
-                    onDelta: (delta) => {
-                        if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
-                        if (delta && delta.meta) applyMeta(delta.meta);
-                        if (delta && delta.audio) player.pushChunk(delta.audio, delta.mimeType || 'audio/L16;rate=24000');
-                    }
+            const chunks = (window.AiLiveAudio && typeof window.AiLiveAudio.splitTextForTts === 'function')
+                ? window.AiLiveAudio.splitTextForTts(turn.text, {
+                    singleMaxChars: 140,
+                    firstTargetChars: 85,
+                    firstMaxChars: 120,
+                    chunkTargetChars: 200,
+                    chunkMaxChars: 260
+                })
+                : [String(turn.text || '').trim()].filter(Boolean);
+            const retryDelays = [800, 1800, 3200];
+            const sleepAbort = (ms) => {
+                if (abortCtrl.signal.aborted) return Promise.resolve(false);
+                return new Promise((resolve) => {
+                    const t = setTimeout(() => {
+                        abortCtrl.signal.removeEventListener('abort', onAb);
+                        resolve(!abortCtrl.signal.aborted);
+                    }, ms);
+                    const onAb = () => { clearTimeout(t); resolve(false); };
+                    abortCtrl.signal.addEventListener('abort', onAb, { once: true });
                 });
-                if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
-                const data = (resp && resp.data) || {};
-                if (!resp || !resp.ok) {
-                    player.stop();
-                    _toast(data.message || '配音失败');
+            };
+            const isRetryable = (resp, data) => {
+                const status = Number((resp && resp.status) || 0);
+                const code = String((data && data.status) || '').toLowerCase();
+                const msg = String((data && data.message) || '');
+                return status === 429 || status === 503 || status >= 500 || status === 0
+                    || ['rate_limited', 'stream_interrupted', 'network_error', 'timeout', 'ai_error', 'empty_response'].includes(code)
+                    || msg.includes('并发较高') || msg.includes('中断') || msg.includes('超时');
+            };
+
+            const chunkStates = chunks.map(() => ({
+                frames: [],
+                done: false,
+                started: false,
+                gotAudio: false,
+                pushedToPlayer: 0,
+                errorMsg: ''
+            }));
+            let activeDrainIdx = 0;
+            let nextToStart = 0;
+            let inFlight = 0;
+            let hadChunkError = false;
+            let firstErrMsg = '';
+            let allDoneResolve = null;
+            const allDonePromise = new Promise((resolve) => { allDoneResolve = resolve; });
+
+            const checkFinish = () => {
+                if (activeDrainIdx >= chunkStates.length && inFlight === 0) {
+                    player.markStreamDone({ complete: !hadChunkError });
+                    if (allDoneResolve) {
+                        const r = allDoneResolve;
+                        allDoneResolve = null;
+                        r();
+                    }
+                }
+            };
+
+            const drainOrdered = () => {
+                if (mySeq !== liveDialogPlaySeq || player.isStopped()) {
+                    if (allDoneResolve) {
+                        const r = allDoneResolve;
+                        allDoneResolve = null;
+                        r();
+                    }
                     return;
                 }
-                applyMeta(data);
-                if (!resp.streamed && data.audioBase64) {
-                    player.pushChunk(data.audioBase64, data.mimeType || 'audio/wav');
+                while (activeDrainIdx < chunkStates.length) {
+                    const st = chunkStates[activeDrainIdx];
+                    while (st.frames.length > 0) {
+                        const frame = st.frames.shift();
+                        st.pushedToPlayer++;
+                        player.pushChunk(frame.audio, frame.mimeType);
+                    }
+                    if (!st.done) break;
+                    activeDrainIdx++;
                 }
-                player.markStreamDone();
-                if (!player.hasStarted() && !player.isStopped() && !resp.streamed && !data.audioBase64) {
-                    player.stop();
-                    _toast('配音未返回有效音频');
+                maybeStartNext();
+                checkFinish();
+            };
+
+            const runChunk = async (ci) => {
+                const st = chunkStates[ci];
+                const chunkText = chunks[ci];
+                let chunkOk = false;
+                try {
+                    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+                        if (mySeq !== liveDialogPlaySeq || player.isStopped() || abortCtrl.signal.aborted) return;
+                        if (attempt > 0) {
+                            const waitMs = retryDelays[attempt - 1] + Math.floor(Math.random() * 300);
+                            const okWait = await sleepAbort(waitMs);
+                            if (!okWait || mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                            st.frames = [];
+                            st.gotAudio = false;
+                            st.errorMsg = '';
+                        }
+                        let attemptGotAudio = false;
+                        let attemptResp = null;
+                        let attemptData = {};
+                        let attemptThrown = null;
+                        try {
+                            attemptResp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
+                                task: 'tts',
+                                ttsMode: 'live_voiceover',
+                                stream: true,
+                                thinkingLevel: 'minimal',
+                                text: chunkText,
+                                voiceName: liveDialogVoice,
+                                username: auth.username,
+                                passwordHash: auth.passwordHash,
+                                requestId: _makeRequestId('live_tts')
+                            }, {
+                                signal: abortCtrl.signal,
+                                onDelta: (delta) => {
+                                    if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                                    if (delta && delta.meta) applyMeta(delta.meta);
+                                    if (delta && delta.audio) {
+                                        attemptGotAudio = true;
+                                        st.gotAudio = true;
+                                        st.frames.push({ audio: delta.audio, mimeType: delta.mimeType || 'audio/L16;rate=24000' });
+                                        drainOrdered();
+                                        maybeStartNext();
+                                    }
+                                }
+                            });
+                            attemptData = (attemptResp && attemptResp.data) || {};
+                            if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                            if (attemptResp && attemptResp.ok) {
+                                applyMeta(attemptData);
+                                if (!attemptResp.streamed && attemptData.audioBase64) {
+                                    attemptGotAudio = true;
+                                    st.gotAudio = true;
+                                    st.frames.push({ audio: attemptData.audioBase64, mimeType: attemptData.mimeType || 'audio/wav' });
+                                }
+                            }
+                        } catch (err) {
+                            if (mySeq !== liveDialogPlaySeq || player.isStopped() || (err && err.name === 'AbortError')) return;
+                            attemptThrown = err;
+                        }
+
+                        if (!attemptThrown && attemptResp && attemptResp.ok && attemptGotAudio) {
+                            chunkOk = true;
+                            break;
+                        }
+                        st.errorMsg = attemptThrown ? '配音异常' : (attemptData.message || '配音失败');
+                        if (st.pushedToPlayer > 0) break;
+                        const canRetry = attempt < retryDelays.length
+                            && (Boolean(attemptThrown) || isRetryable(attemptResp, attemptData) || !attemptGotAudio);
+                        if (!canRetry) break;
+                    }
+                    if (!chunkOk && mySeq === liveDialogPlaySeq && !player.isStopped() && !abortCtrl.signal.aborted) {
+                        hadChunkError = true;
+                        if (!firstErrMsg) firstErrMsg = st.errorMsg || '配音失败';
+                    }
+                } finally {
+                    st.done = true;
+                    inFlight = Math.max(0, inFlight - 1);
+                    drainOrdered();
                 }
-            } catch (err) {
-                if (mySeq === liveDialogPlaySeq && !(err && err.name === 'AbortError')) {
+            };
+
+            const maybeStartNext = () => {
+                if (mySeq !== liveDialogPlaySeq || player.isStopped() || abortCtrl.signal.aborted) return;
+                while (nextToStart < chunkStates.length && inFlight < 2) {
+                    if (nextToStart === 0) {
+                        const ci = nextToStart++;
+                        chunkStates[ci].started = true;
+                        inFlight++;
+                        void runChunk(ci);
+                    } else {
+                        const prev = chunkStates[nextToStart - 1];
+                        if ((prev.gotAudio || prev.done) && nextToStart <= activeDrainIdx + 1) {
+                            const ci = nextToStart++;
+                            chunkStates[ci].started = true;
+                            inFlight++;
+                            void runChunk(ci);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            };
+
+            try {
+                maybeStartNext();
+                await allDonePromise;
+                if (mySeq !== liveDialogPlaySeq) return;
+                if (!player.hasStarted() && !player.isStopped()) {
                     player.stop();
-                    _toast('配音异常');
+                    _toast(firstErrMsg || '配音未返回有效音频');
+                } else if (hadChunkError && !player.isStopped()) {
+                    _toast(firstErrMsg ? `${firstErrMsg}（部分内容未能朗读）` : '部分内容配音失败，请稍后重试');
                 }
             } finally {
                 if (mySeq === liveDialogPlaySeq) {
@@ -2163,7 +2310,7 @@
                 task: 'tts',
                 ttsMode: 'live_voiceover',
                 thinkingLevel: 'minimal',
-                text: turn.text.slice(0, 780),
+                text: turn.text,
                 voiceName: liveDialogVoice,
                 username: auth.username,
                 passwordHash: auth.passwordHash,
@@ -2242,11 +2389,12 @@
         liveDialogPaidFallbackNotified = false;
         renderStage();
 
-        // 启动流式分句流水线预取 + AudioContext 环形播放（直连 Gemini 3.8 Flash-Lite TTS 付费层 + 字幕播放帧同步）
+        // 启动流式分句流水线预取 + AudioContext 环形播放（限并发 2 + 自动重试 + 字幕播放帧同步）
         if (liveDialogUseTtsVoiceover && typeof window.AiLiveAudio.createTtsPipeline === 'function') {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } }
             const hasStreamFn = typeof window.invokeSupabaseEdgeFunctionStream === 'function';
             liveDialogTtsPipeline = window.AiLiveAudio.createTtsPipeline({
+                maxConcurrent: 2,
                 fetchChunkStream: hasStreamFn ? async (chunkText, { signal, onMeta, onAudioFrame }) => {
                     const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
                         task: 'tts',
@@ -2254,7 +2402,7 @@
                         stream: true,
                         isStreamChunk: true,
                         thinkingLevel: 'minimal',
-                        text: chunkText.slice(0, 220),
+                        text: chunkText,
                         voiceName: liveDialogVoice,
                         username: auth.username,
                         passwordHash: auth.passwordHash,
@@ -2271,7 +2419,13 @@
                         }
                     });
                     const data = (resp && resp.data) || {};
-                    if (resp && resp.ok && !resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
+                    if (!resp || !resp.ok) {
+                        const err = new Error(data.message || '配音分段失败');
+                        err.httpStatus = resp ? resp.status : 0;
+                        err.code = data.status || '';
+                        throw err;
+                    }
+                    if (!resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
                         if (typeof onMeta === 'function') onMeta(data);
                         onAudioFrame(data.audioBase64, data.mimeType || 'audio/wav');
                     }
@@ -2283,7 +2437,7 @@
                         ttsMode: 'live_voiceover',
                         isStreamChunk: true,
                         thinkingLevel: 'minimal',
-                        text: chunkText.slice(0, 220),
+                        text: chunkText,
                         voiceName: liveDialogVoice,
                         username: auth.username,
                         passwordHash: auth.passwordHash,
@@ -2291,7 +2445,10 @@
                     }, { signal });
                     const data = (resp && resp.data) || {};
                     if (!resp || !resp.ok || data.status !== 'ok' || !data.audioBase64) {
-                        return null;
+                        const err = new Error(data.message || '配音分段失败');
+                        err.httpStatus = resp ? resp.status : 0;
+                        err.code = data.status || '';
+                        throw err;
                     }
                     return data;
                 },

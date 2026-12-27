@@ -16,7 +16,7 @@
 // - task = "asr"        : 语音转文字（Gemini Transcribe 1 免费模型，超额切付费层，兜底阿里云百炼 ASR）
 // - task = "dictate"    : AI 听写（Gemini Transcribe 1 免费；Gemini 3.5 Transcribe 词币，支持 Smart Dictation / Voice Editing）
 // - task = "live_token" : 签发 Google Live API 临时令牌（Transcribe Live 1 / 4 Live Translate / 3.5 Live Translate / 4 Live / 3.8 Live Extended Thinking / 2.5 Flash Native Audio Dialog）
-// - task = "tts"        : 语音合成（short_reply <200字/词免费与 live_voiceover 实时对话配音均直连 Gemini 3.8 Flash-Lite TTS 付费层）
+// - task = "tts"        : 语音合成（无字数限制，支持多模型/多 Key 自动故障转移与长文本分段拼接）
 // ============================================================================
 
 const CORS_HEADERS: Record<string, string> = {
@@ -45,11 +45,11 @@ const FREE_IP_MAX_REQS = 20;
 const freeIpRateBucket = new Map<string, number[]>();
 
 const LIVE_TTS_IP_WINDOW_MS = 60_000;
-const LIVE_TTS_IP_MAX_REQS = 90;
+const LIVE_TTS_IP_MAX_REQS = 300;
 const liveTtsIpRateBucket = new Map<string, number[]>();
 
 const SHORT_TTS_IP_WINDOW_MS = 60_000;
-const SHORT_TTS_IP_MAX_REQS = 90;
+const SHORT_TTS_IP_MAX_REQS = 300;
 const shortTtsIpRateBucket = new Map<string, number[]>();
 
 const ASR_IP_WINDOW_MS = 60_000;
@@ -71,9 +71,10 @@ const ASR_ALLOWED_MIME_TYPES = new Set([
 const CHAT_MAX_CUSTOM_SYSTEM_PROMPT_CHARS = 100;
 const CHAT_MAX_KB_CONTEXT_CHARS = 900;
 const DICTATE_MAX_SOURCE_TEXT_CHARS = 12000;
-const SHORT_TTS_MAX_UNITS = 200;
-const SHORT_TTS_MAX_CHARS = 2400;
-const LIVE_VOICEOVER_MAX_CHARS = 800;
+const BACKEND_TTS_SUBCHUNK_TARGET_CHARS = 260;
+const BACKEND_TTS_SUBCHUNK_MAX_CHARS = 340;
+const TTS_CHUNK_IDLE_TIMEOUT_MS = 45_000;
+const TTS_CHUNK_HARD_TIMEOUT_MS = 120_000;
 
 const IMAGE_MAX_PROMPT_CHARS = 800;
 const IMAGE_ALLOWED_ASPECT_RATIOS = new Set(["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "4:5", "5:4", "21:9"]);
@@ -89,6 +90,7 @@ const DEFAULT_IMAGE_MODEL_DISPLAY = "Nano Banana 3";
 // Google 免费层单模型限速冷却（毫秒），避免高频重复触发免费层 429
 const GOOGLE_FREE_COOLDOWN_MS = 60_000;
 const googleFreeCooldownUntil = new Map<string, number>();
+const ttsCandidateCooldownUntil = new Map<string, number>();
 
 type ThinkingEffort = "low" | "medium" | "high";
 
@@ -460,6 +462,274 @@ function getFreeTtsModelsList(): TtsModelSpec[] {
   return parsed.map((id) => {
     const known = DEFAULT_FREE_TTS_MODELS.find((m) => m.apiModel === id);
     return known || { apiModel: id, displayName: id };
+  });
+}
+
+interface TtsCandidate {
+  spec: TtsModelSpec;
+  apiKey: string;
+  tier: "paid" | "free";
+  cooldownKey: string;
+}
+
+const ttsCandidateIsPermanentBlock = new Set<string>();
+
+function getTtsCandidateModels(): TtsModelSpec[] {
+  const seen = new Set<string>();
+  const list: TtsModelSpec[] = [];
+  for (const spec of [PAID_TTS_MODEL, ...getFreeTtsModelsList()]) {
+    if (!spec?.apiModel || seen.has(spec.apiModel)) continue;
+    seen.add(spec.apiModel);
+    list.push(spec);
+  }
+  return list;
+}
+
+function buildTtsCandidates(paidKey: string, freeKey: string): TtsCandidate[] {
+  const models = getTtsCandidateModels();
+  const candidates: TtsCandidate[] = [];
+  if (paidKey) {
+    for (const spec of models) {
+      candidates.push({
+        spec,
+        apiKey: paidKey,
+        tier: "paid",
+        cooldownKey: `paid:${spec.apiModel}`,
+      });
+    }
+  }
+  if (freeKey && freeKey !== paidKey) {
+    for (const spec of models) {
+      candidates.push({
+        spec,
+        apiKey: freeKey,
+        tier: "free",
+        cooldownKey: `free:${spec.apiModel}`,
+      });
+    }
+  }
+  return candidates;
+}
+
+function getTtsCandidateCooldownUntil(key: string): number {
+  const until = ttsCandidateCooldownUntil.get(key) || 0;
+  if (until <= Date.now()) {
+    if (until > 0) {
+      ttsCandidateCooldownUntil.delete(key);
+      ttsCandidateIsPermanentBlock.delete(key);
+    }
+    return 0;
+  }
+  return until;
+}
+
+function markTtsCandidateCooldown(key: string, ms: number, permanentBlock = false): void {
+  ttsCandidateCooldownUntil.set(key, Date.now() + ms);
+  if (permanentBlock) ttsCandidateIsPermanentBlock.add(key);
+  else ttsCandidateIsPermanentBlock.delete(key);
+}
+
+function parseRetryAfterMs(resp: Response, fallbackMs = 45_000): number {
+  const raw = (resp.headers.get("retry-after") || "").trim();
+  if (!raw) return fallbackMs;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs > 0) {
+    return Math.min(120_000, Math.max(10_000, Math.round(secs * 1000)));
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) return Math.min(120_000, Math.max(10_000, diff));
+  }
+  return fallbackMs;
+}
+
+function splitBackendTtsText(
+  rawText: string,
+  targetChars = BACKEND_TTS_SUBCHUNK_TARGET_CHARS,
+  maxChars = BACKEND_TTS_SUBCHUNK_MAX_CHARS,
+): string[] {
+  const text = String(rawText || "").trim();
+  if (!text) return [];
+  const totalLen = Array.from(text).length;
+  if (totalLen <= maxChars) return [text];
+
+  const hardSlice = (s: string, limit: number): string[] => {
+    const chars = Array.from(s);
+    const out: string[] = [];
+    for (let i = 0; i < chars.length; i += limit) {
+      const piece = chars.slice(i, i + limit).join("").trim();
+      if (piece) out.push(piece);
+    }
+    return out;
+  };
+
+  const splitByRegex = (s: string, re: RegExp, limit: number): string[] => {
+    const result: string[] = [];
+    let lastIdx = 0;
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(s)) !== null) {
+      const end = m.index + m[0].length;
+      const piece = s.slice(lastIdx, end).trim();
+      if (piece) result.push(piece);
+      lastIdx = end;
+      if (m[0].length === 0) re.lastIndex++;
+    }
+    const tail = s.slice(lastIdx).trim();
+    if (tail) result.push(tail);
+    if (result.length === 0 && s.trim()) return [s.trim()];
+    return result.filter((p) => p.length > 0 && (limit <= 0 || true));
+  };
+
+  const units: string[] = [];
+  const paragraphs = text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+  for (const para of paragraphs) {
+    if (Array.from(para).length <= maxChars) {
+      units.push(para);
+      continue;
+    }
+    // 先按句末标点切分（不拆数字小数点与单纯序号如 1. ）
+    const sentences = splitByRegex(para, /[。！？!?；;]+|(?<!\d)\.(?=\s+|$)|(?<=\d{2,})\.(?=\s+[A-Z]|$)/g, maxChars);
+    for (const sent of sentences) {
+      if (Array.from(sent).length <= maxChars) {
+        units.push(sent);
+        continue;
+      }
+      const clauses = splitByRegex(sent, /[，,、：:]+/g, maxChars);
+      for (const cl of clauses) {
+        if (Array.from(cl).length <= maxChars) {
+          units.push(cl);
+          continue;
+        }
+        const words = cl.split(/\s+/).filter(Boolean);
+        let buf = "";
+        for (const w of words) {
+          const cand = buf ? `${buf} ${w}` : w;
+          if (Array.from(cand).length <= maxChars) {
+            buf = cand;
+          } else {
+            if (buf) units.push(buf);
+            if (Array.from(w).length <= maxChars) {
+              buf = w;
+            } else {
+              units.push(...hardSlice(w, maxChars));
+              buf = "";
+            }
+          }
+        }
+        if (buf) units.push(buf);
+      }
+    }
+  }
+
+  const chunks: string[] = [];
+  let current = "";
+  for (const u of units) {
+    if (!current) {
+      current = u;
+      continue;
+    }
+    const cand = `${current} ${u}`;
+    const candLen = Array.from(cand).length;
+    if (candLen <= targetChars || (Array.from(current).length < 60 && candLen <= maxChars)) {
+      current = cand;
+    } else {
+      chunks.push(current);
+      current = u;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length > 0 ? chunks : [text];
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const clean = String(b64 || "").replace(/\s+/g, "");
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+function extractRawPcmFromAudioBytes(bytes: Uint8Array, mimeType: string): { pcm: Uint8Array; sampleRate: number } {
+  const rateMatch = String(mimeType || "").match(/rate=(\d+)/i);
+  const fallbackRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]) || 24000)) : 24000;
+  const isRiffWav = bytes.length >= 44
+    && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46;
+  if (!isRiffWav) {
+    return { pcm: bytes, sampleRate: fallbackRate };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sampleRate = view.getUint32(24, true) || fallbackRate;
+  let off = 12;
+  while (off + 8 <= bytes.byteLength) {
+    const id = String.fromCharCode(bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]);
+    const sz = view.getUint32(off + 4, true);
+    if (id === "data") {
+      const start = off + 8;
+      const end = Math.min(bytes.byteLength, start + sz);
+      return { pcm: bytes.subarray(start, end), sampleRate };
+    }
+    off += 8 + sz;
+  }
+  return { pcm: bytes, sampleRate };
+}
+
+function concatBase64PcmParts(parts: Array<{ data: string; mimeType: string }>): { audioBase64: string; mimeType: string } {
+  if (parts.length === 1) {
+    return { audioBase64: parts[0].data, mimeType: parts[0].mimeType || "audio/L16;rate=24000" };
+  }
+  const pcmSlices: Uint8Array[] = [];
+  let totalBytes = 0;
+  let sampleRate = 24000;
+  for (let i = 0; i < parts.length; i++) {
+    const raw = base64ToBytes(parts[i].data);
+    const extracted = extractRawPcmFromAudioBytes(raw, parts[i].mimeType);
+    if (i === 0) sampleRate = extracted.sampleRate;
+    let slice = extracted.pcm;
+    // 确保 16-bit PCM 偶数字节对齐
+    if (slice.byteLength % 2 === 1) {
+      slice = slice.subarray(0, slice.byteLength - 1);
+    }
+    if (slice.byteLength > 0) {
+      pcmSlices.push(slice);
+      totalBytes += slice.byteLength;
+    }
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const s of pcmSlices) {
+    merged.set(s, offset);
+    offset += s.byteLength;
+  }
+  return {
+    audioBase64: bytesToBase64(merged),
+    mimeType: `audio/L16;rate=${sampleRate}`,
+  };
+}
+
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve(!signal.aborted);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      resolve(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -1157,7 +1427,7 @@ async function fetchGoogleTtsWithAutoFallback(
   voiceName: string,
   opts: GoogleTtsOptions | undefined,
   signal: AbortSignal,
-): Promise<{ resp: Response | null; status: number; errorText: string }> {
+): Promise<{ resp: Response | null; status: number; errorText: string; retryAfterMs?: number }> {
   let includeThinking = Boolean(opts?.thinkingLevel) && !ttsThinkingUnsupportedModels.has(modelId);
   let includeSpeechMeta = Boolean(buildTtsStyleDescriptor(opts)) && !ttsSpeechMetaUnsupportedModels.has(modelId);
 
@@ -1174,9 +1444,10 @@ async function fetchGoogleTtsWithAutoFallback(
     if (resp.ok) {
       return { resp, status: resp.status, errorText: "" };
     }
+    const retryAfterMs = (resp.status === 429 || resp.status === 503) ? parseRetryAfterMs(resp) : undefined;
     const errText = await resp.text().catch(() => "");
     if (resp.status !== 400 || (!includeThinking && !includeSpeechMeta)) {
-      return { resp: null, status: resp.status, errorText: errText };
+      return { resp: null, status: resp.status, errorText: errText, retryAfterMs };
     }
     const lower = errText.toLowerCase();
     let changed = false;
@@ -1191,7 +1462,7 @@ async function fetchGoogleTtsWithAutoFallback(
       changed = true;
     }
     if (!changed) {
-      return { resp: null, status: resp.status, errorText: errText };
+      return { resp: null, status: resp.status, errorText: errText, retryAfterMs };
     }
   }
   return { resp: null, status: 400, errorText: "TTS parameter fallback exhausted" };
@@ -1204,10 +1475,10 @@ async function callGoogleTtsSingleKey(
   voiceName: string,
   signal: AbortSignal,
   opts?: GoogleTtsOptions,
-): Promise<{ ok: boolean; status: number; audioBase64?: string; mimeType?: string; errorText?: string }> {
+): Promise<{ ok: boolean; status: number; audioBase64?: string; mimeType?: string; errorText?: string; retryAfterMs?: number }> {
   const baseUrl = getGeminiBaseUrl();
   const endpointUrl = `${baseUrl}/models/${encodeURIComponent(modelId)}:generateContent`;
-  const { resp, status, errorText } = await fetchGoogleTtsWithAutoFallback(
+  const { resp, status, errorText, retryAfterMs } = await fetchGoogleTtsWithAutoFallback(
     endpointUrl,
     modelId,
     apiKey,
@@ -1217,19 +1488,24 @@ async function callGoogleTtsSingleKey(
     signal,
   );
   if (!resp) {
-    return { ok: false, status, errorText };
+    return { ok: false, status, errorText, retryAfterMs };
   }
 
   const rawJson = await resp.json() as Record<string, unknown>;
   const candidates = rawJson.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
   const parts = candidates?.[0]?.content?.parts || [];
+  const audioParts: Array<{ data: string; mimeType: string }> = [];
   for (const part of parts) {
     if (!part || typeof part !== "object") continue;
     const inline = (part.inlineData || part.inline_data) as Record<string, unknown> | undefined;
     if (inline && typeof inline.data === "string" && inline.data) {
       const mime = String(inline.mimeType || inline.mime_type || "audio/L16;rate=24000");
-      return { ok: true, status: resp.status, audioBase64: inline.data, mimeType: mime };
+      audioParts.push({ data: inline.data, mimeType: mime });
     }
+  }
+  if (audioParts.length > 0) {
+    const merged = concatBase64PcmParts(audioParts);
+    return { ok: true, status: resp.status, audioBase64: merged.audioBase64, mimeType: merged.mimeType };
   }
   return { ok: false, status: 502, errorText: "No audio returned by TTS model" };
 }
@@ -1241,10 +1517,10 @@ async function openGoogleTtsStream(
   voiceName: string,
   signal: AbortSignal,
   opts?: GoogleTtsOptions,
-): Promise<{ ok: boolean; status: number; resp?: Response; errorText?: string }> {
+): Promise<{ ok: boolean; status: number; resp?: Response; errorText?: string; retryAfterMs?: number }> {
   const baseUrl = getGeminiBaseUrl();
   const endpointUrl = `${baseUrl}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`;
-  const { resp, status, errorText } = await fetchGoogleTtsWithAutoFallback(
+  const { resp, status, errorText, retryAfterMs } = await fetchGoogleTtsWithAutoFallback(
     endpointUrl,
     modelId,
     apiKey,
@@ -1254,90 +1530,370 @@ async function openGoogleTtsStream(
     signal,
   );
   if (!resp || !resp.body) {
-    return { ok: false, status, errorText };
+    return { ok: false, status: resp ? 502 : status, errorText: resp ? "Empty stream body" : errorText, retryAfterMs };
   }
   return { ok: true, status: resp.status, resp };
 }
 
+interface TtsFailoverOpenResult {
+  ok: boolean;
+  status: number;
+  errorText?: string;
+  candidate?: TtsCandidate;
+  streamResp?: Response;
+  audioBase64?: string;
+  mimeType?: string;
+}
+
+function recordTtsCandidateFailure(candidate: TtsCandidate, status: number, errorText: string, retryAfterMs?: number): void {
+  if (status === 404 || status === 403) {
+    markTtsCandidateCooldown(candidate.cooldownKey, 600_000, true);
+  } else if (status === 429 || status === 503 || isGoogleQuotaOrTierError(status, errorText)) {
+    markTtsCandidateCooldown(candidate.cooldownKey, retryAfterMs || 45_000, false);
+  }
+}
+
+function partitionTtsCandidates(candidates: TtsCandidate[]): { ready: TtsCandidate[]; cooling: TtsCandidate[]; allNonPerm: TtsCandidate[] } {
+  const ready: TtsCandidate[] = [];
+  const cooling: Array<{ c: TtsCandidate; until: number }> = [];
+  const allNonPerm: TtsCandidate[] = [];
+  for (const c of candidates) {
+    const until = getTtsCandidateCooldownUntil(c.cooldownKey);
+    const isPerm = ttsCandidateIsPermanentBlock.has(c.cooldownKey);
+    if (!isPerm) allNonPerm.push(c);
+    if (until === 0) {
+      ready.push(c);
+    } else if (!isPerm) {
+      cooling.push({ c, until });
+    }
+  }
+  cooling.sort((a, b) => a.until - b.until);
+  return { ready, cooling: cooling.map((x) => x.c), allNonPerm };
+}
+
+async function openTtsStreamOrSingleWithFailover(
+  candidates: TtsCandidate[],
+  text: string,
+  voiceName: string,
+  ttsOpts: GoogleTtsOptions,
+  outerSignal: AbortSignal,
+  preferStream: boolean,
+): Promise<TtsFailoverOpenResult> {
+  if (candidates.length === 0) {
+    return { ok: false, status: 500, errorText: "No TTS candidates configured" };
+  }
+
+  let lastStatus = 502;
+  let lastErrorText = "TTS request failed";
+
+  const tryOneCandidate = async (candidate: TtsCandidate): Promise<{ done: boolean; res: TtsFailoverOpenResult }> => {
+    const attemptCtrl = new AbortController();
+    const onOuterAbort = () => attemptCtrl.abort();
+    if (outerSignal.aborted) return { done: true, res: { ok: false, status: 504, errorText: "aborted" } };
+    outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+    const attemptTimer = setTimeout(() => attemptCtrl.abort(), 35_000);
+    try {
+      if (preferStream) {
+        const sRes = await openGoogleTtsStream(candidate.spec.apiModel, candidate.apiKey, text, voiceName, attemptCtrl.signal, ttsOpts);
+        if (sRes.ok && sRes.resp?.body) {
+          return {
+            done: true,
+            res: { ok: true, status: sRes.status, candidate, streamResp: sRes.resp },
+          };
+        }
+        // 仅在端点不支持流式或响应体缺失时才降级同候选非流式，避免 429/503 双倍打压同一模型
+        const shouldFallbackNonStream = sRes.status === 400 || sRes.status === 405 || sRes.status === 501 || sRes.errorText === "Empty stream body";
+        if (!shouldFallbackNonStream) {
+          recordTtsCandidateFailure(candidate, sRes.status, sRes.errorText || "", sRes.retryAfterMs);
+          lastStatus = sRes.status || 502;
+          lastErrorText = sRes.errorText || lastErrorText;
+          return { done: false, res: { ok: false, status: lastStatus, errorText: lastErrorText } };
+        }
+      }
+
+      const singleRes = await callGoogleTtsSingleKey(candidate.spec.apiModel, candidate.apiKey, text, voiceName, attemptCtrl.signal, ttsOpts);
+      if (singleRes.ok && singleRes.audioBase64) {
+        return {
+          done: true,
+          res: {
+            ok: true,
+            status: singleRes.status,
+            candidate,
+            audioBase64: singleRes.audioBase64,
+            mimeType: singleRes.mimeType || "audio/L16;rate=24000",
+          },
+        };
+      }
+      recordTtsCandidateFailure(candidate, singleRes.status, singleRes.errorText || "", singleRes.retryAfterMs);
+      lastStatus = singleRes.status || 502;
+      lastErrorText = singleRes.errorText || lastErrorText;
+      return { done: false, res: { ok: false, status: lastStatus, errorText: lastErrorText } };
+    } catch (err) {
+      if (outerSignal.aborted) {
+        return { done: true, res: { ok: false, status: 504, errorText: "aborted" } };
+      }
+      const isTimeout = err instanceof DOMException && err.name === "AbortError";
+      lastStatus = isTimeout ? 504 : 502;
+      lastErrorText = isTimeout ? "TTS attempt timeout" : String(err || "TTS network error");
+      if (isTimeout) markTtsCandidateCooldown(candidate.cooldownKey, 20_000, false);
+      return { done: false, res: { ok: false, status: lastStatus, errorText: lastErrorText } };
+    } finally {
+      clearTimeout(attemptTimer);
+      outerSignal.removeEventListener("abort", onOuterAbort);
+    }
+  };
+
+  const { ready, cooling, allNonPerm } = partitionTtsCandidates(candidates);
+  const has429 = () => lastStatus === 429 || lastStatus === 503;
+
+  // 第一轮：优先遍历所有未冷却候选
+  for (const c of ready) {
+    const { done, res } = await tryOneCandidate(c);
+    if (done) return res;
+  }
+
+  // 若仍有可用非永久封禁候选且为 429/503/5xx 或 ready 为空，则做最多 2 轮带抖动退避重试
+  const retryPool = ready.length === 0
+    ? (cooling.length > 0 ? cooling : candidates)
+    : (cooling.length > 0 ? cooling : allNonPerm);
+
+  if (retryPool.length > 0 && (ready.length === 0 || has429() || lastStatus >= 500)) {
+    const backoffBases = [650, 1400];
+    for (let round = 0; round < backoffBases.length; round++) {
+      const jitter = round === 0 ? Math.floor(Math.random() * 350) : Math.floor(Math.random() * 500);
+      const okWait = await sleepAbortable(backoffBases[round] + jitter, outerSignal);
+      if (!okWait) break;
+      const tryList = partitionTtsCandidates(retryPool).cooling.length > 0
+        ? partitionTtsCandidates(retryPool).cooling
+        : retryPool;
+      for (const c of tryList.slice(0, 3)) {
+        const { done, res } = await tryOneCandidate(c);
+        if (done) return res;
+      }
+      if (!has429() && lastStatus < 500) break;
+    }
+  }
+
+  return { ok: false, status: lastStatus, errorText: lastErrorText };
+}
+
 function buildTtsSseResponse(
-  upstreamResp: Response,
-  meta: Record<string, unknown>,
-  timeoutId: number,
-  ctrl: AbortController,
+  initialResult: TtsFailoverOpenResult,
+  remainingChunks: string[],
+  candidates: TtsCandidate[],
+  voiceName: string,
+  ttsOpts: GoogleTtsOptions,
+  outerCtrl: AbortController,
   onEmptyFail?: () => Promise<void>,
 ): Response {
-  const upstreamReader = upstreamResp.body!.getReader();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let cancelled = false;
+
+  const meta = {
+    model: initialResult.candidate?.spec.apiModel || PAID_TTS_MODEL.apiModel,
+    displayModel: initialResult.candidate?.spec.displayName || PAID_TTS_MODEL.displayName,
+    tier: initialResult.candidate?.tier || "paid",
+    isFree: true,
+    cost: 0,
+  };
+
+  const pumpSingleStream = async (
+    resp: Response,
+    emit: (obj: Record<string, unknown>) => void,
+  ): Promise<{ emittedAny: boolean; ok: boolean; errorMsg?: string }> => {
+    const reader = resp.body!.getReader();
+    activeReader = reader;
+    let buf = "";
+    let emittedAny = false;
+    let idleTimer = 0;
+    const hardTimer = setTimeout(() => {
+      try { reader.cancel(); } catch { /* ignore */ }
+      outerCtrl.abort();
+    }, TTS_CHUNK_HARD_TIMEOUT_MS);
+
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        try { reader.cancel(); } catch { /* ignore */ }
+        outerCtrl.abort();
+      }, TTS_CHUNK_IDLE_TIMEOUT_MS);
+    };
+
+    const handleLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line || !line.startsWith("data:")) return;
+      const dataStr = line.slice(5).trim();
+      if (!dataStr || dataStr === "[DONE]") return;
+      try {
+        const chunkJson = JSON.parse(dataStr) as Record<string, unknown>;
+        const cands = chunkJson.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
+        const parts = cands?.[0]?.content?.parts || [];
+        for (const part of parts) {
+          if (!part || typeof part !== "object") continue;
+          const inline = (part.inlineData || part.inline_data) as Record<string, unknown> | undefined;
+          if (inline && typeof inline.data === "string" && inline.data) {
+            emittedAny = true;
+            emit({
+              type: "audio",
+              data: inline.data,
+              mimeType: String(inline.mimeType || inline.mime_type || "audio/L16;rate=24000"),
+            });
+          }
+        }
+      } catch { /* ignore partial json */ }
+    };
+
+    try {
+      resetIdleTimer();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        resetIdleTimer();
+        buf += decoder.decode(value, { stream: true });
+        let nl = buf.indexOf("\n");
+        while (nl >= 0) {
+          handleLine(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+          nl = buf.indexOf("\n");
+        }
+      }
+      buf += decoder.decode();
+      if (buf.trim()) handleLine(buf);
+      return { emittedAny, ok: true };
+    } catch {
+      return { emittedAny, ok: false, errorMsg: "语音流式合成中断，请稍后重试" };
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer);
+      clearTimeout(hardTimer);
+      if (activeReader === reader) activeReader = null;
+    }
+  };
+
   const sseStream = new ReadableStream({
     async start(streamCtrl) {
       const emit = (obj: Record<string, unknown>) => {
+        if (cancelled) return;
         streamCtrl.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
       };
       emit({ type: "meta", status: "ok", ...meta });
-      let buf = "";
+
       let emittedAudio = false;
-      const handleLine = (rawLine: string) => {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith("data:")) return;
-        const dataStr = line.slice(5).trim();
-        if (!dataStr || dataStr === "[DONE]") return;
-        try {
-          const chunkJson = JSON.parse(dataStr) as Record<string, unknown>;
-          const cands = chunkJson.candidates as Array<{ content?: { parts?: Array<Record<string, unknown>> } }> | undefined;
-          const parts = cands?.[0]?.content?.parts || [];
-          for (const part of parts) {
-            if (!part || typeof part !== "object") continue;
-            const inline = (part.inlineData || part.inline_data) as Record<string, unknown> | undefined;
-            if (inline && typeof inline.data === "string" && inline.data) {
-              emittedAudio = true;
-              emit({
-                type: "audio",
-                data: inline.data,
-                mimeType: String(inline.mimeType || inline.mime_type || "audio/L16;rate=24000"),
-              });
-            }
-          }
-        } catch { /* ignore partial json */ }
-      };
       try {
-        while (true) {
-          const { done, value } = await upstreamReader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let nl = buf.indexOf("\n");
-          while (nl >= 0) {
-            handleLine(buf.slice(0, nl));
-            buf = buf.slice(nl + 1);
-            nl = buf.indexOf("\n");
+        // 1. 输出首段
+        if (initialResult.streamResp?.body) {
+          const r0 = await pumpSingleStream(initialResult.streamResp, emit);
+          if (r0.emittedAny) emittedAudio = true;
+          if (!r0.ok) {
+            if (!emittedAudio && onEmptyFail) await onEmptyFail().catch(() => {});
+            emit({
+              type: "error",
+              status: "stream_interrupted",
+              partial: emittedAudio,
+              httpStatus: 502,
+              message: r0.errorMsg || "语音流式合成中断，请稍后重试",
+            });
+            streamCtrl.close();
+            return;
+          }
+        } else if (initialResult.audioBase64) {
+          emittedAudio = true;
+          emit({
+            type: "audio",
+            data: initialResult.audioBase64,
+            mimeType: initialResult.mimeType || "audio/L16;rate=24000",
+          });
+        }
+
+        // 2. 若后端拆出后续子段，在同一 SSE 流中顺序拼接输出，确保长文本完整朗读
+        for (const nextText of remainingChunks) {
+          if (cancelled || outerCtrl.signal.aborted) {
+            emit({
+              type: "error",
+              status: "stream_interrupted",
+              partial: emittedAudio,
+              httpStatus: 504,
+              message: "语音合成超时中断，请稍后重试",
+            });
+            streamCtrl.close();
+            return;
+          }
+          const subRes = await openTtsStreamOrSingleWithFailover(
+            candidates,
+            nextText,
+            voiceName,
+            ttsOpts,
+            outerCtrl.signal,
+            true,
+          );
+          if (!subRes.ok) {
+            const is429 = subRes.status === 429 || subRes.status === 503;
+            emit({
+              type: "error",
+              status: is429 ? "rate_limited" : "ai_error",
+              partial: emittedAudio,
+              httpStatus: is429 ? 429 : 502,
+              message: is429 ? "语音朗读当前并发较高，请稍后再试" : "语音分段合成失败，请稍后重试",
+            });
+            streamCtrl.close();
+            return;
+          }
+          if (subRes.streamResp?.body) {
+            const rs = await pumpSingleStream(subRes.streamResp, emit);
+            if (rs.emittedAny) emittedAudio = true;
+            if (!rs.ok) {
+              emit({
+                type: "error",
+                status: "stream_interrupted",
+                partial: emittedAudio,
+                httpStatus: 502,
+                message: rs.errorMsg || "语音流式合成中断，请稍后重试",
+              });
+              streamCtrl.close();
+              return;
+            }
+          } else if (subRes.audioBase64) {
+            emittedAudio = true;
+            emit({
+              type: "audio",
+              data: subRes.audioBase64,
+              mimeType: subRes.mimeType || "audio/L16;rate=24000",
+            });
           }
         }
-        if (buf.trim()) handleLine(buf);
-        clearTimeout(timeoutId);
+
         if (!emittedAudio) {
           if (onEmptyFail) await onEmptyFail().catch(() => {});
-          emit({ type: "error", status: "ai_error", message: "语音合成未返回音频，请稍后重试" });
+          emit({ type: "error", status: "ai_error", httpStatus: 502, message: "语音合成未返回音频，请稍后重试" });
         } else {
           emit({ type: "done", status: "ok", ...meta });
         }
         streamCtrl.close();
       } catch {
-        clearTimeout(timeoutId);
         try {
-          if (!emittedAudio) {
-            if (onEmptyFail) await onEmptyFail().catch(() => {});
-            emit({ type: "error", status: "ai_error", message: "语音流式合成中断，请稍后重试" });
-          }
+          if (!emittedAudio && onEmptyFail) await onEmptyFail().catch(() => {});
+          emit({
+            type: "error",
+            status: "stream_interrupted",
+            partial: emittedAudio,
+            httpStatus: 502,
+            message: "语音流式合成中断，请稍后重试",
+          });
           streamCtrl.close();
         } catch { /* ignore */ }
       }
     },
     cancel() {
-      clearTimeout(timeoutId);
-      ctrl.abort();
-      upstreamReader.cancel().catch(() => {});
+      cancelled = true;
+      outerCtrl.abort();
+      if (activeReader) {
+        activeReader.cancel().catch(() => {});
+        activeReader = null;
+      }
     },
   });
+
   return new Response(sseStream, {
     status: 200,
     headers: {
@@ -3235,29 +3791,14 @@ Deno.serve(async (req: Request) => {
 
   // ============================================================================
   // 4. 语音合成通道（TTS）
-  //    - ttsMode = "short_reply"    : <200文字/单词免费朗读（回答与译文），直接使用 Gemini 3.8 Flash-Lite TTS 付费层
-  //    - ttsMode = "live_voiceover" : 实时对话回话配音，直接使用 Gemini 3.8 Flash-Lite TTS 付费层（最低首音延迟）
+  //    - ttsMode = "short_reply"    : 免费朗读（无字数限制，多模型/多 Key 自动故障转移与分段拼接）
+  //    - ttsMode = "live_voiceover" : 实时对话回话配音（无字数限制，多模型/多 Key 自动故障转移与分段拼接）
   // ============================================================================
   if (task === "tts") {
     const rawTtsMode = String(body.ttsMode ?? "short_reply").trim().toLowerCase();
     const ttsMode = rawTtsMode === "live_voiceover" ? "live_voiceover" : "short_reply";
     const text = sanitizeChatMessage(body.text);
-    const charLen = Array.from(text).length;
-    const unitCount = countTtsUnits(text);
     if (!text) return jsonResponse({ status: "empty_input", message: "没有可朗读的文本内容" }, 400);
-
-    if (ttsMode === "short_reply" && (unitCount >= SHORT_TTS_MAX_UNITS || charLen > SHORT_TTS_MAX_CHARS)) {
-      return jsonResponse({
-        status: "text_too_long",
-        message: `仅支持 ${SHORT_TTS_MAX_UNITS} 字/词以内的免费朗读（当前 ${unitCount} 字/词）`,
-      }, 400);
-    }
-    if (ttsMode === "live_voiceover" && charLen > LIVE_VOICEOVER_MAX_CHARS) {
-      return jsonResponse({
-        status: "text_too_long",
-        message: `回话配音文本请控制在 ${LIVE_VOICEOVER_MAX_CHARS} 字以内`,
-      }, 400);
-    }
 
     const voiceName = TTS_ALLOWED_VOICES.has(String(body.voiceName ?? "")) ? String(body.voiceName) : "Kore";
     const rawThinking = String(body.thinkingLevel ?? "minimal").trim().toLowerCase();
@@ -3278,127 +3819,94 @@ Deno.serve(async (req: Request) => {
     const googleFreeKey = getGoogleFreeApiKey();
     const googlePaidKey = getGooglePaidApiKey();
 
-    const ctrl = new AbortController();
-    const timeoutId = setTimeout(() => ctrl.abort(), 35_000);
-
-    try {
-      // 4A. 短内容/译文免费朗读（<200字/词）：直接使用 Gemini 3.8 Flash-Lite TTS 付费层，不扣词币，优先 SSE 真流式推送首帧
-      if (ttsMode === "short_reply") {
-        if (!checkRateBucket(req, shortTtsIpRateBucket, SHORT_TTS_IP_WINDOW_MS, SHORT_TTS_IP_MAX_REQS)) {
-          clearTimeout(timeoutId);
-          return jsonResponse({ status: "rate_limited", message: "朗读请求过于频繁，请稍候再试" }, 429);
-        }
-        if (!googlePaidKey) {
-          clearTimeout(timeoutId);
-          return jsonResponse({
-            status: "service_unconfigured",
-            message: "服务端尚未配置 Google 付费层 API Key（GOOGLE_PAID_API_KEY）",
-          }, 500);
-        }
-
-        if (wantsTtsStream) {
-          const streamOpen = await openGoogleTtsStream(
-            PAID_TTS_MODEL.apiModel,
-            googlePaidKey,
-            text,
-            voiceName,
-            ctrl.signal,
-            ttsOpts,
-          );
-          if (streamOpen.ok && streamOpen.resp?.body) {
-            return buildTtsSseResponse(streamOpen.resp, {
-              model: PAID_TTS_MODEL.apiModel,
-              displayModel: PAID_TTS_MODEL.displayName,
-              tier: "paid",
-              isFree: true,
-              cost: 0,
-            }, timeoutId, ctrl);
-          }
-        }
-
-        const res = await callGoogleTtsSingleKey(PAID_TTS_MODEL.apiModel, googlePaidKey, text, voiceName, ctrl.signal, ttsOpts);
-        clearTimeout(timeoutId);
-        if (!res.ok || !res.audioBase64) {
-          return jsonResponse({
-            status: res.status === 429 ? "rate_limited" : "ai_error",
-            message: res.status === 429 ? "语音朗读当前并发较高，请稍后再试" : "语音合成失败，请稍后重试",
-          }, res.status === 429 ? 429 : 502);
-        }
-
-        return jsonResponse({
-          status: "ok",
-          audioBase64: res.audioBase64,
-          mimeType: res.mimeType || "audio/wav",
-          model: PAID_TTS_MODEL.apiModel,
-          displayModel: PAID_TTS_MODEL.displayName,
-          tier: "paid",
-          isFree: true,
-          cost: 0,
-        }, 200);
+    if (ttsMode === "short_reply") {
+      if (!checkRateBucket(req, shortTtsIpRateBucket, SHORT_TTS_IP_WINDOW_MS, SHORT_TTS_IP_MAX_REQS)) {
+        return jsonResponse({ status: "rate_limited", message: "朗读请求过于频繁，请稍候再试" }, 429);
       }
-
-      // 4B. 实时对话回话配音：直接使用 Gemini 3.8 Flash-Lite TTS 付费层（零免费层竞速探测，最低首音延迟）
+    } else {
       if (!checkRateBucket(req, liveTtsIpRateBucket, LIVE_TTS_IP_WINDOW_MS, LIVE_TTS_IP_MAX_REQS)) {
-        clearTimeout(timeoutId);
         return jsonResponse({ status: "rate_limited", message: "回话配音请求过于频繁，请稍候再试" }, 429);
       }
+    }
 
-      const activeKey = googlePaidKey || googleFreeKey;
-      const activeTier: "paid" | "free" = googlePaidKey ? "paid" : "free";
-      if (!activeKey) {
-        clearTimeout(timeoutId);
-        return jsonResponse({
-          status: "service_unconfigured",
-          message: "服务端尚未配置 Google 付费层 API Key（GOOGLE_PAID_API_KEY）",
-        }, 500);
-      }
+    const candidates = buildTtsCandidates(googlePaidKey, googleFreeKey);
+    if (candidates.length === 0) {
+      return jsonResponse({
+        status: "service_unconfigured",
+        message: "服务端尚未配置 Google API Key（GOOGLE_PAID_API_KEY / GOOGLE_FREE_API_KEY）",
+      }, 500);
+    }
 
+    const subChunks = splitBackendTtsText(text);
+    const outerCtrl = new AbortController();
+    const rateLimitMsg = ttsMode === "short_reply"
+      ? "语音朗读当前并发较高，请稍后再试"
+      : "语音配音当前并发较高，请稍后重试";
+    const failMsg = ttsMode === "short_reply"
+      ? "语音合成失败，请稍后重试"
+      : "回话配音失败，请稍后重试";
+
+    try {
       if (wantsTtsStream) {
-        const paidStreamOpen = await openGoogleTtsStream(
-          PAID_TTS_MODEL.apiModel,
-          activeKey,
-          text,
+        const firstRes = await openTtsStreamOrSingleWithFailover(
+          candidates,
+          subChunks[0],
           voiceName,
-          ctrl.signal,
           ttsOpts,
+          outerCtrl.signal,
+          true,
         );
-        if (paidStreamOpen.ok && paidStreamOpen.resp?.body) {
-          return buildTtsSseResponse(
-            paidStreamOpen.resp,
-            {
-              model: PAID_TTS_MODEL.apiModel,
-              displayModel: PAID_TTS_MODEL.displayName,
-              tier: activeTier,
-              isFree: true,
-              cost: 0,
-            },
-            timeoutId,
-            ctrl,
-          );
+        if (!firstRes.ok) {
+          const is429 = firstRes.status === 429 || firstRes.status === 503;
+          return jsonResponse({
+            status: is429 ? "rate_limited" : "ai_error",
+            message: is429 ? rateLimitMsg : failMsg,
+          }, is429 ? 429 : 502);
         }
+        return buildTtsSseResponse(
+          firstRes,
+          subChunks.slice(1),
+          candidates,
+          voiceName,
+          ttsOpts,
+          outerCtrl,
+        );
       }
 
-      const paidRes = await callGoogleTtsSingleKey(PAID_TTS_MODEL.apiModel, activeKey, text, voiceName, ctrl.signal, ttsOpts);
-      clearTimeout(timeoutId);
-      if (!paidRes.ok || !paidRes.audioBase64) {
-        return jsonResponse({
-          status: paidRes.status === 429 ? "rate_limited" : "ai_error",
-          message: paidRes.status === 429 ? "语音配音当前并发较高，请稍后重试" : "回话配音失败，请稍后重试",
-        }, paidRes.status === 429 ? 429 : 502);
+      // 非流式模式：顺序合成全部子段并拼接为连续 PCM
+      const audioParts: Array<{ data: string; mimeType: string }> = [];
+      let chosenCandidate: TtsCandidate | undefined = undefined;
+      for (const chunkText of subChunks) {
+        const res = await openTtsStreamOrSingleWithFailover(
+          candidates,
+          chunkText,
+          voiceName,
+          ttsOpts,
+          outerCtrl.signal,
+          false,
+        );
+        if (!res.ok || !res.audioBase64) {
+          const is429 = res.status === 429 || res.status === 503;
+          return jsonResponse({
+            status: is429 ? "rate_limited" : "ai_error",
+            message: is429 ? rateLimitMsg : failMsg,
+          }, is429 ? 429 : 502);
+        }
+        if (!chosenCandidate) chosenCandidate = res.candidate;
+        audioParts.push({ data: res.audioBase64, mimeType: res.mimeType || "audio/L16;rate=24000" });
       }
-
+      const merged = concatBase64PcmParts(audioParts);
       return jsonResponse({
         status: "ok",
-        audioBase64: paidRes.audioBase64,
-        mimeType: paidRes.mimeType || "audio/wav",
-        model: PAID_TTS_MODEL.apiModel,
-        displayModel: PAID_TTS_MODEL.displayName,
-        tier: activeTier,
+        audioBase64: merged.audioBase64,
+        mimeType: merged.mimeType,
+        model: chosenCandidate?.spec.apiModel || PAID_TTS_MODEL.apiModel,
+        displayModel: chosenCandidate?.spec.displayName || PAID_TTS_MODEL.displayName,
+        tier: chosenCandidate?.tier || "paid",
         isFree: true,
         cost: 0,
       }, 200);
     } catch (err) {
-      clearTimeout(timeoutId);
       const isAbort = err instanceof DOMException && err.name === "AbortError";
       return jsonResponse({
         status: isAbort ? "timeout" : "ai_error",

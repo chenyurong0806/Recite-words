@@ -1831,11 +1831,161 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 并行预取 + AudioWorklet 环形播放）
+    // 通用长文本 TTS 切分器（无字数上限，保留 100% 可朗读内容）
+    // ------------------------------------------------------------------------
+    function splitTextForTts(rawText, options = {}) {
+        const clean = String(rawText || '')
+            .replace(/\r\n/g, '\n')
+            .replace(/[ \t\f\v]+/g, ' ')
+            .replace(/\n{2,}/g, '\n')
+            .trim();
+        if (!clean) return [];
+
+        const singleMaxChars = Math.max(40, Number(options.singleMaxChars) || 140);
+        const firstTargetChars = Math.max(30, Number(options.firstTargetChars) || 85);
+        const firstMaxChars = Math.max(firstTargetChars, Number(options.firstMaxChars) || 120);
+        const chunkTargetChars = Math.max(60, Number(options.chunkTargetChars) || 200);
+        const chunkMaxChars = Math.max(chunkTargetChars, Number(options.chunkMaxChars) || 260);
+
+        const totalLen = Array.from(clean).length;
+        if (totalLen <= singleMaxChars) {
+            return [clean];
+        }
+
+        const hardSlice = (str, limit) => {
+            const chars = Array.from(str);
+            const out = [];
+            for (let i = 0; i < chars.length; i += limit) {
+                const piece = chars.slice(i, i + limit).join('').trim();
+                if (piece) out.push(piece);
+            }
+            return out;
+        };
+
+        const splitKeepingDelims = (str, regex) => {
+            const out = [];
+            let lastIdx = 0;
+            regex.lastIndex = 0;
+            let m;
+            while ((m = regex.exec(str)) !== null) {
+                const end = m.index + m[0].length;
+                const piece = str.slice(lastIdx, end).trim();
+                if (piece) out.push(piece);
+                lastIdx = end;
+                if (m[0].length === 0) regex.lastIndex++;
+            }
+            const tail = str.slice(lastIdx).trim();
+            if (tail) out.push(tail);
+            return out.length > 0 ? out : (str.trim() ? [str.trim()] : []);
+        };
+
+        const splitByMax = (str, limit) => {
+            if (Array.from(str).length <= limit) return [str];
+            const out = [];
+            const paragraphs = str.split(/\n+/).map(s => s.trim()).filter(Boolean);
+            for (let pi = 0; pi < paragraphs.length; pi++) {
+                const para = paragraphs[pi];
+                if (Array.from(para).length <= limit) {
+                    out.push(para);
+                    continue;
+                }
+                // 句末切分：兼容中英文句号、问号、感叹号、分号；避免拆分数字小数点（3.14）与列表序号（1. ）
+                const sentences = splitKeepingDelims(para, /[。！？!?；;]+|(?<!\d)\.(?=\s+|$)|(?<=\d{2,})\.(?=\s+[A-Z]|$)/g);
+                for (let si = 0; si < sentences.length; si++) {
+                    const sent = sentences[si];
+                    if (Array.from(sent).length <= limit) {
+                        out.push(sent);
+                        continue;
+                    }
+                    const clauses = splitKeepingDelims(sent, /[，,、：:]+/g);
+                    for (let ci = 0; ci < clauses.length; ci++) {
+                        const cl = clauses[ci];
+                        if (Array.from(cl).length <= limit) {
+                            out.push(cl);
+                            continue;
+                        }
+                        const words = cl.split(/\s+/).filter(Boolean);
+                        let buf = '';
+                        for (let wi = 0; wi < words.length; wi++) {
+                            const w = words[wi];
+                            const cand = buf ? `${buf} ${w}` : w;
+                            if (Array.from(cand).length <= limit) {
+                                buf = cand;
+                            } else {
+                                if (buf) out.push(buf);
+                                if (Array.from(w).length <= limit) {
+                                    buf = w;
+                                } else {
+                                    const sliced = hardSlice(w, limit);
+                                    for (let hi = 0; hi < sliced.length; hi++) out.push(sliced[hi]);
+                                    buf = '';
+                                }
+                            }
+                        }
+                        if (buf) out.push(buf);
+                    }
+                }
+            }
+            return out;
+        };
+
+        const atomicUnits = [];
+        const rawParas = clean.split(/\n+/).map(s => s.trim()).filter(Boolean);
+        for (let i = 0; i < rawParas.length; i++) {
+            const p = rawParas[i];
+            const sents = splitKeepingDelims(p, /[。！？!?；;]+|(?<!\d)\.(?=\s+|$)|(?<=\d{2,})\.(?=\s+[A-Z]|$)/g);
+            for (let j = 0; j < sents.length; j++) {
+                const sub = splitByMax(sents[j], chunkMaxChars);
+                for (let k = 0; k < sub.length; k++) atomicUnits.push(sub[k]);
+            }
+        }
+
+        const chunks = [];
+        let current = '';
+        for (let i = 0; i < atomicUnits.length; i++) {
+            const unit = atomicUnits[i];
+            const isFirst = chunks.length === 0;
+            const target = isFirst ? firstTargetChars : chunkTargetChars;
+            const max = isFirst ? firstMaxChars : chunkMaxChars;
+            const unitLen = Array.from(unit).length;
+
+            if (!current) {
+                if (isFirst && unitLen > firstMaxChars) {
+                    const firstParts = splitByMax(unit, firstMaxChars);
+                    chunks.push(firstParts[0]);
+                    current = firstParts.slice(1).join(' ').trim();
+                    if (current && Array.from(current).length > chunkMaxChars) {
+                        const remParts = splitByMax(current, chunkMaxChars);
+                        for (let r = 0; r < remParts.length - 1; r++) chunks.push(remParts[r]);
+                        current = remParts[remParts.length - 1];
+                    }
+                } else {
+                    current = unit;
+                }
+                continue;
+            }
+
+            const cand = `${current} ${unit}`;
+            const candLen = Array.from(cand).length;
+            const curLen = Array.from(current).length;
+            if (candLen <= target || (curLen < (isFirst ? 18 : 60) && candLen <= max)) {
+                current = cand;
+            } else {
+                chunks.push(current);
+                current = unit;
+            }
+        }
+        if (current) chunks.push(current);
+        return chunks.length > 0 ? chunks : [clean];
+    }
+
+    // ------------------------------------------------------------------------
+    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 限并发预取 + 自动重试 + AudioWorklet 环形播放）
     // ------------------------------------------------------------------------
     function createTtsPipeline(options = {}) {
         const fetchChunkStream = typeof options.fetchChunkStream === 'function' ? options.fetchChunkStream : null;
         const fetchChunkAudio = typeof options.fetchChunkAudio === 'function' ? options.fetchChunkAudio : null;
+        const maxConcurrent = Math.max(1, Number(options.maxConcurrent) || 2);
         const onSpeakingChange = typeof options.onSpeakingChange === 'function' ? options.onSpeakingChange : () => {};
         const onLoadingChange = typeof options.onLoadingChange === 'function' ? options.onLoadingChange : () => {};
         const onChunkPlayStart = typeof options.onChunkPlayStart === 'function' ? options.onChunkPlayStart : () => {};
@@ -1846,7 +1996,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let seq = 0;
         let chunkIdSeq = 0;
         let emittedCumulativeText = '';
-        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0 }]
+        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0, started: false }]
+        let dispatchQueue = [];
+        let inFlightCount = 0;
         let speaking = false;
         let loading = false;
         let firstSentenceSent = false;
@@ -1855,12 +2007,16 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let turnAudioParts = [];
         let turnSampleRate = 24000;
         let turnSamples = 0;
-        const MAX_TTS_CACHE_SAMPLES = 24000 * 60;
+        let turnAudioTruncated = false;
+        const MAX_TTS_CACHE_SAMPLES = 24000 * 180;
+        const PIPELINE_RETRY_DELAYS_MS = [600, 1400];
 
         function _takeTurnCachedAudio() {
-            const cached = _encodeFloat32ChunksToWavBase64(turnAudioParts, turnSampleRate);
+            const wasTruncated = turnAudioTruncated;
+            const cached = wasTruncated ? null : _encodeFloat32ChunksToWavBase64(turnAudioParts, turnSampleRate);
             turnAudioParts = [];
             turnSamples = 0;
+            turnAudioTruncated = false;
             return cached;
         }
 
@@ -1941,12 +2097,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                             : null;
                         head.markerAttached = true;
                         head.frameCount++;
-                        if (turnSamples < MAX_TTS_CACHE_SAMPLES) {
-                            if (turnAudioParts.length === 0) {
-                                turnSampleRate = f.sampleRate || 24000;
+                        if (!turnAudioTruncated) {
+                            if (turnSamples + f.float32.length > MAX_TTS_CACHE_SAMPLES) {
+                                turnAudioTruncated = true;
+                                turnAudioParts = [];
+                                turnSamples = 0;
+                            } else {
+                                if (turnAudioParts.length === 0) {
+                                    turnSampleRate = f.sampleRate || 24000;
+                                }
+                                // 必须深拷贝后再传给 AudioWorklet，防止 transferable 导致缓存 Float32Array 被 detach
+                                const cacheCopy = new Float32Array(f.float32.length);
+                                cacheCopy.set(f.float32);
+                                turnAudioParts.push(cacheCopy);
+                                turnSamples += cacheCopy.length;
                             }
-                            turnAudioParts.push(f.float32);
-                            turnSamples += f.float32.length;
                         }
                         pcmOut.pushFloat32(f.float32, f.sampleRate, tag);
                     }
@@ -1981,10 +2146,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const rawBytes = _base64ToUint8Array(base64);
                 const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
                 if (fast && fast.float32 && fast.float32.length > 0) {
+                    item.gotAnyFrame = true;
                     item.frames.push(fast);
                     _drainHead();
                     return;
                 }
+                item.gotAnyFrame = true;
                 item.pendingDecodeCount++;
                 const decodeTask = (async () => {
                     try {
@@ -2008,6 +2175,95 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             } catch (e) { }
         }
 
+        function _sleepWithSignal(ms, signal) {
+            if (signal && signal.aborted) return Promise.resolve(false);
+            return new Promise((resolve) => {
+                const t = window.setTimeout(() => {
+                    if (signal) signal.removeEventListener('abort', onAbort);
+                    resolve(!(signal && signal.aborted));
+                }, ms);
+                const onAbort = () => {
+                    clearTimeout(t);
+                    resolve(false);
+                };
+                if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            });
+        }
+
+        function _pumpDispatch() {
+            while (inFlightCount < maxConcurrent && dispatchQueue.length > 0) {
+                const task = dispatchQueue.shift();
+                if (!task || task.mySeq !== seq || task.item.controller.signal.aborted) continue;
+                inFlightCount++;
+                _startItemFetch(task.item, task.mySeq).finally(() => {
+                    inFlightCount = Math.max(0, inFlightCount - 1);
+                    if (task.mySeq === seq) _pumpDispatch();
+                });
+            }
+        }
+
+        async function _startItemFetch(item, mySeq) {
+            const emitMetaOnce = (meta) => {
+                if (mySeq !== seq || !meta || item.metaEmitted) return;
+                item.metaEmitted = true;
+                try { onChunkMeta(meta); } catch (e) { }
+            };
+
+            try {
+                for (let attempt = 0; attempt <= PIPELINE_RETRY_DELAYS_MS.length; attempt++) {
+                    if (mySeq !== seq || item.controller.signal.aborted) break;
+                    if (attempt > 0) {
+                        const waitMs = PIPELINE_RETRY_DELAYS_MS[attempt - 1] + Math.floor(Math.random() * 250);
+                        const okWait = await _sleepWithSignal(waitMs, item.controller.signal);
+                        if (!okWait || mySeq !== seq || item.controller.signal.aborted) break;
+                    }
+                    let attemptFailed = false;
+                    try {
+                        if (fetchChunkStream) {
+                            const res = await fetchChunkStream(item.text, {
+                                signal: item.controller.signal,
+                                onMeta: emitMetaOnce,
+                                onAudioFrame: (audioBase64, mimeType) => {
+                                    _pushFrameToItem(item, mySeq, audioBase64, mimeType);
+                                }
+                            });
+                            if (mySeq !== seq) break;
+                            if (res) emitMetaOnce(res);
+                            if (!item.gotAnyFrame && res && res.status && res.status !== 'ok') {
+                                attemptFailed = true;
+                            }
+                        } else {
+                            const res = await fetchChunkAudio(item.text, item.controller.signal);
+                            if (mySeq !== seq) break;
+                            if (res && res.audioBase64) {
+                                emitMetaOnce(res);
+                                _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
+                            } else {
+                                attemptFailed = true;
+                            }
+                        }
+                    } catch (err) {
+                        if (mySeq !== seq || item.controller.signal.aborted || (err && err.name === 'AbortError')) break;
+                        attemptFailed = true;
+                    }
+
+                    if (item.gotAnyFrame || (!attemptFailed && item.frameCount > 0)) {
+                        break;
+                    }
+                    if (!attemptFailed && !item.gotAnyFrame) {
+                        // 上游返回空音频时也允许重试
+                        attemptFailed = true;
+                    }
+                    if (!attemptFailed || item.gotAnyFrame || attempt >= PIPELINE_RETRY_DELAYS_MS.length) {
+                        break;
+                    }
+                }
+            } finally {
+                item.done = true;
+                if (mySeq === seq) _drainHead();
+            }
+        }
+
         function _enqueueSentence(sentence) {
             const rawStr = String(sentence || '');
             const clean = rawStr.replace(/\s+/g, ' ').trim();
@@ -2027,55 +2283,19 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 pendingDecodeCount: 0,
                 metaEmitted: false,
                 markerAttached: false,
-                frameCount: 0
+                frameCount: 0,
+                gotAnyFrame: false
             };
             pendingQueue.push(item);
             firstSentenceSent = true;
             if (!speaking) _setLoading(true);
-
-            const emitMetaOnce = (meta) => {
-                if (mySeq !== seq || !meta || item.metaEmitted) return;
-                item.metaEmitted = true;
-                try { onChunkMeta(meta); } catch (e) { }
-            };
-
-            if (fetchChunkStream) {
-                Promise.resolve()
-                    .then(() => fetchChunkStream(clean, {
-                        signal: controller.signal,
-                        onMeta: emitMetaOnce,
-                        onAudioFrame: (audioBase64, mimeType) => {
-                            _pushFrameToItem(item, mySeq, audioBase64, mimeType);
-                        }
-                    }))
-                    .then((res) => {
-                        if (mySeq !== seq) return;
-                        if (res) emitMetaOnce(res);
-                    })
-                    .catch(() => { })
-                    .finally(() => {
-                        item.done = true;
-                        if (mySeq === seq) _drainHead();
-                    });
-            } else {
-                Promise.resolve()
-                    .then(() => fetchChunkAudio(clean, controller.signal))
-                    .then(async (res) => {
-                        if (mySeq !== seq || !res || !res.audioBase64) return;
-                        emitMetaOnce(res);
-                        _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
-                    })
-                    .catch(() => { })
-                    .finally(() => {
-                        item.done = true;
-                        if (mySeq === seq) _drainHead();
-                    });
-            }
+            dispatchQueue.push({ item, mySeq });
+            _pumpDispatch();
         }
 
         function _extractReadyChunks() {
             while (textBuffer.length > 0) {
-                const minSentenceLen = firstSentenceSent ? 10 : 4;
+                const minSentenceLen = firstSentenceSent ? 14 : 4;
                 const sentenceMatch = textBuffer.match(/^([\s\S]*?[。！？!?；;\n]+|[\s\S]*?\.(?:\s+|$))/);
                 if (sentenceMatch && sentenceMatch[1].trim().length >= minSentenceLen) {
                     const chunk = sentenceMatch[1];
@@ -2083,7 +2303,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     _enqueueSentence(chunk);
                     continue;
                 }
-                const clauseThreshold = firstSentenceSent ? 20 : 9;
+                const clauseThreshold = firstSentenceSent ? 36 : 10;
                 if (textBuffer.length >= clauseThreshold) {
                     const clauseMatch = textBuffer.match(/^([\s\S]{4,}?[，,、：:]+)\s*/);
                     if (clauseMatch) {
@@ -2093,7 +2313,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         continue;
                     }
                 }
-                const hardCap = firstSentenceSent ? 46 : 22;
+                const hardCap = firstSentenceSent ? 90 : 26;
                 if (textBuffer.length >= hardCap) {
                     const cut = textBuffer.slice(0, hardCap);
                     textBuffer = textBuffer.slice(hardCap);
@@ -2106,12 +2326,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         function _scheduleIdleFlush() {
             _clearIdleFlushTimer();
-            const minChars = firstSentenceSent ? 10 : 4;
+            const minChars = firstSentenceSent ? 12 : 4;
             if (textBuffer.trim().length < minChars) return;
             idleFlushTimer = window.setTimeout(() => {
                 idleFlushTimer = 0;
                 const rem = textBuffer.trim();
-                if (rem.length >= (firstSentenceSent ? 10 : 4)) {
+                if (rem.length >= (firstSentenceSent ? 12 : 4)) {
                     textBuffer = '';
                     _enqueueSentence(rem);
                 }
@@ -2149,12 +2369,15 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             emittedCumulativeText = '';
             firstSentenceSent = false;
             turnFlushed = false;
+            dispatchQueue = [];
+            inFlightCount = 0;
             for (let i = 0; i < pendingQueue.length; i++) {
                 try { pendingQueue[i].controller.abort(); } catch (e) { }
             }
             pendingQueue = [];
             turnAudioParts = [];
             turnSamples = 0;
+            turnAudioTruncated = false;
             pcmOut.clear();
             _setLoading(false);
             _setSpeaking(false);
@@ -2178,7 +2401,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 流式音频播放器（用于对话/用户消息/译文朗读 SSE 实时推送：独立线程连续播放 + 防抖缓冲 + 自动缓存）
+    // 流式音频播放器（用于对话/用户消息/译文朗读 SSE 实时推送：独立线程连续播放 + 奇字节对齐 + 防抖缓冲 + 安全缓存）
     // ------------------------------------------------------------------------
     function createStreamPlayer({ onStart = null, onEnd = null, onError = null } = {}) {
         stopTts();
@@ -2191,17 +2414,22 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         } catch (e) { }
 
+        const MAX_STREAM_CACHE_BYTES = 24000 * 2 * 180; // ~3 分钟 24kHz 单声道 PCM ≈ 8.6MB
         let pendingDecodes = 0;
         let streamDone = false;
+        let streamComplete = true;
         let started = false;
         let stopped = false;
         let collectedPcmParts = [];
         let collectedSampleRate = 24000;
         let collectedTotalBytes = 0;
         let canMergePcmCache = true;
+        let cacheOverflowed = false;
         let singleFallbackBlob = null;
+        let pcmLeftoverByte = null;
 
         function _buildCachedAudio() {
+            if (!streamComplete || cacheOverflowed) return null;
             if (canMergePcmCache && collectedPcmParts.length > 0 && collectedTotalBytes > 0) {
                 const merged = new Uint8Array(collectedTotalBytes);
                 let offset = 0;
@@ -2221,6 +2449,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (activeStreamPlayerStop === stop) {
                 activeStreamPlayerStop = null;
             }
+            pcmLeftoverByte = null;
             pcmOut.dispose();
             if (isStop && typeof onEnd === 'function') {
                 try { onEnd({ stopped: true, cachedAudio: null }); } catch (e) { }
@@ -2259,18 +2488,50 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             pcmOut.warmUp();
         }
 
+        function _isRawPcmChunk(rawBytes, mimeType) {
+            const lower = String(mimeType || '').toLowerCase();
+            const isRiffWav = rawBytes.length >= 12
+                && rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46;
+            return !isRiffWav && (lower.includes('l16') || lower.includes('pcm') || (!lower.includes('mpeg') && !lower.includes('mp3') && !lower.includes('ogg') && !lower.includes('mp4') && !lower.includes('webm')));
+        }
+
         function pushChunk(base64, mimeType) {
             if (stopped || !base64) return;
             try {
-                const rawBytes = _base64ToUint8Array(base64);
-                if (rawBytes.byteLength < 2) return;
+                let rawBytes = _base64ToUint8Array(base64);
+                if (rawBytes.byteLength < 1) return;
+
+                // 跨分片奇数字节余留拼接，确保 16-bit PCM 样本不丢字节、不错位
+                if (_isRawPcmChunk(rawBytes, mimeType)) {
+                    if (pcmLeftoverByte !== null) {
+                        const combined = new Uint8Array(rawBytes.byteLength + 1);
+                        combined[0] = pcmLeftoverByte;
+                        combined.set(rawBytes, 1);
+                        rawBytes = combined;
+                        pcmLeftoverByte = null;
+                    }
+                    if (rawBytes.byteLength % 2 === 1) {
+                        pcmLeftoverByte = rawBytes[rawBytes.byteLength - 1];
+                        rawBytes = rawBytes.subarray(0, rawBytes.byteLength - 1);
+                    }
+                    if (rawBytes.byteLength < 2) return;
+                } else if (rawBytes.byteLength < 2) {
+                    return;
+                }
+
                 const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
                 if (fast && fast.float32 && fast.float32.length > 0) {
-                    if (fast.pcmBytes) {
-                        collectedSampleRate = fast.sampleRate;
-                        collectedPcmParts.push(fast.pcmBytes);
-                        collectedTotalBytes += fast.pcmBytes.byteLength;
-                    } else {
+                    if (fast.pcmBytes && !cacheOverflowed) {
+                        if (collectedTotalBytes + fast.pcmBytes.byteLength > MAX_STREAM_CACHE_BYTES) {
+                            cacheOverflowed = true;
+                            collectedPcmParts = [];
+                            collectedTotalBytes = 0;
+                        } else {
+                            collectedSampleRate = fast.sampleRate;
+                            collectedPcmParts.push(fast.pcmBytes);
+                            collectedTotalBytes += fast.pcmBytes.byteLength;
+                        }
+                    } else if (!fast.pcmBytes) {
                         canMergePcmCache = false;
                     }
                     pcmOut.pushFloat32(fast.float32, fast.sampleRate);
@@ -2311,7 +2572,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
-        function markStreamDone() {
+        function markStreamDone(opts = {}) {
+            if (opts && opts.complete === false) {
+                streamComplete = false;
+            }
             streamDone = true;
             if (pendingDecodes === 0) {
                 pcmOut.markEndOfStream();
@@ -2333,6 +2597,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             playAudioBase64,
             stopTts,
             isPlayingTts: () => Boolean((activeTtsAudio && !activeTtsAudio.paused && !activeTtsAudio.ended) || activeStreamPlayerStop),
+            splitTextForTts,
             createStreamPlayer,
             createLiveSession,
             createBatchRecorder,

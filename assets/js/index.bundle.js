@@ -1217,6 +1217,7 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
         let errorPayload = null;
         let accContent = '';
         let accReasoning = '';
+        let receivedAudio = false;
 
         const processLine = (rawLine) => {
             const line = rawLine.trim();
@@ -1237,8 +1238,9 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
                 } else if (ev.type === 'audio') {
                     const audioData = typeof ev.data === 'string' ? ev.data : '';
                     const mimeType = typeof ev.mimeType === 'string' ? ev.mimeType : 'audio/L16;rate=24000';
-                    if (audioData && onDelta) {
-                        onDelta({ audio: audioData, mimeType });
+                    if (audioData) {
+                        receivedAudio = true;
+                        if (onDelta) onDelta({ audio: audioData, mimeType });
                     }
                 } else if (ev.type === 'meta') {
                     if (onDelta) onDelta({ meta: ev });
@@ -1261,13 +1263,15 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
                 nlIdx = buffer.indexOf('\n');
             }
         }
+        buffer += decoder.decode();
         if (buffer.trim()) processLine(buffer);
 
         if (finalPayload) {
             return { ok: true, status: 200, streamed: true, data: finalPayload };
         }
         if (errorPayload) {
-            return { ok: false, status: 502, streamed: true, data: errorPayload };
+            const errHttpStatus = Number(errorPayload.httpStatus) || (errorPayload.status === 'rate_limited' ? 429 : 502);
+            return { ok: false, status: errHttpStatus, streamed: true, data: errorPayload };
         }
         if (accContent.trim()) {
             return {
@@ -1281,7 +1285,11 @@ async function invokeSupabaseEdgeFunctionStream(functionName, payload = {}, opti
             ok: false,
             status: 502,
             streamed: true,
-            data: { status: 'empty_response', message: 'AI 未返回有效回复，请稍后重试' }
+            data: {
+                status: receivedAudio ? 'stream_interrupted' : 'empty_response',
+                partial: receivedAudio,
+                message: receivedAudio ? '语音流式合成中断，请稍后重试' : 'AI 未返回有效回复，请稍后重试'
+            }
         };
     } catch (err) {
         const isAbort = err && err.name === 'AbortError';
@@ -8417,11 +8425,161 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 并行预取 + AudioWorklet 环形播放）
+    // 通用长文本 TTS 切分器（无字数上限，保留 100% 可朗读内容）
+    // ------------------------------------------------------------------------
+    function splitTextForTts(rawText, options = {}) {
+        const clean = String(rawText || '')
+            .replace(/\r\n/g, '\n')
+            .replace(/[ \t\f\v]+/g, ' ')
+            .replace(/\n{2,}/g, '\n')
+            .trim();
+        if (!clean) return [];
+
+        const singleMaxChars = Math.max(40, Number(options.singleMaxChars) || 140);
+        const firstTargetChars = Math.max(30, Number(options.firstTargetChars) || 85);
+        const firstMaxChars = Math.max(firstTargetChars, Number(options.firstMaxChars) || 120);
+        const chunkTargetChars = Math.max(60, Number(options.chunkTargetChars) || 200);
+        const chunkMaxChars = Math.max(chunkTargetChars, Number(options.chunkMaxChars) || 260);
+
+        const totalLen = Array.from(clean).length;
+        if (totalLen <= singleMaxChars) {
+            return [clean];
+        }
+
+        const hardSlice = (str, limit) => {
+            const chars = Array.from(str);
+            const out = [];
+            for (let i = 0; i < chars.length; i += limit) {
+                const piece = chars.slice(i, i + limit).join('').trim();
+                if (piece) out.push(piece);
+            }
+            return out;
+        };
+
+        const splitKeepingDelims = (str, regex) => {
+            const out = [];
+            let lastIdx = 0;
+            regex.lastIndex = 0;
+            let m;
+            while ((m = regex.exec(str)) !== null) {
+                const end = m.index + m[0].length;
+                const piece = str.slice(lastIdx, end).trim();
+                if (piece) out.push(piece);
+                lastIdx = end;
+                if (m[0].length === 0) regex.lastIndex++;
+            }
+            const tail = str.slice(lastIdx).trim();
+            if (tail) out.push(tail);
+            return out.length > 0 ? out : (str.trim() ? [str.trim()] : []);
+        };
+
+        const splitByMax = (str, limit) => {
+            if (Array.from(str).length <= limit) return [str];
+            const out = [];
+            const paragraphs = str.split(/\n+/).map(s => s.trim()).filter(Boolean);
+            for (let pi = 0; pi < paragraphs.length; pi++) {
+                const para = paragraphs[pi];
+                if (Array.from(para).length <= limit) {
+                    out.push(para);
+                    continue;
+                }
+                // 句末切分：兼容中英文句号、问号、感叹号、分号；避免拆分数字小数点（3.14）与列表序号（1. ）
+                const sentences = splitKeepingDelims(para, /[。！？!?；;]+|(?<!\d)\.(?=\s+|$)|(?<=\d{2,})\.(?=\s+[A-Z]|$)/g);
+                for (let si = 0; si < sentences.length; si++) {
+                    const sent = sentences[si];
+                    if (Array.from(sent).length <= limit) {
+                        out.push(sent);
+                        continue;
+                    }
+                    const clauses = splitKeepingDelims(sent, /[，,、：:]+/g);
+                    for (let ci = 0; ci < clauses.length; ci++) {
+                        const cl = clauses[ci];
+                        if (Array.from(cl).length <= limit) {
+                            out.push(cl);
+                            continue;
+                        }
+                        const words = cl.split(/\s+/).filter(Boolean);
+                        let buf = '';
+                        for (let wi = 0; wi < words.length; wi++) {
+                            const w = words[wi];
+                            const cand = buf ? `${buf} ${w}` : w;
+                            if (Array.from(cand).length <= limit) {
+                                buf = cand;
+                            } else {
+                                if (buf) out.push(buf);
+                                if (Array.from(w).length <= limit) {
+                                    buf = w;
+                                } else {
+                                    const sliced = hardSlice(w, limit);
+                                    for (let hi = 0; hi < sliced.length; hi++) out.push(sliced[hi]);
+                                    buf = '';
+                                }
+                            }
+                        }
+                        if (buf) out.push(buf);
+                    }
+                }
+            }
+            return out;
+        };
+
+        const atomicUnits = [];
+        const rawParas = clean.split(/\n+/).map(s => s.trim()).filter(Boolean);
+        for (let i = 0; i < rawParas.length; i++) {
+            const p = rawParas[i];
+            const sents = splitKeepingDelims(p, /[。！？!?；;]+|(?<!\d)\.(?=\s+|$)|(?<=\d{2,})\.(?=\s+[A-Z]|$)/g);
+            for (let j = 0; j < sents.length; j++) {
+                const sub = splitByMax(sents[j], chunkMaxChars);
+                for (let k = 0; k < sub.length; k++) atomicUnits.push(sub[k]);
+            }
+        }
+
+        const chunks = [];
+        let current = '';
+        for (let i = 0; i < atomicUnits.length; i++) {
+            const unit = atomicUnits[i];
+            const isFirst = chunks.length === 0;
+            const target = isFirst ? firstTargetChars : chunkTargetChars;
+            const max = isFirst ? firstMaxChars : chunkMaxChars;
+            const unitLen = Array.from(unit).length;
+
+            if (!current) {
+                if (isFirst && unitLen > firstMaxChars) {
+                    const firstParts = splitByMax(unit, firstMaxChars);
+                    chunks.push(firstParts[0]);
+                    current = firstParts.slice(1).join(' ').trim();
+                    if (current && Array.from(current).length > chunkMaxChars) {
+                        const remParts = splitByMax(current, chunkMaxChars);
+                        for (let r = 0; r < remParts.length - 1; r++) chunks.push(remParts[r]);
+                        current = remParts[remParts.length - 1];
+                    }
+                } else {
+                    current = unit;
+                }
+                continue;
+            }
+
+            const cand = `${current} ${unit}`;
+            const candLen = Array.from(cand).length;
+            const curLen = Array.from(current).length;
+            if (candLen <= target || (curLen < (isFirst ? 18 : 60) && candLen <= max)) {
+                current = cand;
+            } else {
+                chunks.push(current);
+                current = unit;
+            }
+        }
+        if (current) chunks.push(current);
+        return chunks.length > 0 ? chunks : [clean];
+    }
+
+    // ------------------------------------------------------------------------
+    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 限并发预取 + 自动重试 + AudioWorklet 环形播放）
     // ------------------------------------------------------------------------
     function createTtsPipeline(options = {}) {
         const fetchChunkStream = typeof options.fetchChunkStream === 'function' ? options.fetchChunkStream : null;
         const fetchChunkAudio = typeof options.fetchChunkAudio === 'function' ? options.fetchChunkAudio : null;
+        const maxConcurrent = Math.max(1, Number(options.maxConcurrent) || 2);
         const onSpeakingChange = typeof options.onSpeakingChange === 'function' ? options.onSpeakingChange : () => {};
         const onLoadingChange = typeof options.onLoadingChange === 'function' ? options.onLoadingChange : () => {};
         const onChunkPlayStart = typeof options.onChunkPlayStart === 'function' ? options.onChunkPlayStart : () => {};
@@ -8432,7 +8590,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let seq = 0;
         let chunkIdSeq = 0;
         let emittedCumulativeText = '';
-        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0 }]
+        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0, started: false }]
+        let dispatchQueue = [];
+        let inFlightCount = 0;
         let speaking = false;
         let loading = false;
         let firstSentenceSent = false;
@@ -8441,12 +8601,16 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let turnAudioParts = [];
         let turnSampleRate = 24000;
         let turnSamples = 0;
-        const MAX_TTS_CACHE_SAMPLES = 24000 * 60;
+        let turnAudioTruncated = false;
+        const MAX_TTS_CACHE_SAMPLES = 24000 * 180;
+        const PIPELINE_RETRY_DELAYS_MS = [600, 1400];
 
         function _takeTurnCachedAudio() {
-            const cached = _encodeFloat32ChunksToWavBase64(turnAudioParts, turnSampleRate);
+            const wasTruncated = turnAudioTruncated;
+            const cached = wasTruncated ? null : _encodeFloat32ChunksToWavBase64(turnAudioParts, turnSampleRate);
             turnAudioParts = [];
             turnSamples = 0;
+            turnAudioTruncated = false;
             return cached;
         }
 
@@ -8527,12 +8691,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                             : null;
                         head.markerAttached = true;
                         head.frameCount++;
-                        if (turnSamples < MAX_TTS_CACHE_SAMPLES) {
-                            if (turnAudioParts.length === 0) {
-                                turnSampleRate = f.sampleRate || 24000;
+                        if (!turnAudioTruncated) {
+                            if (turnSamples + f.float32.length > MAX_TTS_CACHE_SAMPLES) {
+                                turnAudioTruncated = true;
+                                turnAudioParts = [];
+                                turnSamples = 0;
+                            } else {
+                                if (turnAudioParts.length === 0) {
+                                    turnSampleRate = f.sampleRate || 24000;
+                                }
+                                // 必须深拷贝后再传给 AudioWorklet，防止 transferable 导致缓存 Float32Array 被 detach
+                                const cacheCopy = new Float32Array(f.float32.length);
+                                cacheCopy.set(f.float32);
+                                turnAudioParts.push(cacheCopy);
+                                turnSamples += cacheCopy.length;
                             }
-                            turnAudioParts.push(f.float32);
-                            turnSamples += f.float32.length;
                         }
                         pcmOut.pushFloat32(f.float32, f.sampleRate, tag);
                     }
@@ -8567,10 +8740,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const rawBytes = _base64ToUint8Array(base64);
                 const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
                 if (fast && fast.float32 && fast.float32.length > 0) {
+                    item.gotAnyFrame = true;
                     item.frames.push(fast);
                     _drainHead();
                     return;
                 }
+                item.gotAnyFrame = true;
                 item.pendingDecodeCount++;
                 const decodeTask = (async () => {
                     try {
@@ -8594,6 +8769,95 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             } catch (e) { }
         }
 
+        function _sleepWithSignal(ms, signal) {
+            if (signal && signal.aborted) return Promise.resolve(false);
+            return new Promise((resolve) => {
+                const t = window.setTimeout(() => {
+                    if (signal) signal.removeEventListener('abort', onAbort);
+                    resolve(!(signal && signal.aborted));
+                }, ms);
+                const onAbort = () => {
+                    clearTimeout(t);
+                    resolve(false);
+                };
+                if (signal) signal.addEventListener('abort', onAbort, { once: true });
+            });
+        }
+
+        function _pumpDispatch() {
+            while (inFlightCount < maxConcurrent && dispatchQueue.length > 0) {
+                const task = dispatchQueue.shift();
+                if (!task || task.mySeq !== seq || task.item.controller.signal.aborted) continue;
+                inFlightCount++;
+                _startItemFetch(task.item, task.mySeq).finally(() => {
+                    inFlightCount = Math.max(0, inFlightCount - 1);
+                    if (task.mySeq === seq) _pumpDispatch();
+                });
+            }
+        }
+
+        async function _startItemFetch(item, mySeq) {
+            const emitMetaOnce = (meta) => {
+                if (mySeq !== seq || !meta || item.metaEmitted) return;
+                item.metaEmitted = true;
+                try { onChunkMeta(meta); } catch (e) { }
+            };
+
+            try {
+                for (let attempt = 0; attempt <= PIPELINE_RETRY_DELAYS_MS.length; attempt++) {
+                    if (mySeq !== seq || item.controller.signal.aborted) break;
+                    if (attempt > 0) {
+                        const waitMs = PIPELINE_RETRY_DELAYS_MS[attempt - 1] + Math.floor(Math.random() * 250);
+                        const okWait = await _sleepWithSignal(waitMs, item.controller.signal);
+                        if (!okWait || mySeq !== seq || item.controller.signal.aborted) break;
+                    }
+                    let attemptFailed = false;
+                    try {
+                        if (fetchChunkStream) {
+                            const res = await fetchChunkStream(item.text, {
+                                signal: item.controller.signal,
+                                onMeta: emitMetaOnce,
+                                onAudioFrame: (audioBase64, mimeType) => {
+                                    _pushFrameToItem(item, mySeq, audioBase64, mimeType);
+                                }
+                            });
+                            if (mySeq !== seq) break;
+                            if (res) emitMetaOnce(res);
+                            if (!item.gotAnyFrame && res && res.status && res.status !== 'ok') {
+                                attemptFailed = true;
+                            }
+                        } else {
+                            const res = await fetchChunkAudio(item.text, item.controller.signal);
+                            if (mySeq !== seq) break;
+                            if (res && res.audioBase64) {
+                                emitMetaOnce(res);
+                                _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
+                            } else {
+                                attemptFailed = true;
+                            }
+                        }
+                    } catch (err) {
+                        if (mySeq !== seq || item.controller.signal.aborted || (err && err.name === 'AbortError')) break;
+                        attemptFailed = true;
+                    }
+
+                    if (item.gotAnyFrame || (!attemptFailed && item.frameCount > 0)) {
+                        break;
+                    }
+                    if (!attemptFailed && !item.gotAnyFrame) {
+                        // 上游返回空音频时也允许重试
+                        attemptFailed = true;
+                    }
+                    if (!attemptFailed || item.gotAnyFrame || attempt >= PIPELINE_RETRY_DELAYS_MS.length) {
+                        break;
+                    }
+                }
+            } finally {
+                item.done = true;
+                if (mySeq === seq) _drainHead();
+            }
+        }
+
         function _enqueueSentence(sentence) {
             const rawStr = String(sentence || '');
             const clean = rawStr.replace(/\s+/g, ' ').trim();
@@ -8613,55 +8877,19 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 pendingDecodeCount: 0,
                 metaEmitted: false,
                 markerAttached: false,
-                frameCount: 0
+                frameCount: 0,
+                gotAnyFrame: false
             };
             pendingQueue.push(item);
             firstSentenceSent = true;
             if (!speaking) _setLoading(true);
-
-            const emitMetaOnce = (meta) => {
-                if (mySeq !== seq || !meta || item.metaEmitted) return;
-                item.metaEmitted = true;
-                try { onChunkMeta(meta); } catch (e) { }
-            };
-
-            if (fetchChunkStream) {
-                Promise.resolve()
-                    .then(() => fetchChunkStream(clean, {
-                        signal: controller.signal,
-                        onMeta: emitMetaOnce,
-                        onAudioFrame: (audioBase64, mimeType) => {
-                            _pushFrameToItem(item, mySeq, audioBase64, mimeType);
-                        }
-                    }))
-                    .then((res) => {
-                        if (mySeq !== seq) return;
-                        if (res) emitMetaOnce(res);
-                    })
-                    .catch(() => { })
-                    .finally(() => {
-                        item.done = true;
-                        if (mySeq === seq) _drainHead();
-                    });
-            } else {
-                Promise.resolve()
-                    .then(() => fetchChunkAudio(clean, controller.signal))
-                    .then(async (res) => {
-                        if (mySeq !== seq || !res || !res.audioBase64) return;
-                        emitMetaOnce(res);
-                        _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
-                    })
-                    .catch(() => { })
-                    .finally(() => {
-                        item.done = true;
-                        if (mySeq === seq) _drainHead();
-                    });
-            }
+            dispatchQueue.push({ item, mySeq });
+            _pumpDispatch();
         }
 
         function _extractReadyChunks() {
             while (textBuffer.length > 0) {
-                const minSentenceLen = firstSentenceSent ? 10 : 4;
+                const minSentenceLen = firstSentenceSent ? 14 : 4;
                 const sentenceMatch = textBuffer.match(/^([\s\S]*?[。！？!?；;\n]+|[\s\S]*?\.(?:\s+|$))/);
                 if (sentenceMatch && sentenceMatch[1].trim().length >= minSentenceLen) {
                     const chunk = sentenceMatch[1];
@@ -8669,7 +8897,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     _enqueueSentence(chunk);
                     continue;
                 }
-                const clauseThreshold = firstSentenceSent ? 20 : 9;
+                const clauseThreshold = firstSentenceSent ? 36 : 10;
                 if (textBuffer.length >= clauseThreshold) {
                     const clauseMatch = textBuffer.match(/^([\s\S]{4,}?[，,、：:]+)\s*/);
                     if (clauseMatch) {
@@ -8679,7 +8907,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         continue;
                     }
                 }
-                const hardCap = firstSentenceSent ? 46 : 22;
+                const hardCap = firstSentenceSent ? 90 : 26;
                 if (textBuffer.length >= hardCap) {
                     const cut = textBuffer.slice(0, hardCap);
                     textBuffer = textBuffer.slice(hardCap);
@@ -8692,12 +8920,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         function _scheduleIdleFlush() {
             _clearIdleFlushTimer();
-            const minChars = firstSentenceSent ? 10 : 4;
+            const minChars = firstSentenceSent ? 12 : 4;
             if (textBuffer.trim().length < minChars) return;
             idleFlushTimer = window.setTimeout(() => {
                 idleFlushTimer = 0;
                 const rem = textBuffer.trim();
-                if (rem.length >= (firstSentenceSent ? 10 : 4)) {
+                if (rem.length >= (firstSentenceSent ? 12 : 4)) {
                     textBuffer = '';
                     _enqueueSentence(rem);
                 }
@@ -8735,12 +8963,15 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             emittedCumulativeText = '';
             firstSentenceSent = false;
             turnFlushed = false;
+            dispatchQueue = [];
+            inFlightCount = 0;
             for (let i = 0; i < pendingQueue.length; i++) {
                 try { pendingQueue[i].controller.abort(); } catch (e) { }
             }
             pendingQueue = [];
             turnAudioParts = [];
             turnSamples = 0;
+            turnAudioTruncated = false;
             pcmOut.clear();
             _setLoading(false);
             _setSpeaking(false);
@@ -8764,7 +8995,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 流式音频播放器（用于对话/用户消息/译文朗读 SSE 实时推送：独立线程连续播放 + 防抖缓冲 + 自动缓存）
+    // 流式音频播放器（用于对话/用户消息/译文朗读 SSE 实时推送：独立线程连续播放 + 奇字节对齐 + 防抖缓冲 + 安全缓存）
     // ------------------------------------------------------------------------
     function createStreamPlayer({ onStart = null, onEnd = null, onError = null } = {}) {
         stopTts();
@@ -8777,17 +9008,22 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         } catch (e) { }
 
+        const MAX_STREAM_CACHE_BYTES = 24000 * 2 * 180; // ~3 分钟 24kHz 单声道 PCM ≈ 8.6MB
         let pendingDecodes = 0;
         let streamDone = false;
+        let streamComplete = true;
         let started = false;
         let stopped = false;
         let collectedPcmParts = [];
         let collectedSampleRate = 24000;
         let collectedTotalBytes = 0;
         let canMergePcmCache = true;
+        let cacheOverflowed = false;
         let singleFallbackBlob = null;
+        let pcmLeftoverByte = null;
 
         function _buildCachedAudio() {
+            if (!streamComplete || cacheOverflowed) return null;
             if (canMergePcmCache && collectedPcmParts.length > 0 && collectedTotalBytes > 0) {
                 const merged = new Uint8Array(collectedTotalBytes);
                 let offset = 0;
@@ -8807,6 +9043,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (activeStreamPlayerStop === stop) {
                 activeStreamPlayerStop = null;
             }
+            pcmLeftoverByte = null;
             pcmOut.dispose();
             if (isStop && typeof onEnd === 'function') {
                 try { onEnd({ stopped: true, cachedAudio: null }); } catch (e) { }
@@ -8845,18 +9082,50 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             pcmOut.warmUp();
         }
 
+        function _isRawPcmChunk(rawBytes, mimeType) {
+            const lower = String(mimeType || '').toLowerCase();
+            const isRiffWav = rawBytes.length >= 12
+                && rawBytes[0] === 0x52 && rawBytes[1] === 0x49 && rawBytes[2] === 0x46 && rawBytes[3] === 0x46;
+            return !isRiffWav && (lower.includes('l16') || lower.includes('pcm') || (!lower.includes('mpeg') && !lower.includes('mp3') && !lower.includes('ogg') && !lower.includes('mp4') && !lower.includes('webm')));
+        }
+
         function pushChunk(base64, mimeType) {
             if (stopped || !base64) return;
             try {
-                const rawBytes = _base64ToUint8Array(base64);
-                if (rawBytes.byteLength < 2) return;
+                let rawBytes = _base64ToUint8Array(base64);
+                if (rawBytes.byteLength < 1) return;
+
+                // 跨分片奇数字节余留拼接，确保 16-bit PCM 样本不丢字节、不错位
+                if (_isRawPcmChunk(rawBytes, mimeType)) {
+                    if (pcmLeftoverByte !== null) {
+                        const combined = new Uint8Array(rawBytes.byteLength + 1);
+                        combined[0] = pcmLeftoverByte;
+                        combined.set(rawBytes, 1);
+                        rawBytes = combined;
+                        pcmLeftoverByte = null;
+                    }
+                    if (rawBytes.byteLength % 2 === 1) {
+                        pcmLeftoverByte = rawBytes[rawBytes.byteLength - 1];
+                        rawBytes = rawBytes.subarray(0, rawBytes.byteLength - 1);
+                    }
+                    if (rawBytes.byteLength < 2) return;
+                } else if (rawBytes.byteLength < 2) {
+                    return;
+                }
+
                 const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
                 if (fast && fast.float32 && fast.float32.length > 0) {
-                    if (fast.pcmBytes) {
-                        collectedSampleRate = fast.sampleRate;
-                        collectedPcmParts.push(fast.pcmBytes);
-                        collectedTotalBytes += fast.pcmBytes.byteLength;
-                    } else {
+                    if (fast.pcmBytes && !cacheOverflowed) {
+                        if (collectedTotalBytes + fast.pcmBytes.byteLength > MAX_STREAM_CACHE_BYTES) {
+                            cacheOverflowed = true;
+                            collectedPcmParts = [];
+                            collectedTotalBytes = 0;
+                        } else {
+                            collectedSampleRate = fast.sampleRate;
+                            collectedPcmParts.push(fast.pcmBytes);
+                            collectedTotalBytes += fast.pcmBytes.byteLength;
+                        }
+                    } else if (!fast.pcmBytes) {
                         canMergePcmCache = false;
                     }
                     pcmOut.pushFloat32(fast.float32, fast.sampleRate);
@@ -8897,7 +9166,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
-        function markStreamDone() {
+        function markStreamDone(opts = {}) {
+            if (opts && opts.complete === false) {
+                streamComplete = false;
+            }
             streamDone = true;
             if (pendingDecodes === 0) {
                 pcmOut.markEndOfStream();
@@ -8919,6 +9191,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             playAudioBase64,
             stopTts,
             isPlayingTts: () => Boolean((activeTtsAudio && !activeTtsAudio.paused && !activeTtsAudio.ended) || activeStreamPlayerStop),
+            splitTextForTts,
             createStreamPlayer,
             createLiveSession,
             createBatchRecorder,
@@ -31886,7 +32159,6 @@ function isEnglishBook(b) {
     ];
 
     const HUB_AI_SHORT_TTS_MODEL_LABEL = 'Gemini 3.8 Flash-Lite TTS';
-    const HUB_AI_SHORT_TTS_MAX_UNITS = 200;
     const HUB_AI_TTS_DEFAULT_SETTINGS = {
         thinkingLevel: 'minimal', // 'minimal' | 'low' | 'medium' | 'high'
         voiceName: 'Kore',
@@ -37789,12 +38061,21 @@ function isEnglishBook(b) {
 
     function _extractPlainTextForTts(raw) {
         return String(raw || '')
-            .replace(/```[\s\S]*?```/g, ' ')
+            .replace(/\r\n/g, '\n')
+            // 保留代码块内部文字，仅移除围栏标记行
+            .replace(/^\s*```[^\n]*$/gm, '')
+            .replace(/```/g, '')
             .replace(/`([^`]+)`/g, '$1')
             .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
             .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+            // 移除 Markdown 分隔线与表格分隔行
+            .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+            .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/gm, '')
             .replace(/[#>*_~|]+/g, ' ')
-            .replace(/\s+/g, ' ')
+            .split('\n')
+            .map(line => line.replace(/[ \t\f\v]+/g, ' ').trim())
+            .filter(Boolean)
+            .join('\n')
             .trim();
     }
 
@@ -37815,6 +38096,7 @@ function isEnglishBook(b) {
             .split(/\r?\n/)
             .map(s => s.trim())
             .filter(Boolean);
+        const srcSet = new Set(srcLines.map(s => s.toLowerCase()));
         const lines = raw
             .split(/\r?\n/)
             .map(s => s.trim())
@@ -37839,6 +38121,11 @@ function isEnglishBook(b) {
         }
 
         const hasCjk = (str) => /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(str);
+        const matchesSourcePrefix = (left) => {
+            const norm = left.toLowerCase().trim();
+            if (!norm) return false;
+            return srcLines.some(s => s.toLowerCase() === norm || s.toLowerCase().startsWith(norm));
+        };
         const extracted = [];
         let matchedInlineSepCount = 0;
 
@@ -37897,18 +38184,27 @@ function isEnglishBook(b) {
                 }
             }
 
-            // 3. 兼容无空格破折号/竖线或带「译文：」前缀
-            const tightMatch = line.match(/^.+?(?:—{1,2}|｜)(.+)$/);
-            if (tightMatch && tightMatch[1].trim()) {
-                extracted.push(tightMatch[1].trim());
-                matchedInlineSepCount++;
-                continue;
+            // 3. 兼容无空格破折号/竖线：仅当左右语种不同或左半匹配原文时才拆分，避免误切正文里的「——」
+            const tightMatch = line.match(/^(.+?)(?:—{1,2}|｜)(.+)$/);
+            if (tightMatch) {
+                const leftPart = tightMatch[1].trim();
+                const rightPart = tightMatch[2].trim();
+                if (leftPart && rightPart && (hasCjk(leftPart) !== hasCjk(rightPart) || matchesSourcePrefix(leftPart))) {
+                    extracted.push(rightPart);
+                    matchedInlineSepCount++;
+                    continue;
+                }
             }
             const prefixMatch = line.match(/^(?:译文|翻译|Translation)\s*[：:]\s*(.+)$/i);
             if (prefixMatch && prefixMatch[1].trim()) {
                 extracted.push(prefixMatch[1].trim());
                 matchedInlineSepCount++;
                 continue;
+            }
+
+            // 未命中对照分隔符的非原文行，先保留，避免混合格式漏读
+            if (!srcSet.has(line.toLowerCase())) {
+                extracted.push(line);
             }
         }
 
@@ -37918,7 +38214,6 @@ function isEnglishBook(b) {
 
         // 4. 兜底兼容历史两行双语对照（排除原文行）
         if (lines.length >= 2) {
-            const srcSet = new Set(srcLines.map(s => s.toLowerCase()));
             const filtered = lines
                 .map(l => l.replace(/^\s*\d+[.、)\]]\s*/, '').trim())
                 .filter(l => l && !srcSet.has(l.toLowerCase()));
@@ -37948,9 +38243,8 @@ function isEnglishBook(b) {
         if (!msg || msg.pending || msg.error || msg.imageId) return null;
         if (msg.role === 'user') {
             const plain = _extractPlainTextForTts(msg.content);
-            const units = _countTextUnits(plain);
-            if (units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS) {
-                return { text: plain, units, isUser: true, isTranslation: false, label: '朗读' };
+            if (plain.length > 0) {
+                return { text: plain, units: _countTextUnits(plain), isUser: true, isTranslation: false, label: '朗读' };
             }
             return null;
         }
@@ -37965,17 +38259,18 @@ function isEnglishBook(b) {
                     rawTranslated = _extractTranslatedOnlyFromBilingual(msg.content, prevUser);
                 }
             }
+            if (!rawTranslated) {
+                rawTranslated = String(msg.content || '').trim();
+            }
             const plain = _extractPlainTextForTts(rawTranslated);
-            const units = _countTextUnits(plain);
-            if (units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS) {
-                return { text: plain, units, isTranslation: true, label: '译文' };
+            if (plain.length > 0) {
+                return { text: plain, units: _countTextUnits(plain), isTranslation: true, label: '译文' };
             }
             return null;
         }
         const plain = _extractPlainTextForTts(msg.content);
-        const units = _countTextUnits(plain);
-        if (units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS) {
-            return { text: plain, units, isTranslation: false, label: '朗读' };
+        if (plain.length > 0) {
+            return { text: plain, units: _countTextUnits(plain), isTranslation: false, label: '朗读' };
         }
         return null;
     }
@@ -38135,41 +38430,64 @@ function isEnglishBook(b) {
         hubAiTtsLoadingKey = '';
     }
 
-    function _splitTtsFastChunks(plainText, thinkingLevel) {
-        const clean = String(plainText || '').replace(/\s+/g, ' ').trim();
+    const HUB_AI_TTS_CACHE_MAX_ENTRIES = 12;
+    const HUB_AI_TTS_CHUNK_RETRY_DELAYS_MS = [800, 1800, 3200];
+
+    function _setHubAiTtsAudioCache(cacheKey, entry) {
+        if (!cacheKey || !entry || !entry.base64) return;
+        if (hubAiTtsAudioCache.has(cacheKey)) hubAiTtsAudioCache.delete(cacheKey);
+        hubAiTtsAudioCache.set(cacheKey, entry);
+        while (hubAiTtsAudioCache.size > HUB_AI_TTS_CACHE_MAX_ENTRIES) {
+            const oldestKey = hubAiTtsAudioCache.keys().next().value;
+            hubAiTtsAudioCache.delete(oldestKey);
+        }
+    }
+
+    function _isRetryableTtsError(resp, data) {
+        const status = Number((resp && resp.status) || 0);
+        const code = String((data && data.status) || '').toLowerCase();
+        const msg = String((data && data.message) || '');
+        if (status === 429 || status === 503 || status >= 500 || status === 0) return true;
+        if (['rate_limited', 'stream_interrupted', 'network_error', 'timeout', 'ai_error', 'empty_response'].includes(code)) return true;
+        if (msg.includes('并发较高') || msg.includes('中断') || msg.includes('超时')) return true;
+        return false;
+    }
+
+    function _sleepTtsRetry(ms, signal) {
+        if (signal && signal.aborted) return Promise.resolve(false);
+        return new Promise((resolve) => {
+            const t = setTimeout(() => {
+                if (signal) signal.removeEventListener('abort', onAbort);
+                resolve(!(signal && signal.aborted));
+            }, ms);
+            const onAbort = () => {
+                clearTimeout(t);
+                resolve(false);
+            };
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        });
+    }
+
+    function _splitTtsFastChunks(plainText) {
+        if (window.AiLiveAudio && typeof window.AiLiveAudio.splitTextForTts === 'function') {
+            return window.AiLiveAudio.splitTextForTts(plainText, {
+                singleMaxChars: 140,
+                firstTargetChars: 85,
+                firstMaxChars: 120,
+                chunkTargetChars: 200,
+                chunkMaxChars: 260
+            });
+        }
+        const clean = String(plainText || '').replace(/\r\n/g, '\n').trim();
         if (!clean) return [];
-        // 短/中文本（<=85字）走单路 SSE 流式直出，避免多路并发建连引发队列等待反而拖慢首音
-        if (thinkingLevel !== 'minimal' || Array.from(clean).length <= 85) {
-            return [clean];
+        if (Array.from(clean).length <= 200) return [clean];
+        const chars = Array.from(clean);
+        const chunks = [];
+        for (let i = 0; i < chars.length; i += 200) {
+            const piece = chars.slice(i, i + 200).join('').trim();
+            if (piece) chunks.push(piece);
         }
-        // 长文本按句末标点切成最多 2 段并行 SSE 流式预取：首段快速开播，次段后台就绪
-        const parts = [];
-        let rest = clean;
-        const sentRe = /^([\s\S]*?(?:[。！？!?；;\n]+|\.(?:\s+|$)))/;
-        while (rest.length > 0) {
-            const m = rest.match(sentRe);
-            if (!m || !m[1].trim()) {
-                parts.push(rest.trim());
-                break;
-            }
-            parts.push(m[1].trim());
-            rest = rest.slice(m[1].length).trim();
-        }
-        if (parts.length <= 1) {
-            const clauseM = clean.match(/^([\s\S]{14,48}?[，,、：:])\s*([\s\S]+)$/);
-            if (clauseM && clauseM[1].trim() && clauseM[2].trim().length >= 20) {
-                return [clauseM[1].trim(), clauseM[2].trim()];
-            }
-            return [clean];
-        }
-        let first = parts[0];
-        let idx = 1;
-        while (idx < parts.length && Array.from(first).length < 16 && Array.from(first + ' ' + parts[idx]).length <= 52) {
-            first = `${first} ${parts[idx]}`.trim();
-            idx++;
-        }
-        const remaining = parts.slice(idx).join(' ').trim();
-        return remaining ? [first, remaining] : [first];
+        return chunks;
     }
 
     function _getTtsMsgKey(session, idx) {
@@ -38230,28 +38548,43 @@ function isEnglishBook(b) {
 
         if (!useStreamPlayer) {
             try {
-                const resp = await invokeSupabaseEdgeFunction('ai-translate', {
-                    task: 'tts',
-                    ttsMode: 'short_reply',
-                    text: cleanText,
-                    voiceName: cfg.voiceName,
-                    thinkingLevel: cfg.thinkingLevel,
-                    speed: cfg.speed,
-                    pitch: cfg.pitch,
-                    tone: cfg.tone,
-                    requestId: _createRequestId('tts')
-                }, { signal: abortCtrl.signal });
-                if (mySeq !== hubAiTtsSeq) return;
-                const data = (resp && resp.data) || {};
-                if (!resp || !resp.ok || data.status !== 'ok' || !data.audioBase64) {
-                    if (typeof showToast === 'function') showToast(data.message || '语音朗读合成失败');
+                let lastErrMsg = '';
+                let successData = null;
+                for (let attempt = 0; attempt <= 2; attempt++) {
+                    if (attempt > 0) {
+                        const waitMs = HUB_AI_TTS_CHUNK_RETRY_DELAYS_MS[attempt - 1] + Math.floor(Math.random() * 250);
+                        const okWait = await _sleepTtsRetry(waitMs, abortCtrl.signal);
+                        if (!okWait || mySeq !== hubAiTtsSeq) return;
+                    }
+                    const resp = await invokeSupabaseEdgeFunction('ai-translate', {
+                        task: 'tts',
+                        ttsMode: 'short_reply',
+                        text: cleanText,
+                        voiceName: cfg.voiceName,
+                        thinkingLevel: cfg.thinkingLevel,
+                        speed: cfg.speed,
+                        pitch: cfg.pitch,
+                        tone: cfg.tone,
+                        requestId: _createRequestId('tts')
+                    }, { signal: abortCtrl.signal });
+                    if (mySeq !== hubAiTtsSeq) return;
+                    const data = (resp && resp.data) || {};
+                    if (resp && resp.ok && data.status === 'ok' && data.audioBase64) {
+                        successData = data;
+                        break;
+                    }
+                    lastErrMsg = data.message || '语音朗读合成失败';
+                    if (!_isRetryableTtsError(resp, data) || attempt >= 2) break;
+                }
+                if (!successData) {
+                    if (typeof showToast === 'function') showToast(lastErrMsg || '语音朗读合成失败');
                     return;
                 }
-                hubAiTtsAudioCache.set(cacheKey, { base64: data.audioBase64, mimeType: data.mimeType || 'audio/wav' });
+                _setHubAiTtsAudioCache(cacheKey, { base64: successData.audioBase64, mimeType: successData.mimeType || 'audio/wav' });
                 hubAiTtsLoadingKey = '';
                 hubAiTtsPlayingKey = key;
                 notifyUi();
-                window.AiLiveAudio.playAudioBase64(data.audioBase64, data.mimeType || 'audio/wav', {
+                window.AiLiveAudio.playAudioBase64(successData.audioBase64, successData.mimeType || 'audio/wav', {
                     onEnd: () => {
                         if (mySeq !== hubAiTtsSeq) return;
                         if (hubAiTtsPlayingKey === key) hubAiTtsPlayingKey = '';
@@ -38278,7 +38611,7 @@ function isEnglishBook(b) {
             return;
         }
 
-        // 流式边收边播 + 极速档分句并行预取，最大化压缩首音等待时间
+        // 流式边收边播 + 错峰预取（最多 2 路并发、每段失败自动退避重试），确保长文本完整朗读且避免突发 429
         const player = window.AiLiveAudio.createStreamPlayer({
             onStart: () => {
                 if (mySeq !== hubAiTtsSeq) return;
@@ -38289,7 +38622,7 @@ function isEnglishBook(b) {
             onEnd: ({ stopped, cachedAudio } = {}) => {
                 if (mySeq !== hubAiTtsSeq) return;
                 if (!stopped && cachedAudio && cachedAudio.base64) {
-                    hubAiTtsAudioCache.set(cacheKey, cachedAudio);
+                    _setHubAiTtsAudioCache(cacheKey, cachedAudio);
                 }
                 if (hubAiTtsPlayingKey === key) hubAiTtsPlayingKey = '';
                 if (hubAiTtsLoadingKey === key) hubAiTtsLoadingKey = '';
@@ -38305,75 +38638,177 @@ function isEnglishBook(b) {
         });
         player.warmUp();
 
-        const chunks = _splitTtsFastChunks(cleanText, cfg.thinkingLevel);
-        const chunkStates = chunks.map(() => ({ frames: [], done: false, errorMsg: '' }));
+        const chunks = _splitTtsFastChunks(cleanText);
+        const chunkStates = chunks.map(() => ({
+            frames: [],
+            done: false,
+            started: false,
+            gotAudio: false,
+            pushedToPlayer: 0,
+            errorMsg: ''
+        }));
         let activeDrainIdx = 0;
+        let nextToStart = 0;
+        let inFlight = 0;
+        let hadAnyChunkError = false;
+        let firstErrMsg = '';
+        let allFinishedResolve = null;
+        const allFinishedPromise = new Promise((resolve) => { allFinishedResolve = resolve; });
+
+        const checkFinish = () => {
+            if (activeDrainIdx >= chunkStates.length && inFlight === 0) {
+                player.markStreamDone({ complete: !hadAnyChunkError });
+                if (allFinishedResolve) {
+                    const r = allFinishedResolve;
+                    allFinishedResolve = null;
+                    r();
+                }
+            }
+        };
 
         const drainOrdered = () => {
-            if (mySeq !== hubAiTtsSeq || player.isStopped()) return;
+            if (mySeq !== hubAiTtsSeq || player.isStopped()) {
+                if (allFinishedResolve) {
+                    const r = allFinishedResolve;
+                    allFinishedResolve = null;
+                    r();
+                }
+                return;
+            }
             while (activeDrainIdx < chunkStates.length) {
                 const st = chunkStates[activeDrainIdx];
                 while (st.frames.length > 0) {
                     const frame = st.frames.shift();
+                    st.pushedToPlayer++;
                     player.pushChunk(frame.audio, frame.mimeType);
                 }
                 if (!st.done) break;
                 activeDrainIdx++;
             }
-            if (activeDrainIdx >= chunkStates.length) {
-                player.markStreamDone();
+            maybeStartNext();
+            checkFinish();
+        };
+
+        const runChunk = async (ci) => {
+            const st = chunkStates[ci];
+            const chunkText = chunks[ci];
+            let chunkSucceeded = false;
+            try {
+                for (let attempt = 0; attempt <= HUB_AI_TTS_CHUNK_RETRY_DELAYS_MS.length; attempt++) {
+                    if (mySeq !== hubAiTtsSeq || player.isStopped() || abortCtrl.signal.aborted) return;
+                    if (attempt > 0) {
+                        const waitMs = HUB_AI_TTS_CHUNK_RETRY_DELAYS_MS[attempt - 1] + Math.floor(Math.random() * 300);
+                        const okWait = await _sleepTtsRetry(waitMs, abortCtrl.signal);
+                        if (!okWait || mySeq !== hubAiTtsSeq || player.isStopped()) return;
+                        st.frames = [];
+                        st.gotAudio = false;
+                        st.errorMsg = '';
+                    }
+                    let attemptGotAudio = false;
+                    let attemptResp = null;
+                    let attemptData = {};
+                    let attemptThrown = null;
+                    try {
+                        attemptResp = await streamFn('ai-translate', {
+                            task: 'tts',
+                            ttsMode: 'short_reply',
+                            stream: true,
+                            text: chunkText,
+                            voiceName: cfg.voiceName,
+                            thinkingLevel: cfg.thinkingLevel,
+                            speed: cfg.speed,
+                            pitch: cfg.pitch,
+                            tone: cfg.tone,
+                            requestId: _createRequestId('tts')
+                        }, {
+                            signal: abortCtrl.signal,
+                            onDelta: (delta) => {
+                                if (mySeq !== hubAiTtsSeq || player.isStopped()) return;
+                                if (delta && delta.audio) {
+                                    attemptGotAudio = true;
+                                    st.gotAudio = true;
+                                    st.frames.push({ audio: delta.audio, mimeType: delta.mimeType || 'audio/L16;rate=24000' });
+                                    drainOrdered();
+                                    maybeStartNext();
+                                }
+                            }
+                        });
+                        attemptData = (attemptResp && attemptResp.data) || {};
+                        if (mySeq !== hubAiTtsSeq || player.isStopped()) return;
+                        if (attemptResp && attemptResp.ok && !attemptResp.streamed && attemptData.audioBase64) {
+                            attemptGotAudio = true;
+                            st.gotAudio = true;
+                            st.frames.push({ audio: attemptData.audioBase64, mimeType: attemptData.mimeType || 'audio/wav' });
+                        }
+                    } catch (err) {
+                        if (mySeq !== hubAiTtsSeq || player.isStopped() || (err && err.name === 'AbortError')) return;
+                        attemptThrown = err;
+                    }
+
+                    const okDone = !attemptThrown && attemptResp && attemptResp.ok && attemptGotAudio;
+                    if (okDone) {
+                        chunkSucceeded = true;
+                        break;
+                    }
+
+                    st.errorMsg = attemptThrown
+                        ? '语音朗读请求异常'
+                        : (attemptData.message || (attemptGotAudio ? '语音流式合成中断' : '语音朗读合成失败'));
+
+                    // 若已推入播放器（中途断流），不再重试同段以免重复播报
+                    if (st.pushedToPlayer > 0) {
+                        break;
+                    }
+
+                    const canRetry = attempt < HUB_AI_TTS_CHUNK_RETRY_DELAYS_MS.length
+                        && (Boolean(attemptThrown) || _isRetryableTtsError(attemptResp, attemptData) || !attemptGotAudio);
+                    if (!canRetry) break;
+                }
+                if (!chunkSucceeded && mySeq === hubAiTtsSeq && !player.isStopped() && !abortCtrl.signal.aborted) {
+                    hadAnyChunkError = true;
+                    if (!firstErrMsg) firstErrMsg = st.errorMsg || '语音朗读合成失败';
+                }
+            } finally {
+                st.done = true;
+                inFlight = Math.max(0, inFlight - 1);
+                drainOrdered();
+            }
+        };
+
+        const maybeStartNext = () => {
+            if (mySeq !== hubAiTtsSeq || player.isStopped() || abortCtrl.signal.aborted) return;
+            while (nextToStart < chunkStates.length && inFlight < 2) {
+                if (nextToStart === 0) {
+                    const ci = nextToStart++;
+                    chunkStates[ci].started = true;
+                    inFlight++;
+                    void runChunk(ci);
+                } else {
+                    const prev = chunkStates[nextToStart - 1];
+                    // 仅在上一已启动分片收到首帧或已完成，且最多超前 1 段时才发起预取
+                    if ((prev.gotAudio || prev.done) && nextToStart <= activeDrainIdx + 1) {
+                        const ci = nextToStart++;
+                        chunkStates[ci].started = true;
+                        inFlight++;
+                        void runChunk(ci);
+                    } else {
+                        break;
+                    }
+                }
             }
         };
 
         try {
-            let firstErrMsg = '';
-            await Promise.all(chunks.map(async (chunkText, ci) => {
-                const st = chunkStates[ci];
-                try {
-                    const resp = await streamFn('ai-translate', {
-                        task: 'tts',
-                        ttsMode: 'short_reply',
-                        stream: true,
-                        text: chunkText,
-                        voiceName: cfg.voiceName,
-                        thinkingLevel: cfg.thinkingLevel,
-                        speed: cfg.speed,
-                        pitch: cfg.pitch,
-                        tone: cfg.tone,
-                        requestId: _createRequestId('tts')
-                    }, {
-                        signal: abortCtrl.signal,
-                        onDelta: (delta) => {
-                            if (mySeq !== hubAiTtsSeq || player.isStopped()) return;
-                            if (delta && delta.audio) {
-                                st.frames.push({ audio: delta.audio, mimeType: delta.mimeType || 'audio/L16;rate=24000' });
-                                drainOrdered();
-                            }
-                        }
-                    });
-                    if (mySeq !== hubAiTtsSeq || player.isStopped()) return;
-                    const data = (resp && resp.data) || {};
-                    if (!resp || !resp.ok) {
-                        st.errorMsg = data.message || '语音朗读合成失败';
-                        if (!firstErrMsg) firstErrMsg = st.errorMsg;
-                    } else if (!resp.streamed && data.audioBase64) {
-                        st.frames.push({ audio: data.audioBase64, mimeType: data.mimeType || 'audio/wav' });
-                    }
-                } catch (err) {
-                    if (mySeq === hubAiTtsSeq && !(err && err.name === 'AbortError')) {
-                        st.errorMsg = '语音朗读请求异常';
-                        if (!firstErrMsg) firstErrMsg = st.errorMsg;
-                    }
-                } finally {
-                    st.done = true;
-                    drainOrdered();
-                }
-            }));
-
+            maybeStartNext();
+            await allFinishedPromise;
             if (mySeq !== hubAiTtsSeq) return;
             if (!player.hasStarted() && !player.isStopped()) {
                 player.stop();
                 if (typeof showToast === 'function') showToast(firstErrMsg || '语音朗读合成失败，请稍后重试');
+            } else if (hadAnyChunkError && !player.isStopped()) {
+                if (typeof showToast === 'function') {
+                    showToast(firstErrMsg ? `${firstErrMsg}（部分内容未能朗读）` : '部分内容语音合成失败，请稍后重试');
+                }
             }
         } finally {
             if (mySeq === hubAiTtsSeq) {
@@ -38441,8 +38876,7 @@ function isEnglishBook(b) {
 
     window.canReadHubAiShortText = function (text) {
         const plain = _extractPlainTextForTts(text);
-        const units = _countTextUnits(plain);
-        return units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS;
+        return plain.length > 0;
     };
 
     window.getHubAiShortTtsState = function (key) {
@@ -38454,8 +38888,7 @@ function isEnglishBook(b) {
 
     window.playHubAiShortTextTts = async function ({ key, text, onUiUpdate = null } = {}) {
         const plain = _extractPlainTextForTts(text);
-        const units = _countTextUnits(plain);
-        if (!key || units <= 0 || units >= HUB_AI_SHORT_TTS_MAX_UNITS) return;
+        if (!key || !plain) return;
         await _playHubAiStreamTts({ key, plainText: plain, onUiUpdate });
     };
 
@@ -41900,12 +42333,7 @@ function isEnglishBook(b) {
         if (typeof window.canReadHubAiShortText === 'function') {
             return Boolean(window.canReadHubAiShortText(s));
         }
-        const cjk = s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g);
-        const nonCjk = s.replace(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g, ' ');
-        const words = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
-        const total = (cjk ? cjk.length : 0) + (words ? words.length : 0);
-        const units = total > 0 ? total : Array.from(s).length;
-        return units > 0 && units < 200;
+        return s.length > 0;
     }
 
     function _getDictateTtsState() {
@@ -43437,45 +43865,197 @@ function isEnglishBook(b) {
             });
             player.warmUp();
 
-            try {
-                const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
-                    task: 'tts',
-                    ttsMode: 'live_voiceover',
-                    stream: true,
-                    thinkingLevel: 'minimal',
-                    text: turn.text.slice(0, 780),
-                    voiceName: liveDialogVoice,
-                    username: auth.username,
-                    passwordHash: auth.passwordHash,
-                    requestId: _makeRequestId('live_tts')
-                }, {
-                    signal: abortCtrl.signal,
-                    onDelta: (delta) => {
-                        if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
-                        if (delta && delta.meta) applyMeta(delta.meta);
-                        if (delta && delta.audio) player.pushChunk(delta.audio, delta.mimeType || 'audio/L16;rate=24000');
-                    }
+            const chunks = (window.AiLiveAudio && typeof window.AiLiveAudio.splitTextForTts === 'function')
+                ? window.AiLiveAudio.splitTextForTts(turn.text, {
+                    singleMaxChars: 140,
+                    firstTargetChars: 85,
+                    firstMaxChars: 120,
+                    chunkTargetChars: 200,
+                    chunkMaxChars: 260
+                })
+                : [String(turn.text || '').trim()].filter(Boolean);
+            const retryDelays = [800, 1800, 3200];
+            const sleepAbort = (ms) => {
+                if (abortCtrl.signal.aborted) return Promise.resolve(false);
+                return new Promise((resolve) => {
+                    const t = setTimeout(() => {
+                        abortCtrl.signal.removeEventListener('abort', onAb);
+                        resolve(!abortCtrl.signal.aborted);
+                    }, ms);
+                    const onAb = () => { clearTimeout(t); resolve(false); };
+                    abortCtrl.signal.addEventListener('abort', onAb, { once: true });
                 });
-                if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
-                const data = (resp && resp.data) || {};
-                if (!resp || !resp.ok) {
-                    player.stop();
-                    _toast(data.message || '配音失败');
+            };
+            const isRetryable = (resp, data) => {
+                const status = Number((resp && resp.status) || 0);
+                const code = String((data && data.status) || '').toLowerCase();
+                const msg = String((data && data.message) || '');
+                return status === 429 || status === 503 || status >= 500 || status === 0
+                    || ['rate_limited', 'stream_interrupted', 'network_error', 'timeout', 'ai_error', 'empty_response'].includes(code)
+                    || msg.includes('并发较高') || msg.includes('中断') || msg.includes('超时');
+            };
+
+            const chunkStates = chunks.map(() => ({
+                frames: [],
+                done: false,
+                started: false,
+                gotAudio: false,
+                pushedToPlayer: 0,
+                errorMsg: ''
+            }));
+            let activeDrainIdx = 0;
+            let nextToStart = 0;
+            let inFlight = 0;
+            let hadChunkError = false;
+            let firstErrMsg = '';
+            let allDoneResolve = null;
+            const allDonePromise = new Promise((resolve) => { allDoneResolve = resolve; });
+
+            const checkFinish = () => {
+                if (activeDrainIdx >= chunkStates.length && inFlight === 0) {
+                    player.markStreamDone({ complete: !hadChunkError });
+                    if (allDoneResolve) {
+                        const r = allDoneResolve;
+                        allDoneResolve = null;
+                        r();
+                    }
+                }
+            };
+
+            const drainOrdered = () => {
+                if (mySeq !== liveDialogPlaySeq || player.isStopped()) {
+                    if (allDoneResolve) {
+                        const r = allDoneResolve;
+                        allDoneResolve = null;
+                        r();
+                    }
                     return;
                 }
-                applyMeta(data);
-                if (!resp.streamed && data.audioBase64) {
-                    player.pushChunk(data.audioBase64, data.mimeType || 'audio/wav');
+                while (activeDrainIdx < chunkStates.length) {
+                    const st = chunkStates[activeDrainIdx];
+                    while (st.frames.length > 0) {
+                        const frame = st.frames.shift();
+                        st.pushedToPlayer++;
+                        player.pushChunk(frame.audio, frame.mimeType);
+                    }
+                    if (!st.done) break;
+                    activeDrainIdx++;
                 }
-                player.markStreamDone();
-                if (!player.hasStarted() && !player.isStopped() && !resp.streamed && !data.audioBase64) {
-                    player.stop();
-                    _toast('配音未返回有效音频');
+                maybeStartNext();
+                checkFinish();
+            };
+
+            const runChunk = async (ci) => {
+                const st = chunkStates[ci];
+                const chunkText = chunks[ci];
+                let chunkOk = false;
+                try {
+                    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+                        if (mySeq !== liveDialogPlaySeq || player.isStopped() || abortCtrl.signal.aborted) return;
+                        if (attempt > 0) {
+                            const waitMs = retryDelays[attempt - 1] + Math.floor(Math.random() * 300);
+                            const okWait = await sleepAbort(waitMs);
+                            if (!okWait || mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                            st.frames = [];
+                            st.gotAudio = false;
+                            st.errorMsg = '';
+                        }
+                        let attemptGotAudio = false;
+                        let attemptResp = null;
+                        let attemptData = {};
+                        let attemptThrown = null;
+                        try {
+                            attemptResp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
+                                task: 'tts',
+                                ttsMode: 'live_voiceover',
+                                stream: true,
+                                thinkingLevel: 'minimal',
+                                text: chunkText,
+                                voiceName: liveDialogVoice,
+                                username: auth.username,
+                                passwordHash: auth.passwordHash,
+                                requestId: _makeRequestId('live_tts')
+                            }, {
+                                signal: abortCtrl.signal,
+                                onDelta: (delta) => {
+                                    if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                                    if (delta && delta.meta) applyMeta(delta.meta);
+                                    if (delta && delta.audio) {
+                                        attemptGotAudio = true;
+                                        st.gotAudio = true;
+                                        st.frames.push({ audio: delta.audio, mimeType: delta.mimeType || 'audio/L16;rate=24000' });
+                                        drainOrdered();
+                                        maybeStartNext();
+                                    }
+                                }
+                            });
+                            attemptData = (attemptResp && attemptResp.data) || {};
+                            if (mySeq !== liveDialogPlaySeq || player.isStopped()) return;
+                            if (attemptResp && attemptResp.ok) {
+                                applyMeta(attemptData);
+                                if (!attemptResp.streamed && attemptData.audioBase64) {
+                                    attemptGotAudio = true;
+                                    st.gotAudio = true;
+                                    st.frames.push({ audio: attemptData.audioBase64, mimeType: attemptData.mimeType || 'audio/wav' });
+                                }
+                            }
+                        } catch (err) {
+                            if (mySeq !== liveDialogPlaySeq || player.isStopped() || (err && err.name === 'AbortError')) return;
+                            attemptThrown = err;
+                        }
+
+                        if (!attemptThrown && attemptResp && attemptResp.ok && attemptGotAudio) {
+                            chunkOk = true;
+                            break;
+                        }
+                        st.errorMsg = attemptThrown ? '配音异常' : (attemptData.message || '配音失败');
+                        if (st.pushedToPlayer > 0) break;
+                        const canRetry = attempt < retryDelays.length
+                            && (Boolean(attemptThrown) || isRetryable(attemptResp, attemptData) || !attemptGotAudio);
+                        if (!canRetry) break;
+                    }
+                    if (!chunkOk && mySeq === liveDialogPlaySeq && !player.isStopped() && !abortCtrl.signal.aborted) {
+                        hadChunkError = true;
+                        if (!firstErrMsg) firstErrMsg = st.errorMsg || '配音失败';
+                    }
+                } finally {
+                    st.done = true;
+                    inFlight = Math.max(0, inFlight - 1);
+                    drainOrdered();
                 }
-            } catch (err) {
-                if (mySeq === liveDialogPlaySeq && !(err && err.name === 'AbortError')) {
+            };
+
+            const maybeStartNext = () => {
+                if (mySeq !== liveDialogPlaySeq || player.isStopped() || abortCtrl.signal.aborted) return;
+                while (nextToStart < chunkStates.length && inFlight < 2) {
+                    if (nextToStart === 0) {
+                        const ci = nextToStart++;
+                        chunkStates[ci].started = true;
+                        inFlight++;
+                        void runChunk(ci);
+                    } else {
+                        const prev = chunkStates[nextToStart - 1];
+                        if ((prev.gotAudio || prev.done) && nextToStart <= activeDrainIdx + 1) {
+                            const ci = nextToStart++;
+                            chunkStates[ci].started = true;
+                            inFlight++;
+                            void runChunk(ci);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            };
+
+            try {
+                maybeStartNext();
+                await allDonePromise;
+                if (mySeq !== liveDialogPlaySeq) return;
+                if (!player.hasStarted() && !player.isStopped()) {
                     player.stop();
-                    _toast('配音异常');
+                    _toast(firstErrMsg || '配音未返回有效音频');
+                } else if (hadChunkError && !player.isStopped()) {
+                    _toast(firstErrMsg ? `${firstErrMsg}（部分内容未能朗读）` : '部分内容配音失败，请稍后重试');
                 }
             } finally {
                 if (mySeq === liveDialogPlaySeq) {
@@ -43494,7 +44074,7 @@ function isEnglishBook(b) {
                 task: 'tts',
                 ttsMode: 'live_voiceover',
                 thinkingLevel: 'minimal',
-                text: turn.text.slice(0, 780),
+                text: turn.text,
                 voiceName: liveDialogVoice,
                 username: auth.username,
                 passwordHash: auth.passwordHash,
@@ -43573,11 +44153,12 @@ function isEnglishBook(b) {
         liveDialogPaidFallbackNotified = false;
         renderStage();
 
-        // 启动流式分句流水线预取 + AudioContext 环形播放（直连 Gemini 3.8 Flash-Lite TTS 付费层 + 字幕播放帧同步）
+        // 启动流式分句流水线预取 + AudioContext 环形播放（限并发 2 + 自动重试 + 字幕播放帧同步）
         if (liveDialogUseTtsVoiceover && typeof window.AiLiveAudio.createTtsPipeline === 'function') {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } }
             const hasStreamFn = typeof window.invokeSupabaseEdgeFunctionStream === 'function';
             liveDialogTtsPipeline = window.AiLiveAudio.createTtsPipeline({
+                maxConcurrent: 2,
                 fetchChunkStream: hasStreamFn ? async (chunkText, { signal, onMeta, onAudioFrame }) => {
                     const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
                         task: 'tts',
@@ -43585,7 +44166,7 @@ function isEnglishBook(b) {
                         stream: true,
                         isStreamChunk: true,
                         thinkingLevel: 'minimal',
-                        text: chunkText.slice(0, 220),
+                        text: chunkText,
                         voiceName: liveDialogVoice,
                         username: auth.username,
                         passwordHash: auth.passwordHash,
@@ -43602,7 +44183,13 @@ function isEnglishBook(b) {
                         }
                     });
                     const data = (resp && resp.data) || {};
-                    if (resp && resp.ok && !resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
+                    if (!resp || !resp.ok) {
+                        const err = new Error(data.message || '配音分段失败');
+                        err.httpStatus = resp ? resp.status : 0;
+                        err.code = data.status || '';
+                        throw err;
+                    }
+                    if (!resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
                         if (typeof onMeta === 'function') onMeta(data);
                         onAudioFrame(data.audioBase64, data.mimeType || 'audio/wav');
                     }
@@ -43614,7 +44201,7 @@ function isEnglishBook(b) {
                         ttsMode: 'live_voiceover',
                         isStreamChunk: true,
                         thinkingLevel: 'minimal',
-                        text: chunkText.slice(0, 220),
+                        text: chunkText,
                         voiceName: liveDialogVoice,
                         username: auth.username,
                         passwordHash: auth.passwordHash,
@@ -43622,7 +44209,10 @@ function isEnglishBook(b) {
                     }, { signal });
                     const data = (resp && resp.data) || {};
                     if (!resp || !resp.ok || data.status !== 'ok' || !data.audioBase64) {
-                        return null;
+                        const err = new Error(data.message || '配音分段失败');
+                        err.httpStatus = resp ? resp.status : 0;
+                        err.code = data.status || '';
+                        throw err;
                     }
                     return data;
                 },
