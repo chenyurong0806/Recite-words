@@ -24234,8 +24234,8 @@ html.is-android .smart-tr-results-list {
     --ai-on-accent-container: #154a96;
     --ai-accent-border: rgba(26, 115, 232, 0.28);
     --ai-accent-ring: rgba(26, 115, 232, 0.14);
-    --hub-ai-scroll-thumb: rgba(100, 116, 139, 0.28);
-    --hub-ai-scroll-thumb-hover: rgba(71, 85, 105, 0.44);
+    --hub-ai-scroll-thumb: rgba(100, 116, 139, 0.34);
+    --hub-ai-scroll-thumb-hover: rgba(71, 85, 105, 0.52);
 }
 
 [data-theme="dark"] {
@@ -24248,8 +24248,8 @@ html.is-android .smart-tr-results-list {
     --ai-on-accent-container: #d7e6ff;
     --ai-accent-border: rgba(138, 180, 248, 0.34);
     --ai-accent-ring: rgba(138, 180, 248, 0.2);
-    --hub-ai-scroll-thumb: rgba(148, 163, 184, 0.24);
-    --hub-ai-scroll-thumb-hover: rgba(148, 163, 184, 0.4);
+    --hub-ai-scroll-thumb: rgba(148, 163, 184, 0.30);
+    --hub-ai-scroll-thumb-hover: rgba(148, 163, 184, 0.48);
 }
 
 .hub-translator-btn-row {
@@ -24566,6 +24566,7 @@ body.hub-ai-mode-active {
     height: calc(100dvh / var(--app-zoom, 1));
     min-height: 0;
     overflow: hidden;
+    overflow: clip;
 }
 
 body:has(#view-hub.active.is-hub-ai-mode) .container,
@@ -24613,6 +24614,7 @@ body.hub-ai-mode-active .container {
     border-radius: 0;
     box-shadow: none;
     overflow: hidden;
+    overflow: clip;
     position: relative;
 }
 
@@ -24753,13 +24755,13 @@ body.hub-ai-mode-active .container {
     align-items: center;
     gap: 8px;
     padding: 5px 8px 5px 12px;
-    border-radius: 11px;
+    border-radius: 12px;
     border: none;
     background: transparent;
     color: var(--md-sys-color-on-surface, #1e293b);
     cursor: pointer;
     text-align: left;
-    transition: background-color 0.16s ease, color 0.16s ease, padding 0.16s ease;
+    transition: background-color 0.22s cubic-bezier(0.2, 0, 0, 1), color 0.18s ease, padding 0.24s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .hub-ai-history-item:hover {
@@ -24815,29 +24817,35 @@ body.hub-ai-mode-active .container {
 }
 
 .hub-ai-history-item-meta {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    max-height: 0;
+    display: grid;
+    grid-template-rows: 0fr;
     opacity: 0;
-    overflow: hidden;
     margin-top: 0;
-    line-height: 1.25;
-    transition: max-height 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.16s ease, margin-top 0.18s cubic-bezier(0.2, 0, 0, 1);
+    min-width: 0;
+    transition: grid-template-rows 0.24s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s cubic-bezier(0.2, 0, 0, 1), margin-top 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.hub-ai-history-item-meta-inner {
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    line-height: 1.35;
 }
 
 .hub-ai-history-item.active .hub-ai-history-item-meta,
 .hub-ai-history-item:focus-visible .hub-ai-history-item-meta,
 .hub-ai-history-item:focus-within .hub-ai-history-item-meta {
-    max-height: 20px;
+    grid-template-rows: 1fr;
     opacity: 1;
-    margin-top: 3px;
+    margin-top: 2px;
 }
 
 .hub-ai-history-item-mode {
-    font-size: 0.67rem;
+    font-size: 0.7rem;
     font-weight: 600;
+    line-height: 1.35;
     color: var(--ai-accent, #1a73e8);
     opacity: 0.86;
     white-space: nowrap;
@@ -24853,6 +24861,7 @@ body.hub-ai-mode-active .container {
 
 .hub-ai-history-item-time {
     font-size: 0.7rem;
+    line-height: 1.35;
     color: var(--md-sys-color-outline, #64748b);
     opacity: 0.85;
     font-variant-numeric: tabular-nums;
@@ -24962,6 +24971,8 @@ body.hub-ai-mode-active .container {
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+    overflow: clip;
     background: transparent;
 }
 
@@ -25307,19 +25318,62 @@ body.hub-ai-mode-active .container {
     scrollbar-color: var(--hub-ai-scroll-thumb) transparent;
 }
 
+/* 统一 MD3 细滚动条样式（含 WebKit 兼容回退） */
+.hub-ai-messages-scroll,
+.hub-ai-history-list,
+.hub-ai-thinking-content,
+.hub-ai-menu:not(.hub-ai-thinking-menu),
+.hub-ai-submenu,
+.hub-ai-mention-list,
+.hub-ai-link-editor-meaning,
+.hub-ai-input,
+.hub-ai-user-edit-textarea,
+.hub-ai-live-stream,
+.hub-ai-dictate-canvas,
+.hub-ai-studio-menu,
+.hub-ai-code-pre,
+.hub-ai-table-wrap,
+.ai-tr-rules-body,
+.ai-sysprompt-textarea {
+    scrollbar-width: thin;
+    scrollbar-color: var(--hub-ai-scroll-thumb) transparent;
+}
+
 @supports not (scrollbar-color: auto) {
     .hub-ai-messages-scroll,
     .hub-ai-history-list,
     .hub-ai-thinking-content,
     .hub-ai-menu:not(.hub-ai-thinking-menu),
-    .hub-ai-mention-list {
+    .hub-ai-submenu,
+    .hub-ai-mention-list,
+    .hub-ai-link-editor-meaning,
+    .hub-ai-input,
+    .hub-ai-user-edit-textarea,
+    .hub-ai-live-stream,
+    .hub-ai-dictate-canvas,
+    .hub-ai-studio-menu,
+    .hub-ai-code-pre,
+    .hub-ai-table-wrap,
+    .ai-tr-rules-body,
+    .ai-sysprompt-textarea {
         scrollbar-width: auto;
     }
     .hub-ai-messages-scroll::-webkit-scrollbar,
     .hub-ai-history-list::-webkit-scrollbar,
     .hub-ai-thinking-content::-webkit-scrollbar,
     .hub-ai-menu:not(.hub-ai-thinking-menu)::-webkit-scrollbar,
-    .hub-ai-mention-list::-webkit-scrollbar {
+    .hub-ai-submenu::-webkit-scrollbar,
+    .hub-ai-mention-list::-webkit-scrollbar,
+    .hub-ai-link-editor-meaning::-webkit-scrollbar,
+    .hub-ai-input::-webkit-scrollbar,
+    .hub-ai-user-edit-textarea::-webkit-scrollbar,
+    .hub-ai-live-stream::-webkit-scrollbar,
+    .hub-ai-dictate-canvas::-webkit-scrollbar,
+    .hub-ai-studio-menu::-webkit-scrollbar,
+    .hub-ai-code-pre::-webkit-scrollbar,
+    .hub-ai-table-wrap::-webkit-scrollbar,
+    .ai-tr-rules-body::-webkit-scrollbar,
+    .ai-sysprompt-textarea::-webkit-scrollbar {
         width: 6px;
         height: 6px;
     }
@@ -25327,14 +25381,36 @@ body.hub-ai-mode-active .container {
     .hub-ai-history-list::-webkit-scrollbar-track,
     .hub-ai-thinking-content::-webkit-scrollbar-track,
     .hub-ai-menu:not(.hub-ai-thinking-menu)::-webkit-scrollbar-track,
-    .hub-ai-mention-list::-webkit-scrollbar-track {
+    .hub-ai-submenu::-webkit-scrollbar-track,
+    .hub-ai-mention-list::-webkit-scrollbar-track,
+    .hub-ai-link-editor-meaning::-webkit-scrollbar-track,
+    .hub-ai-input::-webkit-scrollbar-track,
+    .hub-ai-user-edit-textarea::-webkit-scrollbar-track,
+    .hub-ai-live-stream::-webkit-scrollbar-track,
+    .hub-ai-dictate-canvas::-webkit-scrollbar-track,
+    .hub-ai-studio-menu::-webkit-scrollbar-track,
+    .hub-ai-code-pre::-webkit-scrollbar-track,
+    .hub-ai-table-wrap::-webkit-scrollbar-track,
+    .ai-tr-rules-body::-webkit-scrollbar-track,
+    .ai-sysprompt-textarea::-webkit-scrollbar-track {
         background: transparent;
     }
     .hub-ai-messages-scroll::-webkit-scrollbar-thumb,
     .hub-ai-history-list::-webkit-scrollbar-thumb,
     .hub-ai-thinking-content::-webkit-scrollbar-thumb,
     .hub-ai-menu:not(.hub-ai-thinking-menu)::-webkit-scrollbar-thumb,
-    .hub-ai-mention-list::-webkit-scrollbar-thumb {
+    .hub-ai-submenu::-webkit-scrollbar-thumb,
+    .hub-ai-mention-list::-webkit-scrollbar-thumb,
+    .hub-ai-link-editor-meaning::-webkit-scrollbar-thumb,
+    .hub-ai-input::-webkit-scrollbar-thumb,
+    .hub-ai-user-edit-textarea::-webkit-scrollbar-thumb,
+    .hub-ai-live-stream::-webkit-scrollbar-thumb,
+    .hub-ai-dictate-canvas::-webkit-scrollbar-thumb,
+    .hub-ai-studio-menu::-webkit-scrollbar-thumb,
+    .hub-ai-code-pre::-webkit-scrollbar-thumb,
+    .hub-ai-table-wrap::-webkit-scrollbar-thumb,
+    .ai-tr-rules-body::-webkit-scrollbar-thumb,
+    .ai-sysprompt-textarea::-webkit-scrollbar-thumb {
         background: var(--hub-ai-scroll-thumb);
         border-radius: 9999px;
     }
@@ -25342,7 +25418,18 @@ body.hub-ai-mode-active .container {
     .hub-ai-history-list::-webkit-scrollbar-thumb:hover,
     .hub-ai-thinking-content::-webkit-scrollbar-thumb:hover,
     .hub-ai-menu:not(.hub-ai-thinking-menu)::-webkit-scrollbar-thumb:hover,
-    .hub-ai-mention-list::-webkit-scrollbar-thumb:hover {
+    .hub-ai-submenu::-webkit-scrollbar-thumb:hover,
+    .hub-ai-mention-list::-webkit-scrollbar-thumb:hover,
+    .hub-ai-link-editor-meaning::-webkit-scrollbar-thumb:hover,
+    .hub-ai-input::-webkit-scrollbar-thumb:hover,
+    .hub-ai-user-edit-textarea::-webkit-scrollbar-thumb:hover,
+    .hub-ai-live-stream::-webkit-scrollbar-thumb:hover,
+    .hub-ai-dictate-canvas::-webkit-scrollbar-thumb:hover,
+    .hub-ai-studio-menu::-webkit-scrollbar-thumb:hover,
+    .hub-ai-code-pre::-webkit-scrollbar-thumb:hover,
+    .hub-ai-table-wrap::-webkit-scrollbar-thumb:hover,
+    .ai-tr-rules-body::-webkit-scrollbar-thumb:hover,
+    .ai-sysprompt-textarea::-webkit-scrollbar-thumb:hover {
         background: var(--hub-ai-scroll-thumb-hover);
     }
 }
@@ -25355,6 +25442,21 @@ body.hub-ai-mode-active .container {
     display: flex;
     flex-direction: column;
     gap: 20px;
+}
+
+@keyframes hubAiSessionFadeIn {
+    from {
+        opacity: 0.65;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .hub-ai-messages-list.is-session-switching {
+        animation: hubAiSessionFadeIn 0.2s cubic-bezier(0.2, 0, 0, 1);
+    }
 }
 
 .hub-ai-welcome {
@@ -25669,6 +25771,7 @@ body.hub-ai-mode-active .container {
     border: 1px solid var(--ai-accent);
     background: var(--md-sys-color-surface-container-lowest, #ffffff);
     box-shadow: 0 2px 10px var(--ai-accent-ring);
+    box-sizing: border-box;
 }
 
 [data-theme="dark"] .hub-ai-user-edit-box {
@@ -25687,6 +25790,7 @@ body.hub-ai-mode-active .container {
     font-family: inherit;
     font-size: 0.92rem;
     line-height: 1.55;
+    box-sizing: border-box;
 }
 
 .hub-ai-user-edit-actions {
@@ -28549,54 +28653,69 @@ dialog.hub-ai-img-lightbox::backdrop {
         pointer-events: none !important;
         transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.16s ease, visibility 0.2s !important;
     }
-    body:has(#view-hub.active.is-hub-ai-mode).has-nav:not(.hub-ai-kb-open):not(.hub-ai-input-focused),
-    body.hub-ai-mode-active.has-nav:not(.hub-ai-kb-open):not(.hub-ai-input-focused) {
+    body:has(#view-hub.active.is-hub-ai-mode).has-nav:not(.hub-ai-kb-open),
+    body.hub-ai-mode-active.has-nav:not(.hub-ai-kb-open) {
         padding-bottom: max(6px, var(--safe-bottom, 0px)) !important;
     }
     body:has(#view-hub.active.is-hub-ai-mode).has-nav .container,
     body.hub-ai-mode-active.has-nav .container {
         padding-bottom: 0 !important;
     }
-    body:has(#view-hub.active.is-hub-ai-mode):not(.has-nav):not(.hub-ai-kb-open):not(.hub-ai-input-focused),
-    body.hub-ai-mode-active:not(.has-nav):not(.hub-ai-kb-open):not(.hub-ai-input-focused) {
+    body:has(#view-hub.active.is-hub-ai-mode):not(.has-nav):not(.hub-ai-kb-open),
+    body.hub-ai-mode-active:not(.has-nav):not(.hub-ai-kb-open) {
         padding-bottom: max(6px, var(--safe-bottom, 0px)) !important;
     }
-    /* 适配手机虚拟键盘：固定贴合 visualViewport（像素值已在 JS 中按 zoom 归一化），彻底消除跳动/回弹及底部空隙 */
+    /* 适配手机虚拟键盘：仅在键盘实际弹起时贴合 visualViewport，避免聚焦但无键盘时底部输入框下沉 */
     body:has(#view-hub.active.is-hub-ai-mode).hub-ai-kb-open,
-    body.hub-ai-mode-active.hub-ai-kb-open,
-    body:has(#view-hub.active.is-hub-ai-mode).hub-ai-input-focused,
-    body.hub-ai-mode-active.hub-ai-input-focused {
+    body.hub-ai-mode-active.hub-ai-kb-open {
         top: var(--hub-ai-vvt, 0px);
         bottom: auto;
         height: var(--hub-ai-vvh, 100%);
         padding-bottom: 0 !important;
     }
     body:has(#view-hub.active.is-hub-ai-mode).hub-ai-kb-open .container,
-    body.hub-ai-mode-active.hub-ai-kb-open .container,
-    body:has(#view-hub.active.is-hub-ai-mode).hub-ai-input-focused .container,
-    body.hub-ai-mode-active.hub-ai-input-focused .container {
+    body.hub-ai-mode-active.hub-ai-kb-open .container {
         padding-bottom: 0 !important;
     }
-    body.hub-ai-mode-active.hub-ai-kb-open #view-hub.is-hub-ai-mode #hub-app-bar,
-    body.hub-ai-mode-active.hub-ai-input-focused #view-hub.is-hub-ai-mode #hub-app-bar {
+    body.hub-ai-mode-active.hub-ai-kb-open #view-hub.is-hub-ai-mode #hub-app-bar {
         margin-bottom: 4px;
     }
-    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-chat-topbar,
-    body.hub-ai-mode-active.hub-ai-input-focused .hub-ai-chat-topbar {
+    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-chat-topbar {
         padding: 0 0 4px;
     }
-    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-floating-modes,
-    body.hub-ai-mode-active.hub-ai-input-focused .hub-ai-floating-modes {
+    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-floating-modes {
         margin-bottom: 6px;
         padding: 1px 2px 2px;
     }
-    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-composer-wrap,
-    body.hub-ai-mode-active.hub-ai-input-focused .hub-ai-composer-wrap {
+    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-composer-wrap {
         padding: 4px 0 2px;
     }
-    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-input,
-    body.hub-ai-mode-active.hub-ai-input-focused .hub-ai-input {
+    body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-input {
         max-height: 96px;
+    }
+    .hub-ai-workspace.is-editing-user-msg .hub-ai-composer-wrap {
+        display: none !important;
+    }
+    .hub-ai-user-edit-box {
+        width: 100%;
+        max-width: 100%;
+        padding: 10px 12px 9px;
+        border-radius: 18px;
+    }
+    .hub-ai-user-edit-textarea {
+        font-size: 16px;
+        line-height: 1.5;
+        max-height: min(200px, 34dvh);
+        resize: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .hub-ai-user-edit-actions {
+        gap: 8px;
+    }
+    .hub-ai-user-edit-actions .btn {
+        min-height: 34px;
+        height: 34px;
+        padding: 0 14px;
     }
 
     .hub-title-mode-row {
@@ -28705,7 +28824,7 @@ dialog.hub-ai-img-lightbox::backdrop {
     .hub-ai-composer-wrap {
         padding: 6px 0 6px;
     }
-    html.ios-pwa body.hub-ai-mode-active:not(.hub-ai-kb-open):not(.hub-ai-input-focused) .hub-ai-composer-wrap {
+    html.ios-pwa body.hub-ai-mode-active:not(.hub-ai-kb-open) .hub-ai-composer-wrap {
         padding: 6px 0 8px;
     }
     .hub-ai-composer {
@@ -28867,6 +28986,8 @@ dialog.hub-ai-img-lightbox::backdrop {
 @media (prefers-reduced-motion: reduce) {
     .hub-ai-sidebar,
     .hub-ai-drawer-backdrop,
+    .hub-ai-history-item,
+    .hub-ai-history-item-meta,
     .hub-ai-menu,
     .hub-ai-submenu,
     .hub-ai-mention-popover,
@@ -28919,60 +29040,44 @@ dialog.hub-ai-img-lightbox::backdrop {
     }
 }
 
-/* 1. 首页搜索框 & 搜索页语音按钮 */
+/* 1. 首页搜索框 & 搜索页语音按钮（与虚拟键盘按钮尺寸及视觉风格统一，融入搜索框） */
 .hub-search-voice-btn {
     border: none;
     background: transparent;
-    color: var(--md-sys-color-on-surface-variant, var(--md-sys-color-outline));
+    color: var(--md-sys-color-outline);
     cursor: pointer;
     padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    width: 30px;
-    height: 30px;
-    min-width: 30px;
-    min-height: 30px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
     margin-left: 2px;
     flex-shrink: 0;
     transition: background-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
 }
 
+.hub-search-voice-btn .voice-btn-icon,
+.hub-search-voice-btn .voice-btn-svg {
+    width: 18px;
+    height: 18px;
+}
+
 .hub-search-voice-btn:hover {
     color: var(--md-sys-color-primary);
-    background: rgba(0, 97, 164, 0.09);
+    background: var(--md-sys-color-surface-container-highest);
 }
 
-#search-page-voice-btn {
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    min-height: 34px;
-    padding: 0;
-    margin-left: 2px;
-    color: var(--md-sys-color-on-surface-variant);
+[data-theme="dark"] .hub-search-voice-btn {
+    color: var(--md-sys-color-outline, #94a3b8);
 }
 
-#search-page-voice-btn .voice-btn-svg {
-    width: 19px;
-    height: 19px;
-}
-
-#search-page-voice-btn:hover {
-    color: var(--md-sys-color-primary);
-    background: rgba(0, 97, 164, 0.09);
-}
-
-[data-theme="dark"] .hub-search-voice-btn,
-[data-theme="dark"] #search-page-voice-btn {
-    color: #cbd5e1;
-}
-
-[data-theme="dark"] .hub-search-voice-btn:hover,
-[data-theme="dark"] #search-page-voice-btn:hover {
+[data-theme="dark"] .hub-search-voice-btn:hover {
     color: #a8c7fa;
-    background: rgba(168, 199, 250, 0.14);
+    background: rgba(255, 255, 255, 0.08);
 }
 
 .hub-search-voice-btn:active {
@@ -28985,14 +29090,51 @@ dialog.hub-ai-img-lightbox::backdrop {
 }
 
 .hub-search-voice-btn.is-voice-recording {
-    background: var(--md-sys-color-error, #ba1a1a);
-    color: var(--md-sys-color-on-error, #ffffff);
-    animation: voice-pulse-ring 1.4s ease-out infinite;
+    background: rgba(186, 26, 26, 0.12);
+    color: var(--md-sys-color-error, #ba1a1a);
+}
+
+.hub-search-voice-btn.is-voice-recording:hover {
+    background: rgba(186, 26, 26, 0.18);
+    color: var(--md-sys-color-error, #ba1a1a);
+}
+
+.hub-search-voice-btn.is-voice-recording .voice-btn-svg {
+    width: 15px;
+    height: 15px;
+}
+
+[data-theme="dark"] .hub-search-voice-btn.is-voice-recording {
+    background: rgba(248, 113, 113, 0.18);
+    color: #fca5a5;
+}
+
+[data-theme="dark"] .hub-search-voice-btn.is-voice-recording:hover {
+    background: rgba(248, 113, 113, 0.25);
+    color: #fecaca;
 }
 
 .hub-search-voice-btn.is-voice-transcribing {
-    background: var(--md-sys-color-primary-container, #d3e4ff);
-    color: var(--md-sys-color-on-primary-container, #001c38);
+    background: rgba(0, 97, 164, 0.1);
+    color: var(--md-sys-color-primary, #0061a4);
+}
+
+.hub-search-voice-btn.is-voice-transcribing:hover {
+    background: rgba(0, 97, 164, 0.14);
+}
+
+.hub-search-voice-btn.is-voice-transcribing .voice-btn-svg {
+    width: 16px;
+    height: 16px;
+}
+
+[data-theme="dark"] .hub-search-voice-btn.is-voice-transcribing {
+    background: rgba(158, 202, 255, 0.16);
+    color: #9ecaff;
+}
+
+[data-theme="dark"] .hub-search-voice-btn.is-voice-transcribing:hover {
+    background: rgba(158, 202, 255, 0.22);
 }
 
 /* 2. 翻译页语音输入按钮 */
@@ -29109,14 +29251,12 @@ dialog.hub-ai-img-lightbox::backdrop {
     color: #f8fafc;
 }
 
-[data-theme="dark"] .hub-search-voice-btn.is-voice-recording,
 [data-theme="dark"] .smart-tr-voice-btn.is-voice-recording,
 [data-theme="dark"] .hub-ai-voice-btn.is-voice-recording {
     background: #ef4444;
     color: #ffffff;
 }
 
-[data-theme="dark"] .hub-search-voice-btn.is-voice-transcribing,
 [data-theme="dark"] .smart-tr-voice-btn.is-voice-transcribing,
 [data-theme="dark"] .hub-ai-voice-btn.is-voice-transcribing {
     background: rgba(96, 165, 250, 0.22);
@@ -29816,15 +29956,18 @@ dialog.hub-ai-img-lightbox::backdrop {
 }
 
 .hub-ai-user-quote {
+    align-self: flex-end;
     max-width: min(82%, 520px);
-    margin: 0 0 4px auto;
-    padding: 5px 10px 5px 9px;
-    border-left: 3px solid var(--ai-accent, #1a73e8);
-    border-radius: 4px 10px 10px 4px;
+    margin: 2px 0 2px auto;
+    padding: 5px 9px 5px 10px;
+    border-left: none;
+    border-right: 3px solid var(--ai-accent, #1a73e8);
+    border-radius: 10px 4px 4px 10px;
     background: rgba(15, 23, 42, 0.045);
     color: var(--md-sys-color-on-surface-variant);
     font-size: 0.76rem;
     line-height: 1.45;
+    text-align: right;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -30038,15 +30181,6 @@ dialog.hub-ai-img-lightbox::backdrop {
     }
 }
 
-@media (pointer: coarse) {
-    .hub-search-voice-btn {
-        width: 32px;
-        height: 32px;
-        min-width: 32px;
-        min-height: 32px;
-    }
-}
-
 @media (forced-colors: active) {
     .voice-trigger-btn.is-voice-recording,
     .voice-input-hud {
@@ -30056,7 +30190,6 @@ dialog.hub-ai-img-lightbox::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
     .voice-btn-spinner,
-    .hub-search-voice-btn.is-voice-recording,
     .smart-tr-voice-btn.is-voice-recording,
     .hub-ai-voice-btn.is-voice-recording {
         animation: none !important;
@@ -30115,12 +30248,13 @@ dialog.hub-ai-img-lightbox::backdrop {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 6px;
     min-height: 36px;
     padding-bottom: 8px;
     border-bottom: 1px solid var(--md-sys-color-outline-variant, rgba(0, 0, 0, 0.07));
     position: relative;
     z-index: 20;
+    flex-shrink: 0;
 }
 
 .hub-ai-studio-bar.is-live-top {
@@ -30135,10 +30269,10 @@ dialog.hub-ai-img-lightbox::backdrop {
 .hub-ai-studio-bar-left {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex: 1 1 auto;
+    gap: 6px;
+    flex: 1 1 0%;
     min-width: 0;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
 }
 
 .hub-ai-studio-bar-right {
@@ -30148,12 +30282,37 @@ dialog.hub-ai-img-lightbox::backdrop {
     flex-shrink: 0;
 }
 
+.hub-ai-studio-subbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
 /* 顶部精简下拉（模型 / 音色与设置） */
 .hub-ai-studio-dropdown {
     position: relative;
     display: inline-flex;
     align-items: center;
     max-width: 100%;
+    min-width: 0;
+}
+
+.hub-ai-studio-dropdown.is-model-dropdown {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.hub-ai-studio-dropdown:not(.is-model-dropdown) {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+}
+
+.hub-ai-studio-dropdown.is-model-dropdown .hub-ai-studio-pill-trigger {
+    width: 100%;
+    max-width: 240px;
     min-width: 0;
 }
 
@@ -30204,6 +30363,7 @@ dialog.hub-ai-img-lightbox::backdrop {
 }
 
 .hub-ai-studio-pill-trigger-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -31074,18 +31234,23 @@ dialog.hub-ai-img-lightbox::backdrop {
     color: var(--md-sys-color-on-surface-variant);
 }
 
-/* 开放字幕流（无框无容器） */
+/* 开放字幕流（无框无容器，复用 hub-ai-msg 排版） */
 .hub-ai-live-stream {
     width: 100%;
-    max-width: 740px;
+    max-width: 720px;
     margin-inline: auto;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 6px 2px;
+    gap: 20px;
+    padding: 6px 6px 6px 2px;
+}
+
+.hub-ai-live-stream .hub-ai-msg.is-streaming {
+    opacity: 0.85;
 }
 
 .hub-ai-live-entry {
@@ -31193,6 +31358,13 @@ dialog.hub-ai-img-lightbox::backdrop {
 [data-theme="dark"] .hub-ai-live-meta-play-btn.is-playing {
     background: rgba(138, 180, 248, 0.22);
     color: #a8c7fa;
+}
+
+.hub-ai-msg-meta .hub-ai-live-meta-play-btn {
+    width: 24px;
+    height: 24px;
+    margin-left: 0;
+    vertical-align: middle;
 }
 
 .hub-ai-live-entry-src {
@@ -31528,12 +31700,31 @@ dialog.hub-ai-img-lightbox::backdrop {
     .hub-ai-studio-stage {
         padding: 4px 2px max(14px, env(safe-area-inset-bottom, 0px));
     }
+    .hub-ai-studio-bar-right {
+        gap: 2px;
+    }
+    .hub-ai-studio-bar-right .hub-ai-icon-action-btn {
+        width: 28px;
+        height: 28px;
+    }
+    .hub-ai-studio-pill-trigger {
+        height: 30px;
+        padding: 0 6px 0 10px;
+        font-size: 0.76rem;
+        gap: 3px;
+    }
+    .hub-ai-studio-seg-btn {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 0.73rem;
+    }
     .hub-ai-live-orb {
         width: 168px;
         height: 168px;
     }
     .hub-ai-dictate-canvas {
-        font-size: 0.92rem;
+        min-height: 0;
+        font-size: 16px;
     }
     .hub-ai-dictate-canvas::placeholder {
         font-size: 0.84rem;

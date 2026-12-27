@@ -311,6 +311,7 @@ interface LiveModelSpec {
   isFreePreferred: boolean;
   paidCoins: number;
   supportsThinkingLevel?: boolean;
+  requiresThinkingLevel?: boolean;
   envOverride?: string;
 }
 
@@ -362,7 +363,8 @@ const LIVE_MODELS: Record<string, LiveModelSpec> = {
     kind: "live_dialog",
     isFreePreferred: true,
     paidCoins: 8,
-    supportsThinkingLevel: false,
+    supportsThinkingLevel: true,
+    requiresThinkingLevel: true,
     envOverride: "GEMINI_38_LIVE_THINKING_MODEL",
   },
   "gemini-2.5-flash-native-audio-preview-12-2025": {
@@ -2200,15 +2202,57 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
     isFallbackSetup: boolean;
   }
   const attempts: UpstreamAttempt[] = [];
+  const pushTierAttempts = (apiKey: string, tier: "free" | "paid") => {
+    attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: ticket.setup, isFallbackSetup: false });
+    attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: ticket.fallbackSetup, isFallbackSetup: true });
+    attempts.push({ apiKey, tier, apiVersion: "v1alpha", setup: ticket.fallbackSetup, isFallbackSetup: true });
+    if (ticket.kind === "live_dialog") {
+      const ticketGenCfg = (ticket.setup.generationConfig as Record<string, unknown> | undefined) || {};
+      const ticketThinkingCfg = ticketGenCfg.thinkingConfig;
+      const minGenCfg: Record<string, unknown> = { responseModalities: ["AUDIO"] };
+      const textGenCfg: Record<string, unknown> = { responseModalities: ["TEXT"] };
+      if (ticketThinkingCfg) {
+        minGenCfg.thinkingConfig = ticketThinkingCfg;
+        textGenCfg.thinkingConfig = ticketThinkingCfg;
+      }
+      const minimalAudioSetup: Record<string, unknown> = {
+        model: `models/${ticket.model}`,
+        generationConfig: minGenCfg,
+      };
+      const textFallbackSetup: Record<string, unknown> = {
+        model: `models/${ticket.model}`,
+        generationConfig: textGenCfg,
+        inputAudioTranscription: {},
+      };
+      const bareSetup: Record<string, unknown> = {
+        model: `models/${ticket.model}`,
+      };
+      attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: minimalAudioSetup, isFallbackSetup: true });
+      attempts.push({ apiKey, tier, apiVersion: "v1alpha", setup: minimalAudioSetup, isFallbackSetup: true });
+      if (ticketThinkingCfg) {
+        const mediumThinkingSetup: Record<string, unknown> = {
+          model: `models/${ticket.model}`,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            thinkingConfig: { thinkingLevel: "medium", includeThoughts: true },
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+        };
+        attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: mediumThinkingSetup, isFallbackSetup: true });
+        attempts.push({ apiKey, tier, apiVersion: "v1alpha", setup: mediumThinkingSetup, isFallbackSetup: true });
+      }
+      attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: textFallbackSetup, isFallbackSetup: true });
+      attempts.push({ apiKey, tier, apiVersion: "v1alpha", setup: textFallbackSetup, isFallbackSetup: true });
+      attempts.push({ apiKey, tier, apiVersion: "v1beta", setup: bareSetup, isFallbackSetup: true });
+      attempts.push({ apiKey, tier, apiVersion: "v1alpha", setup: bareSetup, isFallbackSetup: true });
+    }
+  };
   if (ticket.allowFree && freeKey && !isGoogleFreeCoolingDown(ticket.model)) {
-    attempts.push({ apiKey: freeKey, tier: "free", apiVersion: "v1beta", setup: ticket.setup, isFallbackSetup: false });
-    attempts.push({ apiKey: freeKey, tier: "free", apiVersion: "v1beta", setup: ticket.fallbackSetup, isFallbackSetup: true });
-    attempts.push({ apiKey: freeKey, tier: "free", apiVersion: "v1alpha", setup: ticket.fallbackSetup, isFallbackSetup: true });
+    pushTierAttempts(freeKey, "free");
   }
   if (ticket.allowPaid && paidKey) {
-    attempts.push({ apiKey: paidKey, tier: "paid", apiVersion: "v1beta", setup: ticket.setup, isFallbackSetup: false });
-    attempts.push({ apiKey: paidKey, tier: "paid", apiVersion: "v1beta", setup: ticket.fallbackSetup, isFallbackSetup: true });
-    attempts.push({ apiKey: paidKey, tier: "paid", apiVersion: "v1alpha", setup: ticket.fallbackSetup, isFallbackSetup: true });
+    pushTierAttempts(paidKey, "paid");
   }
   if (attempts.length === 0) {
     return new Response("No available Google API key for live relay", { status: 500, headers: CORS_HEADERS });
@@ -3044,10 +3088,15 @@ Deno.serve(async (req: Request) => {
           },
         },
       };
+      let thinkingCfg: Record<string, unknown> | null = null;
       if (spec.supportsThinkingLevel) {
-        genCfg.thinkingConfig = safeThinkingLevel === "minimal"
+        const effectiveThinkingLevel = (spec.requiresThinkingLevel && safeThinkingLevel === "minimal")
+          ? "low"
+          : safeThinkingLevel;
+        thinkingCfg = (!spec.requiresThinkingLevel && effectiveThinkingLevel === "minimal")
           ? { thinkingLevel: "minimal" }
-          : { thinkingLevel: safeThinkingLevel, includeThoughts: true };
+          : { thinkingLevel: effectiveThinkingLevel, includeThoughts: true };
+        genCfg.thinkingConfig = thinkingCfg;
       }
       primarySetup = {
         model: `models/${resolvedModelId}`,
@@ -3071,11 +3120,15 @@ Deno.serve(async (req: Request) => {
           }],
         },
       };
+      const fallbackGenCfg: Record<string, unknown> = {
+        responseModalities: ["AUDIO"],
+      };
+      if (spec.requiresThinkingLevel && thinkingCfg) {
+        fallbackGenCfg.thinkingConfig = thinkingCfg;
+      }
       fallbackSetup = {
         model: `models/${resolvedModelId}`,
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-        },
+        generationConfig: fallbackGenCfg,
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       };

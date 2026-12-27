@@ -672,6 +672,30 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         return new Uint8Array(buffer);
     }
 
+    function _encodeFloat32ChunksToWavBase64(chunks, sampleRate = 24000) {
+        if (!Array.isArray(chunks) || chunks.length === 0) return null;
+        let totalSamples = 0;
+        for (let i = 0; i < chunks.length; i++) {
+            const c = chunks[i];
+            if (c && c.length > 0) totalSamples += c.length;
+        }
+        if (totalSamples <= 0) return null;
+        const pcmBytes = new Uint8Array(totalSamples * 2);
+        const view = new DataView(pcmBytes.buffer);
+        let offset = 0;
+        for (let i = 0; i < chunks.length; i++) {
+            const c = chunks[i];
+            if (!c || c.length === 0) continue;
+            for (let j = 0; j < c.length; j++) {
+                const s = Math.max(-1, Math.min(1, c[j]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+                offset += 2;
+            }
+        }
+        const wavBytes = _wrapPcm16AsWav(pcmBytes, sampleRate || 24000, 1);
+        return { base64: _uint8ArrayToBase64(wavBytes), mimeType: 'audio/wav' };
+    }
+
     function _ensurePlayableAudioBlob(base64, mimeType) {
         const rawBytes = _base64ToUint8Array(base64);
         const lower = String(mimeType || '').toLowerCase();
@@ -874,6 +898,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         let pcmOut = null;
         let nativeSpeaking = false;
+        let nativeTurnAudioParts = [];
+        let nativeTurnSampleRate = 24000;
+        let nativeTurnSamples = 0;
+        const MAX_NATIVE_CACHE_SAMPLES = 24000 * 60;
         let levelRafId = 0;
         let pendingLevelVal = 0;
 
@@ -1004,6 +1032,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             _setNativeSpeaking(false);
         }
 
+        function takeTurnAudioCache() {
+            const cached = _encodeFloat32ChunksToWavBase64(nativeTurnAudioParts, nativeTurnSampleRate);
+            nativeTurnAudioParts = [];
+            nativeTurnSamples = 0;
+            return cached;
+        }
+
         function _enqueuePcm24kAudio(base64Data, mimeType) {
             if (closed || suppressNativeAudio || !base64Data) return;
             try {
@@ -1012,6 +1047,15 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const bytes = _base64ToUint8Array(base64Data);
                 const decoded = _decodeRawBytesToMonoFloat32(bytes, mimeType || 'audio/pcm;rate=24000');
                 if (!decoded || !decoded.float32 || decoded.float32.length === 0) return;
+                if (nativeTurnSamples < MAX_NATIVE_CACHE_SAMPLES) {
+                    if (nativeTurnAudioParts.length === 0) {
+                        nativeTurnSampleRate = decoded.sampleRate || 24000;
+                    }
+                    const copy = new Float32Array(decoded.float32.length);
+                    copy.set(decoded.float32);
+                    nativeTurnAudioParts.push(copy);
+                    nativeTurnSamples += copy.length;
+                }
                 out.pushFloat32(decoded.float32, decoded.sampleRate);
             } catch (e) {
                 console.warn('[AiLiveAudio] PCM playback error:', e);
@@ -1554,6 +1598,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 heartbeatTimer = 0;
             }
             _stopAllScheduledPlayback();
+            nativeTurnAudioParts = [];
+            nativeTurnSamples = 0;
             if (ws) {
                 try {
                     ws.onopen = null;
@@ -1584,6 +1630,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             sendTextTurn,
             sendHistoryTurns,
             setMuted,
+            takeTurnAudioCache,
             isConnected: () => Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted),
             getMeta: () => sessionMeta,
         };
@@ -1805,6 +1852,17 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let firstSentenceSent = false;
         let turnFlushed = false;
         let idleFlushTimer = 0;
+        let turnAudioParts = [];
+        let turnSampleRate = 24000;
+        let turnSamples = 0;
+        const MAX_TTS_CACHE_SAMPLES = 24000 * 60;
+
+        function _takeTurnCachedAudio() {
+            const cached = _encodeFloat32ChunksToWavBase64(turnAudioParts, turnSampleRate);
+            turnAudioParts = [];
+            turnSamples = 0;
+            return cached;
+        }
 
         function _clearIdleFlushTimer() {
             if (idleFlushTimer) {
@@ -1852,7 +1910,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 if (pendingQueue.length === 0 && !textBuffer.trim()) {
                     _setSpeaking(false);
                     _setLoading(false);
-                    try { onTurnAudioComplete(); } catch (e) { }
+                    const cachedAudio = _takeTurnCachedAudio();
+                    try { onTurnAudioComplete(cachedAudio); } catch (e) { }
                 }
             }
         });
@@ -1882,6 +1941,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                             : null;
                         head.markerAttached = true;
                         head.frameCount++;
+                        if (turnSamples < MAX_TTS_CACHE_SAMPLES) {
+                            if (turnAudioParts.length === 0) {
+                                turnSampleRate = f.sampleRate || 24000;
+                            }
+                            turnAudioParts.push(f.float32);
+                            turnSamples += f.float32.length;
+                        }
                         pcmOut.pushFloat32(f.float32, f.sampleRate, tag);
                     }
                 }
@@ -1903,7 +1969,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 pcmOut.markEndOfStream();
                 if (!speaking && !textBuffer.trim()) {
                     _setLoading(false);
-                    try { onTurnAudioComplete(); } catch (e) { }
+                    const cachedAudio = _takeTurnCachedAudio();
+                    try { onTurnAudioComplete(cachedAudio); } catch (e) { }
                 }
             }
         }
@@ -2086,6 +2153,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 try { pendingQueue[i].controller.abort(); } catch (e) { }
             }
             pendingQueue = [];
+            turnAudioParts = [];
+            turnSamples = 0;
             pcmOut.clear();
             _setLoading(false);
             _setSpeaking(false);
@@ -2102,6 +2171,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             flush,
             cancel,
             dispose,
+            takeTurnCachedAudio: _takeTurnCachedAudio,
             isSpeaking: () => speaking,
             isBusy: () => Boolean(speaking || loading || pendingQueue.length > 0 || textBuffer.trim().length > 0)
         };

@@ -2033,12 +2033,30 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.6';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.7';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.7',
+        date: '2026-12-27',
+        badge: '当前版本',
+        items: [
+            '移动端打开 AI 左侧栏改为仅从屏幕最左侧边缘滑动触发。',
+            '适配移动端消息编辑框，编辑时自动隐藏底部输入框并保持视图可见。',
+            '修复引用内容后底部输入框下沉的问题；已发消息的引用移至气泡下方靠右对齐。',
+            '优化实时对话与听写顶栏（单行展示并自动压缩模型名，移除右上角关闭按钮，修复移动端叠压）。',
+            '优化历史记录切换动画与元数据垂直对齐，统一实时对话字幕、规则弹窗等处 MD3 细滚动条样式。',
+            '重新设计极简启动加载页，仅显示进度条，超过 5 秒在下方呼吸闪烁当前加载模块。',
+            '优化搜索框语音按钮样式，与虚拟键盘图标大小统一，移除波纹效果并改为柔和色调融入搜索框。',
+            '实时对话设置面板新增全部音色选择，进入听写与实时对话时自动隐藏顶栏临时对话、系统提示词与朗读设置按钮。',
+            '实时对话音频支持临时内存缓存，可在字幕页直接再次播放。',
+            '修复 2.5 Flash Native Audio Dialog 与 3.5 Transcribe 鉴权报错，修复 3.8 Live Extended Thinking 未传 thinkingLevel 导致 1007 断连的问题。',
+            '实时对话字幕 UI 与 hub-ai-msg 样式统一（保留播放按钮，精简操作栏）。'
+        ]
+    },
     {
         version: 'v2.20.6',
         date: '2026-12-27',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '移除手动「词迹模式」，默认与翻译模式输入 @ 链接词条时自动启用词迹知识库，切换其他模式自动还原纯文本。',
             '对话标题支持 AI 自动精简概括。',
