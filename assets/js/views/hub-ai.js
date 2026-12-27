@@ -93,6 +93,19 @@
             supportsSearch: true
         },
         {
+            value: 'gemini-3.1-flash-lite',
+            label: 'Gemini 3.1 Flash-Lite',
+            badgeLabel: 'Gemini 3.1 Flash-Lite',
+            free: true,
+            tokensPerCoin: 0,
+            minCoins: 0,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
             value: 'glm-4.7-flash',
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
@@ -111,6 +124,14 @@
             value: 'glm-4.7-flash',
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
+            free: true,
+            trKind: 'text',
+            desc: '免费文本翻译'
+        },
+        {
+            value: 'gemini-3.1-flash-lite',
+            label: 'Gemini 3.1 Flash-Lite',
+            badgeLabel: 'Gemini 3.1 Flash-Lite',
             free: true,
             trKind: 'text',
             desc: '免费文本翻译'
@@ -268,19 +289,20 @@
 
     const HUB_AI_TRANSLATE_LANGS = [
         { value: 'auto', label: '自动', desc: '智能判断', short: '自动', isZhEn: true },
-        { value: 'en', label: '英文', short: '译为英文', isZhEn: true },
-        { value: 'zh', label: '中文', short: '译为中文', isZhEn: true },
-        { value: 'ja', label: '日语', short: '译为日语', isZhEn: false },
-        { value: 'ko', label: '韩语', short: '译为韩语', isZhEn: false },
-        { value: 'fr', label: '法语', short: '译为法语', isZhEn: false },
-        { value: 'de', label: '德语', short: '译为德语', isZhEn: false },
-        { value: 'es', label: '西班牙语', short: '译为西语', isZhEn: false },
-        { value: 'ru', label: '俄语', short: '译为俄语', isZhEn: false }
+        { value: 'en', label: '英文', short: '英文', isZhEn: true },
+        { value: 'zh', label: '中文', short: '中文', isZhEn: true },
+        { value: 'ja', label: '日语', short: '日语', isZhEn: false },
+        { value: 'ko', label: '韩语', short: '韩语', isZhEn: false },
+        { value: 'fr', label: '法语', short: '法语', isZhEn: false },
+        { value: 'de', label: '德语', short: '德语', isZhEn: false },
+        { value: 'es', label: '西班牙语', short: '西语', isZhEn: false },
+        { value: 'ru', label: '俄语', short: '俄语', isZhEn: false }
     ];
 
     const HUB_AI_TRANSLATE_FORMATS = [
-        { value: 'only', label: '仅译文' },
-        { value: 'bilingual', label: '对照' }
+        { value: 'only', label: '仅译文'},
+        { value: 'bilingual', label: '双语对照'},
+        { value: 'table', label: '表格'}
     ];
 
     const HUB_AI_EFFORT_META = {
@@ -306,10 +328,9 @@
     let hubAiThinkingEnabled = false;
     let hubAiThinkingEffort = 'medium'; // 'low' | 'medium' | 'high'
     let hubAiSearchEnabled = false;
-    let hubAiWordtraceEnabled = false;
     let hubAiTranslateEnabled = false;
     let hubAiTranslateLang = 'auto';
-    let hubAiTranslateFormat = 'bilingual'; // 'only' | 'bilingual'
+    let hubAiTranslateFormat = 'bilingual'; // 'only' | 'bilingual' | 'table'
     let hubAiTranslateModel = 'glm-4.7-flash';
     let hubAiDictateEnabled = false;
     let hubAiDictateModel = 'gemini-transcribe-1';
@@ -328,6 +349,77 @@
     let hubAiImageWebSearch = true;
     let hubAiImageImgSearch = true;
     const hubAiImageDataUrlMap = new Map();
+    const HUB_AI_IMAGE_MAX_EDIT_ROUNDS = 3;
+    const HUB_AI_ATTACH_MAX_COUNT = 3;
+    const HUB_AI_ATTACH_MAX_PDF_COUNT = 1;
+    const HUB_AI_ATTACH_MAX_AUDIO_COUNT = 1;
+    const HUB_AI_ATTACH_IMG_MAX_RAW_BYTES = 5 * 1024 * 1024;
+    const HUB_AI_ATTACH_IMG_MAX_COMP_BYTES = 350 * 1024;
+    const HUB_AI_ATTACH_AUDIO_MAX_RAW_BYTES = 3 * 1024 * 1024;
+    const HUB_AI_ATTACH_PDF_MAX_RAW_BYTES = 3 * 1024 * 1024;
+    const HUB_AI_ATTACH_TEXT_MAX_RAW_BYTES = 250 * 1024;
+    const HUB_AI_ATTACH_TEXT_MAX_CHARS = 5000;
+    const HUB_AI_ATTACH_TEXT_TOTAL_MAX_CHARS = 10000;
+    const HUB_AI_ATTACH_COINS = { imagePerMb: 1, audio: 4, textPer1k: 1, pdfPerMb: 2 };
+    const HUB_AI_ATTACH_TEXT_EXT_RE = /\.(txt|md|json|csv|js|ts|py|html|css|xml|yaml|yml|sql|log)$/i;
+    const HUB_AI_ATTACH_AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/i;
+    const HUB_AI_ATTACH_AUDIO_MIME_MAP = {
+        mp3: 'audio/mpeg',
+        wav: 'audio/wav',
+        m4a: 'audio/mp4',
+        ogg: 'audio/ogg',
+        aac: 'audio/aac',
+        flac: 'audio/flac',
+        webm: 'audio/webm'
+    };
+    const HUB_AI_ATT_ICON_SVGS = {
+        image: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>',
+        audio: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+        pdf: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15h8"/><path d="M8 18h5"/></svg>',
+        text: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>'
+    };
+    const HUB_AI_ATTACH_MENU_ITEMS = [
+        {
+            kind: 'image',
+            title: '上传图片',
+            sub: '≤ 5MB \u00A0 1词币/MB',
+            accept: 'image/jpeg,image/png,image/webp',
+            multiple: true,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>'
+        },
+        {
+            kind: 'audio',
+            title: '上传音频',
+            sub: '≤ 3MB \u00A0 4词币/份',
+            accept: 'audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.webm',
+            multiple: false,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>'
+        },
+        {
+            kind: 'pdf',
+            title: '上传 PDF',
+            sub: '≤ 3MB \u00A0 2词币/MB',
+            accept: 'application/pdf,.pdf',
+            multiple: false,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15h8"/><path d="M8 18h5"/></svg>'
+        },
+        {
+            kind: 'text',
+            title: '上传文本',
+            sub: '限5000字 \u00A0 1词币/千字',
+            accept: '.txt,.md,.json,.csv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.sql,.log,text/*',
+            multiple: true,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>'
+        }
+    ];
+    const HUB_AI_QUOTE_SVG = '<svg class="hub-ai-quote-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z"/></svg>';
+
+    let hubAiActiveQuote = null; // { text, role, msgIdx }
+    let hubAiEditingImageTarget = null; // { imageId, dataUrl, mimeType, editRound, aspectRatio, imageSize }
+    let hubAiPendingAttachments = []; // [{ id, kind, name, mimeType, dataBase64?, textContent?, previewUrl?, coinCost }]
+    let hubAiSelQuoteBtn = null;
+    let hubAiSelQuotePending = null;
+    let hubAiSelQuoteTimer = 0;
     let hubAiLightboxState = null;
     let hubAiLightboxBound = false;
     let hubAiMentionOpen = false;
@@ -341,6 +433,8 @@
     let hubAiEditingLinkToken = null;
     let hubAiEditingLinkReadonly = false;
     let hubAiEditingLinkWord = '';
+    let hubAiEditingLinkOpenedAt = 0;
+    let hubAiEditingLinkScrollTop = 0;
     let hubAiBackspaceSelectedToken = null;
     let hubAiSystemPrompt = '';
     let hubAiTempMode = false;
@@ -351,6 +445,7 @@
     let hubAiMobileKbOpen = false;
     let hubAiLastVvH = 0;
     let hubAiLastVvT = 0;
+    let hubAiBaseInnerH = 0;
     let hubAiVpRaf = 0;
     let hubAiSidebarCollapsed = false;
     let hubAiCurrentGreeting = HUB_AI_GREETINGS[Math.floor(Math.random() * HUB_AI_GREETINGS.length)];
@@ -363,6 +458,7 @@
     let hubAiEditingIsImageTurn = false;
     let hubAiAutoFollowBottom = true;
     let hubAiThinkingAutoFollow = true;
+    let hubAiProgrammaticThinkingToggle = false;
     let hubAiUserTouchingScroll = false;
     let hubAiProgrammaticScrollTop = -1;
     let hubAiComposerCollapsed = false;
@@ -376,6 +472,7 @@
     let hubAiSessions = [];
     let hubAiActiveSessionId = null;
     const hubAiActiveTasks = new Map(); // sessionId -> { sessionId, sessionRef, isTemp, kind, msgIdx, pendingMsg, controller, revealer, cancelled }
+    const hubAiTitleGeneratingIds = new Set();
     let hubAiDoneToastTarget = null; // { sessionId, isTemp }
     let hubAiDoneToastTimer = null;
     let hubAiDoneToastPriorFocus = null;
@@ -785,17 +882,18 @@
         hubAiMobileKbOpen = false;
         hubAiLastVvH = 0;
         hubAiLastVvT = 0;
+        hubAiBaseInnerH = 0;
         if (hubAiVpRaf) {
             cancelAnimationFrame(hubAiVpRaf);
             hubAiVpRaf = 0;
         }
         if (document.documentElement) {
-            document.documentElement.classList.remove('hub-ai-kb-open');
+            document.documentElement.classList.remove('hub-ai-kb-open', 'hub-ai-input-focused');
             document.documentElement.style.removeProperty('--hub-ai-vvh');
             document.documentElement.style.removeProperty('--hub-ai-vvt');
         }
         if (document.body) {
-            document.body.classList.remove('hub-ai-kb-open');
+            document.body.classList.remove('hub-ai-kb-open', 'hub-ai-input-focused');
         }
     }
 
@@ -830,21 +928,30 @@
         const vvT = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
         const heightDiff = innerH - vvH;
         const focused = _isHubAiInputFocused();
+        if (!focused && innerH > hubAiBaseInnerH) {
+            hubAiBaseInnerH = innerH;
+        }
+        const effectiveDiff = Math.max(heightDiff, hubAiBaseInnerH > 0 ? (hubAiBaseInnerH - vvH) : 0);
         const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-        const kbOpen = Boolean(heightDiff > 110 || (focused && isCoarse && heightDiff > 40));
+        const kbOpen = Boolean(effectiveDiff > 110 || (focused && isCoarse && effectiveDiff > 40));
+        const mobileInputFocused = Boolean(focused && isCoarse);
 
         const wasKbOpen = hubAiMobileKbOpen;
         hubAiMobileKbOpen = kbOpen;
         if (document.documentElement) {
             document.documentElement.classList.toggle('hub-ai-kb-open', kbOpen);
-            if (vv && vv.height && (kbOpen || Math.abs(heightDiff) > 4 || vvT > 0)) {
-                if (Math.abs(vvH - hubAiLastVvH) >= 2) {
-                    hubAiLastVvH = vvH;
-                    document.documentElement.style.setProperty('--hub-ai-vvh', `${vvH}px`);
+            document.documentElement.classList.toggle('hub-ai-input-focused', mobileInputFocused);
+            if (vv && vv.height && (kbOpen || mobileInputFocused || Math.abs(heightDiff) > 4 || vvT > 0)) {
+                const zoom = (document.body && parseFloat(document.body.style.zoom)) || 1;
+                const normVvH = Math.round(vvH / zoom);
+                const normVvT = Math.round(vvT / zoom);
+                if (Math.abs(normVvH - hubAiLastVvH) >= 1) {
+                    hubAiLastVvH = normVvH;
+                    document.documentElement.style.setProperty('--hub-ai-vvh', `${normVvH}px`);
                 }
-                if (Math.abs(vvT - hubAiLastVvT) >= 2 || (vvT === 0 && hubAiLastVvT !== 0)) {
-                    hubAiLastVvT = vvT;
-                    document.documentElement.style.setProperty('--hub-ai-vvt', `${vvT}px`);
+                if (Math.abs(normVvT - hubAiLastVvT) >= 1 || (normVvT === 0 && hubAiLastVvT !== 0)) {
+                    hubAiLastVvT = normVvT;
+                    document.documentElement.style.setProperty('--hub-ai-vvt', `${normVvT}px`);
                 }
             } else {
                 hubAiLastVvH = 0;
@@ -855,6 +962,7 @@
         }
         if (document.body) {
             document.body.classList.toggle('hub-ai-kb-open', kbOpen);
+            document.body.classList.toggle('hub-ai-input-focused', mobileInputFocused);
         }
         if (wasKbOpen && !kbOpen) {
             try { window.scrollTo(0, 0); } catch (e) { }
@@ -943,7 +1051,17 @@
         let accChars = latestContent.length;
         for (let i = valid.length - 1; i >= 0; i--) {
             let content = clean(valid[i].content);
+            if (!content && Array.isArray(valid[i].attachments) && valid[i].attachments.length > 0) {
+                content = '已上传附件';
+            }
             if (!content) continue;
+            if (valid[i].role === 'user' && Array.isArray(valid[i].attachments) && valid[i].attachments.length > 0) {
+                const names = valid[i].attachments.map(a => a && a.name).filter(Boolean).join(', ');
+                if (names) content += `\n[附件: ${names}]`;
+            }
+            if (valid[i].role === 'user' && valid[i].quote && valid[i].quote.text) {
+                content = `[引用: ${String(valid[i].quote.text).slice(0, 120)}]\n${content}`;
+            }
             if (valid[i].role === 'assistant' && content.length > HUB_AI_HISTORY_ASSISTANT_CAP) {
                 content = content.slice(0, HUB_AI_HISTORY_ASSISTANT_CAP) + '…';
             }
@@ -961,8 +1079,9 @@
             ? historyMessagesOverride
             : ((session && Array.isArray(session.messages)) ? session.messages : []);
         const packed = _buildHistoryForApi(baseMsgs, newText, { translateMode: hubAiTranslateEnabled });
-        const baseSysTokens = hubAiTranslateEnabled ? 70 : (hubAiWordtraceEnabled ? 72 : 30);
-        const allowCustomSys = !hubAiWordtraceEnabled && !hubAiTranslateEnabled && !hubAiImageModeEnabled;
+        const autoWordtrace = _isAutoWordtraceActive();
+        const baseSysTokens = hubAiTranslateEnabled ? 70 : (autoWordtrace ? 72 : 30);
+        const allowCustomSys = !autoWordtrace && !hubAiTranslateEnabled && !hubAiImageModeEnabled;
         let tokens = baseSysTokens + ((allowCustomSys && hubAiSystemPrompt) ? _estimateTokens(hubAiSystemPrompt) + 6 : 0) + (Number(extraKbTokens) || 0);
         for (let i = 0; i < packed.length; i++) {
             tokens += _estimateTokens(packed[i].content) + 4;
@@ -1985,7 +2104,6 @@
             hubAiLiveEnabled = false;
             hubAiImageModeEnabled = false;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
@@ -2005,7 +2123,6 @@
             hubAiDictateEnabled = false;
             hubAiImageModeEnabled = false;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
@@ -2025,8 +2142,8 @@
         if (ctx.mode === 'image') {
             hubAiImageModeEnabled = true;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
+            _convertHubAiInputLinksToPlainText();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             const ratio = session.lastImageRatio || (ctx.lastAssistant && ctx.lastAssistant.imageRatio);
@@ -2059,14 +2176,13 @@
             const activeModelDef = _getActiveModelDef();
             if (ctx.mode === 'translate') {
                 hubAiTranslateEnabled = true;
-                hubAiWordtraceEnabled = false;
                 hubAiSearchEnabled = false;
                 const trLang = session.lastTranslateLang || (ctx.lastAssistant && ctx.lastAssistant.translateTargetLang);
                 if (trLang && HUB_AI_TRANSLATE_LANGS.some(l => l.value === trLang)) {
                     hubAiTranslateLang = trLang;
                 }
                 const trFmt = session.lastTranslateFormat || (ctx.lastAssistant && ctx.lastAssistant.translateOutputFormat);
-                if (trFmt === 'only' || trFmt === 'bilingual') {
+                if (trFmt === 'only' || trFmt === 'bilingual' || trFmt === 'table') {
                     hubAiTranslateFormat = trFmt;
                 }
                 _closeHubAiMentionPopover();
@@ -2075,7 +2191,6 @@
                     window.AiKbManager.ensureLoaded().catch(() => { });
                 }
             } else if (ctx.mode === 'wordtrace') {
-                hubAiWordtraceEnabled = true;
                 hubAiTranslateEnabled = false;
                 hubAiSearchEnabled = false;
                 if (window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
@@ -2083,13 +2198,12 @@
                 }
             } else if (ctx.mode === 'search' && _modelSupportsSearch(activeModelDef)) {
                 hubAiSearchEnabled = true;
-                hubAiWordtraceEnabled = false;
                 hubAiTranslateEnabled = false;
+                _convertHubAiInputLinksToPlainText();
                 _closeHubAiMentionPopover();
                 _closeHubAiLinkEditor();
             } else {
                 hubAiSearchEnabled = false;
-                hubAiWordtraceEnabled = false;
                 hubAiTranslateEnabled = false;
                 _closeHubAiMentionPopover();
                 _closeHubAiLinkEditor();
@@ -2108,7 +2222,9 @@
         const thinkWrap = document.getElementById('hub-ai-thinking-wrap');
         const moreWrap = document.getElementById('hub-ai-img-more-wrap');
         const trLangWrap = document.getElementById('hub-ai-tr-lang-wrap');
+        const trFmtWrap = document.getElementById('hub-ai-tr-format-wrap');
         const ttsSettingsWrap = document.getElementById('hub-ai-tts-settings-wrap');
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (modelWrap) {
             modelWrap.classList.remove('is-open');
             const trig = modelWrap.querySelector('#hub-ai-model-trigger');
@@ -2131,9 +2247,19 @@
             const trig = trLangWrap.querySelector('#hub-ai-tr-lang-trigger');
             if (trig) trig.setAttribute('aria-expanded', 'false');
         }
+        if (trFmtWrap) {
+            trFmtWrap.classList.remove('is-open');
+            const trig = trFmtWrap.querySelector('#hub-ai-tr-format-trigger');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
         if (ttsSettingsWrap) {
             ttsSettingsWrap.classList.remove('is-open');
             const trig = ttsSettingsWrap.querySelector('#btn-hub-ai-tts-settings');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
+        if (attachWrap) {
+            attachWrap.classList.remove('is-open');
+            const trig = attachWrap.querySelector('#btn-hub-ai-attach');
             if (trig) trig.setAttribute('aria-expanded', 'false');
         }
         if (restoreFocusTo && typeof restoreFocusTo.focus === 'function') {
@@ -2150,8 +2276,14 @@
         } else if (prev === 'tr-lang' && restoreFocusTo === 'trigger') {
             const trig = document.getElementById('hub-ai-tr-lang-trigger');
             if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'tr-format' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('hub-ai-tr-format-trigger');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
         } else if (prev === 'tts-settings' && restoreFocusTo === 'trigger') {
             const trig = document.getElementById('btn-hub-ai-tts-settings');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'attach' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('btn-hub-ai-attach');
             if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
         }
     }
@@ -2706,16 +2838,6 @@
         } catch (e) { }
     }
 
-    function _persistHubAiWordtracePref() {
-        try {
-            const val = hubAiWordtraceEnabled ? '1' : '0';
-            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
-                SafeStorage.setItem('vocab_hub_ai_wordtrace', val);
-            }
-            localStorage.setItem('vocab_hub_ai_wordtrace', val);
-        } catch (e) { }
-    }
-
     function _getActiveTranslateLangDef(langCode) {
         const code = String(langCode || hubAiTranslateLang || 'auto').trim().toLowerCase();
         return HUB_AI_TRANSLATE_LANGS.find(l => l.value === code) || HUB_AI_TRANSLATE_LANGS[0];
@@ -2723,7 +2845,8 @@
 
     function _getActiveTranslateFormat(fmt) {
         const val = String(fmt || hubAiTranslateFormat || 'bilingual').trim().toLowerCase();
-        return val === 'only' ? 'only' : 'bilingual';
+        if (val === 'only' || val === 'table') return val;
+        return 'bilingual';
     }
 
     function _isZhEnTranslateLang(langCode) {
@@ -2752,26 +2875,77 @@
         const show = Boolean(hubAiTranslateEnabled && !_isLiveTranslateModelActive());
         if (!show) {
             wrap.style.display = 'none';
+            wrap.classList.remove('is-open');
+            if (hubAiOpenMenu === 'tr-format') hubAiOpenMenu = null;
             return;
         }
         wrap.style.display = 'inline-flex';
         const activeFmt = _getActiveTranslateFormat();
+        const activeOpt = HUB_AI_TRANSLATE_FORMATS.find(o => o.value === activeFmt) || HUB_AI_TRANSLATE_FORMATS[1];
+        const isOpen = hubAiOpenMenu === 'tr-format';
+        wrap.classList.toggle('is-open', isOpen);
         wrap.innerHTML = `
-            <div class="hub-ai-tr-format-seg" role="group" aria-label="翻译输出格式">
+            <button
+                type="button"
+                id="hub-ai-tr-format-trigger"
+                class="hub-ai-menu-trigger hub-ai-img-opt-trigger"
+                aria-haspopup="menu"
+                aria-expanded="${isOpen ? 'true' : 'false'}"
+                aria-controls="hub-ai-tr-format-menu"
+                onclick="toggleHubAiTranslateFormatMenu(event)"
+                title="选择翻译输出格式"
+            >
+                <span class="hub-ai-menu-trigger-label">${_safeEsc(activeOpt.label)}</span>
+                <span class="material-symbols-rounded hub-ai-menu-chevron" aria-hidden="true">expand_more</span>
+            </button>
+            <div id="hub-ai-tr-format-menu" class="hub-ai-menu hub-ai-menu-start hub-ai-tr-format-menu" role="menu" aria-labelledby="hub-ai-tr-format-trigger" onclick="event.stopPropagation()">
+                <div class="hub-ai-menu-section-label">输出格式</div>
                 ${HUB_AI_TRANSLATE_FORMATS.map(opt => {
-                    const active = opt.value === activeFmt;
-                    return `<button type="button" class="hub-ai-tr-format-btn" aria-pressed="${active ? 'true' : 'false'}" onclick="selectHubAiTranslateFormat('${opt.value}')" title="${opt.value === 'only' ? '仅输出译文' : '原文与译文单行对照'}">${opt.label}</button>`;
+                    const selected = opt.value === activeFmt;
+                    return `
+                        <button
+                            type="button"
+                            class="hub-ai-menu-item ${selected ? 'is-selected' : ''}"
+                            role="menuitemradio"
+                            aria-checked="${selected ? 'true' : 'false'}"
+                            onclick="selectHubAiTranslateFormat('${_safeEsc(opt.value)}')"
+                        >
+                            <span class="hub-ai-menu-item-main">
+                                <span class="hub-ai-menu-item-title">${_safeEsc(opt.label)}</span>
+                                ${opt.desc ? `<span class="hub-ai-menu-item-en">${_safeEsc(opt.desc)}</span>` : ''}
+                            </span>
+                            ${selected ? '<span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">check</span>' : ''}
+                        </button>
+                    `;
                 }).join('')}
             </div>
         `;
     }
 
+    function toggleHubAiTranslateFormatMenu(event) {
+        if (event) event.stopPropagation();
+        const wrap = document.getElementById('hub-ai-tr-format-wrap');
+        if (!wrap) return;
+        const willOpen = hubAiOpenMenu !== 'tr-format';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'tr-format';
+            wrap.classList.add('is-open');
+            const trig = wrap.querySelector('#hub-ai-tr-format-trigger');
+            const menu = wrap.querySelector('#hub-ai-tr-format-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'true');
+            _syncHubAiMenuPosition(menu, trig);
+        }
+    }
+    window.toggleHubAiTranslateFormatMenu = toggleHubAiTranslateFormatMenu;
+
     function selectHubAiTranslateFormat(fmt) {
-        if (fmt !== 'only' && fmt !== 'bilingual') return;
-        if (hubAiTranslateFormat === fmt) return;
+        if (fmt !== 'only' && fmt !== 'bilingual' && fmt !== 'table') return;
+        const changed = hubAiTranslateFormat !== fmt;
         hubAiTranslateFormat = fmt;
-        _persistHubAiTranslatePref();
-        _updateComposerMetaUI();
+        if (changed) _persistHubAiTranslatePref();
+        _closeAllHubAiMenus('trigger');
+        if (changed) _updateComposerMetaUI();
     }
     window.selectHubAiTranslateFormat = selectHubAiTranslateFormat;
 
@@ -2866,12 +3040,6 @@
                 hubAiSearchEnabled = false;
                 _persistHubAiSearchPref();
             }
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
             if (hubAiImageModeEnabled) {
                 hubAiImageModeEnabled = false;
                 _persistHubAiImagePref();
@@ -2896,9 +3064,10 @@
         if (hubAiDictateEnabled) {
             hubAiLiveEnabled = false;
             if (hubAiSearchEnabled) { hubAiSearchEnabled = false; _persistHubAiSearchPref(); }
-            if (hubAiWordtraceEnabled) { hubAiWordtraceEnabled = false; _persistHubAiWordtracePref(); _closeHubAiMentionPopover(); _closeHubAiLinkEditor(); }
             if (hubAiTranslateEnabled) { hubAiTranslateEnabled = false; _persistHubAiTranslatePref(); }
             if (hubAiImageModeEnabled) { hubAiImageModeEnabled = false; _persistHubAiImagePref(); }
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (window.HubAiStudio && typeof window.HubAiStudio.startFreshSession === 'function') {
                 window.HubAiStudio.startFreshSession('dictate');
             }
@@ -2918,9 +3087,10 @@
         if (hubAiLiveEnabled) {
             hubAiDictateEnabled = false;
             if (hubAiSearchEnabled) { hubAiSearchEnabled = false; _persistHubAiSearchPref(); }
-            if (hubAiWordtraceEnabled) { hubAiWordtraceEnabled = false; _persistHubAiWordtracePref(); _closeHubAiMentionPopover(); _closeHubAiLinkEditor(); }
             if (hubAiTranslateEnabled) { hubAiTranslateEnabled = false; _persistHubAiTranslatePref(); }
             if (hubAiImageModeEnabled) { hubAiImageModeEnabled = false; _persistHubAiImagePref(); }
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (window.HubAiStudio && typeof window.HubAiStudio.startFreshSession === 'function') {
                 window.HubAiStudio.startFreshSession('live_dialog');
             }
@@ -2950,6 +3120,101 @@
         _renderActiveMessages({ scrollMode: 'preserve' });
     }
     window.exitHubAiStudioMode = exitHubAiStudioMode;
+
+    function _stripSessionTitlePrefix(rawTitle) {
+        return String(rawTitle || '')
+            .replace(/^\s*(?:批量翻译|翻译|AI\s*翻译|生图|AI\s*生图|听写|AI\s*听写|实时对话|语音对话)\s*[:：]\s*/i, '')
+            .trim();
+    }
+
+    function _getSessionHistoryModeLabel(session) {
+        if (!session) return '';
+        const mode = String(session.lastMode || '').toLowerCase();
+        if (mode === 'batch_translate') return '批量翻译';
+        if (mode === 'translate') {
+            return /^\s*批量翻译\s*[:：]/.test(String(session.title || '')) ? '批量翻译' : '翻译';
+        }
+        if (mode === 'image') return '生图';
+        if (mode === 'dictate') return '听写';
+        if (mode === 'live_dialog') return '实时对话';
+        if (mode === 'search') return '联网';
+        const rawT = String(session.title || '');
+        if (/^\s*批量翻译\s*[:：]/.test(rawT)) return '批量翻译';
+        if (/^\s*(?:AI\s*)?翻译\s*[:：]/i.test(rawT)) return '翻译';
+        if (/^\s*(?:AI\s*)?生图\s*[:：]/i.test(rawT)) return '生图';
+        if (/^\s*(?:AI\s*)?听写\s*[:：]/i.test(rawT)) return '听写';
+        if (/^\s*(?:实时对话|语音对话)\s*[:：]/.test(rawT)) return '实时对话';
+        return '';
+    }
+
+    function _sanitizeAiGeneratedTitle(raw, fallback = '') {
+        const firstLine = String(raw || '').split(/\r?\n/).map(s => s.trim()).find(Boolean) || '';
+        if (!firstLine) return fallback;
+        let clean = firstLine
+            .replace(/^\s*#{1,6}\s*/, '')
+            .replace(/^\s*(?:对话标题|会话标题|标题|主题|总结|批量翻译|翻译|AI\s*翻译|生图|AI\s*生图|听写|AI\s*听写|实时对话|语音对话|关于)\s*[:：]?\s*/i, '')
+            .replace(/\*\*/g, '')
+            .replace(/__/g, '')
+            .replace(/`/g, '')
+            .replace(/^[\s"'“”‘’「」『』《》【】()（）\[\]-]+/, '')
+            .replace(/[\s"'“”‘’「」『』《》【】()（）\[\]。！？.!?,，；;：:]+$/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        clean = _stripSessionTitlePrefix(clean);
+        const chars = Array.from(clean);
+        if (chars.length < 2) return fallback;
+        return chars.slice(0, 14).join('');
+    }
+
+    async function _maybeGenerateAiSessionTitle(session, { userText = '', assistantText = '', mode = 'chat' } = {}) {
+        if (!session || !session.id || session.isTemp || session.customRenamed || session.aiTitleGenerated) return;
+        if (hubAiTitleGeneratingIds.has(session.id)) return;
+        if (_isToyEnv() || !_isAiSupported() || typeof invokeSupabaseEdgeFunction !== 'function') return;
+
+        const u = String(userText || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        const a = String(assistantText || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (u.length + a.length < 2) return;
+
+        const snippetParts = [];
+        if (u) snippetParts.push(`用户：${u}`);
+        if (a) snippetParts.push(`回复：${a}`);
+        const prompt = `请用 4 到 10 个中文字符（最多 12 字）精简概括以下对话的核心主题。严禁包含「翻译」「批量翻译」「生图」「听写」「实时对话」「关于」等前缀词，不要加引号、书名号、序号或标点，只输出标题本身。\n\n${snippetParts.join('\n')}`;
+
+        hubAiTitleGeneratingIds.add(session.id);
+        try {
+            const titleModels = ['glm-4.7-flash', 'gemini-3.1-flash-lite'];
+            for (let i = 0; i < titleModels.length; i++) {
+                try {
+                    const resp = await invokeSupabaseEdgeFunction('ai-translate', {
+                        task: 'chat',
+                        model: titleModels[i],
+                        enableThinking: false,
+                        stream: false,
+                        messages: [{ role: 'user', content: prompt }],
+                        requestId: _createRequestId('title')
+                    });
+                    const data = (resp && resp.data) || {};
+                    if (!resp || !resp.ok || data.status !== 'ok' || !data.reply) continue;
+                    const cleanTitle = _sanitizeAiGeneratedTitle(data.reply);
+                    if (!cleanTitle) continue;
+                    if (!_isSessionStillAlive(session) || session.customRenamed) return;
+                    session.title = cleanTitle;
+                    session.aiTitleGenerated = true;
+                    _saveSessions();
+                    _renderHistoryList();
+                    if (session.id === hubAiActiveSessionId && !hubAiTempMode) {
+                        const titleEl = document.getElementById('hub-ai-active-title');
+                        if (titleEl) titleEl.textContent = _stripSessionTitlePrefix(session.title);
+                    }
+                    return;
+                } catch (innerErr) {
+                    // 主模型失败时自动回退备用模型
+                }
+            }
+        } finally {
+            hubAiTitleGeneratingIds.delete(session.id);
+        }
+    }
 
     function upsertHubAiStudioSession({
         sessionId = null,
@@ -2990,7 +3255,7 @@
             if (typeof liveThinkingLevel === 'string') session.liveThinkingLevel = liveThinkingLevel;
             hubAiSessions.unshift(session);
         } else {
-            if (!session.customRenamed && nextTitle) session.title = nextTitle;
+            if (!session.customRenamed && !session.aiTitleGenerated && nextTitle) session.title = nextTitle;
             session.lastMode = mode;
             if (model) session.lastModel = model;
             if (modelLabel) session.lastModelLabel = modelLabel;
@@ -3008,6 +3273,17 @@
         const titleEl = document.getElementById('hub-ai-active-title');
         if (titleEl && !hubAiTempMode) {
             titleEl.textContent = session.title || '';
+        }
+        if (!session.customRenamed && !session.aiTitleGenerated && safeMessages.length > 0) {
+            const firstUser = safeMessages.find(m => m && m.role === 'user' && m.content);
+            const firstAsst = safeMessages.find(m => m && m.role === 'assistant' && m.content);
+            const uText = mode === 'dictate'
+                ? String((firstAsst && firstAsst.content) || dictateDraft || '').trim()
+                : String((firstUser && firstUser.content) || '').trim();
+            const aText = mode === 'dictate' ? '' : String((firstAsst && firstAsst.content) || '').trim();
+            if (uText.length + aText.length >= 6) {
+                void _maybeGenerateAiSessionTitle(session, { userText: uText, assistantText: aText, mode });
+            }
         }
         return session.id;
     }
@@ -3083,7 +3359,6 @@
         hubAiDictateEnabled = false;
         hubAiLiveEnabled = false;
         hubAiImageModeEnabled = false;
-        hubAiWordtraceEnabled = false;
         hubAiSearchEnabled = false;
         if (!HUB_AI_TRANSLATE_LANGS.some(l => l.value === hubAiTranslateLang)) {
             hubAiTranslateLang = 'auto';
@@ -3093,7 +3368,6 @@
         _closeHubAiLinkEditor();
         _persistHubAiTranslatePref();
         _persistHubAiImagePref();
-        _persistHubAiWordtracePref();
         _persistHubAiSearchPref();
         _ensureModelSelect({ forceSync: true });
         _updateComposerMetaUI();
@@ -3151,12 +3425,9 @@
         if (hubAiSearchEnabled) {
             hubAiDictateEnabled = false;
             hubAiLiveEnabled = false;
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
+            _convertHubAiInputLinksToPlainText();
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (hubAiTranslateEnabled) {
                 hubAiTranslateEnabled = false;
                 _persistHubAiTranslatePref();
@@ -3185,12 +3456,9 @@
                 hubAiSearchEnabled = false;
                 _persistHubAiSearchPref();
             }
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
+            _convertHubAiInputLinksToPlainText();
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (hubAiTranslateEnabled) {
                 hubAiTranslateEnabled = false;
                 _persistHubAiTranslatePref();
@@ -3453,6 +3721,51 @@
             el.classList.add('is-empty');
         }
         _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
+    }
+
+    function _isHubAiMentionSupportedMode() {
+        return Boolean(!hubAiImageModeEnabled && !hubAiSearchEnabled && !hubAiDictateEnabled && !hubAiLiveEnabled);
+    }
+
+    function _hasHubAiInputWordLinks() {
+        const el = _getHubAiInputEl();
+        return Boolean(el && el.querySelector && el.querySelector('.hub-ai-word-link-token'));
+    }
+
+    function _isAutoWordtraceActive() {
+        return Boolean(_isHubAiMentionSupportedMode() && !hubAiTranslateEnabled && _hasHubAiInputWordLinks());
+    }
+
+    function _syncComposerAutoWordtraceUI() {
+        const composer = document.getElementById('hub-ai-composer');
+        const autoActive = _isAutoWordtraceActive();
+        if (composer) {
+            composer.classList.toggle('is-wordtrace-mode', autoActive);
+        }
+        if (autoActive && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
+            window.AiKbManager.ensureLoaded().catch(() => { });
+        }
+    }
+
+    function _convertHubAiInputLinksToPlainText() {
+        const el = _getHubAiInputEl();
+        if (!el) return false;
+        const tokens = el.querySelectorAll('.hub-ai-word-link-token');
+        if (!tokens.length) return false;
+        tokens.forEach((tok) => {
+            const word = String(tok.dataset.word || tok.textContent || '');
+            const plain = document.createTextNode(word);
+            if (tok.parentNode) tok.parentNode.replaceChild(plain, tok);
+        });
+        _clearBackspaceSelectedToken();
+        _closeHubAiMentionPopover();
+        _closeHubAiLinkEditor();
+        try { el.normalize(); } catch (e) { }
+        _syncHubAiInputEmptyState();
+        _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
+        return true;
     }
 
     function insertHubAiVoiceText(rawText) {
@@ -3633,6 +3946,19 @@
         _syncFloatingModesVisibility();
     }
 
+    function _restoreHubAiLinkEditorToComposer(editor) {
+        if (!editor) return;
+        const composer = document.getElementById('hub-ai-composer');
+        const inputEl = document.getElementById('hub-ai-input');
+        if (composer && editor.parentNode !== composer) {
+            if (inputEl && inputEl.parentNode === composer) {
+                composer.insertBefore(editor, inputEl);
+            } else {
+                composer.appendChild(editor);
+            }
+        }
+    }
+
     function _closeHubAiLinkEditor({ restoreFocus = false } = {}) {
         const prevToken = hubAiEditingLinkToken;
         const wasReadonly = hubAiEditingLinkReadonly;
@@ -3642,12 +3968,16 @@
         }
         hubAiEditingLinkReadonly = false;
         hubAiEditingLinkWord = '';
+        hubAiEditingLinkOpenedAt = 0;
         const editor = document.getElementById('hub-ai-link-editor');
         if (editor) {
             editor.hidden = true;
             editor.classList.remove('is-readonly', 'is-floating');
             editor.style.top = '';
             editor.style.left = '';
+            editor.style.right = '';
+            editor.style.bottom = '';
+            _restoreHubAiLinkEditorToComposer(editor);
         }
         _syncFloatingModesVisibility();
         if (restoreFocus && !wasReadonly && prevToken && prevToken.isConnected) {
@@ -3657,6 +3987,8 @@
 
     function _positionFloatingLinkEditor(editor, anchorEl) {
         if (!editor || !anchorEl) return;
+        editor.style.right = 'auto';
+        editor.style.bottom = 'auto';
         const rect = anchorEl.getBoundingClientRect();
         const visW = document.documentElement.clientWidth || window.innerWidth || 375;
         const visH = document.documentElement.clientHeight || window.innerHeight || 667;
@@ -3790,16 +4122,29 @@
         hubAiEditingLinkToken = tokenEl;
         hubAiEditingLinkReadonly = Boolean(readonly);
         hubAiEditingLinkWord = word;
+        hubAiEditingLinkOpenedAt = Date.now();
+        const scrollerForAnchor = document.getElementById('hub-ai-messages-scroll');
+        hubAiEditingLinkScrollTop = scrollerForAnchor ? scrollerForAnchor.scrollTop : 0;
         tokenEl.classList.add('is-editing');
 
         const editor = document.getElementById('hub-ai-link-editor');
         if (!editor) return;
+
+        if (hubAiEditingLinkReadonly) {
+            if (editor.parentNode !== document.body) {
+                document.body.appendChild(editor);
+            }
+        } else {
+            _restoreHubAiLinkEditorToComposer(editor);
+        }
 
         editor.classList.toggle('is-readonly', hubAiEditingLinkReadonly);
         editor.classList.toggle('is-floating', hubAiEditingLinkReadonly);
         if (!hubAiEditingLinkReadonly) {
             editor.style.top = '';
             editor.style.left = '';
+            editor.style.right = '';
+            editor.style.bottom = '';
         }
 
         const entry = _populateHubAiLinkEditorContent(word, tokenEl);
@@ -3835,11 +4180,13 @@
             event.stopPropagation();
         }
         if (!btnEl) return;
+        const targetWord = String(word || btnEl.dataset.word || btnEl.textContent || '').trim();
+        if (!targetWord) return;
         if (hubAiEditingLinkToken === btnEl && hubAiEditingLinkReadonly) {
             _closeHubAiLinkEditor();
             return;
         }
-        _openHubAiLinkEditor(btnEl, { readonly: true, wordOverride: word });
+        _openHubAiLinkEditor(btnEl, { readonly: true, wordOverride: targetWord });
     }
     window.openHubAiInlineMentionCard = openHubAiInlineMentionCard;
 
@@ -3866,6 +4213,7 @@
         hubAiEditingLinkToken = null;
         _closeHubAiLinkEditor();
         _syncHubAiInputEmptyState();
+        _syncComposerAutoWordtraceUI();
         const el = _getHubAiInputEl();
         if (el) {
             try {
@@ -3901,6 +4249,7 @@
         _closeHubAiLinkEditor();
         _syncHubAiInputEmptyState();
         _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
         const el = _getHubAiInputEl();
         if (el) {
             try {
@@ -4127,6 +4476,10 @@
     window.selectHubAiMentionItem = selectHubAiMentionItem;
 
     function _refreshHubAiMentionMenu(ta, { immediate = false } = {}) {
+        if (!_isHubAiMentionSupportedMode()) {
+            if (hubAiMentionOpen) _closeHubAiMentionPopover();
+            return;
+        }
         const trigger = _detectHubAiMentionTrigger(ta);
         if (!trigger) {
             if (hubAiMentionOpen) _closeHubAiMentionPopover();
@@ -4224,46 +4577,8 @@
         return results;
     }
 
-    function toggleHubAiWordtraceMode() {
-        hubAiWordtraceEnabled = !hubAiWordtraceEnabled;
-        if (hubAiWordtraceEnabled) {
-            hubAiDictateEnabled = false;
-            hubAiLiveEnabled = false;
-            if (hubAiSearchEnabled) {
-                hubAiSearchEnabled = false;
-                _persistHubAiSearchPref();
-            }
-            if (hubAiTranslateEnabled) {
-                hubAiTranslateEnabled = false;
-                _persistHubAiTranslatePref();
-                _ensureModelSelect({ forceSync: true });
-            }
-            if (hubAiImageModeEnabled) {
-                hubAiImageModeEnabled = false;
-                _persistHubAiImagePref();
-                _ensureModelSelect({ forceSync: true });
-            }
-            if (window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
-                window.AiKbManager.ensureLoaded().catch(() => { });
-            }
-            const ta = _getHubAiInputEl();
-            if (ta) _refreshHubAiMentionMenu(ta, { immediate: true });
-        } else {
-            _closeHubAiMentionPopover();
-            _closeHubAiLinkEditor();
-        }
-        _persistHubAiWordtracePref();
-        _ensureModelSelect({ forceSync: true });
-        _updateComposerMetaUI();
-        if (hubAiEditingMsgIdx < 0) {
-            _renderActiveMessages({ scrollMode: 'preserve' });
-        }
-    }
-    window.toggleHubAiWordtraceMode = toggleHubAiWordtraceMode;
-
     function _getSystemPromptUnsupportedReason() {
         if (hubAiImageModeEnabled) return 'AI 生图不支持修改系统提示词';
-        if (hubAiWordtraceEnabled) return '词迹模式不支持修改系统提示词';
         if (hubAiTranslateEnabled) return '翻译模式不支持修改系统提示词';
         if (hubAiDictateEnabled) return 'AI 听写不支持修改系统提示词';
         if (hubAiLiveEnabled) return '实时对话不支持修改系统提示词';
@@ -4328,7 +4643,7 @@
         const footer = document.getElementById('hub-ai-composer-footer');
         if (!floatBar || !footer) return;
         const isFloatingLayout = footer.classList.contains('is-floating-modes');
-        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiWordtraceEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
+        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
         const hasComposerOverlay = Boolean(hubAiMentionOpen || (hubAiEditingLinkToken && !hubAiEditingLinkReadonly));
         const shouldShow = Boolean(isFloatingLayout && !hasActiveMode && !hubAiComposerCollapsed && !hasComposerOverlay);
         floatBar.hidden = !shouldShow;
@@ -4351,8 +4666,13 @@
 
         // 先还原宽屏布局测量完整单行宽度
         footer.classList.remove('is-compact-modes', 'is-floating-modes', 'has-no-active-mode');
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (thinkWrap && thinkWrap.parentNode !== leftEl) {
-            leftEl.insertBefore(thinkWrap, leftEl.firstChild);
+            if (attachWrap && attachWrap.parentNode === leftEl) {
+                leftEl.insertBefore(thinkWrap, attachWrap.nextSibling);
+            } else {
+                leftEl.insertBefore(thinkWrap, leftEl.firstChild);
+            }
         }
 
         const cs = window.getComputedStyle ? window.getComputedStyle(footer) : null;
@@ -4360,7 +4680,7 @@
         const avail = footer.clientWidth - padX;
         if (avail <= 0) return;
 
-        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiWordtraceEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
+        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
         const leftW = _measureFlexRowContentWidth(leftEl, 6);
         const rightW = _measureFlexRowContentWidth(rightEl, 6);
         const currentNeeded = leftW + rightW + 10;
@@ -4392,7 +4712,6 @@
         const balancePill = document.getElementById('hub-ai-balance-pill');
         const sendBtn = document.getElementById('btn-hub-ai-send');
         const searchBtn = document.getElementById('btn-hub-ai-search');
-        const wordtraceBtn = document.getElementById('btn-hub-ai-wordtrace');
         const translateBtn = document.getElementById('btn-hub-ai-translate-mode');
         const dictateBtn = document.getElementById('btn-hub-ai-dictate');
         const liveBtn = document.getElementById('btn-hub-ai-live');
@@ -4417,6 +4736,9 @@
         _renderImageOptionMenus();
         _updateTempAndPromptHeaderUI();
         _syncHubAiStudioStage();
+        _syncHubAiQuoteUI();
+        _syncHubAiImgEditUI();
+        _renderHubAiAttachmentsBar();
 
         if (!supportsSearch && hubAiSearchEnabled) {
             hubAiSearchEnabled = false;
@@ -4425,38 +4747,33 @@
         const effectiveDictate = Boolean(!effectiveImage && hubAiDictateEnabled);
         const effectiveLive = Boolean(!effectiveImage && !effectiveDictate && hubAiLiveEnabled);
         const effectiveTranslate = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && hubAiTranslateEnabled);
-        const effectiveWordtrace = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && hubAiWordtraceEnabled);
-        const effectiveSearch = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && !effectiveWordtrace && supportsSearch && hubAiSearchEnabled);
+        const effectiveSearch = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && supportsSearch && hubAiSearchEnabled);
+        const effectiveAutoWordtrace = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && !effectiveSearch && _hasHubAiInputWordLinks());
 
-        if (wordtraceBtn) {
-            wordtraceBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
-            wordtraceBtn.setAttribute('aria-checked', effectiveWordtrace ? 'true' : 'false');
-            wordtraceBtn.classList.toggle('is-active', effectiveWordtrace);
-        }
         if (translateBtn) {
-            translateBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
+            translateBtn.style.display = (effectiveSearch || effectiveImage || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
             translateBtn.setAttribute('aria-checked', effectiveTranslate ? 'true' : 'false');
             translateBtn.classList.toggle('is-active', effectiveTranslate);
         }
         if (dictateBtn) {
-            dictateBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveTranslate || effectiveLive) ? 'none' : 'inline-flex';
+            dictateBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveLive) ? 'none' : 'inline-flex';
             dictateBtn.setAttribute('aria-checked', effectiveDictate ? 'true' : 'false');
             dictateBtn.classList.toggle('is-active', effectiveDictate);
         }
         if (liveBtn) {
-            liveBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveTranslate || effectiveDictate) ? 'none' : 'inline-flex';
+            liveBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveDictate) ? 'none' : 'inline-flex';
             liveBtn.setAttribute('aria-checked', effectiveLive ? 'true' : 'false');
             liveBtn.classList.toggle('is-active', effectiveLive);
         }
         if (imageBtn) {
-            imageBtn.style.display = (effectiveSearch || effectiveWordtrace || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
+            imageBtn.style.display = (effectiveSearch || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
             imageBtn.setAttribute('aria-checked', effectiveImage ? 'true' : 'false');
             imageBtn.classList.toggle('is-active', effectiveImage);
         }
         if (composer) {
             const hideComposer = Boolean(effectiveDictate || effectiveLive);
             composer.hidden = hideComposer;
-            composer.classList.toggle('is-wordtrace-mode', effectiveWordtrace);
+            composer.classList.toggle('is-wordtrace-mode', effectiveAutoWordtrace);
             composer.classList.toggle('is-translate-mode', effectiveTranslate);
             composer.classList.toggle('is-dictate-mode', effectiveDictate);
             composer.classList.toggle('is-live-mode', effectiveLive);
@@ -4466,10 +4783,23 @@
                 composerWrap.classList.toggle('is-studio-hidden', hideComposer);
             }
         }
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
+        const hideAttach = Boolean(effectiveImage || effectiveDictate || effectiveLive);
+        if (attachWrap) {
+            attachWrap.hidden = hideAttach;
+            if (hideAttach && hubAiOpenMenu === 'attach') _closeAllHubAiMenus();
+            else if (hubAiOpenMenu === 'attach') _renderAttachMenu();
+        }
+        const attachBtn = document.getElementById('btn-hub-ai-attach');
+        if (attachBtn) {
+            attachBtn.hidden = hideAttach;
+        }
         if (inputEl) {
             const trModelDef = _getActiveTranslateModelDef();
             const nextPlaceholder = effectiveImage
-                ? '描述你想生成的图片...'
+                ? (hubAiEditingImageTarget
+                    ? `描述如何修改这张图片（第 ${hubAiEditingImageTarget.editRound + 1}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮）...`
+                    : '描述你想生成的图片...')
                 : (effectiveDictate
                     ? '输入文字或点击上方麦克风听写...'
                     : (effectiveLive
@@ -4480,7 +4810,7 @@
                                 : (trModelDef.trKind === 'live_s2s'
                                     ? '点击上方开始实时语音翻译...'
                                     : '请输入要翻译的内容...'))
-                            : (effectiveWordtrace ? '描述问题，输入 @ 可携带相关词条...' : '请输入问题...'))));
+                            : '请输入问题...')));
             if (inputEl.tagName === 'TEXTAREA') {
                 inputEl.placeholder = nextPlaceholder;
             } else {
@@ -4490,7 +4820,7 @@
         _syncHubAiInputEmptyState();
 
         if (searchBtn) {
-            if (supportsSearch && !effectiveWordtrace && !effectiveImage && !effectiveTranslate && !effectiveDictate && !effectiveLive) {
+            if (supportsSearch && !effectiveImage && !effectiveTranslate && !effectiveDictate && !effectiveLive) {
                 searchBtn.style.display = 'inline-flex';
                 searchBtn.setAttribute('aria-checked', effectiveSearch ? 'true' : 'false');
                 searchBtn.classList.toggle('is-active', effectiveSearch);
@@ -4502,7 +4832,7 @@
         }
 
         if (balancePill) {
-            if (authorized && (!isFree || effectiveImage)) {
+            if (authorized && (!isFree || effectiveImage || hubAiPendingAttachments.length > 0)) {
                 balancePill.style.display = 'inline-flex';
                 balancePill.setAttribute('aria-label', `词币余额 ${balance}`);
                 balancePill.innerHTML = `${HUB_AI_COIN_SVG}<span>${balance}</span>`;
@@ -4557,17 +4887,19 @@
                 `;
             }
             const isGenerating = _isSessionGenerating(s.id);
-            const modeTag = s.lastMode === 'dictate'
-                ? '听写 · '
-                : (s.lastMode === 'live_dialog' ? '实时对话 · ' : '');
+            const displayTitle = _stripSessionTitlePrefix(s.title) || '新对话';
+            const modeLabel = _getSessionHistoryModeLabel(s);
             return `
                 <div class="hub-ai-history-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectHubAiSession('${safeId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectHubAiSession('${safeId}');}">
                     <div class="hub-ai-history-item-main">
                         <div class="hub-ai-history-item-title-row">
-                            <div class="hub-ai-history-item-title">${_safeEsc(s.title || '新对话')}</div>
+                            <div class="hub-ai-history-item-title">${_safeEsc(displayTitle)}</div>
                             ${isGenerating ? '<span class="hub-ai-history-pending-dot" title="正在后台生成" aria-label="正在后台生成"></span>' : ''}
                         </div>
-                        <div class="hub-ai-history-item-time">${_safeEsc(`${modeTag}${_formatShortTime(s.updatedAt)}`)}</div>
+                        <div class="hub-ai-history-item-meta">
+                            ${modeLabel ? `<span class="hub-ai-history-item-mode">${_safeEsc(modeLabel)}</span>` : ''}
+                            <span class="hub-ai-history-item-time">${_safeEsc(_formatShortTime(s.updatedAt))}</span>
+                        </div>
                     </div>
                     <div class="hub-ai-history-item-actions" onclick="event.stopPropagation()">
                         <button type="button" class="hub-ai-history-action-btn" onclick="startRenameHubAiSession('${safeId}', event)" title="重命名" aria-label="重命名对话">
@@ -4992,12 +5324,20 @@
         const safeRatio = String(msg.imageRatio || '1x1').replace(':', 'x');
         const ratioDisplay = msg.imageRatio ? (msg.imageRatio === 'auto' ? '自动比例' : msg.imageRatio) : '';
         const metaStr = `${msg.modelLabel || HUB_AI_IMAGE_MODEL_LABEL}${ratioDisplay ? ` · ${ratioDisplay}` : ''}${msg.imageSize ? ` · ${msg.imageSize}` : ''}`;
+        const editRound = Number(msg.imageEditRound) || 0;
         hubAiLightboxState = {
             dataUrl,
             fileName: `wordtrace-${safeRatio}-${msg.imageSize || '1K'}.${ext}`,
             meta: metaStr,
-            prompt: msg.imagePrompt || ''
+            prompt: msg.imagePrompt || '',
+            msgIdx: idx,
+            editRound
         };
+        const lbEditBtn = document.getElementById('btn-hub-ai-lightbox-edit');
+        if (lbEditBtn) {
+            lbEditBtn.hidden = editRound >= HUB_AI_IMAGE_MAX_EDIT_ROUNDS;
+            lbEditBtn.title = `继续修改此图（还可修改 ${Math.max(0, HUB_AI_IMAGE_MAX_EDIT_ROUNDS - editRound)} 轮）`;
+        }
         const stageEl = dlg.querySelector('.hub-ai-img-lightbox-stage');
         if (stageEl) stageEl.classList.toggle('is-transparent-bg', msg.imageBackground === 'transparent');
         imgEl.src = dataUrl;
@@ -5016,6 +5356,576 @@
         _triggerImageDownload(hubAiLightboxState.dataUrl, hubAiLightboxState.fileName);
     }
     window.downloadLightboxHubAiImage = downloadLightboxHubAiImage;
+
+    function _getPendingAttachmentsCoinCost() {
+        return hubAiPendingAttachments.reduce((sum, a) => sum + (Number(a && a.coinCost) || 0), 0);
+    }
+
+    function _compressImageDataUrlForUpload(dataUrl, { maxEdge = 1024, quality = 0.78, maxBytes = 350 * 1024, mime = 'image/jpeg' } = {}) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const origW = img.naturalWidth || img.width || 1;
+                    const origH = img.naturalHeight || img.height || 1;
+                    let scale = Math.min(1, maxEdge / Math.max(origW, origH));
+                    let q = quality;
+                    const outMime = (mime === 'image/png' || mime === 'image/webp') ? mime : 'image/jpeg';
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) { reject(new Error('canvas unavailable')); return; }
+
+                    for (let step = 0; step < 5; step++) {
+                        const w = Math.max(1, Math.round(origW * scale));
+                        const h = Math.max(1, Math.round(origH * scale));
+                        canvas.width = w;
+                        canvas.height = h;
+                        ctx.clearRect(0, 0, w, h);
+                        const resMime = (step >= 2) ? 'image/jpeg' : outMime;
+                        if (resMime === 'image/jpeg') {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, w, h);
+                        }
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const outUrl = resMime === 'image/png' ? canvas.toDataURL(resMime) : canvas.toDataURL(resMime, q);
+                        const b64 = (outUrl.split(',')[1] || '');
+                        const approxBytes = Math.floor(b64.length * 0.75);
+                        if (approxBytes <= maxBytes || step === 4) {
+                            resolve({ dataUrl: outUrl, base64: b64, mimeType: resMime, bytes: approxBytes });
+                            return;
+                        }
+                        scale *= 0.8;
+                        q = Math.max(0.55, q - 0.08);
+                    }
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.onerror = () => reject(new Error('image load failed'));
+            img.src = dataUrl;
+        });
+    }
+
+    function _readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = () => reject(new Error('read failed'));
+            fr.readAsDataURL(file);
+        });
+    }
+
+    function _readFileAsText(file) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = () => reject(new Error('read failed'));
+            fr.readAsText(file, 'utf-8');
+        });
+    }
+
+    function _syncHubAiQuoteUI() {
+        const el = document.getElementById('hub-ai-composer-quote');
+        const txtEl = document.getElementById('hub-ai-composer-quote-text');
+        if (!el || !txtEl) return;
+        const hide = Boolean(!hubAiActiveQuote || !hubAiActiveQuote.text || hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled);
+        el.hidden = hide;
+        if (!hide) {
+            txtEl.textContent = hubAiActiveQuote.text.replace(/\s+/g, ' ').trim();
+        }
+    }
+
+    function _hideHubAiSelectionQuoteBtn() {
+        if (hubAiSelQuoteBtn) hubAiSelQuoteBtn.hidden = true;
+        hubAiSelQuotePending = null;
+    }
+
+    function _ensureHubAiSelectionQuoteBtn() {
+        if (hubAiSelQuoteBtn) return hubAiSelQuoteBtn;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'hub-ai-selection-quote-btn';
+        btn.className = 'hub-ai-selection-quote-btn';
+        btn.hidden = true;
+        btn.innerHTML = `${HUB_AI_QUOTE_SVG}<span>引用</span>`;
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const pending = hubAiSelQuotePending;
+            _hideHubAiSelectionQuoteBtn();
+            if (pending && pending.text) {
+                setHubAiQuote(pending);
+                try {
+                    const sel = window.getSelection();
+                    if (sel) sel.removeAllRanges();
+                } catch (err) { }
+            }
+        });
+        document.body.appendChild(btn);
+        hubAiSelQuoteBtn = btn;
+        return btn;
+    }
+
+    function _maybeShowHubAiSelectionQuote() {
+        if (hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (!sel || sel.isCollapsed || !sel.rangeCount) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const selectedText = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+        if (selectedText.length < 2) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const listEl = document.getElementById('hub-ai-messages-list');
+        if (!listEl) return;
+        const range = sel.getRangeAt(0);
+        const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        const endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+        if (!startEl || !endEl || !listEl.contains(startEl) || !listEl.contains(endEl)) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const msgEl = startEl.closest('.hub-ai-msg');
+        if (!msgEl || !startEl.closest('.hub-ai-msg-bubble')) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const rect = range.getBoundingClientRect();
+        if (!rect || (rect.width === 0 && rect.height === 0)) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const msgIdx = Number(msgEl.getAttribute('data-msg-idx'));
+        const role = msgEl.classList.contains('is-user') ? 'user' : 'assistant';
+        const zoom = (document.body && parseFloat(document.body.style.zoom)) || 1;
+        const btn = _ensureHubAiSelectionQuoteBtn();
+        hubAiSelQuotePending = { text: selectedText.slice(0, 300), role, msgIdx: Number.isFinite(msgIdx) ? msgIdx : -1 };
+        const x = Math.max(48, Math.min(window.innerWidth / zoom - 48, (rect.left + rect.width / 2) / zoom));
+        const y = Math.max(42, rect.top / zoom - 8);
+        btn.style.left = `${Math.round(x)}px`;
+        btn.style.top = `${Math.round(y)}px`;
+        btn.hidden = false;
+    }
+
+    function setHubAiQuote({ text, role = 'assistant', msgIdx = -1 } = {}) {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (!clean) return;
+        if (hubAiImageModeEnabled) {
+            hubAiImageModeEnabled = false;
+            _persistHubAiImagePref();
+        }
+        hubAiActiveQuote = { text: clean, role, msgIdx };
+        _syncHubAiQuoteUI();
+        _updateComposerMetaUI();
+        const ta = _getHubAiInputEl();
+        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 20);
+    }
+
+    function clearHubAiQuote() {
+        hubAiActiveQuote = null;
+        _syncHubAiQuoteUI();
+    }
+    window.clearHubAiQuote = clearHubAiQuote;
+
+    function quoteHubAiMessage(idx) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg || !msg.content) return;
+        let pickText = '';
+        try {
+            const sel = window.getSelection ? window.getSelection() : null;
+            if (sel && !sel.isCollapsed && sel.rangeCount) {
+                const candidate = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+                const node = sel.getRangeAt(0).startContainer;
+                const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+                const msgEl = el ? el.closest('.hub-ai-msg') : null;
+                if (candidate.length >= 2 && msgEl && Number(msgEl.getAttribute('data-msg-idx')) === idx) {
+                    pickText = candidate;
+                    sel.removeAllRanges();
+                }
+            }
+        } catch (e) { }
+        if (!pickText) {
+            pickText = _extractPlainTextForTts(msg.content).replace(/\s+/g, ' ').trim().slice(0, 220);
+        }
+        if (!pickText) return;
+        setHubAiQuote({ text: pickText, role: msg.role === 'user' ? 'user' : 'assistant', msgIdx: idx });
+        _hideHubAiSelectionQuoteBtn();
+    }
+    window.quoteHubAiMessage = quoteHubAiMessage;
+
+    function _syncHubAiImgEditUI() {
+        const el = document.getElementById('hub-ai-composer-img-edit');
+        const thumb = document.getElementById('hub-ai-composer-img-edit-thumb');
+        const label = document.getElementById('hub-ai-composer-img-edit-label');
+        const sub = document.getElementById('hub-ai-composer-img-edit-sub');
+        if (!el) return;
+        const show = Boolean(hubAiEditingImageTarget && hubAiImageModeEnabled && !hubAiDictateEnabled && !hubAiLiveEnabled);
+        el.hidden = !show;
+        if (show) {
+            if (thumb) thumb.src = hubAiEditingImageTarget.dataUrl || HUB_AI_IMG_PLACEHOLDER_SRC;
+            if (label) label.textContent = '继续修改图片';
+            if (sub) sub.textContent = `第 ${hubAiEditingImageTarget.editRound + 1} / ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`;
+        }
+    }
+
+    function clearHubAiEditingImage() {
+        hubAiEditingImageTarget = null;
+        _syncHubAiImgEditUI();
+        _updateComposerMetaUI();
+    }
+    window.clearHubAiEditingImage = clearHubAiEditingImage;
+
+    async function startEditHubAiGeneratedImage(idx) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg || !msg.imageId) return;
+        const currentRound = Number(msg.imageEditRound) || 0;
+        if (currentRound >= HUB_AI_IMAGE_MAX_EDIT_ROUNDS) {
+            if (typeof showToast === 'function') showToast(`单张图片最多支持继续修改 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`);
+            return;
+        }
+        const dataUrl = await _loadAiImageFromCache(msg.imageId);
+        if (!dataUrl) {
+            if (typeof showToast === 'function') showToast('图片本地缓存已过期，无法继续修改');
+            return;
+        }
+        hubAiEditingImageTarget = {
+            imageId: msg.imageId,
+            dataUrl,
+            mimeType: msg.imageMime || 'image/png',
+            editRound: currentRound,
+            aspectRatio: msg.imageRatio || hubAiImageRatio,
+            imageSize: HUB_AI_IMAGE_SIZES.some(s => s.value === msg.imageSize) ? msg.imageSize : hubAiImageSize
+        };
+        hubAiImageModeEnabled = true;
+        hubAiTranslateEnabled = false;
+        hubAiSearchEnabled = false;
+        hubAiDictateEnabled = false;
+        hubAiLiveEnabled = false;
+        hubAiActiveQuote = null;
+        _persistHubAiImagePref();
+        if (msg.imageRatio && HUB_AI_IMAGE_RATIOS.some(r => r.value === msg.imageRatio)) hubAiImageRatio = msg.imageRatio;
+        if (msg.imageSize && HUB_AI_IMAGE_SIZES.some(s => s.value === msg.imageSize)) hubAiImageSize = msg.imageSize;
+        _closeAllHubAiMenus();
+        _ensureModelSelect({ forceSync: true });
+        _updateComposerMetaUI();
+        const ta = _getHubAiInputEl();
+        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 40);
+    }
+    window.startEditHubAiGeneratedImage = startEditHubAiGeneratedImage;
+
+    function editLightboxHubAiImage() {
+        const idx = hubAiLightboxState && typeof hubAiLightboxState.msgIdx === 'number' ? hubAiLightboxState.msgIdx : -1;
+        const dlg = document.getElementById('dialog-ai-image-preview');
+        if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+        if (idx >= 0) void startEditHubAiGeneratedImage(idx);
+    }
+    window.editLightboxHubAiImage = editLightboxHubAiImage;
+
+    function _renderHubAiAttachmentsBar() {
+        const el = document.getElementById('hub-ai-composer-attachments');
+        if (!el) return;
+        const hide = Boolean(!hubAiPendingAttachments.length || hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled);
+        el.hidden = hide;
+        if (hide) {
+            el.innerHTML = '';
+            return;
+        }
+        el.innerHTML = hubAiPendingAttachments.map((att, idx) => {
+            const isImg = att.kind === 'image';
+            const iconSvg = HUB_AI_ATT_ICON_SVGS[att.kind] || HUB_AI_ATT_ICON_SVGS.text;
+            return `
+                <div class="hub-ai-att-chip ${isImg ? 'is-image' : ''}" title="${_safeEsc(att.name)}（${att.coinCost}词币）">
+                    ${isImg && att.previewUrl ? `<img class="hub-ai-att-thumb" src="${att.previewUrl}" alt="">` : iconSvg}
+                    <span class="hub-ai-att-name">${_safeEsc(att.name)}</span>
+                    <span class="hub-ai-att-coin">${att.coinCost}词币</span>
+                    <button type="button" class="hub-ai-att-del" onclick="removeHubAiAttachment(${idx})" title="移除附件" aria-label="移除附件">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function _getActiveAttachCapabilities() {
+        if (hubAiTranslateEnabled) {
+            const trModel = _getActiveTranslateModelDef();
+            const label = (trModel && (trModel.badgeLabel || trModel.label)) || '';
+            if (trModel && trModel.trKind === 'batch') {
+                return { image: false, audio: false, pdf: false, text: false, reason: '批量翻译不支持附件', modelLabel: label };
+            }
+            const isGemini = String((trModel && trModel.value) || '').startsWith('gemini-');
+            return { image: isGemini, audio: isGemini, pdf: isGemini, text: true, reason: isGemini ? '' : '当前模型不支持，请切至 Gemini', modelLabel: label };
+        }
+        const m = _getActiveModelDef();
+        const isGemini = String((m && m.value) || '').startsWith('gemini-');
+        return {
+            image: isGemini,
+            audio: isGemini,
+            pdf: isGemini,
+            text: true,
+            reason: isGemini ? '' : '当前模型不支持，请切至 Gemini',
+            modelLabel: (m && (m.badgeLabel || m.label)) || ''
+        };
+    }
+
+    function _renderAttachMenu() {
+        const menuEl = document.getElementById('hub-ai-attach-menu');
+        if (!menuEl) return;
+        const caps = _getActiveAttachCapabilities();
+        menuEl.innerHTML = HUB_AI_ATTACH_MENU_ITEMS.map(item => {
+            const enabled = Boolean(caps[item.kind]);
+            const subText = enabled ? item.sub : (caps.reason || '当前模型不支持');
+            return `
+                <button
+                    type="button"
+                    class="hub-ai-menu-item ${enabled ? '' : 'is-disabled'}"
+                    role="menuitem"
+                    ${enabled ? '' : 'disabled aria-disabled="true"'}
+                    onclick="triggerHubAiAttachKind('${item.kind}')"
+                >
+                    ${item.icon}
+                    <span class="hub-ai-attach-item-body">
+                        <span class="hub-ai-attach-item-title">${_safeEsc(item.title)}</span>
+                        <span class="hub-ai-attach-item-sub">${_safeEsc(subText)}</span>
+                    </span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function toggleHubAiAttachMenu(e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        const wrap = document.getElementById('hub-ai-attach-wrap');
+        const trig = document.getElementById('btn-hub-ai-attach');
+        if (!wrap || !trig) return;
+        const willOpen = hubAiOpenMenu !== 'attach';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'attach';
+            _renderAttachMenu();
+            wrap.classList.add('is-open');
+            trig.setAttribute('aria-expanded', 'true');
+            const menuEl = document.getElementById('hub-ai-attach-menu');
+            if (menuEl && typeof _syncHubAiMenuPosition === 'function') {
+                _syncHubAiMenuPosition(menuEl, trig);
+            }
+        }
+    }
+    window.toggleHubAiAttachMenu = toggleHubAiAttachMenu;
+
+    function triggerHubAiAttachKind(kind) {
+        const caps = _getActiveAttachCapabilities();
+        if (!caps[kind]) {
+            if (typeof showToast === 'function') showToast(caps.reason || '当前模型暂不支持该类型附件');
+            return;
+        }
+        const spec = HUB_AI_ATTACH_MENU_ITEMS.find(it => it.kind === kind);
+        _closeAllHubAiMenus();
+        const input = document.getElementById('hub-ai-attach-input');
+        if (!input) return;
+        if (spec) {
+            input.setAttribute('accept', spec.accept);
+            input.multiple = Boolean(spec.multiple);
+        }
+        input.click();
+    }
+    window.triggerHubAiAttachKind = triggerHubAiAttachKind;
+
+    function triggerHubAiAttachPicker() {
+        toggleHubAiAttachMenu();
+    }
+    window.triggerHubAiAttachPicker = triggerHubAiAttachPicker;
+
+    function removeHubAiAttachment(idx) {
+        if (idx >= 0 && idx < hubAiPendingAttachments.length) {
+            hubAiPendingAttachments.splice(idx, 1);
+            _renderHubAiAttachmentsBar();
+            _updateComposerMetaUI();
+        }
+    }
+    window.removeHubAiAttachment = removeHubAiAttachment;
+
+    function clearHubAiAttachments() {
+        hubAiPendingAttachments = [];
+        _renderHubAiAttachmentsBar();
+    }
+
+    async function handleHubAiAttachFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const caps = _getActiveAttachCapabilities();
+        for (const file of files) {
+            if (hubAiPendingAttachments.length >= HUB_AI_ATTACH_MAX_COUNT) {
+                if (typeof showToast === 'function') showToast(`单条消息最多上传 ${HUB_AI_ATTACH_MAX_COUNT} 个附件`);
+                break;
+            }
+            const name = String(file.name || '附件').slice(0, 60);
+            const type = String(file.type || '').toLowerCase();
+            if (type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(name)) {
+                if (!caps.image) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持图片附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持图片附件'));
+                    continue;
+                }
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(type) && !/\.(jpe?g|png|webp)$/i.test(name)) {
+                    if (typeof showToast === 'function') showToast(`不支持的图片格式：${name}`);
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_IMG_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`图片「${name}」超过 5MB 限制`);
+                    continue;
+                }
+                try {
+                    const rawUrl = await _readFileAsDataUrl(file);
+                    const comp = await _compressImageDataUrlForUpload(rawUrl, {
+                        maxEdge: 1024,
+                        quality: 0.78,
+                        maxBytes: HUB_AI_ATTACH_IMG_MAX_COMP_BYTES,
+                        mime: type || 'image/jpeg'
+                    });
+                    if (comp.bytes > HUB_AI_ATTACH_IMG_MAX_COMP_BYTES + 12000) {
+                        if (typeof showToast === 'function') showToast(`图片「${name}」压缩后仍超过 350KB，请换一张小图`);
+                        continue;
+                    }
+                    let previewUrl = comp.dataUrl;
+                    try {
+                        const mini = await _compressImageDataUrlForUpload(rawUrl, { maxEdge: 96, quality: 0.6, maxBytes: 6000, mime: 'image/jpeg' });
+                        previewUrl = mini.dataUrl;
+                    } catch (e) { }
+                    const imgCoinCost = Math.max(1, Math.ceil(file.size / (1024 * 1024))) * HUB_AI_ATTACH_COINS.imagePerMb;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'image',
+                        name,
+                        mimeType: comp.mimeType,
+                        dataBase64: comp.base64,
+                        previewUrl,
+                        rawSizeBytes: file.size,
+                        sizeBytes: comp.bytes,
+                        coinCost: imgCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`图片「${name}」处理失败`);
+                }
+            } else if (type.startsWith('audio/') || HUB_AI_ATTACH_AUDIO_EXT_RE.test(name)) {
+                if (!caps.audio) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持音频附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持音频附件'));
+                    continue;
+                }
+                if (hubAiPendingAttachments.some(a => a.kind === 'audio')) {
+                    if (typeof showToast === 'function') showToast(`单条消息最多上传 ${HUB_AI_ATTACH_MAX_AUDIO_COUNT} 个音频文件`);
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_AUDIO_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`音频「${name}」超过 3MB 限制`);
+                    continue;
+                }
+                try {
+                    const extMatch = name.toLowerCase().match(/\.([a-z0-9]+)$/);
+                    const extMime = extMatch ? HUB_AI_ATTACH_AUDIO_MIME_MAP[extMatch[1]] : '';
+                    const cleanType = type.split(';')[0].trim();
+                    const normMime = (cleanType && cleanType.startsWith('audio/') && cleanType !== 'audio/octet-stream')
+                        ? (cleanType === 'audio/mp3' ? 'audio/mpeg' : (cleanType === 'audio/x-wav' || cleanType === 'audio/wave' ? 'audio/wav' : (cleanType === 'audio/x-m4a' || cleanType === 'audio/m4a' ? 'audio/mp4' : cleanType)))
+                        : (extMime || 'audio/mpeg');
+                    const dataUrl = await _readFileAsDataUrl(file);
+                    const b64 = (dataUrl.split(',')[1] || '');
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'audio',
+                        name,
+                        mimeType: normMime,
+                        dataBase64: b64,
+                        sizeBytes: file.size,
+                        coinCost: HUB_AI_ATTACH_COINS.audio
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`音频「${name}」读取失败`);
+                }
+            } else if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+                if (!caps.pdf) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持 PDF 附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持 PDF 附件'));
+                    continue;
+                }
+                if (hubAiPendingAttachments.some(a => a.kind === 'pdf')) {
+                    if (typeof showToast === 'function') showToast('单条消息最多上传 1 份 PDF');
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_PDF_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`PDF「${name}」超过 3MB 限制`);
+                    continue;
+                }
+                try {
+                    const dataUrl = await _readFileAsDataUrl(file);
+                    const b64 = (dataUrl.split(',')[1] || '');
+                    const pdfCoinCost = Math.max(1, Math.ceil(file.size / (1024 * 1024))) * HUB_AI_ATTACH_COINS.pdfPerMb;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'pdf',
+                        name,
+                        mimeType: 'application/pdf',
+                        dataBase64: b64,
+                        sizeBytes: file.size,
+                        coinCost: pdfCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`PDF「${name}」读取失败`);
+                }
+            } else if (type.startsWith('text/') || HUB_AI_ATTACH_TEXT_EXT_RE.test(name)) {
+                if (!caps.text) {
+                    if (typeof showToast === 'function') showToast(caps.reason || '当前模式暂不支持文本附件');
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_TEXT_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`文本「${name}」超过 100KB 限制`);
+                    continue;
+                }
+                try {
+                    const rawText = await _readFileAsText(file);
+                    const trimmed = rawText.replace(/\r\n/g, '\n').trim();
+                    if (!trimmed) continue;
+                    const existingChars = hubAiPendingAttachments
+                        .filter(a => a.kind === 'text')
+                        .reduce((s, a) => s + (a.textContent ? a.textContent.length : 0), 0);
+                    const maxAllow = Math.min(HUB_AI_ATTACH_TEXT_MAX_CHARS, Math.max(0, HUB_AI_ATTACH_TEXT_TOTAL_MAX_CHARS - existingChars));
+                    if (maxAllow <= 0) {
+                        if (typeof showToast === 'function') showToast('文本附件总长度已达 10000 字上限');
+                        continue;
+                    }
+                    const clipped = trimmed.length > maxAllow ? trimmed.slice(0, maxAllow) : trimmed;
+                    if (trimmed.length > clipped.length && typeof showToast === 'function') {
+                        showToast(`已自动截取前 ${clipped.length} 字`);
+                    }
+                    const textCoinCost = Math.max(1, Math.ceil(clipped.length / 1000)) * HUB_AI_ATTACH_COINS.textPer1k;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'text',
+                        name,
+                        mimeType: 'text/plain',
+                        textContent: clipped,
+                        sizeBytes: file.size,
+                        coinCost: textCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`文本「${name}」读取失败`);
+                }
+            } else {
+                if (typeof showToast === 'function') showToast(`暂不支持该文件格式：${name}`);
+            }
+        }
+        _renderHubAiAttachmentsBar();
+        _updateComposerMetaUI();
+    }
+    window.handleHubAiAttachFiles = handleHubAiAttachFiles;
 
     function _formatThinkingLabel(msg, streaming) {
         const hasContent = Boolean(msg && msg.content);
@@ -5087,7 +5997,8 @@
                 </div>
             `;
         }
-        const isExpanded = !msg._thinkingCollapsed;
+        const thinkingDone = Boolean(hasContent || !isPending);
+        const isExpanded = msg._thinkingUserToggled ? !msg._thinkingCollapsed : !thinkingDone;
         const thinkingOpenAttr = isExpanded ? ' open' : '';
         const thinkingLabel = _formatThinkingLabel(msg, streaming);
         const toggleAttr = msgIdx >= 0 ? ` ontoggle="toggleHubAiThinkingDetails(${msgIdx}, this.open)"` : '';
@@ -5102,9 +6013,11 @@
     }
 
     function toggleHubAiThinkingDetails(idx, isOpen) {
+        if (hubAiProgrammaticThinkingToggle) return;
         const session = _getActiveSession();
         const msg = session && session.messages && session.messages[idx];
         if (!msg) return;
+        msg._thinkingUserToggled = true;
         msg._thinkingCollapsed = !isOpen;
     }
     window.toggleHubAiThinkingDetails = toggleHubAiThinkingDetails;
@@ -5143,6 +6056,23 @@
             .filter(Boolean);
         if (!lines.length) return '';
 
+        // 0. Markdown 表格形式：提取右列译文（跳过表头与分隔行）
+        const tableRows = lines.filter(l => /^\|.*\|$/.test(l));
+        if (tableRows.length >= 2) {
+            const cellsList = [];
+            for (let i = 0; i < tableRows.length; i++) {
+                const rawRow = tableRows[i].replace(/^\|/, '').replace(/\|$/, '');
+                const cols = rawRow.split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, ' ').trim());
+                if (cols.length < 2) continue;
+                if (cols.every(c => /^:?-{2,}:?$/.test(c))) continue;
+                const leftNorm = cols[0].replace(/\s+/g, '');
+                const rightNorm = cols[1].replace(/\s+/g, '');
+                if ((leftNorm === '原文' && rightNorm === '译文') || (/^source$/i.test(leftNorm) && /^translation$/i.test(rightNorm))) continue;
+                if (cols[1]) cellsList.push(cols[1]);
+            }
+            if (cellsList.length > 0) return cellsList.join('\n');
+        }
+
         const hasCjk = (str) => /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(str);
         const extracted = [];
         let matchedInlineSepCount = 0;
@@ -5155,7 +6085,7 @@
                 .trim();
             if (!line) continue;
 
-            // 1. 若行首精确匹配对应原文（兼容原文自带破折号的情况）
+            // 1. 若行首精确匹配对应原文（兼容空格分隔与旧版破折号分隔）
             let strippedBySource = '';
             for (let si = 0; si < srcLines.length; si++) {
                 const src = srcLines[si];
@@ -5164,6 +6094,10 @@
                     const sepMatch = rest.match(/^(?:—+|–+|--|\||｜|→|->|：|:)\s*([\s\S]+)$/);
                     if (sepMatch && sepMatch[1].trim()) {
                         strippedBySource = sepMatch[1].trim();
+                        break;
+                    }
+                    if (rest) {
+                        strippedBySource = rest;
                         break;
                     }
                 }
@@ -5282,8 +6216,7 @@
     }
 
     function _isTtsSettingsCustomized() {
-        return hubAiTtsSettings.thinkingLevel !== HUB_AI_TTS_DEFAULT_SETTINGS.thinkingLevel
-            || hubAiTtsSettings.voiceName !== HUB_AI_TTS_DEFAULT_SETTINGS.voiceName
+        return hubAiTtsSettings.voiceName !== HUB_AI_TTS_DEFAULT_SETTINGS.voiceName
             || hubAiTtsSettings.speed !== HUB_AI_TTS_DEFAULT_SETTINGS.speed
             || hubAiTtsSettings.pitch !== HUB_AI_TTS_DEFAULT_SETTINGS.pitch
             || hubAiTtsSettings.tone !== HUB_AI_TTS_DEFAULT_SETTINGS.tone;
@@ -5308,7 +6241,6 @@
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') {
-                    if (HUB_AI_TTS_THINKING_LEVELS.some(x => x.value === parsed.thinkingLevel)) next.thinkingLevel = parsed.thinkingLevel;
                     if (HUB_AI_TTS_VOICES.some(x => x.value === parsed.voiceName)) next.voiceName = parsed.voiceName;
                     if (HUB_AI_TTS_SPEEDS.some(x => x.value === parsed.speed)) next.speed = parsed.speed;
                     if (HUB_AI_TTS_PITCHES.some(x => x.value === parsed.pitch)) next.pitch = parsed.pitch;
@@ -5316,6 +6248,7 @@
                 }
             }
         } catch (e) { }
+        next.thinkingLevel = 'minimal';
         hubAiTtsSettings = next;
     }
 
@@ -5332,15 +6265,6 @@
             <div class="hub-ai-tts-settings-head">
                 <span class="hub-ai-tts-settings-title">朗读设置</span>
                 ${isCustom ? '<button type="button" class="hub-ai-tts-reset-btn" onclick="resetHubAiTtsSettings()">重置</button>' : ''}
-            </div>
-            <div class="hub-ai-img-setting-group">
-                <div class="hub-ai-img-setting-label">合成速度（思考档位）</div>
-                <div class="hub-ai-img-seg-group" role="group" aria-label="合成速度（思考档位）">
-                    ${HUB_AI_TTS_THINKING_LEVELS.map(opt => {
-                        const active = hubAiTtsSettings.thinkingLevel === opt.value;
-                        return `<button type="button" class="hub-ai-img-seg-btn ${active ? 'is-active' : ''}" aria-pressed="${active ? 'true' : 'false'}" onclick="setHubAiTtsSetting('thinkingLevel', '${opt.value}')">${opt.label}</button>`;
-                    }).join('')}
-                </div>
             </div>
             <div class="hub-ai-img-setting-group">
                 <div class="hub-ai-img-setting-label">朗读音色</div>
@@ -5410,9 +6334,7 @@
     window.toggleHubAiTtsSettingsMenu = toggleHubAiTtsSettingsMenu;
 
     function setHubAiTtsSetting(field, value) {
-        if (field === 'thinkingLevel' && HUB_AI_TTS_THINKING_LEVELS.some(x => x.value === value)) {
-            hubAiTtsSettings.thinkingLevel = value;
-        } else if (field === 'voiceName' && HUB_AI_TTS_VOICES.some(x => x.value === value)) {
+        if (field === 'voiceName' && HUB_AI_TTS_VOICES.some(x => x.value === value)) {
             hubAiTtsSettings.voiceName = value;
         } else if (field === 'speed' && HUB_AI_TTS_SPEEDS.some(x => x.value === value)) {
             hubAiTtsSettings.speed = value;
@@ -5509,8 +6431,8 @@
         _stopHubAiTtsPlayback();
 
         const mySeq = hubAiTtsSeq;
-        const cfg = { ...hubAiTtsSettings };
-        const cacheKey = `${key}:${cfg.voiceName}:${cfg.thinkingLevel}:${cfg.speed}:${cfg.pitch}:${cfg.tone}:${cleanText}`;
+        const cfg = { ...hubAiTtsSettings, thinkingLevel: 'minimal' };
+        const cacheKey = `${key}:${cfg.voiceName}:minimal:${cfg.speed}:${cfg.pitch}:${cfg.tone}:${cleanText}`;
         const cached = hubAiTtsAudioCache.get(cacheKey);
         if (cached && cached.base64) {
             hubAiTtsPlayingKey = key;
@@ -5708,7 +6630,8 @@
             const key = btn.getAttribute('data-tts-key') || '';
             const isPlaying = Boolean(key && hubAiTtsPlayingKey === key);
             const isLoading = Boolean(key && hubAiTtsLoadingKey === key);
-            const isUserBtn = btn.classList.contains('hub-ai-icon-action-btn');
+            const isIconOnly = btn.classList.contains('hub-ai-icon-action-btn');
+            const isUserBtn = Boolean(btn.closest('.hub-ai-user-actions'));
             const baseLabel = btn.getAttribute('data-tts-label') || (isUserBtn ? '朗读消息' : '朗读');
             btn.classList.toggle('is-playing', isPlaying || isLoading);
             btn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
@@ -5724,7 +6647,7 @@
                 iconEl.classList.toggle('smart-tr-spin', isLoading);
                 iconEl.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
             }
-            if (!isUserBtn) {
+            if (!isIconOnly) {
                 const labelEl = btn.querySelector('span:not(.material-symbols-rounded)');
                 if (labelEl) {
                     labelEl.textContent = isLoading ? '加载中' : (isPlaying ? '停止' : baseLabel);
@@ -5751,6 +6674,30 @@
     }
     window.readHubAiMessageAloud = readHubAiMessageAloud;
 
+    window.canReadHubAiShortText = function (text) {
+        const plain = _extractPlainTextForTts(text);
+        const units = _countTextUnits(plain);
+        return units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS;
+    };
+
+    window.getHubAiShortTtsState = function (key) {
+        return {
+            playing: Boolean(key && hubAiTtsPlayingKey === key),
+            loading: Boolean(key && hubAiTtsLoadingKey === key)
+        };
+    };
+
+    window.playHubAiShortTextTts = async function ({ key, text, onUiUpdate = null } = {}) {
+        const plain = _extractPlainTextForTts(text);
+        const units = _countTextUnits(plain);
+        if (!key || units <= 0 || units >= HUB_AI_SHORT_TTS_MAX_UNITS) return;
+        await _playHubAiStreamTts({ key, plainText: plain, onUiUpdate });
+    };
+
+    window.stopHubAiShortTts = function () {
+        _stopHubAiTtsPlayback();
+    };
+
     function _renderActiveMessages({ scrollMode = 'preserve' } = {}) {
         const listEl = document.getElementById('hub-ai-messages-list');
         const titleEl = document.getElementById('hub-ai-active-title');
@@ -5760,7 +6707,9 @@
         const prevScrollTop = scroller ? scroller.scrollTop : 0;
         const session = _getActiveSession();
         if (titleEl) {
-            titleEl.textContent = (!hubAiTempMode && session && session.messages && session.messages.length > 0 && session.title) ? session.title : '';
+            titleEl.textContent = (!hubAiTempMode && session && session.messages && session.messages.length > 0 && session.title)
+                ? _stripSessionTitlePrefix(session.title)
+                : '';
         }
 
         if (!session || !Array.isArray(session.messages) || session.messages.length === 0) {
@@ -5782,7 +6731,7 @@
             }
             const welcomeKey = hubAiImageModeEnabled
                 ? 'img'
-                : (hubAiTranslateEnabled ? 'tr' : (hubAiWordtraceEnabled ? 'wt' : '0'));
+                : (hubAiTranslateEnabled ? 'tr' : (hubAiSearchEnabled ? 'sr' : '0'));
             const alreadyShowingSameWelcome = Boolean(
                 listEl.querySelector('.hub-ai-welcome:not(.is-temp-welcome)')
                 && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
@@ -5791,16 +6740,22 @@
             if (alreadyShowingSameWelcome) return;
             hubAiWelcomeRenderedSeq = hubAiWelcomeSeq;
             listEl.dataset.wtWelcome = welcomeKey;
+            const welcomeSubHtml = (welcomeKey === '0' || welcomeKey === 'tr')
+                ? '<p class="hub-ai-welcome-sub is-mention-hint">输入 @ 可链接词迹知识库</p>'
+                : (welcomeKey === 'sr'
+                    ? '<p class="hub-ai-welcome-sub is-search-hint"><svg class="hub-ai-welcome-sub-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg><span>已开启联网搜索</span></p>'
+                    : '');
             listEl.innerHTML = `
                 <div class="hub-ai-welcome">
                     <h3><span id="hub-ai-welcome-text"></span></h3>
+                    ${welcomeSubHtml}
                 </div>
             `;
             const welcomeText = hubAiImageModeEnabled
                 ? '今天想创作点什么？'
                 : (hubAiTranslateEnabled
                     ? '请输入要翻译的内容'
-                    : (hubAiWordtraceEnabled ? '今天想学习哪个英语知识点？' : hubAiCurrentGreeting));
+                    : hubAiCurrentGreeting);
             _startWelcomeTypewriter(welcomeText);
             return;
         }
@@ -5841,22 +6796,24 @@
                     let html = _safeEsc(rawStr);
                     if (linkedList.length > 0) {
                         const stash = [];
-                        const sortedWords = linkedList
-                            .map(item => (typeof item === 'string' ? item : item && item.word))
+                        const sortedEntries = linkedList
+                            .map(item => (typeof item === 'string'
+                                ? { word: item, books: [] }
+                                : (item && item.word ? { word: item.word, books: Array.isArray(item.books) ? item.books : [] } : null)))
                             .filter(Boolean)
-                            .sort((a, b) => b.length - a.length);
-                        for (let wi = 0; wi < sortedWords.length; wi++) {
-                            const w = sortedWords[wi];
+                            .sort((a, b) => b.word.length - a.word.length);
+                        for (let wi = 0; wi < sortedEntries.length; wi++) {
+                            const w = sortedEntries[wi].word;
                             const escW = _safeEsc(w);
+                            const escBooks = _safeEsc(sortedEntries[wi].books.slice(0, 4).join('\u001F'));
                             const safeReg = escW.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                            const encodedW = encodeURIComponent(w);
                             const isAsciiWord = /^[A-Za-z0-9]/.test(w) && /[A-Za-z0-9]$/.test(w);
                             const pattern = isAsciiWord
                                 ? new RegExp(`(?<![A-Za-z0-9])@?(${safeReg})(?![A-Za-z0-9])`, 'gi')
                                 : new RegExp(`@?(${safeReg})`, 'gi');
                             html = html.replace(pattern, (_, matchedWord) => {
                                 const idxTok = stash.length;
-                                stash.push(`<button type="button" class="hub-ai-inline-mention" data-word="${escW}" onclick="openHubAiInlineMentionCard(this, decodeURIComponent('${encodedW}'), event)" title="查看词条「${escW}」释义">${matchedWord}</button>`);
+                                stash.push(`<button type="button" class="hub-ai-inline-mention" data-word="${escW}" data-books="${escBooks}" title="查看词条「${escW}」释义">${matchedWord}</button>`);
                                 return `\uE005L${idxTok}\uE006`;
                             });
                         }
@@ -5872,8 +6829,24 @@
                 const userTtsKey = _getTtsMsgKey(session, idx);
                 const isUserTtsPlaying = hubAiTtsPlayingKey === userTtsKey;
                 const isUserTtsLoading = hubAiTtsLoadingKey === userTtsKey;
+                const userQuoteHtml = (msg.quote && msg.quote.text)
+                    ? `<div class="hub-ai-user-quote" title="${_safeEsc(msg.quote.text)}">${_safeEsc(msg.quote.text)}</div>`
+                    : '';
+                const userAttHtml = (Array.isArray(msg.attachments) && msg.attachments.length > 0)
+                    ? `<div class="hub-ai-user-attachments">${msg.attachments.map(att => {
+                        const isImg = att.kind === 'image';
+                        const iconSvg = HUB_AI_ATT_ICON_SVGS[att.kind] || HUB_AI_ATT_ICON_SVGS.text;
+                        return `<span class="hub-ai-user-att-chip ${isImg && att.previewUrl ? 'has-thumb' : ''}" title="${_safeEsc(att.name)}">${isImg && att.previewUrl ? `<img src="${att.previewUrl}" alt="">` : iconSvg}<span>${_safeEsc(att.name)}</span></span>`;
+                    }).join('')}</div>`
+                    : '';
+                const userEditBadgeHtml = (msg.isImageEdit && Number(msg.editRound) > 0)
+                    ? `<div class="hub-ai-user-edit-badge">修改图片 · 第 ${Number(msg.editRound)}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮</div>`
+                    : '';
                 return `
                     <div class="hub-ai-msg is-user" data-msg-idx="${idx}">
+                        ${userEditBadgeHtml}
+                        ${userQuoteHtml}
+                        ${userAttHtml}
                         <div class="hub-ai-msg-bubble">${userBubbleHtml}</div>
                         <div class="hub-ai-user-actions ${(isUserTtsPlaying || isUserTtsLoading) ? 'has-active-tts' : ''}">
                             ${userTtsInfo ? `
@@ -5881,6 +6854,9 @@
                                     <span class="material-symbols-rounded ${isUserTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isUserTtsLoading ? 'sync' : (isUserTtsPlaying ? 'stop' : 'volume_up')}</span>
                                 </button>
                             ` : ''}
+                            <button type="button" class="hub-ai-icon-action-btn" onclick="quoteHubAiMessage(${idx})" title="引用追问" aria-label="引用追问">
+                                ${HUB_AI_QUOTE_SVG}
+                            </button>
                             <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制消息">
                                 <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                             </button>
@@ -5896,12 +6872,19 @@
             const modelTag = msg.modelLabel ? `<span class="smart-tr-source-badge ${isError ? 'is-warn' : 'is-ai'}">${_safeEsc(msg.modelLabel)}</span>` : '';
             const kbWords = Array.isArray(msg.kbMatchedWords) ? msg.kbMatchedWords : [];
             const trLangDef = msg.translateMode ? _getActiveTranslateLangDef(msg.translateTargetLang) : null;
-            const trFmtLabel = msg.translateMode ? (msg.translateOutputFormat === 'only' ? '仅译文' : '对照') : '';
+            const trFmtLabel = msg.translateMode
+                ? (msg.translateOutputFormat === 'only' ? '仅译文' : (msg.translateOutputFormat === 'table' ? '表格' : '对照'))
+                : '';
             const trTag = (!isError && msg.translateMode && trLangDef)
                 ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`翻译模式（${trLangDef.short} · ${trFmtLabel}）· 已参考词迹知识库：${kbWords.join('、')}`) : _safeEsc(`翻译模式（${trLangDef.short} · ${trFmtLabel}）`)}"><span class="material-symbols-rounded" aria-hidden="true">translate</span><span>${_safeEsc(trLangDef.short)}</span></span>`
                 : '';
-            const kbTag = (!isError && !msg.translateMode && msg.wordtraceMode)
-                ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`词迹知识库已引用：${kbWords.join('、')}`) : '词迹模式（聚焦英语学习）'}"><span class="material-symbols-rounded" aria-hidden="true">menu_book</span><span>${kbWords.length > 0 ? `词迹知识库` : '词迹模式'}</span></span>`
+            const kbTag = (!isError && !msg.translateMode && (msg.wordtraceMode || kbWords.length > 0))
+                ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`词迹知识库已引用：${kbWords.join('、')}`) : '词迹知识库'}"><span class="material-symbols-rounded" aria-hidden="true">menu_book</span><span>词迹知识库</span></span>`
+                : '';
+            const imgEditRound = (!isError && msg.imageId) ? (Number(msg.imageEditRound) || 0) : 0;
+            const imgEditRemain = HUB_AI_IMAGE_MAX_EDIT_ROUNDS - imgEditRound;
+            const imgEditTag = (imgEditRound > 0)
+                ? `<span class="hub-ai-kb-tag" title="已基于原图修改 ${imgEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮"><span class="material-symbols-rounded" aria-hidden="true">edit</span><span>修改 ${imgEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS}</span></span>`
                 : '';
             const searchTag = (!isError && msg.searched)
                 ? '<span class="hub-ai-search-tag"><span class="material-symbols-rounded" aria-hidden="true">language</span><span>已联网</span></span>'
@@ -5915,11 +6898,17 @@
             const isTtsLoading = hubAiTtsLoadingKey === ttsKey;
             return `
                 <div class="hub-ai-msg is-assistant ${isError ? 'is-error' : ''}" data-msg-idx="${idx}">
-                    ${(modelTag || trTag || kbTag || searchTag) ? `<div class="hub-ai-msg-meta">${modelTag}${trTag}${kbTag}${searchTag}</div>` : ''}
+                    ${(modelTag || trTag || kbTag || imgEditTag || searchTag) ? `<div class="hub-ai-msg-meta">${modelTag}${trTag}${kbTag}${imgEditTag}${searchTag}</div>` : ''}
                     <div class="hub-ai-msg-bubble">${bubbleBody}</div>
                     ${showActions ? `
                         <div class="hub-ai-msg-actions">
                             ${(!isError && msg.imageId) ? `
+                                ${(!sessionGenerating && imgEditRemain > 0) ? `
+                                    <button type="button" class="hub-ai-action-chip-btn" onclick="startEditHubAiGeneratedImage(${idx})" title="基于此图继续修改（还可修改 ${imgEditRemain} 轮）" aria-label="继续修改图片">
+                                        <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+                                        <span>继续修改</span>
+                                    </button>
+                                ` : (imgEditRemain <= 0 ? `<span class="hub-ai-img-round-limit">已达 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮修改上限</span>` : '')}
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="downloadHubAiMessageImage(${idx})" title="下载图片" aria-label="下载图片">
                                     <span class="material-symbols-rounded" aria-hidden="true">download</span>
                                 </button>
@@ -5928,16 +6917,23 @@
                                 </button>
                             ` : ''}
                             ${(!isError && msg.content && !msg.imageId) ? `
+                                <button type="button" class="hub-ai-icon-action-btn" onclick="quoteHubAiMessage(${idx})" title="引用追问" aria-label="引用追问">
+                                    ${HUB_AI_QUOTE_SVG}
+                                </button>
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制回复">
                                     <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                                 </button>
                             ` : ''}
-                            ${ttsInfo ? `
-                                <button type="button" class="hub-ai-action-chip-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="${_safeEsc(ttsInfo.label)}" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : `${ttsInfo.label}`)}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : ttsInfo.label)}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
+                            ${ttsInfo ? (ttsInfo.isTranslation ? `
+                                <button type="button" class="hub-ai-action-chip-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="译文" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : '译文')}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : '译文')}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
                                     <span class="material-symbols-rounded ${isTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isTtsLoading ? 'sync' : (isTtsPlaying ? 'stop' : 'volume_up')}</span>
-                                    <span>${isTtsLoading ? '加载中' : (isTtsPlaying ? '停止' : ttsInfo.label)}</span>
+                                    <span>${isTtsLoading ? '加载中' : (isTtsPlaying ? '停止' : '译文')}</span>
                                 </button>
-                            ` : ''}
+                            ` : `
+                                <button type="button" class="hub-ai-icon-action-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="朗读" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : '朗读')}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : '朗读')}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
+                                    <span class="material-symbols-rounded ${isTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isTtsLoading ? 'sync' : (isTtsPlaying ? 'stop' : 'volume_up')}</span>
+                                </button>
+                            `) : ''}
                             ${!sessionGenerating ? `
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="retryHubAiMessage(${idx})" title="重试" aria-label="重新生成">
                                     <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
@@ -6088,6 +7084,7 @@
                 if (hubAiUserTouchingScroll) hubAiUserTouchingScroll = false;
             }, { passive: true });
             scroller.addEventListener('scroll', () => {
+                _hideHubAiSelectionQuoteBtn();
                 const curTop = scroller.scrollTop;
                 if (hubAiProgrammaticScrollTop >= 0 && Math.abs(curTop - hubAiProgrammaticScrollTop) <= 4) {
                     hubAiProgrammaticScrollTop = -1;
@@ -6102,7 +7099,11 @@
                 hubAiAutoFollowBottom = dist <= 12;
 
                 if (hubAiEditingLinkToken && hubAiEditingLinkReadonly) {
-                    _closeHubAiLinkEditor();
+                    const scrolledEnough = Math.abs(curTop - hubAiEditingLinkScrollTop) > 10;
+                    const pastGrace = (Date.now() - hubAiEditingLinkOpenedAt) > 250;
+                    if (scrolledEnough && pastGrace) {
+                        _closeHubAiLinkEditor();
+                    }
                 }
 
                 if (delta < 0) {
@@ -6127,6 +7128,13 @@
 
         const msgList = document.getElementById('hub-ai-messages-list');
         if (msgList) {
+            msgList.addEventListener('click', (e) => {
+                const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+                const mentionBtn = targetEl && targetEl.closest ? targetEl.closest('.hub-ai-inline-mention') : null;
+                if (!mentionBtn) return;
+                const word = String(mentionBtn.dataset.word || mentionBtn.textContent || '').trim();
+                openHubAiInlineMentionCard(mentionBtn, word, e);
+            });
             msgList.addEventListener('scroll', (e) => {
                 const t = e.target;
                 if (!t || !t.classList || !t.classList.contains('hub-ai-thinking-content')) return;
@@ -6147,6 +7155,7 @@
                 _syncHubAiInputEmptyState();
                 _autoResizeComposer();
                 _refreshHubAiMentionMenu(ta);
+                _syncComposerAutoWordtraceUI();
             });
             ta.addEventListener('paste', (e) => {
                 if (ta.tagName === 'TEXTAREA') return;
@@ -6170,6 +7179,7 @@
                 _syncHubAiInputEmptyState();
                 _autoResizeComposer();
                 _refreshHubAiMentionMenu(ta);
+                _syncComposerAutoWordtraceUI();
             });
             ta.addEventListener('click', (e) => {
                 _clearBackspaceSelectedToken();
@@ -6202,6 +7212,7 @@
                         if (parent) parent.removeChild(tok);
                         _syncHubAiInputEmptyState();
                         _autoResizeComposer();
+                        _syncComposerAutoWordtraceUI();
                         try {
                             const sel = window.getSelection();
                             if (sel) {
@@ -6301,6 +7312,8 @@
                 _closeAllHubAiMenus();
                 _refreshHubAiMentionMenu(ta);
                 _scheduleHubAiMobileKeyboardLayout();
+                setTimeout(_scheduleHubAiMobileKeyboardLayout, 100);
+                setTimeout(_scheduleHubAiMobileKeyboardLayout, 300);
             });
             ta.addEventListener('blur', () => {
                 _clearBackspaceSelectedToken();
@@ -6320,10 +7333,53 @@
                     _setHubAiComposerCollapsed(false);
                 }
             });
+            let composerDragDepth = 0;
+            const hasDragFiles = (e) => {
+                if (hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled) return false;
+                const types = e && e.dataTransfer && e.dataTransfer.types;
+                return Boolean(types && Array.from(types).includes('Files'));
+            };
+            composerEl.addEventListener('dragenter', (e) => {
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                composerDragDepth++;
+                composerEl.classList.add('is-drag-over');
+                if (hubAiComposerCollapsed) _setHubAiComposerCollapsed(false);
+            });
+            composerEl.addEventListener('dragover', (e) => {
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                composerEl.classList.add('is-drag-over');
+            });
+            composerEl.addEventListener('dragleave', () => {
+                if (composerDragDepth > 0) {
+                    composerDragDepth--;
+                    if (composerDragDepth === 0) composerEl.classList.remove('is-drag-over');
+                }
+            });
+            composerEl.addEventListener('drop', (e) => {
+                composerDragDepth = 0;
+                composerEl.classList.remove('is-drag-over');
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleHubAiAttachFiles(e.dataTransfer.files);
+                }
+            });
         }
 
         const ws = document.getElementById('hub-ai-chat-workspace');
         if (ws) {
+            ws.addEventListener('mouseup', () => {
+                if (hubAiSelQuoteTimer) clearTimeout(hubAiSelQuoteTimer);
+                hubAiSelQuoteTimer = setTimeout(_maybeShowHubAiSelectionQuote, 30);
+            });
+            ws.addEventListener('touchend', () => {
+                if (hubAiSelQuoteTimer) clearTimeout(hubAiSelQuoteTimer);
+                hubAiSelQuoteTimer = setTimeout(_maybeShowHubAiSelectionQuote, 120);
+            });
             ws.addEventListener('focusin', (e) => {
                 if (e.target && e.target.matches && e.target.matches('.hub-ai-user-edit-textarea, .hub-ai-history-rename-input')) {
                     setTimeout(_syncHubAiMobileKeyboardLayout, 60);
@@ -6470,13 +7526,15 @@
         }
 
         document.addEventListener('pointerdown', (e) => {
-            if (hubAiOpenMenu && !e.target.closest('.hub-ai-dropdown')) {
+            const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+            if (!targetEl) return;
+            if (hubAiOpenMenu && !targetEl.closest('.hub-ai-dropdown')) {
                 _closeAllHubAiMenus();
             }
-            if (hubAiMentionOpen && !e.target.closest('#hub-ai-mention-popover') && !e.target.closest('#hub-ai-input')) {
+            if (hubAiMentionOpen && !targetEl.closest('#hub-ai-mention-popover') && !targetEl.closest('#hub-ai-input')) {
                 _closeHubAiMentionPopover();
             }
-            if (hubAiEditingLinkToken && !e.target.closest('#hub-ai-link-editor') && !e.target.closest('.hub-ai-word-link-token') && !e.target.closest('.hub-ai-inline-mention')) {
+            if (hubAiEditingLinkToken && !targetEl.closest('#hub-ai-link-editor') && !targetEl.closest('.hub-ai-word-link-token') && !targetEl.closest('.hub-ai-inline-mention')) {
                 _closeHubAiLinkEditor();
             }
         });
@@ -6519,7 +7577,11 @@
                         ? 'hub-ai-img-more-wrap'
                         : (hubAiOpenMenu === 'tr-lang'
                             ? 'hub-ai-tr-lang-wrap'
-                            : (hubAiOpenMenu === 'tts-settings' ? 'hub-ai-tts-settings-wrap' : 'hub-ai-model-wrap')))
+                            : (hubAiOpenMenu === 'tr-format'
+                                ? 'hub-ai-tr-format-wrap'
+                                : (hubAiOpenMenu === 'tts-settings'
+                                    ? 'hub-ai-tts-settings-wrap'
+                                    : (hubAiOpenMenu === 'attach' ? 'hub-ai-attach-wrap' : 'hub-ai-model-wrap')))))
             );
             if (!activeDropdown) return;
 
@@ -6638,6 +7700,10 @@
     function _resetHubAiUiTransientState() {
         _closeHubAiMentionPopover();
         _closeHubAiLinkEditor();
+        _hideHubAiSelectionQuoteBtn();
+        hubAiActiveQuote = null;
+        hubAiEditingImageTarget = null;
+        hubAiPendingAttachments = [];
         if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
         hubAiEditingMsgIdx = -1;
         hubAiEditingMsgDraft = '';
@@ -6702,7 +7768,7 @@
                 isTemp: true,
                 title: '临时对话',
                 lastModel: hubAiImageModeEnabled ? HUB_AI_IMAGE_MODEL_ID : hubAiSelectedModel,
-                lastMode: hubAiImageModeEnabled ? 'image' : (hubAiTranslateEnabled ? 'translate' : (hubAiWordtraceEnabled ? 'wordtrace' : (hubAiSearchEnabled ? 'search' : 'chat'))),
+                lastMode: hubAiImageModeEnabled ? 'image' : (hubAiTranslateEnabled ? 'translate' : (hubAiSearchEnabled ? 'search' : 'chat')),
                 lastTranslateLang: hubAiTranslateEnabled ? hubAiTranslateLang : undefined,
                 updatedAt: Date.now(),
                 messages: []
@@ -6983,11 +8049,24 @@
                             contentEl.scrollTop = contentEl.scrollHeight;
                         }
                     }
+                    if (hasContent && !pendingMsg._thinkingAutoCollapsed && !pendingMsg._thinkingUserToggled) {
+                        pendingMsg._thinkingAutoCollapsed = true;
+                        pendingMsg._thinkingCollapsed = true;
+                        if (existingDetails.open) {
+                            hubAiProgrammaticThinkingToggle = true;
+                            existingDetails.open = false;
+                            setTimeout(() => { hubAiProgrammaticThinkingToggle = false; }, 0);
+                        }
+                    }
                 }
                 existingAnswer.innerHTML = hasContent ? _renderSafeMarkdown(pendingMsg.content) : '';
             } else {
+                if (hasReasoning && hasContent && !pendingMsg._thinkingAutoCollapsed && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 bubbleEl.innerHTML = _buildAssistantBodyHtml(pendingMsg, { streaming: true, msgIdx });
-                if (hasReasoning && hubAiThinkingAutoFollow) {
+                if (hasReasoning && hubAiThinkingAutoFollow && !pendingMsg._thinkingCollapsed) {
                     const contentEl = bubbleEl.querySelector('.hub-ai-thinking-content');
                     if (contentEl) contentEl.scrollTop = contentEl.scrollHeight;
                 }
@@ -7078,6 +8157,10 @@
                     targetReasoning = fullReasoning;
                 }
                 if (thinkingStartAt) finalizeThinkingTimer();
+                if (targetReasoning && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 if (typeof fullContent === 'string' && fullContent.length > targetContent.length) {
                     targetContent = fullContent;
                 }
@@ -7110,6 +8193,10 @@
                 if (thinkingStartAt) finalizeThinkingTimer();
                 pendingMsg.reasoning = targetReasoning.slice(0, shownReasoningLen).trim();
                 pendingMsg.content = targetContent.slice(0, shownContentLen).trim();
+                if (pendingMsg.reasoning && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 cancelled = true;
                 if (rafId) {
                     cancelAnimationFrame(rafId);
@@ -7146,8 +8233,8 @@
         if (isImageTurn) {
             hubAiImageModeEnabled = true;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
+            _convertHubAiInputLinksToPlainText();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             if (nextMsg && nextMsg.imageRatio && HUB_AI_IMAGE_RATIOS.some(r => r.value === nextMsg.imageRatio)) {
@@ -7170,25 +8257,22 @@
                 const activeModelDef = _getActiveModelDef();
                 if (nextMsg.translateMode) {
                     hubAiTranslateEnabled = true;
-                    hubAiWordtraceEnabled = false;
                     hubAiSearchEnabled = false;
                     if (nextMsg.translateTargetLang && HUB_AI_TRANSLATE_LANGS.some(l => l.value === nextMsg.translateTargetLang)) {
                         hubAiTranslateLang = nextMsg.translateTargetLang;
                     }
-                    if (nextMsg.translateOutputFormat === 'only' || nextMsg.translateOutputFormat === 'bilingual') {
+                    if (nextMsg.translateOutputFormat === 'only' || nextMsg.translateOutputFormat === 'bilingual' || nextMsg.translateOutputFormat === 'table') {
                         hubAiTranslateFormat = nextMsg.translateOutputFormat;
                     }
                 } else if (nextMsg.wordtraceMode) {
-                    hubAiWordtraceEnabled = true;
                     hubAiTranslateEnabled = false;
                     hubAiSearchEnabled = false;
                 } else if (nextMsg.searched && _modelSupportsSearch(activeModelDef)) {
                     hubAiSearchEnabled = true;
-                    hubAiWordtraceEnabled = false;
                     hubAiTranslateEnabled = false;
+                    _convertHubAiInputLinksToPlainText();
                 } else {
                     hubAiSearchEnabled = false;
-                    hubAiWordtraceEnabled = false;
                     hubAiTranslateEnabled = false;
                 }
             }
@@ -7232,10 +8316,9 @@
         hubAiEditingMsgDraft = '';
         hubAiEditingIsImageTurn = false;
         session.messages = session.messages.slice(0, idx);
-        if (idx === 0) {
-            session.title = useImageModel
-                ? `生图：${newText.replace(/\s+/g, ' ').slice(0, 18)}`
-                : newText.replace(/\s+/g, ' ').slice(0, 22);
+        if (idx === 0 && !session.customRenamed) {
+            session.aiTitleGenerated = false;
+            session.title = newText.replace(/\s+/g, ' ').slice(0, 22);
         }
         if (useImageModel) {
             _dispatchHubAiImagePrompt(newText, {
@@ -7316,6 +8399,13 @@
             return;
         }
 
+        const editTarget = hubAiEditingImageTarget;
+        const nextEditRound = editTarget ? (Number(editTarget.editRound) + 1) : 0;
+        if (editTarget && nextEditRound > HUB_AI_IMAGE_MAX_EDIT_ROUNDS) {
+            if (typeof showToast === 'function') showToast(`单张图片最多支持继续修改 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`);
+            return;
+        }
+
         const sizeDef = HUB_AI_IMAGE_SIZES.find(s => s.value === imageSize) || _getActiveImageSizeDef();
         const reqBg = hubAiImageBackground;
         const reqWebSearch = Boolean(hubAiImageWebSearch);
@@ -7363,7 +8453,7 @@
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: `生图：${cleanText.replace(/\s+/g, ' ').slice(0, 18)}`,
+                title: cleanText.replace(/\s+/g, ' ').slice(0, 20),
                 lastMode: 'image',
                 lastModel: HUB_AI_IMAGE_MODEL_ID,
                 updatedAt: Date.now(),
@@ -7385,7 +8475,13 @@
 
         const saveIfPersistent = () => { if (!isTemp) _saveSessions(); };
 
-        session.messages.push({ role: 'user', content: cleanText, isImagePrompt: true, ts: Date.now() });
+        const userImgMsg = { role: 'user', content: cleanText, isImagePrompt: true, ts: Date.now() };
+        if (editTarget) {
+            userImgMsg.isImageEdit = true;
+            userImgMsg.editRound = nextEditRound;
+            userImgMsg.editRefImageId = editTarget.imageId;
+        }
+        session.messages.push(userImgMsg);
         const pendingMsg = {
             role: 'assistant',
             content: '',
@@ -7396,8 +8492,12 @@
             imageSize: sizeDef.value,
             imageBackground: reqBg,
             imagePrompt: cleanText,
+            imageEditRound: nextEditRound || undefined,
+            parentImageId: editTarget ? editTarget.imageId : undefined,
             pending: true,
-            pendingText: `正在用 ${HUB_AI_IMAGE_MODEL_LABEL} 绘制图片...`,
+            pendingText: editTarget
+                ? `正在修改图片（第 ${nextEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮）...`
+                : `正在用 ${HUB_AI_IMAGE_MODEL_LABEL} 绘制图片...`,
             ts: Date.now()
         };
         session.messages.push(pendingMsg);
@@ -7405,6 +8505,8 @@
         saveIfPersistent();
 
         if (clearComposer) {
+            hubAiEditingImageTarget = null;
+            _syncHubAiImgEditUI();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             _clearHubAiInput();
@@ -7459,6 +8561,17 @@
                 passwordHash: savedPassHash,
                 requestId
             };
+            if (editTarget && editTarget.dataUrl) {
+                const compRef = await _compressImageDataUrlForUpload(editTarget.dataUrl, {
+                    maxEdge: 1536,
+                    quality: 0.85,
+                    maxBytes: 2 * 1024 * 1024,
+                    mime: editTarget.mimeType || 'image/jpeg'
+                });
+                imgPayload.sourceImageBase64 = compRef.base64;
+                imgPayload.sourceImageMimeType = compRef.mimeType;
+                imgPayload.editRound = nextEditRound;
+            }
             const resp = await invokeSupabaseEdgeFunction('ai-translate', imgPayload, { signal: controller.signal });
 
             if (task.cancelled) return;
@@ -7475,6 +8588,7 @@
                 pendingMsg.imageRatio = data.aspectRatio || aspectRatio;
                 pendingMsg.imageSize = data.imageSize || sizeDef.value;
                 pendingMsg.imageBackground = data.background || reqBg;
+                if (nextEditRound > 0) pendingMsg.imageEditRound = Number(data.editRound) || nextEditRound;
                 pendingMsg.searched = Boolean(data.searched || data.imageSearched);
                 pendingMsg.content = data.caption || '';
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
@@ -7506,6 +8620,9 @@
             delete pendingMsg.pendingText;
             session.updatedAt = Date.now();
             saveIfPersistent();
+            if (!isTemp && !pendingMsg.error && !session.aiTitleGenerated && !session.customRenamed) {
+                void _maybeGenerateAiSessionTitle(session, { userText: cleanText, mode: 'image' });
+            }
         } catch (err) {
             if (task.cancelled) return;
             if (err && err.name === 'AbortError') return;
@@ -7542,30 +8659,44 @@
             return;
         }
         const cleanText = String(text || '').trim();
-        if (!cleanText) return;
-        if (cleanText.length > 1500) {
+        const pendingAtts = clearComposer ? hubAiPendingAttachments.slice() : [];
+        const activeQuote = (clearComposer && hubAiActiveQuote && hubAiActiveQuote.text) ? { ...hubAiActiveQuote } : null;
+        if (!cleanText && pendingAtts.length === 0) return;
+        const effectiveCleanText = cleanText || '请分析附件内容';
+        if (effectiveCleanText.length > 1500) {
             if (typeof showToast === 'function') showToast('单次输入请控制在 1500 字符以内');
             return;
         }
 
         const useTranslate = Boolean(hubAiTranslateEnabled);
         const translateTargetLang = useTranslate ? _getActiveTranslateLangDef().value : '';
-        const useWordtrace = Boolean(!useTranslate && hubAiWordtraceEnabled);
+        const activeModel = useTranslate
+            ? (HUB_AI_MODELS.find(m => m.value === _getActiveTranslateModelDef().value) || _getActiveTranslateModelDef())
+            : _getActiveModelDef();
+        const hasMediaAtt = pendingAtts.some(a => a.kind === 'image' || a.kind === 'audio' || a.kind === 'pdf');
+        const isGeminiModel = String(activeModel && activeModel.value || '').startsWith('gemini-');
+        if (hasMediaAtt && !isGeminiModel) {
+            if (typeof showToast === 'function') showToast('图片、音频与 PDF 仅支持 Gemini 模型');
+            return;
+        }
+        const attachCoinCost = pendingAtts.reduce((s, a) => s + (Number(a.coinCost) || 0), 0);
+        const useSearchPreliminary = Boolean(!useTranslate && hubAiSearchEnabled && _modelSupportsSearch(activeModel));
+        const allowLinks = Boolean(!useSearchPreliminary && !hubAiImageModeEnabled);
         let kbBuildResult = { contextText: '', matchedWords: [], entryCount: 0, estTokens: 0 };
         let explicitLinkedForMsg = [];
+        let combinedLinked = [];
 
         const baseLinked = Array.isArray(linkedWordsOverride)
             ? linkedWordsOverride
-            : (clearComposer ? _getHubAiInputLinkedWords() : []);
-        const needsKbAutoScan = Boolean(useWordtrace || (useTranslate && _isZhEnTranslateLang(translateTargetLang)));
+            : ((allowLinks && clearComposer) ? _getHubAiInputLinkedWords() : []);
         const hasAtMentionInText = /@[^\s@]/.test(cleanText);
+        const shouldLoadKb = Boolean(allowLinks && (baseLinked.length > 0 || hasAtMentionInText || (useTranslate && _isZhEnTranslateLang(translateTargetLang))));
 
-        if (window.AiKbManager && (needsKbAutoScan || baseLinked.length > 0 || hasAtMentionInText)) {
+        if (window.AiKbManager && shouldLoadKb) {
             try {
                 await window.AiKbManager.ensureLoaded();
             } catch (e) { }
-            const inlineMentioned = _extractMentionedWordsFromText(cleanText);
-            const combinedLinked = [];
+            const inlineMentioned = allowLinks ? _extractMentionedWordsFromText(cleanText) : [];
             const seenLinked = new Set();
             const pushLinked = (it) => {
                 if (!it) return;
@@ -7584,33 +8715,45 @@
                 const books = (typeof it === 'object' && Array.isArray(it.books)) ? it.books.slice(0, 2) : [];
                 return { word: w, books };
             });
+        } else if (allowLinks && baseLinked.length > 0) {
+            combinedLinked = baseLinked.slice(0, HUB_AI_MAX_LINKED_WORDS);
+            explicitLinkedForMsg = combinedLinked.map(it => {
+                const w = typeof it === 'string' ? it : it.word;
+                const books = (typeof it === 'object' && Array.isArray(it.books)) ? it.books.slice(0, 2) : [];
+                return { word: w, books };
+            });
+        }
 
-            if (typeof window.AiKbManager.buildContextForPrompt === 'function') {
-                if (needsKbAutoScan) {
-                    kbBuildResult = window.AiKbManager.buildContextForPrompt(cleanText, combinedLinked, {
-                        maxChars: 650,
-                        maxEntries: 6
-                    });
-                } else if (combinedLinked.length > 0) {
-                    kbBuildResult = window.AiKbManager.buildContextForPrompt('', combinedLinked, {
-                        maxChars: 650,
-                        maxEntries: 6
-                    });
-                }
+        const useWordtrace = Boolean(!useTranslate && !useSearchPreliminary && combinedLinked.length > 0);
+        const needsKbAutoScan = Boolean(useWordtrace || (useTranslate && _isZhEnTranslateLang(translateTargetLang)));
+
+        if (window.AiKbManager && typeof window.AiKbManager.buildContextForPrompt === 'function') {
+            if (needsKbAutoScan) {
+                kbBuildResult = window.AiKbManager.buildContextForPrompt(cleanText, combinedLinked, {
+                    maxChars: 650,
+                    maxEntries: 6
+                });
+            } else if (combinedLinked.length > 0) {
+                kbBuildResult = window.AiKbManager.buildContextForPrompt('', combinedLinked, {
+                    maxChars: 650,
+                    maxEntries: 6
+                });
             }
         }
 
-        const activeModel = useTranslate
-            ? (HUB_AI_MODELS.find(m => m.value === _getActiveTranslateModelDef().value) || _getActiveTranslateModelDef())
-            : _getActiveModelDef();
         const isFree = Boolean(activeModel && activeModel.free);
         const isToy = _isToyEnv();
         const previewSession = targetSession || _getActiveSession();
-        const minNeedCoins = isFree ? 0 : _estimateMinChatReserve(previewSession, cleanText, null, kbBuildResult.estTokens);
+        const apiUserText = activeQuote ? `[引用内容]\n> ${activeQuote.text}\n\n${effectiveCleanText}` : effectiveCleanText;
+        const minNeedCoins = (isFree ? 0 : _estimateMinChatReserve(previewSession, apiUserText, null, kbBuildResult.estTokens)) + attachCoinCost;
 
-        if (!isFree) {
+        if (!isFree || attachCoinCost > 0) {
             if (!_isAuthorizedPaidAi()) {
-                if (typeof showToast === 'function') showToast('当前仅可使用免费模型 GLM-4.7-Flash');
+                if (attachCoinCost > 0 && isFree) {
+                    if (typeof showToast === 'function') showToast('上传附件需使用已授权账号并扣除词币');
+                    return;
+                }
+                if (typeof showToast === 'function') showToast('当前仅可使用免费模型（GLM-4.7-Flash / Gemini 3.1 Flash-Lite）');
                 hubAiSelectedModel = 'glm-4.7-flash';
                 _ensureModelSelect();
                 _updateComposerMetaUI();
@@ -7637,7 +8780,7 @@
         const useThinking = Boolean(!useTranslate && hubAiThinkingEnabled && _modelSupportsThinking(activeModel));
         const effectiveEffort = useThinking ? _resolveEffectiveThinkingEffort(activeModel) : '';
         const useSearch = Boolean(!useTranslate && !useWordtrace && hubAiSearchEnabled && _modelSupportsSearch(activeModel));
-        const sessionMode = useTranslate ? 'translate' : (useWordtrace ? 'wordtrace' : (useSearch ? 'search' : 'chat'));
+        const sessionMode = useTranslate ? 'translate' : (useSearch ? 'search' : 'chat');
         if (isTemp) {
             if (!session || !session.isTemp) {
                 session = {
@@ -7661,7 +8804,7 @@
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: useTranslate ? `翻译：${cleanText.replace(/\s+/g, ' ').slice(0, 18)}` : cleanText.replace(/\s+/g, ' ').slice(0, 22),
+                title: effectiveCleanText.replace(/\s+/g, ' ').slice(0, 22),
                 lastMode: sessionMode,
                 lastModel: activeModel.value,
                 lastTranslateLang: useTranslate ? translateTargetLang : undefined,
@@ -7685,7 +8828,7 @@
             if (!isTemp) _saveSessions();
         };
 
-        const historyForApi = _buildHistoryForApi(session.messages, cleanText, { translateMode: useTranslate });
+        const historyForApi = _buildHistoryForApi(session.messages, apiUserText, { translateMode: useTranslate });
         const customPrompt = (!useWordtrace && !useTranslate) ? _clampSystemPrompt(hubAiSystemPrompt) : '';
         const initialPendingText = useTranslate
             ? '正在翻译...'
@@ -7693,9 +8836,20 @@
                 ? '正在联网搜索...'
                 : '正在思考...');
 
-        const userMsgObj = { role: 'user', content: cleanText, ts: Date.now() };
+        const userMsgObj = { role: 'user', content: effectiveCleanText, ts: Date.now() };
         if (explicitLinkedForMsg.length > 0) {
             userMsgObj.linkedWords = explicitLinkedForMsg;
+        }
+        if (activeQuote) {
+            userMsgObj.quote = { text: activeQuote.text.slice(0, 300), role: activeQuote.role };
+        }
+        if (pendingAtts.length > 0) {
+            userMsgObj.attachments = pendingAtts.map(a => ({
+                kind: a.kind,
+                name: a.name,
+                coinCost: a.coinCost,
+                previewUrl: (a.kind === 'image' && a.previewUrl && a.previewUrl.length < 16000) ? a.previewUrl : undefined
+            }));
         }
         session.messages.push(userMsgObj);
         const translateOutputFormat = useTranslate ? _getActiveTranslateFormat() : '';
@@ -7715,7 +8869,7 @@
             translateMode: useTranslate,
             translateTargetLang: useTranslate ? translateTargetLang : undefined,
             translateOutputFormat: useTranslate ? translateOutputFormat : undefined,
-            sourceText: useTranslate ? cleanText : undefined,
+            sourceText: useTranslate ? effectiveCleanText : undefined,
             kbMatchedWords: kbBuildResult.matchedWords && kbBuildResult.matchedWords.length > 0 ? kbBuildResult.matchedWords : undefined,
             pending: true,
             pendingText: initialPendingText,
@@ -7726,6 +8880,10 @@
         saveIfPersistent();
 
         if (clearComposer) {
+            hubAiActiveQuote = null;
+            _syncHubAiQuoteUI();
+            hubAiPendingAttachments = [];
+            _renderHubAiAttachmentsBar();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             _clearHubAiInput();
@@ -7808,6 +8966,13 @@
                 if (kbBuildResult.contextText) {
                     payload.kbContext = kbBuildResult.contextText;
                 }
+                if (pendingAtts.length > 0) {
+                    payload.attachments = pendingAtts.map(a => {
+                        if (a.kind === 'text') return { kind: 'text', name: a.name, textContent: a.textContent };
+                        if (a.kind === 'image') return { kind: 'image', name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64, rawSizeBytes: a.rawSizeBytes };
+                        return { kind: a.kind, name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64 };
+                    });
+                }
                 if (useThinking && effectiveEffort) {
                     payload.thinkingEffort = effectiveEffort;
                 }
@@ -7862,21 +9027,28 @@
                 }
 
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
-                const actualCost = isFree ? 0 : (Number(data.cost) || minNeedCoins);
-                if (!isFree && totalTokens > 0) {
+                const actualCost = (isFree && attachCoinCost <= 0) ? 0 : (Number(data.cost) || minNeedCoins);
+                if (actualCost > 0 && totalTokens > 0 && !isFree) {
                     pendingMsg.usageTokens = totalTokens;
                     pendingMsg.usageCoins = actualCost;
                     pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
-                } else if (!isFree && actualCost > 0) {
+                } else if (actualCost > 0) {
                     pendingMsg.usageCoins = actualCost;
-                    pendingMsg.usageText = `${actualCost} 词币`;
+                    pendingMsg.usageText = isFree ? `附件 ${actualCost} 词币` : `${actualCost} 词币`;
                 }
-                if (!isFree && actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
+                if (actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({
                         balance: typeof data.balance === 'number' ? data.balance : null,
                         delta: -actualCost,
-                        title: totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话',
+                        title: isFree ? `AI 附件（${pendingAtts.length}份）` : (totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话'),
                         sourceType: 'ai_translate'
+                    });
+                }
+                if (!isTemp && !pendingMsg.error && !pendingMsg.stopped && pendingMsg.content && !session.aiTitleGenerated && !session.customRenamed) {
+                    void _maybeGenerateAiSessionTitle(session, {
+                        userText: effectiveCleanText,
+                        assistantText: pendingMsg.content,
+                        mode: useTranslate ? 'translate' : 'chat'
                     });
                 }
             } else {
@@ -7958,7 +9130,7 @@
                     id: `temp_${Date.now().toString(36)}`,
                     isTemp: true,
                     title: '临时对话',
-                    lastMode: 'translate',
+                    lastMode: 'batch_translate',
                     lastModel: 'gemini-3.5-flash-lite',
                     lastTranslateLang: translateTargetLang,
                     lastTranslateFormat: translateOutputFormat,
@@ -7971,8 +9143,8 @@
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: `批量翻译：${lines[0].slice(0, 16)}`,
-                lastMode: 'translate',
+                title: lines[0].slice(0, 18),
+                lastMode: 'batch_translate',
                 lastModel: 'gemini-3.5-flash-lite',
                 lastTranslateLang: translateTargetLang,
                 lastTranslateFormat: translateOutputFormat,
@@ -7982,7 +9154,7 @@
             hubAiSessions.unshift(session);
             hubAiActiveSessionId = newId;
         } else {
-            session.lastMode = 'translate';
+            session.lastMode = 'batch_translate';
             session.lastModel = 'gemini-3.5-flash-lite';
             session.lastTranslateLang = translateTargetLang;
             session.lastTranslateFormat = translateOutputFormat;
@@ -8046,14 +9218,17 @@
             const data = (resp && resp.data) || {};
             if (resp && resp.ok && data.status === 'ok' && Array.isArray(data.translations)) {
                 const pureTranslations = data.translations.map(s => String(s || '').trim());
+                const escMdCell = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
                 const formatted = translateOutputFormat === 'only'
                     ? (lines.length > 1
                         ? pureTranslations.map((dst, i) => `${i + 1}. ${dst}`).join('\n')
                         : (pureTranslations[0] || ''))
-                    : lines.map((src, i) => {
-                        const dst = pureTranslations[i] || '';
-                        return lines.length > 1 ? `${i + 1}. ${src} — ${dst}` : `${src} — ${dst}`;
-                    }).join('\n');
+                    : (translateOutputFormat === 'table'
+                        ? `| 原文 | 译文 |\n| --- | --- |\n` + lines.map((src, i) => `| ${escMdCell(src)} | ${escMdCell(pureTranslations[i] || '')} |`).join('\n')
+                        : lines.map((src, i) => {
+                            const dst = pureTranslations[i] || '';
+                            return lines.length > 1 ? `${i + 1}. ${src} ${dst}` : `${src} ${dst}`;
+                        }).join('\n'));
                 pendingMsg.content = formatted;
                 pendingMsg.translatedText = pureTranslations.filter(Boolean).join('\n');
                 pendingMsg.modelLabel = data.displayModel || 'Gemini 3.5 Flash-Lite';
@@ -8071,6 +9246,13 @@
                             sourceType: 'ai_translate'
                         });
                     }
+                }
+                if (!isTemp && !session.aiTitleGenerated && !session.customRenamed) {
+                    void _maybeGenerateAiSessionTitle(session, {
+                        userText: lines.slice(0, 5).join(' / '),
+                        assistantText: pendingMsg.content,
+                        mode: 'translate'
+                    });
                 }
             } else {
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
@@ -8114,7 +9296,7 @@
 
         const ta = _getHubAiInputEl();
         const text = _getHubAiInputPlainText().trim();
-        if (!text) {
+        if (!text && hubAiPendingAttachments.length === 0) {
             if (ta) ta.focus();
             return;
         }
@@ -8188,7 +9370,7 @@
             _renderHistoryList();
             _renderActiveMessages({ scrollMode: 'bottom' });
             _updateComposerMetaUI();
-            if (hubAiWordtraceEnabled && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
+            if (_isAutoWordtraceActive() && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
                 window.AiKbManager.ensureLoaded().catch(() => { });
             }
             if (!_isToyEnv() && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function' && !CoinManager.isGuest()) {
@@ -8248,7 +9430,6 @@
         let savedThinking = '0';
         let savedEffort = 'medium';
         let savedSearch = '0';
-        let savedWordtrace = '0';
         let savedTranslate = '0';
         let savedTranslateLang = 'auto';
         let savedTranslateFormat = 'bilingual';
@@ -8272,7 +9453,6 @@
             savedThinking = readKey('vocab_hub_ai_thinking', '0');
             savedEffort = readKey('vocab_hub_ai_thinking_effort', 'medium');
             savedSearch = readKey('vocab_hub_ai_search', '0');
-            savedWordtrace = readKey('vocab_hub_ai_wordtrace', '0');
             savedTranslate = readKey('vocab_hub_ai_translate', '0');
             savedTranslateLang = readKey('vocab_hub_ai_translate_lang', 'auto');
             savedTranslateFormat = readKey('vocab_hub_ai_translate_format', 'bilingual');
@@ -8303,7 +9483,7 @@
         hubAiImageImgSearch = savedImageImgSearch !== '0';
         hubAiImageModeEnabled = savedImageMode === '1';
         hubAiTranslateLang = HUB_AI_TRANSLATE_LANGS.some(l => l.value === savedTranslateLang) ? savedTranslateLang : 'auto';
-        hubAiTranslateFormat = (savedTranslateFormat === 'only' || savedTranslateFormat === 'bilingual') ? savedTranslateFormat : 'bilingual';
+        hubAiTranslateFormat = (savedTranslateFormat === 'only' || savedTranslateFormat === 'bilingual' || savedTranslateFormat === 'table') ? savedTranslateFormat : 'bilingual';
         try {
             const savedTrModel = localStorage.getItem('vocab_hub_ai_translate_model') || 'glm-4.7-flash';
             if (HUB_AI_TRANSLATE_MODELS.some(m => m.value === savedTrModel)) {
@@ -8311,8 +9491,7 @@
             }
         } catch (e) { }
         hubAiTranslateEnabled = !hubAiImageModeEnabled && savedTranslate === '1';
-        hubAiWordtraceEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && savedWordtrace === '1';
-        hubAiSearchEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && !hubAiWordtraceEnabled && savedSearch === '1';
+        hubAiSearchEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && savedSearch === '1';
         hubAiSidebarCollapsed = savedCollapsed === '1';
         hubAiSystemPrompt = _clampSystemPrompt(savedSysPrompt);
         _loadHubAiTtsSettings();

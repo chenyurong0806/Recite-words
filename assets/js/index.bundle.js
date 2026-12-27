@@ -4994,7 +4994,6 @@ const VocabOfflineDB = {
 // ==========================================================================
 const AudioCache = new Map(); // 桌面端缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
 const MAX_CACHE_SIZE = 60;
-const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 let currentActiveAudio = null;
 let sharedMobileAudio = null;
 let isMobileAudioUnlocked = false;
@@ -5022,6 +5021,55 @@ function ensureMobilePlaybackAudioSession() {
     } catch (e) { }
 }
 
+// 空闲或录音结束时释放为 ambient，避免打开应用或结束录音后继续抢占其他应用后台音频
+function releaseMobilePlaybackAudioSession() {
+    if (!isMobileAudioDevice()) return;
+    if (typeof window !== 'undefined' && window.__isVoiceInputRecording) return;
+    try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+            if (navigator.audioSession.type !== 'ambient') {
+                navigator.audioSession.type = 'ambient';
+            }
+        }
+    } catch (e) {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                navigator.audioSession.type = 'auto';
+            }
+        } catch (e2) { }
+    }
+}
+
+// 统一管理手机端录音/通话与播放的 AudioSession 切换，避免报 "AudioSession category is not compatible with audio capture."
+function setMobileRecordingAudioSession(recording) {
+    if (typeof window === 'undefined') return;
+    if (recording) {
+        window.__isVoiceInputRecording = true;
+        try {
+            stopCurrentWordPlayback();
+        } catch (e) { }
+        try {
+            if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+                window.speechSynthesis.cancel();
+            }
+        } catch (e) { }
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+            try {
+                if (navigator.audioSession.type !== 'play-and-record') {
+                    navigator.audioSession.type = 'play-and-record';
+                }
+            } catch (e) {
+                try {
+                    navigator.audioSession.type = 'auto';
+                } catch (e2) { }
+            }
+        }
+    } else {
+        window.__isVoiceInputRecording = false;
+        releaseMobilePlaybackAudioSession();
+    }
+}
+
 function getSharedMobileAudio() {
     if (typeof Audio === 'undefined') return null;
     if (!sharedMobileAudio) {
@@ -5039,53 +5087,6 @@ function getSharedMobileAudio() {
         sharedMobileAudio = audio;
     }
     return sharedMobileAudio;
-}
-
-function cleanupMobileAudioUnlockListeners() {
-    if (typeof document === 'undefined') return;
-    document.removeEventListener('pointerdown', unlockMobileAudioOnGesture);
-    document.removeEventListener('touchstart', unlockMobileAudioOnGesture);
-    document.removeEventListener('click', unlockMobileAudioOnGesture);
-}
-
-// 在首次用户手势时解锁共享的移动端 HTMLAudioElement，确保后续点击及切题自动发音均可通过 iOS/Android 播放策略校验
-function unlockMobileAudioOnGesture() {
-    if (!isMobileAudioDevice()) {
-        cleanupMobileAudioUnlockListeners();
-        return;
-    }
-    ensureMobilePlaybackAudioSession();
-    if (isMobileAudioUnlocked) {
-        cleanupMobileAudioUnlockListeners();
-        return;
-    }
-    if (isMobileAudioPlayingWord) return;
-    try {
-        const audio = getSharedMobileAudio();
-        if (!audio) return;
-        const prevMuted = audio.muted;
-        audio.muted = true;
-        audio.src = SILENT_WAV_DATA_URI;
-        const p = audio.play();
-        if (p && typeof p.then === 'function') {
-            p.then(() => {
-                if (!isMobileAudioPlayingWord) {
-                    try { audio.pause(); } catch (e) { }
-                    audio.muted = prevMuted;
-                } else {
-                    audio.muted = false;
-                }
-                isMobileAudioUnlocked = true;
-                cleanupMobileAudioUnlockListeners();
-            }).catch(() => {
-                audio.muted = false;
-            });
-        } else {
-            audio.muted = false;
-            isMobileAudioUnlocked = true;
-            cleanupMobileAudioUnlockListeners();
-        }
-    } catch (e) { }
 }
 
 function stopCurrentWordPlayback() {
@@ -5154,19 +5155,16 @@ function createWordAudioElement(url) {
     return audio;
 }
 
-ensureMobilePlaybackAudioSession();
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            ensureMobilePlaybackAudioSession();
+        if (document.visibilityState === 'hidden' && !isMobileAudioPlayingWord) {
+            try {
+                if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type === 'playback') {
+                    releaseMobilePlaybackAudioSession();
+                }
+            } catch (e) { }
         }
     });
-    document.addEventListener('pointerdown', unlockMobileAudioOnGesture, { passive: true });
-    document.addEventListener('touchstart', unlockMobileAudioOnGesture, { passive: true });
-    document.addEventListener('click', unlockMobileAudioOnGesture, { passive: true });
-}
-if (typeof window !== 'undefined') {
-    window.addEventListener('pageshow', ensureMobilePlaybackAudioSession, { passive: true });
 }
 
 // ==========================================================================
@@ -5609,6 +5607,8 @@ if (typeof window !== 'undefined') {
     window.playDictationAudio = playDictationAudio;
     window.stopCurrentWordPlayback = stopCurrentWordPlayback;
     window.ensureMobilePlaybackAudioSession = ensureMobilePlaybackAudioSession;
+    window.releaseMobilePlaybackAudioSession = releaseMobilePlaybackAudioSession;
+    window.setMobileRecordingAudioSession = setMobileRecordingAudioSession;
     if (typeof speakNative === 'function') window.speakNative = speakNative;
 }
 
@@ -5746,6 +5746,10 @@ if (typeof window !== 'undefined') {
 
     function _stopActiveTtsAndSetAudioSession(recording) {
         if (typeof window === 'undefined') return;
+        if (typeof window.setMobileRecordingAudioSession === 'function') {
+            window.setMobileRecordingAudioSession(Boolean(recording));
+            return;
+        }
         window.__isVoiceInputRecording = Boolean(recording);
         if (recording) {
             try {
@@ -5762,11 +5766,19 @@ if (typeof window !== 'undefined') {
                 if (typeof navigator !== 'undefined' && navigator.audioSession) {
                     navigator.audioSession.type = 'play-and-record';
                 }
-            } catch (e) { }
+            } catch (e) {
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                        navigator.audioSession.type = 'auto';
+                    }
+                } catch (e2) { }
+            }
         } else {
             try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
+                if (typeof window.releaseMobilePlaybackAudioSession === 'function') {
+                    window.releaseMobilePlaybackAudioSession();
+                } else if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                    navigator.audioSession.type = 'ambient';
                 }
             } catch (e) { }
         }
@@ -5785,13 +5797,13 @@ if (typeof window !== 'undefined') {
         hud.hidden = true;
         hud.innerHTML = `
             <div class="voice-hud-indicator" aria-hidden="true">
-                <span class="voice-hud-dot"></span>
                 <div class="voice-hud-wave" id="voice-hud-wave">
+                    <span class="voice-hud-bar is-dot"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
-                    <span class="voice-hud-bar"></span>
+                    <span class="voice-hud-bar is-dot"></span>
                 </div>
                 <span class="voice-hud-spinner" id="voice-hud-spinner">${SPINNER_SVG}</span>
             </div>
@@ -5859,7 +5871,7 @@ if (typeof window !== 'undefined') {
 
         if (!hud) return;
         if (state === 'idle') {
-            hud.classList.remove('is-visible', 'is-recording', 'is-transcribing');
+            hud.classList.remove('is-visible', 'is-recording', 'is-transcribing', 'is-meter-live');
             hud.hidden = true;
             return;
         }
@@ -5868,19 +5880,25 @@ if (typeof window !== 'undefined') {
         hud.classList.add('is-visible');
         hud.classList.toggle('is-recording', state === 'recording' || state === 'requesting');
         hud.classList.toggle('is-transcribing', state === 'transcribing');
+        if (state !== 'recording') {
+            hud.classList.remove('is-meter-live');
+        }
+        hud.setAttribute('aria-label', state === 'recording' ? '正在录音' : '语音输入状态');
 
         const statusEl = hud.querySelector('#voice-hud-status');
         const timerEl = hud.querySelector('#voice-hud-timer');
         const doneBtn = hud.querySelector('#voice-hud-done');
-        const sceneTitle = (activeSession && SCENE_LABELS[activeSession.scene]) || '语音输入';
 
         if (statusEl) {
             if (state === 'requesting') {
                 statusEl.textContent = '正在开启麦克风';
+                statusEl.style.display = '';
             } else if (state === 'recording') {
-                statusEl.textContent = `正在聆听`;
+                statusEl.textContent = '';
+                statusEl.style.display = 'none';
             } else if (state === 'transcribing') {
                 statusEl.textContent = '正在识别';
+                statusEl.style.display = '';
             }
         }
         if (timerEl) {
@@ -5912,21 +5930,26 @@ if (typeof window !== 'undefined') {
             analyserData = new Uint8Array(analyserNode.frequencyBinCount);
 
             const bars = Array.from(document.querySelectorAll('#voice-hud-wave .voice-hud-bar'));
-            const multipliers = [0.62, 0.9, 1.15, 0.88, 0.65];
+            const multipliers = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
+            const hudEl = document.getElementById('voice-input-hud');
+            if (hudEl) hudEl.classList.add('is-meter-live');
+            let smoothedLevel = 0;
 
             const tick = () => {
                 if (state !== 'recording' || !analyserNode || !analyserData) return;
                 analyserNode.getByteFrequencyData(analyserData);
                 let sum = 0;
-                const bins = Math.min(24, analyserData.length);
+                const bins = Math.min(28, analyserData.length);
                 for (let i = 1; i < bins; i++) sum += analyserData[i];
                 const avg = bins > 1 ? sum / ((bins - 1) * 255) : 0;
-                const level = Math.min(1, Math.max(0.08, avg * 2.4));
+                const rawLvl = avg < 0.035 ? 0 : Math.min(1, avg * 2.65);
+                smoothedLevel = smoothedLevel * 0.84 + rawLvl * 0.16;
 
+                const now = performance.now();
                 for (let i = 0; i < bars.length; i++) {
-                    const jitter = 0.85 + 0.3 * Math.sin(performance.now() * 0.012 + i * 1.4);
-                    const scale = Math.min(1, Math.max(0.2, level * multipliers[i] * jitter));
-                    bars[i].style.transform = `scaleY(${scale.toFixed(2)})`;
+                    const phase = 0.9 + 0.12 * Math.sin(now * 0.0042 + i * 1.05);
+                    const lvl = smoothedLevel < 0.03 ? 0 : Math.min(1, smoothedLevel * multipliers[i] * phase);
+                    bars[i].style.setProperty('--bar-lvl', lvl.toFixed(2));
                 }
                 meterRafId = requestAnimationFrame(tick);
             };
@@ -5940,6 +5963,11 @@ if (typeof window !== 'undefined') {
         if (meterRafId) {
             cancelAnimationFrame(meterRafId);
             meterRafId = 0;
+        }
+        const hudEl = typeof document !== 'undefined' ? document.getElementById('voice-input-hud') : null;
+        if (hudEl) {
+            hudEl.classList.remove('is-meter-live');
+            hudEl.querySelectorAll('.voice-hud-bar').forEach((bar) => bar.style.setProperty('--bar-lvl', '0'));
         }
         if (audioCtx) {
             try { audioCtx.close(); } catch (e) { }
@@ -6424,11 +6452,12 @@ if (typeof window !== 'undefined') {
             event.stopPropagation();
         }
         const searchBtn = document.getElementById('search-page-voice-btn');
+        const hubBtn = document.getElementById('hub-search-voice-btn');
         toggle({
             id: 'search',
             scene: 'search',
             langHint: 'auto',
-            button: searchBtn,
+            buttons: [searchBtn, hubBtn].filter(Boolean),
             onResult: _applySearchVoiceResult
         });
     }
@@ -6574,6 +6603,73 @@ if (typeof window !== 'undefined') {
     let activeTtsBlobUrl = '';
     let activeTtsOnEnd = null;
     let activeStreamPlayerStop = null;
+    let activeMicCaptureCount = 0;
+
+    function _applyRecordingAudioSessionType(preferred = 'play-and-record') {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                if (navigator.audioSession.type !== preferred) {
+                    navigator.audioSession.type = preferred;
+                }
+                return true;
+            }
+        } catch (e) {
+            if (preferred !== 'auto') {
+                try {
+                    navigator.audioSession.type = 'auto';
+                    return true;
+                } catch (e2) { }
+            }
+        }
+        return false;
+    }
+
+    function _enterRecordingAudioSession() {
+        activeMicCaptureCount++;
+        stopTts();
+        try {
+            if (typeof window.setMobileRecordingAudioSession === 'function') {
+                window.setMobileRecordingAudioSession(true);
+            }
+        } catch (e) { }
+        window.__isVoiceInputRecording = true;
+        _applyRecordingAudioSessionType('play-and-record');
+    }
+
+    function _leaveRecordingAudioSession() {
+        activeMicCaptureCount = Math.max(0, activeMicCaptureCount - 1);
+        if (activeMicCaptureCount > 0) return;
+        try {
+            if (typeof window.setMobileRecordingAudioSession === 'function') {
+                window.setMobileRecordingAudioSession(false);
+                return;
+            }
+        } catch (e) { }
+        window.__isVoiceInputRecording = false;
+        try {
+            if (typeof window.releaseMobilePlaybackAudioSession === 'function') {
+                window.releaseMobilePlaybackAudioSession();
+            } else if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                navigator.audioSession.type = 'ambient';
+            }
+        } catch (e) { }
+    }
+
+    async function _acquireMicStreamWithAudioSession(audioConstraints) {
+        _applyRecordingAudioSessionType('play-and-record');
+        try {
+            return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        } catch (err) {
+            const msg = String((err && err.message) || err || '');
+            if (/AudioSession|audio capture/i.test(msg) && typeof navigator !== 'undefined' && navigator.audioSession) {
+                const nextType = navigator.audioSession.type === 'play-and-record' ? 'auto' : 'play-and-record';
+                _applyRecordingAudioSessionType(nextType);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+            }
+            throw err;
+        }
+    }
 
     // 共享原生硬件采样率 AudioContext（latencyHint: 'playback'，避免频繁创建销毁与非原生采样率重采样抖动）
     let sharedPlaybackCtx = null;
@@ -6604,7 +6700,7 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
             if (d.type === 'push' && d.samples && d.samples.length > 0) {
                 const rate = Number(d.rate) || 24000;
                 this.eos = false;
-                this.queue.push({ samples: d.samples, rate });
+                this.queue.push({ samples: d.samples, rate, tag: d.tag || null });
             } else if (d.type === 'eos') {
                 this.eos = true;
                 if (!this.playing && this._bufferedSec() <= 0.0005) {
@@ -6666,6 +6762,10 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
         let i = 0;
         while (i < frames && this.queue.length > 0) {
             const cur = this.queue[0];
+            if (cur.tag) {
+                this.port.postMessage({ type: 'marker', tag: cur.tag });
+                cur.tag = null;
+            }
             const samples = cur.samples;
             const len = samples.length;
             const step = cur.rate / sampleRate;
@@ -6839,16 +6939,18 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         const rebufferSec = Math.max(0.05, (Number(options.rebufferMs) || 130) / 1000);
         const onStart = typeof options.onStart === 'function' ? options.onStart : () => {};
         const onIdle = typeof options.onIdle === 'function' ? options.onIdle : () => {};
+        const onMarker = typeof options.onMarker === 'function' ? options.onMarker : () => {};
 
         let disposed = false;
         let mode = 'init'; // 'init' | 'loading' | 'worklet' | 'fallback'
         let workletNode = null;
-        let pendingOps = []; // [{ type: 'push', samples, rate } | { type: 'eos' }]
+        let pendingOps = []; // [{ type: 'push', samples, rate, tag } | { type: 'eos' }]
 
         // 降级路径（无 AudioWorklet 时的合块防抖 BufferSource 调度器）
-        let fbQueue = []; // [{ samples: Float32Array, rate: number }]
+        let fbQueue = []; // [{ samples: Float32Array, rate: number, tag: any }]
         let fbBufferedSec = 0;
         let fbActiveSources = [];
+        let fbMarkerTimers = [];
         let fbNextTime = 0;
         let fbStarted = false;
         let fbEos = false;
@@ -6894,8 +6996,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     count++;
                 }
                 const merged = new Float32Array(totalLen);
+                const markers = [];
                 let off = 0;
                 for (let k = 0; k < count; k++) {
+                    if (fbQueue[k].tag) {
+                        markers.push({ offsetSec: off / rate, tag: fbQueue[k].tag });
+                    }
                     merged.set(fbQueue[k].samples, off);
                     off += fbQueue[k].samples.length;
                 }
@@ -6915,6 +7021,20 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 src.start(startAt);
                 fbNextTime = startAt + buf.duration;
                 fbActiveSources.push(src);
+                if (markers.length > 0) {
+                    for (let m = 0; m < markers.length; m++) {
+                        const mk = markers[m];
+                        const delayMs = Math.max(0, Math.round((startAt + mk.offsetSec - ctx.currentTime) * 1000));
+                        const timerId = window.setTimeout(() => {
+                            const ti = fbMarkerTimers.indexOf(timerId);
+                            if (ti >= 0) fbMarkerTimers.splice(ti, 1);
+                            if (!disposed) {
+                                try { onMarker(mk.tag); } catch (e) { }
+                            }
+                        }, delayMs);
+                        fbMarkerTimers.push(timerId);
+                    }
+                }
                 if (!fbStarted) {
                     fbStarted = true;
                     try { onStart(); } catch (e) { }
@@ -6972,6 +7092,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     if (!d) return;
                     if (d.type === 'start') {
                         try { onStart(); } catch (err) { }
+                    } else if (d.type === 'marker') {
+                        try { onMarker(d.tag); } catch (err) { }
                     } else if (d.type === 'idle') {
                         try { onIdle(); } catch (err) { }
                     }
@@ -6982,7 +7104,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 for (let i = 0; i < pendingOps.length; i++) {
                     const op = pendingOps[i];
                     if (op.type === 'push') {
-                        node.port.postMessage({ type: 'push', samples: op.samples, rate: op.rate }, [op.samples.buffer]);
+                        node.port.postMessage({ type: 'push', samples: op.samples, rate: op.rate, tag: op.tag || null }, [op.samples.buffer]);
                     } else if (op.type === 'eos') {
                         node.port.postMessage({ type: 'eos' });
                     }
@@ -6999,7 +7121,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             for (let i = 0; i < pendingOps.length; i++) {
                 const op = pendingOps[i];
                 if (op.type === 'push') {
-                    fbQueue.push({ samples: op.samples, rate: op.rate });
+                    fbQueue.push({ samples: op.samples, rate: op.rate, tag: op.tag || null });
                     fbBufferedSec += op.samples.length / op.rate;
                 } else if (op.type === 'eos') {
                     fbEos = true;
@@ -7015,21 +7137,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (mode === 'init') _init();
         }
 
-        function pushFloat32(samples, sampleRate = 24000) {
+        function pushFloat32(samples, sampleRate = 24000, tag = null) {
             if (disposed || !samples || samples.length === 0) return;
             _getSharedPlaybackCtx();
             if (mode === 'init') _init();
             if (mode === 'worklet' && workletNode) {
-                workletNode.port.postMessage({ type: 'push', samples, rate: sampleRate }, [samples.buffer]);
+                workletNode.port.postMessage({ type: 'push', samples, rate: sampleRate, tag: tag || null }, [samples.buffer]);
                 return;
             }
             if (mode === 'fallback') {
-                fbQueue.push({ samples, rate: sampleRate });
+                fbQueue.push({ samples, rate: sampleRate, tag: tag || null });
                 fbBufferedSec += samples.length / sampleRate;
                 _fbFlush(false);
                 return;
             }
-            pendingOps.push({ type: 'push', samples, rate: sampleRate });
+            pendingOps.push({ type: 'push', samples, rate: sampleRate, tag: tag || null });
         }
 
         function markEndOfStream() {
@@ -7049,6 +7171,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         function clear() {
             pendingOps = [];
             if (fbFlushTimer) { clearTimeout(fbFlushTimer); fbFlushTimer = 0; }
+            for (let i = 0; i < fbMarkerTimers.length; i++) {
+                try { clearTimeout(fbMarkerTimers[i]); } catch (e) { }
+            }
+            fbMarkerTimers = [];
             fbQueue = [];
             fbBufferedSec = 0;
             fbEos = false;
@@ -7322,6 +7448,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             onMeta: typeof options.onMeta === 'function' ? options.onMeta : () => {},
             onError: typeof options.onError === 'function' ? options.onError : () => {},
             onClose: typeof options.onClose === 'function' ? options.onClose : () => {},
+            getHistoryTurns: typeof options.getHistoryTurns === 'function' ? options.getHistoryTurns : null,
         };
 
         let ws = null;
@@ -7338,11 +7465,92 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         let heartbeatTimer = 0;
         let closed = false;
+        let endingStream = false;
         let setupCompleted = false;
+        let enteredRecSession = false;
         let sessionMeta = null;
         let lastProxyErrorMsg = '';
         let readyResolver = null;
         let readyRejecter = null;
+        let pendingHistoryTurns = [];
+        let lastTokenPayload = null;
+        let reconnectToken = '';
+        let latestResumptionHandle = '';
+        let reconnectAttempts = 0;
+        let reconnecting = false;
+        let hasConnectedOnce = false;
+        let rolloverTimer = 0;
+        let rolloverForceTimer = 0;
+        let rolloverPending = false;
+        let turnInFlight = false;
+        const LIVE_ROLLOVER_MS = 115000;
+        const LIVE_ROLLOVER_FORCE_MS = 20000;
+        const LIVE_RECONNECT_DELAYS_MS = [600, 1500, 3000];
+
+        function _clearRolloverTimers() {
+            if (rolloverTimer) { clearTimeout(rolloverTimer); rolloverTimer = 0; }
+            if (rolloverForceTimer) { clearTimeout(rolloverForceTimer); rolloverForceTimer = 0; }
+            rolloverPending = false;
+        }
+
+        function _scheduleRolloverTimer() {
+            _clearRolloverTimers();
+            rolloverTimer = window.setTimeout(() => {
+                rolloverTimer = 0;
+                if (closed || reconnecting) return;
+                if (!turnInFlight) {
+                    _triggerSeamlessReconnect('rollover', { silent: true });
+                } else {
+                    rolloverPending = true;
+                    rolloverForceTimer = window.setTimeout(() => {
+                        rolloverForceTimer = 0;
+                        if (!closed && !reconnecting && rolloverPending) {
+                            rolloverPending = false;
+                            _triggerSeamlessReconnect('rollover_force', { silent: true });
+                        }
+                    }, LIVE_ROLLOVER_FORCE_MS);
+                }
+            }, LIVE_ROLLOVER_MS);
+        }
+
+        function _isNonRetryableError(err) {
+            const msg = String((err && err.message) || err || '').toLowerCase();
+            const code = String((err && err.responseData && err.responseData.status) || '').toLowerCase();
+            const http = Number((err && err.httpStatus) || 0);
+            if ([401, 402, 403].includes(http)) return true;
+            if (['invalid_model', 'insufficient_coins', 'unauthorized', 'free_quota_exceeded'].includes(code)) return true;
+            if (/api key|unauthorized|permission|insufficient|词币不足|未授权/.test(msg)) return true;
+            return false;
+        }
+
+        function _normalizeHistoryTurns(rawTurns) {
+            if (!Array.isArray(rawTurns) || rawTurns.length === 0) return [];
+            const merged = [];
+            for (let i = 0; i < rawTurns.length; i++) {
+                const item = rawTurns[i];
+                if (!item || typeof item !== 'object') continue;
+                const text = String(item.text || '').trim();
+                if (!text) continue;
+                const role = item.role === 'user' ? 'user' : 'model';
+                if (merged.length > 0 && merged[merged.length - 1].role === role) {
+                    merged[merged.length - 1].text += `\n${text}`;
+                } else {
+                    merged.push({ role, text });
+                }
+            }
+            const MAX_TURNS = 16;
+            const MAX_CHARS = 3200;
+            const picked = [];
+            let charCount = 0;
+            for (let i = merged.length - 1; i >= 0 && picked.length < MAX_TURNS; i--) {
+                const entry = merged[i];
+                if (charCount + entry.text.length > MAX_CHARS && picked.length > 0) break;
+                const trimmed = entry.text.length > MAX_CHARS ? entry.text.slice(-MAX_CHARS) : entry.text;
+                picked.unshift({ role: entry.role, parts: [{ text: trimmed }] });
+                charCount += trimmed.length;
+            }
+            return picked;
+        }
 
         function _emitLevelThrottled(val) {
             pendingLevelVal = val;
@@ -7367,8 +7575,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (closed || suppressNativeAudio) return null;
             if (!pcmOut) {
                 pcmOut = _createContinuousPcmOutput({
-                    prebufferMs: 320,
-                    rebufferMs: 300,
+                    prebufferMs: 110,
+                    rebufferMs: 160,
                     onStart: () => _setNativeSpeaking(true),
                     onIdle: () => _setNativeSpeaking(false)
                 });
@@ -7420,6 +7628,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
             if (msg.setupComplete) {
                 setupCompleted = true;
+                hasConnectedOnce = true;
+                reconnectAttempts = 0;
+                reconnecting = false;
+                if (pendingHistoryTurns.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
+                    try {
+                        ws.send(JSON.stringify({
+                            clientContent: {
+                                turns: pendingHistoryTurns,
+                                turnComplete: false
+                            }
+                        }));
+                    } catch (e) { }
+                    pendingHistoryTurns = [];
+                }
+                _scheduleRolloverTimer();
                 callbacks.onStatus('connected');
                 if (readyResolver) {
                     const res = readyResolver;
@@ -7430,10 +7653,25 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 return;
             }
 
+            const sru = msg.sessionResumptionUpdate || msg.session_resumption_update;
+            if (sru && typeof sru === 'object') {
+                const handle = sru.newHandle || sru.new_handle;
+                if (typeof handle === 'string' && handle.trim() && sru.resumable !== false) {
+                    latestResumptionHandle = handle.trim();
+                }
+            }
+
+            const goAway = msg.goAway || msg.go_away;
+            if (goAway && hasConnectedOnce && !closed && !reconnecting) {
+                _triggerSeamlessReconnect('go_away', { silent: true });
+                return;
+            }
+
             const sc = msg.serverContent;
             if (!sc || typeof sc !== 'object') return;
 
             if (sc.interrupted) {
+                turnInFlight = false;
                 _stopAllScheduledPlayback();
                 callbacks.onInterrupted();
             }
@@ -7455,6 +7693,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const outText = typeof outTr.text === 'string' ? outTr.text : '';
                 const isOutFinished = Boolean(outTr.finished);
                 if (outText || isOutFinished) {
+                    if (outText) turnInFlight = true;
                     callbacks.onOutputTranscript(outText, isOutFinished);
                 }
             }
@@ -7464,6 +7703,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const p = parts[i];
                 if (!p || typeof p !== 'object') continue;
                 if (typeof p.text === 'string' && p.text) {
+                    turnInFlight = true;
                     if (p.thought === true) {
                         callbacks.onThoughtDelta(p.text);
                     } else {
@@ -7474,6 +7714,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 if (inline && typeof inline.data === 'string' && inline.data) {
                     const m = String(inline.mimeType || inline.mime_type || 'audio/pcm;rate=24000');
                     if (m.toLowerCase().includes('audio')) {
+                        turnInFlight = true;
                         _enqueuePcm24kAudio(inline.data, m);
                     }
                 }
@@ -7483,8 +7724,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 callbacks.onGenerationComplete();
             }
             if (sc.turnComplete) {
+                turnInFlight = false;
                 if (pcmOut) pcmOut.markEndOfStream();
                 callbacks.onTurnComplete();
+                if (rolloverPending && !closed && !reconnecting) {
+                    _clearRolloverTimers();
+                    _triggerSeamlessReconnect('rollover_idle', { silent: true });
+                }
             }
         }
 
@@ -7492,13 +7738,11 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
                 throw new Error('当前浏览器不支持麦克风采集');
             }
-            micStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                    channelCount: 1
-                }
+            micStream = await _acquireMicStreamWithAudioSession({
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                channelCount: 1
             });
             if (closed) {
                 micStream.getTracks().forEach(t => { try { t.stop(); } catch (e) { } });
@@ -7511,7 +7755,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 await micCtx.resume().catch(() => { });
             }
             micSource = micCtx.createMediaStreamSource(micStream);
-            micProcessor = micCtx.createScriptProcessor(4096, 1, 1);
+            micProcessor = micCtx.createScriptProcessor(2048, 1, 1);
             const silentGain = micCtx.createGain();
             silentGain.gain.value = 0;
 
@@ -7549,43 +7793,36 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             silentGain.connect(micCtx.destination);
         }
 
-        async function connect(tokenPayload) {
-            if (closed) return false;
-            callbacks.onStatus('connecting');
-            window.__isVoiceInputRecording = true;
-
-            if (!suppressNativeAudio) {
-                _ensureNativePcmOut();
+        function _closeSocketSilently() {
+            if (heartbeatTimer) {
+                clearInterval(heartbeatTimer);
+                heartbeatTimer = 0;
             }
-            await _startMicCapture();
-            if (closed) return false;
-
-            if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
-                throw new Error('当前环境不支持云端实时语音服务');
+            setupCompleted = false;
+            if (ws) {
+                try {
+                    ws.onopen = null;
+                    ws.onmessage = null;
+                    ws.onerror = null;
+                    ws.onclose = null;
+                    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                        ws.close(1000, 'reconnect');
+                    }
+                } catch (e) { }
+                ws = null;
             }
-            const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
-                task: 'live_token',
-                ...tokenPayload
-            });
-            if (closed) return false;
+        }
 
-            const data = (resp && resp.data) || {};
-            if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
-                const err = new Error(data.message || '实时会话初始化失败，请确认已部署最新 Edge Function');
-                err.responseData = data;
-                err.httpStatus = resp ? resp.status : 0;
-                throw err;
-            }
-
-            sessionMeta = data;
-            callbacks.onMeta(data);
-
-            return await new Promise((resolve, reject) => {
+        function _openWebSocketAndHandshake(data, { isReconnect = false } = {}) {
+            lastProxyErrorMsg = '';
+            return new Promise((resolve, reject) => {
                 readyResolver = resolve;
                 readyRejecter = reject;
+                let localWs;
                 try {
-                    ws = new WebSocket(data.wsUrl);
-                    ws.binaryType = 'arraybuffer';
+                    localWs = new WebSocket(data.wsUrl);
+                    localWs.binaryType = 'arraybuffer';
+                    ws = localWs;
                 } catch (err) {
                     readyResolver = null;
                     readyRejecter = null;
@@ -7597,7 +7834,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 let wsDecodeChain = Promise.resolve();
 
                 const handleRawFrameText = (rawText) => {
-                    if (closed || !rawText) return;
+                    if (closed || ws !== localWs || !rawText) return;
                     try {
                         const parsed = JSON.parse(rawText);
                         if (parsed && parsed.setupComplete) {
@@ -7608,38 +7845,38 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 };
 
                 const openTimer = setTimeout(() => {
-                    if (readyRejecter) {
+                    if (readyRejecter && ws === localWs) {
                         const rej = readyRejecter;
                         readyResolver = null;
                         readyRejecter = null;
+                        _closeSocketSilently();
                         rej(new Error('实时语音连接超时，请确认已将最新 ai-translate 函数部署到 Supabase'));
-                        disconnect();
                     }
                 }, 20000);
 
-                ws.onopen = () => {
-                    if (closed) {
+                localWs.onopen = () => {
+                    if (closed || ws !== localWs) {
                         clearTimeout(openTimer);
-                        try { ws.close(); } catch (e) { }
+                        try { localWs.close(); } catch (e) { }
                         return;
                     }
                     // 若后端处于 relayMode，服务端中继已自动发送 setup 并等待 setupComplete；
                     // 仅在兼容非中继旧端点时由前端补发 setup
                     if (!data.relayMode) {
                         try {
-                            ws.send(JSON.stringify({ setup: data.setup || { model: `models/${data.model}` } }));
+                            localWs.send(JSON.stringify({ setup: data.setup || { model: `models/${data.model}` } }));
                         } catch (e) { }
                     }
-                    // 25 秒应用层心跳，防止 Edge Function 闲置断连
+                    // 15 秒应用层心跳，防止 Edge Function / 中间代理闲置断连
                     heartbeatTimer = window.setInterval(() => {
                         if (!closed && ws && ws.readyState === WebSocket.OPEN) {
                             try { ws.send('{"ping":1}'); } catch (e) { }
                         }
-                    }, 25000);
+                    }, 15000);
                 };
 
-                ws.onmessage = (ev) => {
-                    if (closed) return;
+                localWs.onmessage = (ev) => {
+                    if (closed || ws !== localWs) return;
                     const payload = ev.data;
                     if (typeof payload === 'string') {
                         handleRawFrameText(payload);
@@ -7655,8 +7892,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
 
-                ws.onerror = () => {
-                    if (readyRejecter) {
+                localWs.onerror = () => {
+                    if (readyRejecter && ws === localWs) {
                         clearTimeout(openTimer);
                         const rej = readyRejecter;
                         readyResolver = null;
@@ -7665,8 +7902,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
 
-                ws.onclose = (ev) => {
+                localWs.onclose = (ev) => {
                     clearTimeout(openTimer);
+                    if (ws !== localWs) return;
                     const wasClosed = closed;
                     const reasonText = lastProxyErrorMsg
                         || (ev && ev.reason ? `实时连接关闭 (${ev.code}): ${ev.reason}` : '')
@@ -7677,7 +7915,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         readyResolver = null;
                         readyRejecter = null;
                         rej(new Error(reasonText || '实时连接已断开'));
-                    } else if (!wasClosed && reasonText && !lastProxyErrorMsg) {
+                        return;
+                    }
+                    if (!wasClosed && hasConnectedOnce && !reconnecting && !endingStream && !/quota|api key|billing|unauthorized|permission/i.test(reasonText)) {
+                        _triggerSeamlessReconnect('unexpected_close', { silent: false, closeEvent: ev });
+                        return;
+                    }
+                    if (!wasClosed && reasonText && !lastProxyErrorMsg) {
                         callbacks.onError(new Error(reasonText));
                     }
                     disconnect();
@@ -7686,6 +7930,129 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
             });
+        }
+
+        async function _triggerSeamlessReconnect(reason, { silent = false, closeEvent = null } = {}) {
+            if (closed || reconnecting || !lastTokenPayload) return;
+            reconnecting = true;
+            _clearRolloverTimers();
+            _closeSocketSilently();
+            if (!silent) {
+                callbacks.onStatus('reconnecting');
+            }
+            let lastErr = null;
+            for (let attempt = 0; attempt <= LIVE_RECONNECT_DELAYS_MS.length; attempt++) {
+                if (closed) return;
+                if (attempt > 0) {
+                    const delay = LIVE_RECONNECT_DELAYS_MS[attempt - 1] || 3000;
+                    await new Promise((r) => setTimeout(r, delay));
+                    if (closed) return;
+                }
+                reconnectAttempts = attempt + 1;
+                try {
+                    const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
+                        task: 'live_token',
+                        ...lastTokenPayload,
+                        reconnectToken: reconnectToken || undefined,
+                        resumptionHandle: latestResumptionHandle || undefined
+                    });
+                    if (closed) return;
+                    const data = (resp && resp.data) || {};
+                    if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
+                        const err = new Error(data.message || '实时会话重连失败');
+                        err.responseData = data;
+                        err.httpStatus = resp ? resp.status : 0;
+                        throw err;
+                    }
+                    sessionMeta = data;
+                    if (data.reconnectToken) reconnectToken = String(data.reconnectToken);
+                    if (!latestResumptionHandle && callbacks.getHistoryTurns) {
+                        pendingHistoryTurns = _normalizeHistoryTurns(callbacks.getHistoryTurns());
+                    } else {
+                        pendingHistoryTurns = [];
+                    }
+                    await _openWebSocketAndHandshake(data, { isReconnect: true });
+                    return;
+                } catch (err) {
+                    lastErr = err;
+                    if (_isNonRetryableError(err)) break;
+                    // 若 resumptionHandle 失效（如过期/404），下次重试改用历史上下文回填
+                    if (attempt >= 1 && latestResumptionHandle) {
+                        latestResumptionHandle = '';
+                    }
+                }
+            }
+            reconnecting = false;
+            if (!closed) {
+                callbacks.onError(lastErr || new Error('实时连接已断开，请重新开始对话'));
+                disconnect();
+                callbacks.onClose(closeEvent || { code: 1006, reason: 'reconnect failed' });
+            }
+        }
+
+        async function connect(tokenPayload) {
+            if (closed) return false;
+            const { historyTurns, ...edgeTokenPayload } = tokenPayload || {};
+            lastTokenPayload = { ...edgeTokenPayload };
+            pendingHistoryTurns = _normalizeHistoryTurns(historyTurns);
+            callbacks.onStatus('connecting');
+            if (!enteredRecSession) {
+                enteredRecSession = true;
+                _enterRecordingAudioSession();
+            }
+
+            try {
+                if (!suppressNativeAudio) {
+                    _ensureNativePcmOut();
+                }
+                await _startMicCapture();
+            } catch (err) {
+                if (enteredRecSession) {
+                    enteredRecSession = false;
+                    _leaveRecordingAudioSession();
+                }
+                throw err;
+            }
+            if (closed) return false;
+
+            if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
+                throw new Error('当前环境不支持云端实时语音服务');
+            }
+            const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
+                task: 'live_token',
+                ...edgeTokenPayload
+            });
+            if (closed) return false;
+
+            const data = (resp && resp.data) || {};
+            if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
+                const err = new Error(data.message || '实时会话初始化失败，请确认已部署最新 Edge Function');
+                err.responseData = data;
+                err.httpStatus = resp ? resp.status : 0;
+                throw err;
+            }
+
+            sessionMeta = data;
+            if (data.reconnectToken) reconnectToken = String(data.reconnectToken);
+            callbacks.onMeta(data);
+
+            return await _openWebSocketAndHandshake(data, { isReconnect: false });
+        }
+
+        function sendHistoryTurns(rawTurns) {
+            const turns = _normalizeHistoryTurns(rawTurns);
+            if (turns.length === 0 || !ws || ws.readyState !== WebSocket.OPEN || !setupCompleted) return false;
+            try {
+                ws.send(JSON.stringify({
+                    clientContent: {
+                        turns,
+                        turnComplete: false
+                    }
+                }));
+                return true;
+            } catch (e) {
+                return false;
+            }
         }
 
         function sendTextTurn(text) {
@@ -7714,30 +8081,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
-        function disconnect() {
-            if (closed) return;
-            closed = true;
-            setupCompleted = false;
-            if (heartbeatTimer) {
-                clearInterval(heartbeatTimer);
-                heartbeatTimer = 0;
-            }
-            _stopAllScheduledPlayback();
-            if (ws) {
-                try {
-                    ws.onopen = null;
-                    ws.onmessage = null;
-                    ws.onerror = null;
-                    ws.onclose = null;
-                    if (ws.readyState === WebSocket.OPEN) {
-                        try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) { }
-                        ws.close(1000, 'client disconnect');
-                    } else if (ws.readyState === WebSocket.CONNECTING) {
-                        ws.close();
-                    }
-                } catch (e) { }
-                ws = null;
-            }
+        function _stopMicCaptureOnly() {
             if (micProcessor) {
                 try { micProcessor.disconnect(); micProcessor.onaudioprocess = null; } catch (e) { }
                 micProcessor = null;
@@ -7758,24 +8102,73 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 cancelAnimationFrame(levelRafId);
                 levelRafId = 0;
             }
+            if (enteredRecSession) {
+                enteredRecSession = false;
+                _leaveRecordingAudioSession();
+            }
+            callbacks.onLevel(0);
+        }
+
+        function endInputStream() {
+            endingStream = true;
+            micMuted = true;
+            _clearRolloverTimers();
+            _stopMicCaptureOnly();
+            const canWait = Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted);
+            if (canWait) {
+                try {
+                    ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+                } catch (e) {
+                    return false;
+                }
+            }
+            return canWait;
+        }
+
+        function disconnect() {
+            if (closed) return;
+            closed = true;
+            endingStream = false;
+            reconnecting = false;
+            setupCompleted = false;
+            pendingHistoryTurns = [];
+            latestResumptionHandle = '';
+            reconnectToken = '';
+            _clearRolloverTimers();
+            if (heartbeatTimer) {
+                clearInterval(heartbeatTimer);
+                heartbeatTimer = 0;
+            }
+            _stopAllScheduledPlayback();
+            if (ws) {
+                try {
+                    ws.onopen = null;
+                    ws.onmessage = null;
+                    ws.onerror = null;
+                    ws.onclose = null;
+                    if (ws.readyState === WebSocket.OPEN) {
+                        try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) { }
+                        ws.close(1000, 'client disconnect');
+                    } else if (ws.readyState === WebSocket.CONNECTING) {
+                        ws.close();
+                    }
+                } catch (e) { }
+                ws = null;
+            }
+            _stopMicCaptureOnly();
             if (pcmOut) {
                 pcmOut.dispose();
                 pcmOut = null;
             }
-            window.__isVoiceInputRecording = false;
-            try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
-                }
-            } catch (e) { }
-            callbacks.onLevel(0);
             callbacks.onStatus('disconnected');
         }
 
         return {
             connect,
             disconnect,
+            endInputStream,
             sendTextTurn,
+            sendHistoryTurns,
             setMuted,
             isConnected: () => Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted),
             getMeta: () => sessionMeta,
@@ -7828,6 +8221,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let rafId = 0;
         let maxTimer = 0;
         let stopped = false;
+        let enteredRecSession = false;
 
         function _cleanup() {
             if (maxTimer) { clearTimeout(maxTimer); maxTimer = 0; }
@@ -7837,12 +8231,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 try { stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { } }); } catch (e) { }
                 stream = null;
             }
-            window.__isVoiceInputRecording = false;
-            try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
-                }
-            } catch (e) { }
+            if (enteredRecSession) {
+                enteredRecSession = false;
+                _leaveRecordingAudioSession();
+            }
             if (typeof onLevel === 'function') onLevel(0);
         }
 
@@ -7850,10 +8242,20 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof window.MediaRecorder !== 'function') {
                 throw new Error('当前浏览器不支持录音功能');
             }
-            window.__isVoiceInputRecording = true;
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-            });
+            if (!enteredRecSession) {
+                enteredRecSession = true;
+                _enterRecordingAudioSession();
+            }
+            try {
+                stream = await _acquireMicStreamWithAudioSession({
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                });
+            } catch (err) {
+                _cleanup();
+                throw err;
+            }
             chunks = [];
             const preferred = _pickMimeType();
             const opts = { audioBitsPerSecond: 32000 };
@@ -7968,20 +8370,34 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 实时对话低延迟分句流水线 TTS 队列（节奏均衡分句并行预取 + AudioWorklet 连续环形播放）
+    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 并行预取 + AudioWorklet 环形播放）
     // ------------------------------------------------------------------------
     function createTtsPipeline(options = {}) {
+        const fetchChunkStream = typeof options.fetchChunkStream === 'function' ? options.fetchChunkStream : null;
         const fetchChunkAudio = typeof options.fetchChunkAudio === 'function' ? options.fetchChunkAudio : null;
         const onSpeakingChange = typeof options.onSpeakingChange === 'function' ? options.onSpeakingChange : () => {};
+        const onLoadingChange = typeof options.onLoadingChange === 'function' ? options.onLoadingChange : () => {};
+        const onChunkPlayStart = typeof options.onChunkPlayStart === 'function' ? options.onChunkPlayStart : () => {};
+        const onTurnAudioComplete = typeof options.onTurnAudioComplete === 'function' ? options.onTurnAudioComplete : () => {};
         const onChunkMeta = typeof options.onChunkMeta === 'function' ? options.onChunkMeta : () => {};
 
         let textBuffer = '';
         let seq = 0;
-        let pendingQueue = []; // [{ promise, controller }]
-        let pumping = false;
+        let chunkIdSeq = 0;
+        let emittedCumulativeText = '';
+        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0 }]
         let speaking = false;
+        let loading = false;
         let firstSentenceSent = false;
         let turnFlushed = false;
+        let idleFlushTimer = 0;
+
+        function _clearIdleFlushTimer() {
+            if (idleFlushTimer) {
+                clearTimeout(idleFlushTimer);
+                idleFlushTimer = 0;
+            }
+        }
 
         function _setSpeaking(val) {
             const next = Boolean(val);
@@ -7991,12 +8407,39 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
+        function _setLoading(val) {
+            const next = Boolean(val);
+            if (loading !== next) {
+                loading = next;
+                try { onLoadingChange(loading); } catch (e) { }
+            }
+        }
+
         const pcmOut = _createContinuousPcmOutput({
-            prebufferMs: 320,
-            rebufferMs: 380,
-            onStart: () => _setSpeaking(true),
+            prebufferMs: 70,
+            rebufferMs: 115,
+            onStart: () => {
+                _setLoading(false);
+                _setSpeaking(true);
+            },
+            onMarker: (tag) => {
+                if (!tag) return;
+                _setLoading(false);
+                try {
+                    onChunkPlayStart({
+                        id: tag.id,
+                        text: tag.text,
+                        cumulativeText: tag.cumulativeText,
+                        fallback: false
+                    });
+                } catch (e) { }
+            },
             onIdle: () => {
-                if (pendingQueue.length === 0) _setSpeaking(false);
+                if (pendingQueue.length === 0 && !textBuffer.trim()) {
+                    _setSpeaking(false);
+                    _setLoading(false);
+                    try { onTurnAudioComplete(); } catch (e) { }
+                }
             }
         });
 
@@ -8014,58 +8457,144 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             return { float32: out, sampleRate: audioBuf.sampleRate || 24000 };
         }
 
-        async function _pump(mySeq) {
-            if (pumping) return;
-            pumping = true;
-            try {
-                while (pendingQueue.length > 0 && mySeq === seq) {
-                    const item = pendingQueue[0];
-                    let res = null;
-                    try {
-                        res = await item.promise;
-                    } catch (e) {
-                        res = null;
-                    }
-                    if (mySeq !== seq) break;
-                    pendingQueue.shift();
-                    if (res && res.audioBase64) {
-                        try { onChunkMeta(res); } catch (e) { }
-                        try {
-                            const decoded = await _decodeChunkToFloat32(res.audioBase64, res.mimeType);
-                            if (mySeq === seq && decoded && decoded.float32 && decoded.float32.length > 0) {
-                                pcmOut.pushFloat32(decoded.float32, decoded.sampleRate);
-                            }
-                        } catch (e) {
-                            playAudioBase64(res.audioBase64, res.mimeType);
-                        }
+        function _drainHead() {
+            while (pendingQueue.length > 0) {
+                const head = pendingQueue[0];
+                while (head.frames.length > 0) {
+                    const f = head.frames.shift();
+                    if (f && f.float32 && f.float32.length > 0) {
+                        const tag = !head.markerAttached
+                            ? { id: head.id, text: head.text, cumulativeText: head.cumulativeText }
+                            : null;
+                        head.markerAttached = true;
+                        head.frameCount++;
+                        pcmOut.pushFloat32(f.float32, f.sampleRate, tag);
                     }
                 }
-            } finally {
-                pumping = false;
-                if (mySeq === seq && pendingQueue.length > 0) {
-                    _pump(mySeq);
-                } else if (mySeq === seq && turnFlushed && pendingQueue.length === 0) {
-                    pcmOut.markEndOfStream();
+                if (!head.done || head.pendingDecodeCount > 0) break;
+                if (head.frameCount === 0) {
+                    _setLoading(false);
+                    try {
+                        onChunkPlayStart({
+                            id: head.id,
+                            text: head.text,
+                            cumulativeText: head.cumulativeText,
+                            fallback: true
+                        });
+                    } catch (e) { }
+                }
+                pendingQueue.shift();
+            }
+            if (turnFlushed && pendingQueue.length === 0) {
+                pcmOut.markEndOfStream();
+                if (!speaking && !textBuffer.trim()) {
+                    _setLoading(false);
+                    try { onTurnAudioComplete(); } catch (e) { }
                 }
             }
         }
 
+        function _pushFrameToItem(item, mySeq, base64, mimeType) {
+            if (mySeq !== seq || !base64) return;
+            try {
+                const rawBytes = _base64ToUint8Array(base64);
+                const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
+                if (fast && fast.float32 && fast.float32.length > 0) {
+                    item.frames.push(fast);
+                    _drainHead();
+                    return;
+                }
+                item.pendingDecodeCount++;
+                const decodeTask = (async () => {
+                    try {
+                        const ctx = _getSharedPlaybackCtx();
+                        if (!ctx || mySeq !== seq) return;
+                        const copy = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+                        const audioBuf = await ctx.decodeAudioData(copy);
+                        if (mySeq !== seq) return;
+                        const ch0 = audioBuf.getChannelData(0);
+                        const out = new Float32Array(ch0.length);
+                        out.set(ch0);
+                        item.frames.push({ float32: out, sampleRate: audioBuf.sampleRate || 24000 });
+                    } catch (e) {
+                        if (mySeq === seq) playAudioBase64(base64, mimeType);
+                    } finally {
+                        item.pendingDecodeCount = Math.max(0, item.pendingDecodeCount - 1);
+                        if (mySeq === seq) _drainHead();
+                    }
+                })();
+                void decodeTask;
+            } catch (e) { }
+        }
+
         function _enqueueSentence(sentence) {
-            const clean = String(sentence || '').replace(/\s+/g, ' ').trim();
-            if (!clean || !fetchChunkAudio) return;
+            const rawStr = String(sentence || '');
+            const clean = rawStr.replace(/\s+/g, ' ').trim();
+            if (!clean || (!fetchChunkStream && !fetchChunkAudio)) return;
+            _clearIdleFlushTimer();
             const mySeq = seq;
             turnFlushed = false;
+            emittedCumulativeText += rawStr;
             const controller = new AbortController();
-            const promise = fetchChunkAudio(clean, controller.signal);
-            pendingQueue.push({ promise, controller });
+            const item = {
+                id: ++chunkIdSeq,
+                text: clean,
+                cumulativeText: emittedCumulativeText.trim(),
+                controller,
+                frames: [],
+                done: false,
+                pendingDecodeCount: 0,
+                metaEmitted: false,
+                markerAttached: false,
+                frameCount: 0
+            };
+            pendingQueue.push(item);
             firstSentenceSent = true;
-            _pump(mySeq);
+            if (!speaking) _setLoading(true);
+
+            const emitMetaOnce = (meta) => {
+                if (mySeq !== seq || !meta || item.metaEmitted) return;
+                item.metaEmitted = true;
+                try { onChunkMeta(meta); } catch (e) { }
+            };
+
+            if (fetchChunkStream) {
+                Promise.resolve()
+                    .then(() => fetchChunkStream(clean, {
+                        signal: controller.signal,
+                        onMeta: emitMetaOnce,
+                        onAudioFrame: (audioBase64, mimeType) => {
+                            _pushFrameToItem(item, mySeq, audioBase64, mimeType);
+                        }
+                    }))
+                    .then((res) => {
+                        if (mySeq !== seq) return;
+                        if (res) emitMetaOnce(res);
+                    })
+                    .catch(() => { })
+                    .finally(() => {
+                        item.done = true;
+                        if (mySeq === seq) _drainHead();
+                    });
+            } else {
+                Promise.resolve()
+                    .then(() => fetchChunkAudio(clean, controller.signal))
+                    .then(async (res) => {
+                        if (mySeq !== seq || !res || !res.audioBase64) return;
+                        emitMetaOnce(res);
+                        _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
+                    })
+                    .catch(() => { })
+                    .finally(() => {
+                        item.done = true;
+                        if (mySeq === seq) _drainHead();
+                    });
+            }
         }
 
         function _extractReadyChunks() {
             while (textBuffer.length > 0) {
-                // 均衡首句与续句长度，确保前一句播完前下一句已预取完毕，杜绝句间卡顿
-                const minSentenceLen = firstSentenceSent ? 16 : 9;
+                const minSentenceLen = firstSentenceSent ? 10 : 4;
                 const sentenceMatch = textBuffer.match(/^([\s\S]*?[。！？!?；;\n]+|[\s\S]*?\.(?:\s+|$))/);
                 if (sentenceMatch && sentenceMatch[1].trim().length >= minSentenceLen) {
                     const chunk = sentenceMatch[1];
@@ -8073,9 +8602,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     _enqueueSentence(chunk);
                     continue;
                 }
-                const clauseThreshold = firstSentenceSent ? 38 : 18;
+                const clauseThreshold = firstSentenceSent ? 20 : 9;
                 if (textBuffer.length >= clauseThreshold) {
-                    const clauseMatch = textBuffer.match(/^([\s\S]{10,}?[，,、：:]+)\s*/);
+                    const clauseMatch = textBuffer.match(/^([\s\S]{4,}?[，,、：:]+)\s*/);
                     if (clauseMatch) {
                         const chunk = clauseMatch[1];
                         textBuffer = textBuffer.slice(clauseMatch[0].length);
@@ -8083,14 +8612,29 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         continue;
                     }
                 }
-                if (textBuffer.length >= 68) {
-                    const cut = textBuffer.slice(0, 68);
-                    textBuffer = textBuffer.slice(68);
+                const hardCap = firstSentenceSent ? 46 : 22;
+                if (textBuffer.length >= hardCap) {
+                    const cut = textBuffer.slice(0, hardCap);
+                    textBuffer = textBuffer.slice(hardCap);
                     _enqueueSentence(cut);
                     continue;
                 }
                 break;
             }
+        }
+
+        function _scheduleIdleFlush() {
+            _clearIdleFlushTimer();
+            const minChars = firstSentenceSent ? 10 : 4;
+            if (textBuffer.trim().length < minChars) return;
+            idleFlushTimer = window.setTimeout(() => {
+                idleFlushTimer = 0;
+                const rem = textBuffer.trim();
+                if (rem.length >= (firstSentenceSent ? 10 : 4)) {
+                    textBuffer = '';
+                    _enqueueSentence(rem);
+                }
+            }, 220);
         }
 
         function warmUp() {
@@ -8100,24 +8644,28 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         function pushTextDelta(delta) {
             if (!delta) return;
             pcmOut.warmUp();
+            if (!speaking) _setLoading(true);
             textBuffer += String(delta);
             _extractReadyChunks();
+            _scheduleIdleFlush();
         }
 
         function flush() {
+            _clearIdleFlushTimer();
             const rem = textBuffer.trim();
             textBuffer = '';
             if (rem) _enqueueSentence(rem);
             turnFlushed = true;
             firstSentenceSent = false;
-            if (!pumping && pendingQueue.length === 0) {
-                pcmOut.markEndOfStream();
-            }
+            emittedCumulativeText = '';
+            _drainHead();
         }
 
         function cancel() {
             seq++;
+            _clearIdleFlushTimer();
             textBuffer = '';
+            emittedCumulativeText = '';
             firstSentenceSent = false;
             turnFlushed = false;
             for (let i = 0; i < pendingQueue.length; i++) {
@@ -8125,6 +8673,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
             pendingQueue = [];
             pcmOut.clear();
+            _setLoading(false);
             _setSpeaking(false);
         }
 
@@ -8139,7 +8688,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             flush,
             cancel,
             dispose,
-            isSpeaking: () => speaking
+            isSpeaking: () => speaking,
+            isBusy: () => Boolean(speaking || loading || pendingQueue.length > 0 || textBuffer.trim().length > 0)
         };
     }
 
@@ -8194,8 +8744,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         }
 
         const pcmOut = _createContinuousPcmOutput({
-            prebufferMs: 420,
-            rebufferMs: 520,
+            prebufferMs: 140,
+            rebufferMs: 220,
             onStart: () => {
                 if (stopped) return;
                 if (!started) {
@@ -31144,6 +31694,19 @@ function isEnglishBook(b) {
             supportsSearch: true
         },
         {
+            value: 'gemini-3.1-flash-lite',
+            label: 'Gemini 3.1 Flash-Lite',
+            badgeLabel: 'Gemini 3.1 Flash-Lite',
+            free: true,
+            tokensPerCoin: 0,
+            minCoins: 0,
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
             value: 'glm-4.7-flash',
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
@@ -31162,6 +31725,14 @@ function isEnglishBook(b) {
             value: 'glm-4.7-flash',
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
+            free: true,
+            trKind: 'text',
+            desc: '免费文本翻译'
+        },
+        {
+            value: 'gemini-3.1-flash-lite',
+            label: 'Gemini 3.1 Flash-Lite',
+            badgeLabel: 'Gemini 3.1 Flash-Lite',
             free: true,
             trKind: 'text',
             desc: '免费文本翻译'
@@ -31319,19 +31890,20 @@ function isEnglishBook(b) {
 
     const HUB_AI_TRANSLATE_LANGS = [
         { value: 'auto', label: '自动', desc: '智能判断', short: '自动', isZhEn: true },
-        { value: 'en', label: '英文', short: '译为英文', isZhEn: true },
-        { value: 'zh', label: '中文', short: '译为中文', isZhEn: true },
-        { value: 'ja', label: '日语', short: '译为日语', isZhEn: false },
-        { value: 'ko', label: '韩语', short: '译为韩语', isZhEn: false },
-        { value: 'fr', label: '法语', short: '译为法语', isZhEn: false },
-        { value: 'de', label: '德语', short: '译为德语', isZhEn: false },
-        { value: 'es', label: '西班牙语', short: '译为西语', isZhEn: false },
-        { value: 'ru', label: '俄语', short: '译为俄语', isZhEn: false }
+        { value: 'en', label: '英文', short: '英文', isZhEn: true },
+        { value: 'zh', label: '中文', short: '中文', isZhEn: true },
+        { value: 'ja', label: '日语', short: '日语', isZhEn: false },
+        { value: 'ko', label: '韩语', short: '韩语', isZhEn: false },
+        { value: 'fr', label: '法语', short: '法语', isZhEn: false },
+        { value: 'de', label: '德语', short: '德语', isZhEn: false },
+        { value: 'es', label: '西班牙语', short: '西语', isZhEn: false },
+        { value: 'ru', label: '俄语', short: '俄语', isZhEn: false }
     ];
 
     const HUB_AI_TRANSLATE_FORMATS = [
-        { value: 'only', label: '仅译文' },
-        { value: 'bilingual', label: '对照' }
+        { value: 'only', label: '仅译文'},
+        { value: 'bilingual', label: '双语对照'},
+        { value: 'table', label: '表格'}
     ];
 
     const HUB_AI_EFFORT_META = {
@@ -31357,10 +31929,9 @@ function isEnglishBook(b) {
     let hubAiThinkingEnabled = false;
     let hubAiThinkingEffort = 'medium'; // 'low' | 'medium' | 'high'
     let hubAiSearchEnabled = false;
-    let hubAiWordtraceEnabled = false;
     let hubAiTranslateEnabled = false;
     let hubAiTranslateLang = 'auto';
-    let hubAiTranslateFormat = 'bilingual'; // 'only' | 'bilingual'
+    let hubAiTranslateFormat = 'bilingual'; // 'only' | 'bilingual' | 'table'
     let hubAiTranslateModel = 'glm-4.7-flash';
     let hubAiDictateEnabled = false;
     let hubAiDictateModel = 'gemini-transcribe-1';
@@ -31379,6 +31950,77 @@ function isEnglishBook(b) {
     let hubAiImageWebSearch = true;
     let hubAiImageImgSearch = true;
     const hubAiImageDataUrlMap = new Map();
+    const HUB_AI_IMAGE_MAX_EDIT_ROUNDS = 3;
+    const HUB_AI_ATTACH_MAX_COUNT = 3;
+    const HUB_AI_ATTACH_MAX_PDF_COUNT = 1;
+    const HUB_AI_ATTACH_MAX_AUDIO_COUNT = 1;
+    const HUB_AI_ATTACH_IMG_MAX_RAW_BYTES = 5 * 1024 * 1024;
+    const HUB_AI_ATTACH_IMG_MAX_COMP_BYTES = 350 * 1024;
+    const HUB_AI_ATTACH_AUDIO_MAX_RAW_BYTES = 3 * 1024 * 1024;
+    const HUB_AI_ATTACH_PDF_MAX_RAW_BYTES = 3 * 1024 * 1024;
+    const HUB_AI_ATTACH_TEXT_MAX_RAW_BYTES = 250 * 1024;
+    const HUB_AI_ATTACH_TEXT_MAX_CHARS = 5000;
+    const HUB_AI_ATTACH_TEXT_TOTAL_MAX_CHARS = 10000;
+    const HUB_AI_ATTACH_COINS = { imagePerMb: 1, audio: 4, textPer1k: 1, pdfPerMb: 2 };
+    const HUB_AI_ATTACH_TEXT_EXT_RE = /\.(txt|md|json|csv|js|ts|py|html|css|xml|yaml|yml|sql|log)$/i;
+    const HUB_AI_ATTACH_AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/i;
+    const HUB_AI_ATTACH_AUDIO_MIME_MAP = {
+        mp3: 'audio/mpeg',
+        wav: 'audio/wav',
+        m4a: 'audio/mp4',
+        ogg: 'audio/ogg',
+        aac: 'audio/aac',
+        flac: 'audio/flac',
+        webm: 'audio/webm'
+    };
+    const HUB_AI_ATT_ICON_SVGS = {
+        image: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>',
+        audio: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+        pdf: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15h8"/><path d="M8 18h5"/></svg>',
+        text: '<svg class="hub-ai-att-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>'
+    };
+    const HUB_AI_ATTACH_MENU_ITEMS = [
+        {
+            kind: 'image',
+            title: '上传图片',
+            sub: '≤ 5MB · 1词币/MB',
+            accept: 'image/jpeg,image/png,image/webp',
+            multiple: true,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>'
+        },
+        {
+            kind: 'audio',
+            title: '上传音频',
+            sub: '≤ 3MB · 4词币',
+            accept: 'audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.webm',
+            multiple: false,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>'
+        },
+        {
+            kind: 'pdf',
+            title: '上传 PDF',
+            sub: '≤ 3MB · 2词币/MB',
+            accept: 'application/pdf,.pdf',
+            multiple: false,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 15h8"/><path d="M8 18h5"/></svg>'
+        },
+        {
+            kind: 'text',
+            title: '上传文本 / 代码',
+            sub: '前5000字 · 1词币/千字',
+            accept: '.txt,.md,.json,.csv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.sql,.log,text/*',
+            multiple: true,
+            icon: '<svg class="hub-ai-attach-item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>'
+        }
+    ];
+    const HUB_AI_QUOTE_SVG = '<svg class="hub-ai-quote-btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z"/></svg>';
+
+    let hubAiActiveQuote = null; // { text, role, msgIdx }
+    let hubAiEditingImageTarget = null; // { imageId, dataUrl, mimeType, editRound, aspectRatio, imageSize }
+    let hubAiPendingAttachments = []; // [{ id, kind, name, mimeType, dataBase64?, textContent?, previewUrl?, coinCost }]
+    let hubAiSelQuoteBtn = null;
+    let hubAiSelQuotePending = null;
+    let hubAiSelQuoteTimer = 0;
     let hubAiLightboxState = null;
     let hubAiLightboxBound = false;
     let hubAiMentionOpen = false;
@@ -31392,6 +32034,8 @@ function isEnglishBook(b) {
     let hubAiEditingLinkToken = null;
     let hubAiEditingLinkReadonly = false;
     let hubAiEditingLinkWord = '';
+    let hubAiEditingLinkOpenedAt = 0;
+    let hubAiEditingLinkScrollTop = 0;
     let hubAiBackspaceSelectedToken = null;
     let hubAiSystemPrompt = '';
     let hubAiTempMode = false;
@@ -31402,6 +32046,7 @@ function isEnglishBook(b) {
     let hubAiMobileKbOpen = false;
     let hubAiLastVvH = 0;
     let hubAiLastVvT = 0;
+    let hubAiBaseInnerH = 0;
     let hubAiVpRaf = 0;
     let hubAiSidebarCollapsed = false;
     let hubAiCurrentGreeting = HUB_AI_GREETINGS[Math.floor(Math.random() * HUB_AI_GREETINGS.length)];
@@ -31414,6 +32059,7 @@ function isEnglishBook(b) {
     let hubAiEditingIsImageTurn = false;
     let hubAiAutoFollowBottom = true;
     let hubAiThinkingAutoFollow = true;
+    let hubAiProgrammaticThinkingToggle = false;
     let hubAiUserTouchingScroll = false;
     let hubAiProgrammaticScrollTop = -1;
     let hubAiComposerCollapsed = false;
@@ -31427,6 +32073,7 @@ function isEnglishBook(b) {
     let hubAiSessions = [];
     let hubAiActiveSessionId = null;
     const hubAiActiveTasks = new Map(); // sessionId -> { sessionId, sessionRef, isTemp, kind, msgIdx, pendingMsg, controller, revealer, cancelled }
+    const hubAiTitleGeneratingIds = new Set();
     let hubAiDoneToastTarget = null; // { sessionId, isTemp }
     let hubAiDoneToastTimer = null;
     let hubAiDoneToastPriorFocus = null;
@@ -31836,17 +32483,18 @@ function isEnglishBook(b) {
         hubAiMobileKbOpen = false;
         hubAiLastVvH = 0;
         hubAiLastVvT = 0;
+        hubAiBaseInnerH = 0;
         if (hubAiVpRaf) {
             cancelAnimationFrame(hubAiVpRaf);
             hubAiVpRaf = 0;
         }
         if (document.documentElement) {
-            document.documentElement.classList.remove('hub-ai-kb-open');
+            document.documentElement.classList.remove('hub-ai-kb-open', 'hub-ai-input-focused');
             document.documentElement.style.removeProperty('--hub-ai-vvh');
             document.documentElement.style.removeProperty('--hub-ai-vvt');
         }
         if (document.body) {
-            document.body.classList.remove('hub-ai-kb-open');
+            document.body.classList.remove('hub-ai-kb-open', 'hub-ai-input-focused');
         }
     }
 
@@ -31881,21 +32529,30 @@ function isEnglishBook(b) {
         const vvT = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
         const heightDiff = innerH - vvH;
         const focused = _isHubAiInputFocused();
+        if (!focused && innerH > hubAiBaseInnerH) {
+            hubAiBaseInnerH = innerH;
+        }
+        const effectiveDiff = Math.max(heightDiff, hubAiBaseInnerH > 0 ? (hubAiBaseInnerH - vvH) : 0);
         const isCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-        const kbOpen = Boolean(heightDiff > 110 || (focused && isCoarse && heightDiff > 40));
+        const kbOpen = Boolean(effectiveDiff > 110 || (focused && isCoarse && effectiveDiff > 40));
+        const mobileInputFocused = Boolean(focused && isCoarse);
 
         const wasKbOpen = hubAiMobileKbOpen;
         hubAiMobileKbOpen = kbOpen;
         if (document.documentElement) {
             document.documentElement.classList.toggle('hub-ai-kb-open', kbOpen);
-            if (vv && vv.height && (kbOpen || Math.abs(heightDiff) > 4 || vvT > 0)) {
-                if (Math.abs(vvH - hubAiLastVvH) >= 2) {
-                    hubAiLastVvH = vvH;
-                    document.documentElement.style.setProperty('--hub-ai-vvh', `${vvH}px`);
+            document.documentElement.classList.toggle('hub-ai-input-focused', mobileInputFocused);
+            if (vv && vv.height && (kbOpen || mobileInputFocused || Math.abs(heightDiff) > 4 || vvT > 0)) {
+                const zoom = (document.body && parseFloat(document.body.style.zoom)) || 1;
+                const normVvH = Math.round(vvH / zoom);
+                const normVvT = Math.round(vvT / zoom);
+                if (Math.abs(normVvH - hubAiLastVvH) >= 1) {
+                    hubAiLastVvH = normVvH;
+                    document.documentElement.style.setProperty('--hub-ai-vvh', `${normVvH}px`);
                 }
-                if (Math.abs(vvT - hubAiLastVvT) >= 2 || (vvT === 0 && hubAiLastVvT !== 0)) {
-                    hubAiLastVvT = vvT;
-                    document.documentElement.style.setProperty('--hub-ai-vvt', `${vvT}px`);
+                if (Math.abs(normVvT - hubAiLastVvT) >= 1 || (normVvT === 0 && hubAiLastVvT !== 0)) {
+                    hubAiLastVvT = normVvT;
+                    document.documentElement.style.setProperty('--hub-ai-vvt', `${normVvT}px`);
                 }
             } else {
                 hubAiLastVvH = 0;
@@ -31906,6 +32563,7 @@ function isEnglishBook(b) {
         }
         if (document.body) {
             document.body.classList.toggle('hub-ai-kb-open', kbOpen);
+            document.body.classList.toggle('hub-ai-input-focused', mobileInputFocused);
         }
         if (wasKbOpen && !kbOpen) {
             try { window.scrollTo(0, 0); } catch (e) { }
@@ -31994,7 +32652,17 @@ function isEnglishBook(b) {
         let accChars = latestContent.length;
         for (let i = valid.length - 1; i >= 0; i--) {
             let content = clean(valid[i].content);
+            if (!content && Array.isArray(valid[i].attachments) && valid[i].attachments.length > 0) {
+                content = '已上传附件';
+            }
             if (!content) continue;
+            if (valid[i].role === 'user' && Array.isArray(valid[i].attachments) && valid[i].attachments.length > 0) {
+                const names = valid[i].attachments.map(a => a && a.name).filter(Boolean).join(', ');
+                if (names) content += `\n[附件: ${names}]`;
+            }
+            if (valid[i].role === 'user' && valid[i].quote && valid[i].quote.text) {
+                content = `[引用: ${String(valid[i].quote.text).slice(0, 120)}]\n${content}`;
+            }
             if (valid[i].role === 'assistant' && content.length > HUB_AI_HISTORY_ASSISTANT_CAP) {
                 content = content.slice(0, HUB_AI_HISTORY_ASSISTANT_CAP) + '…';
             }
@@ -32012,8 +32680,9 @@ function isEnglishBook(b) {
             ? historyMessagesOverride
             : ((session && Array.isArray(session.messages)) ? session.messages : []);
         const packed = _buildHistoryForApi(baseMsgs, newText, { translateMode: hubAiTranslateEnabled });
-        const baseSysTokens = hubAiTranslateEnabled ? 70 : (hubAiWordtraceEnabled ? 72 : 30);
-        const allowCustomSys = !hubAiWordtraceEnabled && !hubAiTranslateEnabled && !hubAiImageModeEnabled;
+        const autoWordtrace = _isAutoWordtraceActive();
+        const baseSysTokens = hubAiTranslateEnabled ? 70 : (autoWordtrace ? 72 : 30);
+        const allowCustomSys = !autoWordtrace && !hubAiTranslateEnabled && !hubAiImageModeEnabled;
         let tokens = baseSysTokens + ((allowCustomSys && hubAiSystemPrompt) ? _estimateTokens(hubAiSystemPrompt) + 6 : 0) + (Number(extraKbTokens) || 0);
         for (let i = 0; i < packed.length; i++) {
             tokens += _estimateTokens(packed[i].content) + 4;
@@ -33036,7 +33705,6 @@ function isEnglishBook(b) {
             hubAiLiveEnabled = false;
             hubAiImageModeEnabled = false;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
@@ -33056,7 +33724,6 @@ function isEnglishBook(b) {
             hubAiDictateEnabled = false;
             hubAiImageModeEnabled = false;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
@@ -33076,8 +33743,8 @@ function isEnglishBook(b) {
         if (ctx.mode === 'image') {
             hubAiImageModeEnabled = true;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
+            _convertHubAiInputLinksToPlainText();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             const ratio = session.lastImageRatio || (ctx.lastAssistant && ctx.lastAssistant.imageRatio);
@@ -33110,14 +33777,13 @@ function isEnglishBook(b) {
             const activeModelDef = _getActiveModelDef();
             if (ctx.mode === 'translate') {
                 hubAiTranslateEnabled = true;
-                hubAiWordtraceEnabled = false;
                 hubAiSearchEnabled = false;
                 const trLang = session.lastTranslateLang || (ctx.lastAssistant && ctx.lastAssistant.translateTargetLang);
                 if (trLang && HUB_AI_TRANSLATE_LANGS.some(l => l.value === trLang)) {
                     hubAiTranslateLang = trLang;
                 }
                 const trFmt = session.lastTranslateFormat || (ctx.lastAssistant && ctx.lastAssistant.translateOutputFormat);
-                if (trFmt === 'only' || trFmt === 'bilingual') {
+                if (trFmt === 'only' || trFmt === 'bilingual' || trFmt === 'table') {
                     hubAiTranslateFormat = trFmt;
                 }
                 _closeHubAiMentionPopover();
@@ -33126,7 +33792,6 @@ function isEnglishBook(b) {
                     window.AiKbManager.ensureLoaded().catch(() => { });
                 }
             } else if (ctx.mode === 'wordtrace') {
-                hubAiWordtraceEnabled = true;
                 hubAiTranslateEnabled = false;
                 hubAiSearchEnabled = false;
                 if (window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
@@ -33134,13 +33799,12 @@ function isEnglishBook(b) {
                 }
             } else if (ctx.mode === 'search' && _modelSupportsSearch(activeModelDef)) {
                 hubAiSearchEnabled = true;
-                hubAiWordtraceEnabled = false;
                 hubAiTranslateEnabled = false;
+                _convertHubAiInputLinksToPlainText();
                 _closeHubAiMentionPopover();
                 _closeHubAiLinkEditor();
             } else {
                 hubAiSearchEnabled = false;
-                hubAiWordtraceEnabled = false;
                 hubAiTranslateEnabled = false;
                 _closeHubAiMentionPopover();
                 _closeHubAiLinkEditor();
@@ -33159,7 +33823,9 @@ function isEnglishBook(b) {
         const thinkWrap = document.getElementById('hub-ai-thinking-wrap');
         const moreWrap = document.getElementById('hub-ai-img-more-wrap');
         const trLangWrap = document.getElementById('hub-ai-tr-lang-wrap');
+        const trFmtWrap = document.getElementById('hub-ai-tr-format-wrap');
         const ttsSettingsWrap = document.getElementById('hub-ai-tts-settings-wrap');
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (modelWrap) {
             modelWrap.classList.remove('is-open');
             const trig = modelWrap.querySelector('#hub-ai-model-trigger');
@@ -33182,9 +33848,19 @@ function isEnglishBook(b) {
             const trig = trLangWrap.querySelector('#hub-ai-tr-lang-trigger');
             if (trig) trig.setAttribute('aria-expanded', 'false');
         }
+        if (trFmtWrap) {
+            trFmtWrap.classList.remove('is-open');
+            const trig = trFmtWrap.querySelector('#hub-ai-tr-format-trigger');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
         if (ttsSettingsWrap) {
             ttsSettingsWrap.classList.remove('is-open');
             const trig = ttsSettingsWrap.querySelector('#btn-hub-ai-tts-settings');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
+        if (attachWrap) {
+            attachWrap.classList.remove('is-open');
+            const trig = attachWrap.querySelector('#btn-hub-ai-attach');
             if (trig) trig.setAttribute('aria-expanded', 'false');
         }
         if (restoreFocusTo && typeof restoreFocusTo.focus === 'function') {
@@ -33201,8 +33877,14 @@ function isEnglishBook(b) {
         } else if (prev === 'tr-lang' && restoreFocusTo === 'trigger') {
             const trig = document.getElementById('hub-ai-tr-lang-trigger');
             if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'tr-format' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('hub-ai-tr-format-trigger');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
         } else if (prev === 'tts-settings' && restoreFocusTo === 'trigger') {
             const trig = document.getElementById('btn-hub-ai-tts-settings');
+            if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
+        } else if (prev === 'attach' && restoreFocusTo === 'trigger') {
+            const trig = document.getElementById('btn-hub-ai-attach');
             if (trig) try { trig.focus({ preventScroll: true }); } catch (e) { }
         }
     }
@@ -33757,16 +34439,6 @@ function isEnglishBook(b) {
         } catch (e) { }
     }
 
-    function _persistHubAiWordtracePref() {
-        try {
-            const val = hubAiWordtraceEnabled ? '1' : '0';
-            if (typeof SafeStorage !== 'undefined' && SafeStorage.setItem) {
-                SafeStorage.setItem('vocab_hub_ai_wordtrace', val);
-            }
-            localStorage.setItem('vocab_hub_ai_wordtrace', val);
-        } catch (e) { }
-    }
-
     function _getActiveTranslateLangDef(langCode) {
         const code = String(langCode || hubAiTranslateLang || 'auto').trim().toLowerCase();
         return HUB_AI_TRANSLATE_LANGS.find(l => l.value === code) || HUB_AI_TRANSLATE_LANGS[0];
@@ -33774,7 +34446,8 @@ function isEnglishBook(b) {
 
     function _getActiveTranslateFormat(fmt) {
         const val = String(fmt || hubAiTranslateFormat || 'bilingual').trim().toLowerCase();
-        return val === 'only' ? 'only' : 'bilingual';
+        if (val === 'only' || val === 'table') return val;
+        return 'bilingual';
     }
 
     function _isZhEnTranslateLang(langCode) {
@@ -33803,26 +34476,77 @@ function isEnglishBook(b) {
         const show = Boolean(hubAiTranslateEnabled && !_isLiveTranslateModelActive());
         if (!show) {
             wrap.style.display = 'none';
+            wrap.classList.remove('is-open');
+            if (hubAiOpenMenu === 'tr-format') hubAiOpenMenu = null;
             return;
         }
         wrap.style.display = 'inline-flex';
         const activeFmt = _getActiveTranslateFormat();
+        const activeOpt = HUB_AI_TRANSLATE_FORMATS.find(o => o.value === activeFmt) || HUB_AI_TRANSLATE_FORMATS[1];
+        const isOpen = hubAiOpenMenu === 'tr-format';
+        wrap.classList.toggle('is-open', isOpen);
         wrap.innerHTML = `
-            <div class="hub-ai-tr-format-seg" role="group" aria-label="翻译输出格式">
+            <button
+                type="button"
+                id="hub-ai-tr-format-trigger"
+                class="hub-ai-menu-trigger hub-ai-img-opt-trigger"
+                aria-haspopup="menu"
+                aria-expanded="${isOpen ? 'true' : 'false'}"
+                aria-controls="hub-ai-tr-format-menu"
+                onclick="toggleHubAiTranslateFormatMenu(event)"
+                title="选择翻译输出格式"
+            >
+                <span class="hub-ai-menu-trigger-label">${_safeEsc(activeOpt.label)}</span>
+                <span class="material-symbols-rounded hub-ai-menu-chevron" aria-hidden="true">expand_more</span>
+            </button>
+            <div id="hub-ai-tr-format-menu" class="hub-ai-menu hub-ai-menu-start hub-ai-tr-format-menu" role="menu" aria-labelledby="hub-ai-tr-format-trigger" onclick="event.stopPropagation()">
+                <div class="hub-ai-menu-section-label">输出格式</div>
                 ${HUB_AI_TRANSLATE_FORMATS.map(opt => {
-                    const active = opt.value === activeFmt;
-                    return `<button type="button" class="hub-ai-tr-format-btn" aria-pressed="${active ? 'true' : 'false'}" onclick="selectHubAiTranslateFormat('${opt.value}')" title="${opt.value === 'only' ? '仅输出译文' : '原文与译文单行对照'}">${opt.label}</button>`;
+                    const selected = opt.value === activeFmt;
+                    return `
+                        <button
+                            type="button"
+                            class="hub-ai-menu-item ${selected ? 'is-selected' : ''}"
+                            role="menuitemradio"
+                            aria-checked="${selected ? 'true' : 'false'}"
+                            onclick="selectHubAiTranslateFormat('${_safeEsc(opt.value)}')"
+                        >
+                            <span class="hub-ai-menu-item-main">
+                                <span class="hub-ai-menu-item-title">${_safeEsc(opt.label)}</span>
+                                ${opt.desc ? `<span class="hub-ai-menu-item-en">${_safeEsc(opt.desc)}</span>` : ''}
+                            </span>
+                            ${selected ? '<span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">check</span>' : ''}
+                        </button>
+                    `;
                 }).join('')}
             </div>
         `;
     }
 
+    function toggleHubAiTranslateFormatMenu(event) {
+        if (event) event.stopPropagation();
+        const wrap = document.getElementById('hub-ai-tr-format-wrap');
+        if (!wrap) return;
+        const willOpen = hubAiOpenMenu !== 'tr-format';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'tr-format';
+            wrap.classList.add('is-open');
+            const trig = wrap.querySelector('#hub-ai-tr-format-trigger');
+            const menu = wrap.querySelector('#hub-ai-tr-format-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'true');
+            _syncHubAiMenuPosition(menu, trig);
+        }
+    }
+    window.toggleHubAiTranslateFormatMenu = toggleHubAiTranslateFormatMenu;
+
     function selectHubAiTranslateFormat(fmt) {
-        if (fmt !== 'only' && fmt !== 'bilingual') return;
-        if (hubAiTranslateFormat === fmt) return;
+        if (fmt !== 'only' && fmt !== 'bilingual' && fmt !== 'table') return;
+        const changed = hubAiTranslateFormat !== fmt;
         hubAiTranslateFormat = fmt;
-        _persistHubAiTranslatePref();
-        _updateComposerMetaUI();
+        if (changed) _persistHubAiTranslatePref();
+        _closeAllHubAiMenus('trigger');
+        if (changed) _updateComposerMetaUI();
     }
     window.selectHubAiTranslateFormat = selectHubAiTranslateFormat;
 
@@ -33917,12 +34641,6 @@ function isEnglishBook(b) {
                 hubAiSearchEnabled = false;
                 _persistHubAiSearchPref();
             }
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
             if (hubAiImageModeEnabled) {
                 hubAiImageModeEnabled = false;
                 _persistHubAiImagePref();
@@ -33947,9 +34665,10 @@ function isEnglishBook(b) {
         if (hubAiDictateEnabled) {
             hubAiLiveEnabled = false;
             if (hubAiSearchEnabled) { hubAiSearchEnabled = false; _persistHubAiSearchPref(); }
-            if (hubAiWordtraceEnabled) { hubAiWordtraceEnabled = false; _persistHubAiWordtracePref(); _closeHubAiMentionPopover(); _closeHubAiLinkEditor(); }
             if (hubAiTranslateEnabled) { hubAiTranslateEnabled = false; _persistHubAiTranslatePref(); }
             if (hubAiImageModeEnabled) { hubAiImageModeEnabled = false; _persistHubAiImagePref(); }
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (window.HubAiStudio && typeof window.HubAiStudio.startFreshSession === 'function') {
                 window.HubAiStudio.startFreshSession('dictate');
             }
@@ -33969,9 +34688,10 @@ function isEnglishBook(b) {
         if (hubAiLiveEnabled) {
             hubAiDictateEnabled = false;
             if (hubAiSearchEnabled) { hubAiSearchEnabled = false; _persistHubAiSearchPref(); }
-            if (hubAiWordtraceEnabled) { hubAiWordtraceEnabled = false; _persistHubAiWordtracePref(); _closeHubAiMentionPopover(); _closeHubAiLinkEditor(); }
             if (hubAiTranslateEnabled) { hubAiTranslateEnabled = false; _persistHubAiTranslatePref(); }
             if (hubAiImageModeEnabled) { hubAiImageModeEnabled = false; _persistHubAiImagePref(); }
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (window.HubAiStudio && typeof window.HubAiStudio.startFreshSession === 'function') {
                 window.HubAiStudio.startFreshSession('live_dialog');
             }
@@ -34001,6 +34721,101 @@ function isEnglishBook(b) {
         _renderActiveMessages({ scrollMode: 'preserve' });
     }
     window.exitHubAiStudioMode = exitHubAiStudioMode;
+
+    function _stripSessionTitlePrefix(rawTitle) {
+        return String(rawTitle || '')
+            .replace(/^\s*(?:批量翻译|翻译|AI\s*翻译|生图|AI\s*生图|听写|AI\s*听写|实时对话|语音对话)\s*[:：]\s*/i, '')
+            .trim();
+    }
+
+    function _getSessionHistoryModeLabel(session) {
+        if (!session) return '';
+        const mode = String(session.lastMode || '').toLowerCase();
+        if (mode === 'batch_translate') return '批量翻译';
+        if (mode === 'translate') {
+            return /^\s*批量翻译\s*[:：]/.test(String(session.title || '')) ? '批量翻译' : '翻译';
+        }
+        if (mode === 'image') return '生图';
+        if (mode === 'dictate') return '听写';
+        if (mode === 'live_dialog') return '实时对话';
+        if (mode === 'search') return '联网';
+        const rawT = String(session.title || '');
+        if (/^\s*批量翻译\s*[:：]/.test(rawT)) return '批量翻译';
+        if (/^\s*(?:AI\s*)?翻译\s*[:：]/i.test(rawT)) return '翻译';
+        if (/^\s*(?:AI\s*)?生图\s*[:：]/i.test(rawT)) return '生图';
+        if (/^\s*(?:AI\s*)?听写\s*[:：]/i.test(rawT)) return '听写';
+        if (/^\s*(?:实时对话|语音对话)\s*[:：]/.test(rawT)) return '实时对话';
+        return '';
+    }
+
+    function _sanitizeAiGeneratedTitle(raw, fallback = '') {
+        const firstLine = String(raw || '').split(/\r?\n/).map(s => s.trim()).find(Boolean) || '';
+        if (!firstLine) return fallback;
+        let clean = firstLine
+            .replace(/^\s*#{1,6}\s*/, '')
+            .replace(/^\s*(?:对话标题|会话标题|标题|主题|总结|批量翻译|翻译|AI\s*翻译|生图|AI\s*生图|听写|AI\s*听写|实时对话|语音对话|关于)\s*[:：]?\s*/i, '')
+            .replace(/\*\*/g, '')
+            .replace(/__/g, '')
+            .replace(/`/g, '')
+            .replace(/^[\s"'“”‘’「」『』《》【】()（）\[\]-]+/, '')
+            .replace(/[\s"'“”‘’「」『』《》【】()（）\[\]。！？.!?,，；;：:]+$/, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        clean = _stripSessionTitlePrefix(clean);
+        const chars = Array.from(clean);
+        if (chars.length < 2) return fallback;
+        return chars.slice(0, 14).join('');
+    }
+
+    async function _maybeGenerateAiSessionTitle(session, { userText = '', assistantText = '', mode = 'chat' } = {}) {
+        if (!session || !session.id || session.isTemp || session.customRenamed || session.aiTitleGenerated) return;
+        if (hubAiTitleGeneratingIds.has(session.id)) return;
+        if (_isToyEnv() || !_isAiSupported() || typeof invokeSupabaseEdgeFunction !== 'function') return;
+
+        const u = String(userText || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        const a = String(assistantText || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (u.length + a.length < 2) return;
+
+        const snippetParts = [];
+        if (u) snippetParts.push(`用户：${u}`);
+        if (a) snippetParts.push(`回复：${a}`);
+        const prompt = `请用 4 到 10 个中文字符（最多 12 字）精简概括以下对话的核心主题。严禁包含「翻译」「批量翻译」「生图」「听写」「实时对话」「关于」等前缀词，不要加引号、书名号、序号或标点，只输出标题本身。\n\n${snippetParts.join('\n')}`;
+
+        hubAiTitleGeneratingIds.add(session.id);
+        try {
+            const titleModels = ['glm-4.7-flash', 'gemini-3.1-flash-lite'];
+            for (let i = 0; i < titleModels.length; i++) {
+                try {
+                    const resp = await invokeSupabaseEdgeFunction('ai-translate', {
+                        task: 'chat',
+                        model: titleModels[i],
+                        enableThinking: false,
+                        stream: false,
+                        messages: [{ role: 'user', content: prompt }],
+                        requestId: _createRequestId('title')
+                    });
+                    const data = (resp && resp.data) || {};
+                    if (!resp || !resp.ok || data.status !== 'ok' || !data.reply) continue;
+                    const cleanTitle = _sanitizeAiGeneratedTitle(data.reply);
+                    if (!cleanTitle) continue;
+                    if (!_isSessionStillAlive(session) || session.customRenamed) return;
+                    session.title = cleanTitle;
+                    session.aiTitleGenerated = true;
+                    _saveSessions();
+                    _renderHistoryList();
+                    if (session.id === hubAiActiveSessionId && !hubAiTempMode) {
+                        const titleEl = document.getElementById('hub-ai-active-title');
+                        if (titleEl) titleEl.textContent = _stripSessionTitlePrefix(session.title);
+                    }
+                    return;
+                } catch (innerErr) {
+                    // 主模型失败时自动回退备用模型
+                }
+            }
+        } finally {
+            hubAiTitleGeneratingIds.delete(session.id);
+        }
+    }
 
     function upsertHubAiStudioSession({
         sessionId = null,
@@ -34041,7 +34856,7 @@ function isEnglishBook(b) {
             if (typeof liveThinkingLevel === 'string') session.liveThinkingLevel = liveThinkingLevel;
             hubAiSessions.unshift(session);
         } else {
-            if (!session.customRenamed && nextTitle) session.title = nextTitle;
+            if (!session.customRenamed && !session.aiTitleGenerated && nextTitle) session.title = nextTitle;
             session.lastMode = mode;
             if (model) session.lastModel = model;
             if (modelLabel) session.lastModelLabel = modelLabel;
@@ -34059,6 +34874,17 @@ function isEnglishBook(b) {
         const titleEl = document.getElementById('hub-ai-active-title');
         if (titleEl && !hubAiTempMode) {
             titleEl.textContent = session.title || '';
+        }
+        if (!session.customRenamed && !session.aiTitleGenerated && safeMessages.length > 0) {
+            const firstUser = safeMessages.find(m => m && m.role === 'user' && m.content);
+            const firstAsst = safeMessages.find(m => m && m.role === 'assistant' && m.content);
+            const uText = mode === 'dictate'
+                ? String((firstAsst && firstAsst.content) || dictateDraft || '').trim()
+                : String((firstUser && firstUser.content) || '').trim();
+            const aText = mode === 'dictate' ? '' : String((firstAsst && firstAsst.content) || '').trim();
+            if (uText.length + aText.length >= 6) {
+                void _maybeGenerateAiSessionTitle(session, { userText: uText, assistantText: aText, mode });
+            }
         }
         return session.id;
     }
@@ -34134,7 +34960,6 @@ function isEnglishBook(b) {
         hubAiDictateEnabled = false;
         hubAiLiveEnabled = false;
         hubAiImageModeEnabled = false;
-        hubAiWordtraceEnabled = false;
         hubAiSearchEnabled = false;
         if (!HUB_AI_TRANSLATE_LANGS.some(l => l.value === hubAiTranslateLang)) {
             hubAiTranslateLang = 'auto';
@@ -34144,7 +34969,6 @@ function isEnglishBook(b) {
         _closeHubAiLinkEditor();
         _persistHubAiTranslatePref();
         _persistHubAiImagePref();
-        _persistHubAiWordtracePref();
         _persistHubAiSearchPref();
         _ensureModelSelect({ forceSync: true });
         _updateComposerMetaUI();
@@ -34202,12 +35026,9 @@ function isEnglishBook(b) {
         if (hubAiSearchEnabled) {
             hubAiDictateEnabled = false;
             hubAiLiveEnabled = false;
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
+            _convertHubAiInputLinksToPlainText();
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (hubAiTranslateEnabled) {
                 hubAiTranslateEnabled = false;
                 _persistHubAiTranslatePref();
@@ -34236,12 +35057,9 @@ function isEnglishBook(b) {
                 hubAiSearchEnabled = false;
                 _persistHubAiSearchPref();
             }
-            if (hubAiWordtraceEnabled) {
-                hubAiWordtraceEnabled = false;
-                _persistHubAiWordtracePref();
-                _closeHubAiMentionPopover();
-                _closeHubAiLinkEditor();
-            }
+            _convertHubAiInputLinksToPlainText();
+            _closeHubAiMentionPopover();
+            _closeHubAiLinkEditor();
             if (hubAiTranslateEnabled) {
                 hubAiTranslateEnabled = false;
                 _persistHubAiTranslatePref();
@@ -34504,6 +35322,51 @@ function isEnglishBook(b) {
             el.classList.add('is-empty');
         }
         _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
+    }
+
+    function _isHubAiMentionSupportedMode() {
+        return Boolean(!hubAiImageModeEnabled && !hubAiSearchEnabled && !hubAiDictateEnabled && !hubAiLiveEnabled);
+    }
+
+    function _hasHubAiInputWordLinks() {
+        const el = _getHubAiInputEl();
+        return Boolean(el && el.querySelector && el.querySelector('.hub-ai-word-link-token'));
+    }
+
+    function _isAutoWordtraceActive() {
+        return Boolean(_isHubAiMentionSupportedMode() && !hubAiTranslateEnabled && _hasHubAiInputWordLinks());
+    }
+
+    function _syncComposerAutoWordtraceUI() {
+        const composer = document.getElementById('hub-ai-composer');
+        const autoActive = _isAutoWordtraceActive();
+        if (composer) {
+            composer.classList.toggle('is-wordtrace-mode', autoActive);
+        }
+        if (autoActive && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
+            window.AiKbManager.ensureLoaded().catch(() => { });
+        }
+    }
+
+    function _convertHubAiInputLinksToPlainText() {
+        const el = _getHubAiInputEl();
+        if (!el) return false;
+        const tokens = el.querySelectorAll('.hub-ai-word-link-token');
+        if (!tokens.length) return false;
+        tokens.forEach((tok) => {
+            const word = String(tok.dataset.word || tok.textContent || '');
+            const plain = document.createTextNode(word);
+            if (tok.parentNode) tok.parentNode.replaceChild(plain, tok);
+        });
+        _clearBackspaceSelectedToken();
+        _closeHubAiMentionPopover();
+        _closeHubAiLinkEditor();
+        try { el.normalize(); } catch (e) { }
+        _syncHubAiInputEmptyState();
+        _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
+        return true;
     }
 
     function insertHubAiVoiceText(rawText) {
@@ -34684,6 +35547,19 @@ function isEnglishBook(b) {
         _syncFloatingModesVisibility();
     }
 
+    function _restoreHubAiLinkEditorToComposer(editor) {
+        if (!editor) return;
+        const composer = document.getElementById('hub-ai-composer');
+        const inputEl = document.getElementById('hub-ai-input');
+        if (composer && editor.parentNode !== composer) {
+            if (inputEl && inputEl.parentNode === composer) {
+                composer.insertBefore(editor, inputEl);
+            } else {
+                composer.appendChild(editor);
+            }
+        }
+    }
+
     function _closeHubAiLinkEditor({ restoreFocus = false } = {}) {
         const prevToken = hubAiEditingLinkToken;
         const wasReadonly = hubAiEditingLinkReadonly;
@@ -34693,12 +35569,16 @@ function isEnglishBook(b) {
         }
         hubAiEditingLinkReadonly = false;
         hubAiEditingLinkWord = '';
+        hubAiEditingLinkOpenedAt = 0;
         const editor = document.getElementById('hub-ai-link-editor');
         if (editor) {
             editor.hidden = true;
             editor.classList.remove('is-readonly', 'is-floating');
             editor.style.top = '';
             editor.style.left = '';
+            editor.style.right = '';
+            editor.style.bottom = '';
+            _restoreHubAiLinkEditorToComposer(editor);
         }
         _syncFloatingModesVisibility();
         if (restoreFocus && !wasReadonly && prevToken && prevToken.isConnected) {
@@ -34708,6 +35588,8 @@ function isEnglishBook(b) {
 
     function _positionFloatingLinkEditor(editor, anchorEl) {
         if (!editor || !anchorEl) return;
+        editor.style.right = 'auto';
+        editor.style.bottom = 'auto';
         const rect = anchorEl.getBoundingClientRect();
         const visW = document.documentElement.clientWidth || window.innerWidth || 375;
         const visH = document.documentElement.clientHeight || window.innerHeight || 667;
@@ -34841,16 +35723,29 @@ function isEnglishBook(b) {
         hubAiEditingLinkToken = tokenEl;
         hubAiEditingLinkReadonly = Boolean(readonly);
         hubAiEditingLinkWord = word;
+        hubAiEditingLinkOpenedAt = Date.now();
+        const scrollerForAnchor = document.getElementById('hub-ai-messages-scroll');
+        hubAiEditingLinkScrollTop = scrollerForAnchor ? scrollerForAnchor.scrollTop : 0;
         tokenEl.classList.add('is-editing');
 
         const editor = document.getElementById('hub-ai-link-editor');
         if (!editor) return;
+
+        if (hubAiEditingLinkReadonly) {
+            if (editor.parentNode !== document.body) {
+                document.body.appendChild(editor);
+            }
+        } else {
+            _restoreHubAiLinkEditorToComposer(editor);
+        }
 
         editor.classList.toggle('is-readonly', hubAiEditingLinkReadonly);
         editor.classList.toggle('is-floating', hubAiEditingLinkReadonly);
         if (!hubAiEditingLinkReadonly) {
             editor.style.top = '';
             editor.style.left = '';
+            editor.style.right = '';
+            editor.style.bottom = '';
         }
 
         const entry = _populateHubAiLinkEditorContent(word, tokenEl);
@@ -34886,11 +35781,13 @@ function isEnglishBook(b) {
             event.stopPropagation();
         }
         if (!btnEl) return;
+        const targetWord = String(word || btnEl.dataset.word || btnEl.textContent || '').trim();
+        if (!targetWord) return;
         if (hubAiEditingLinkToken === btnEl && hubAiEditingLinkReadonly) {
             _closeHubAiLinkEditor();
             return;
         }
-        _openHubAiLinkEditor(btnEl, { readonly: true, wordOverride: word });
+        _openHubAiLinkEditor(btnEl, { readonly: true, wordOverride: targetWord });
     }
     window.openHubAiInlineMentionCard = openHubAiInlineMentionCard;
 
@@ -34917,6 +35814,7 @@ function isEnglishBook(b) {
         hubAiEditingLinkToken = null;
         _closeHubAiLinkEditor();
         _syncHubAiInputEmptyState();
+        _syncComposerAutoWordtraceUI();
         const el = _getHubAiInputEl();
         if (el) {
             try {
@@ -34952,6 +35850,7 @@ function isEnglishBook(b) {
         _closeHubAiLinkEditor();
         _syncHubAiInputEmptyState();
         _autoResizeComposer();
+        _syncComposerAutoWordtraceUI();
         const el = _getHubAiInputEl();
         if (el) {
             try {
@@ -35178,6 +36077,10 @@ function isEnglishBook(b) {
     window.selectHubAiMentionItem = selectHubAiMentionItem;
 
     function _refreshHubAiMentionMenu(ta, { immediate = false } = {}) {
+        if (!_isHubAiMentionSupportedMode()) {
+            if (hubAiMentionOpen) _closeHubAiMentionPopover();
+            return;
+        }
         const trigger = _detectHubAiMentionTrigger(ta);
         if (!trigger) {
             if (hubAiMentionOpen) _closeHubAiMentionPopover();
@@ -35275,46 +36178,8 @@ function isEnglishBook(b) {
         return results;
     }
 
-    function toggleHubAiWordtraceMode() {
-        hubAiWordtraceEnabled = !hubAiWordtraceEnabled;
-        if (hubAiWordtraceEnabled) {
-            hubAiDictateEnabled = false;
-            hubAiLiveEnabled = false;
-            if (hubAiSearchEnabled) {
-                hubAiSearchEnabled = false;
-                _persistHubAiSearchPref();
-            }
-            if (hubAiTranslateEnabled) {
-                hubAiTranslateEnabled = false;
-                _persistHubAiTranslatePref();
-                _ensureModelSelect({ forceSync: true });
-            }
-            if (hubAiImageModeEnabled) {
-                hubAiImageModeEnabled = false;
-                _persistHubAiImagePref();
-                _ensureModelSelect({ forceSync: true });
-            }
-            if (window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
-                window.AiKbManager.ensureLoaded().catch(() => { });
-            }
-            const ta = _getHubAiInputEl();
-            if (ta) _refreshHubAiMentionMenu(ta, { immediate: true });
-        } else {
-            _closeHubAiMentionPopover();
-            _closeHubAiLinkEditor();
-        }
-        _persistHubAiWordtracePref();
-        _ensureModelSelect({ forceSync: true });
-        _updateComposerMetaUI();
-        if (hubAiEditingMsgIdx < 0) {
-            _renderActiveMessages({ scrollMode: 'preserve' });
-        }
-    }
-    window.toggleHubAiWordtraceMode = toggleHubAiWordtraceMode;
-
     function _getSystemPromptUnsupportedReason() {
         if (hubAiImageModeEnabled) return 'AI 生图不支持修改系统提示词';
-        if (hubAiWordtraceEnabled) return '词迹模式不支持修改系统提示词';
         if (hubAiTranslateEnabled) return '翻译模式不支持修改系统提示词';
         if (hubAiDictateEnabled) return 'AI 听写不支持修改系统提示词';
         if (hubAiLiveEnabled) return '实时对话不支持修改系统提示词';
@@ -35379,7 +36244,7 @@ function isEnglishBook(b) {
         const footer = document.getElementById('hub-ai-composer-footer');
         if (!floatBar || !footer) return;
         const isFloatingLayout = footer.classList.contains('is-floating-modes');
-        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiWordtraceEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
+        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
         const hasComposerOverlay = Boolean(hubAiMentionOpen || (hubAiEditingLinkToken && !hubAiEditingLinkReadonly));
         const shouldShow = Boolean(isFloatingLayout && !hasActiveMode && !hubAiComposerCollapsed && !hasComposerOverlay);
         floatBar.hidden = !shouldShow;
@@ -35402,8 +36267,13 @@ function isEnglishBook(b) {
 
         // 先还原宽屏布局测量完整单行宽度
         footer.classList.remove('is-compact-modes', 'is-floating-modes', 'has-no-active-mode');
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (thinkWrap && thinkWrap.parentNode !== leftEl) {
-            leftEl.insertBefore(thinkWrap, leftEl.firstChild);
+            if (attachWrap && attachWrap.parentNode === leftEl) {
+                leftEl.insertBefore(thinkWrap, attachWrap.nextSibling);
+            } else {
+                leftEl.insertBefore(thinkWrap, leftEl.firstChild);
+            }
         }
 
         const cs = window.getComputedStyle ? window.getComputedStyle(footer) : null;
@@ -35411,7 +36281,7 @@ function isEnglishBook(b) {
         const avail = footer.clientWidth - padX;
         if (avail <= 0) return;
 
-        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiWordtraceEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
+        const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
         const leftW = _measureFlexRowContentWidth(leftEl, 6);
         const rightW = _measureFlexRowContentWidth(rightEl, 6);
         const currentNeeded = leftW + rightW + 10;
@@ -35443,7 +36313,6 @@ function isEnglishBook(b) {
         const balancePill = document.getElementById('hub-ai-balance-pill');
         const sendBtn = document.getElementById('btn-hub-ai-send');
         const searchBtn = document.getElementById('btn-hub-ai-search');
-        const wordtraceBtn = document.getElementById('btn-hub-ai-wordtrace');
         const translateBtn = document.getElementById('btn-hub-ai-translate-mode');
         const dictateBtn = document.getElementById('btn-hub-ai-dictate');
         const liveBtn = document.getElementById('btn-hub-ai-live');
@@ -35468,6 +36337,9 @@ function isEnglishBook(b) {
         _renderImageOptionMenus();
         _updateTempAndPromptHeaderUI();
         _syncHubAiStudioStage();
+        _syncHubAiQuoteUI();
+        _syncHubAiImgEditUI();
+        _renderHubAiAttachmentsBar();
 
         if (!supportsSearch && hubAiSearchEnabled) {
             hubAiSearchEnabled = false;
@@ -35476,38 +36348,33 @@ function isEnglishBook(b) {
         const effectiveDictate = Boolean(!effectiveImage && hubAiDictateEnabled);
         const effectiveLive = Boolean(!effectiveImage && !effectiveDictate && hubAiLiveEnabled);
         const effectiveTranslate = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && hubAiTranslateEnabled);
-        const effectiveWordtrace = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && hubAiWordtraceEnabled);
-        const effectiveSearch = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && !effectiveWordtrace && supportsSearch && hubAiSearchEnabled);
+        const effectiveSearch = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && supportsSearch && hubAiSearchEnabled);
+        const effectiveAutoWordtrace = Boolean(!effectiveImage && !effectiveDictate && !effectiveLive && !effectiveTranslate && !effectiveSearch && _hasHubAiInputWordLinks());
 
-        if (wordtraceBtn) {
-            wordtraceBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
-            wordtraceBtn.setAttribute('aria-checked', effectiveWordtrace ? 'true' : 'false');
-            wordtraceBtn.classList.toggle('is-active', effectiveWordtrace);
-        }
         if (translateBtn) {
-            translateBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
+            translateBtn.style.display = (effectiveSearch || effectiveImage || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
             translateBtn.setAttribute('aria-checked', effectiveTranslate ? 'true' : 'false');
             translateBtn.classList.toggle('is-active', effectiveTranslate);
         }
         if (dictateBtn) {
-            dictateBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveTranslate || effectiveLive) ? 'none' : 'inline-flex';
+            dictateBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveLive) ? 'none' : 'inline-flex';
             dictateBtn.setAttribute('aria-checked', effectiveDictate ? 'true' : 'false');
             dictateBtn.classList.toggle('is-active', effectiveDictate);
         }
         if (liveBtn) {
-            liveBtn.style.display = (effectiveSearch || effectiveImage || effectiveWordtrace || effectiveTranslate || effectiveDictate) ? 'none' : 'inline-flex';
+            liveBtn.style.display = (effectiveSearch || effectiveImage || effectiveTranslate || effectiveDictate) ? 'none' : 'inline-flex';
             liveBtn.setAttribute('aria-checked', effectiveLive ? 'true' : 'false');
             liveBtn.classList.toggle('is-active', effectiveLive);
         }
         if (imageBtn) {
-            imageBtn.style.display = (effectiveSearch || effectiveWordtrace || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
+            imageBtn.style.display = (effectiveSearch || effectiveTranslate || effectiveDictate || effectiveLive) ? 'none' : 'inline-flex';
             imageBtn.setAttribute('aria-checked', effectiveImage ? 'true' : 'false');
             imageBtn.classList.toggle('is-active', effectiveImage);
         }
         if (composer) {
             const hideComposer = Boolean(effectiveDictate || effectiveLive);
             composer.hidden = hideComposer;
-            composer.classList.toggle('is-wordtrace-mode', effectiveWordtrace);
+            composer.classList.toggle('is-wordtrace-mode', effectiveAutoWordtrace);
             composer.classList.toggle('is-translate-mode', effectiveTranslate);
             composer.classList.toggle('is-dictate-mode', effectiveDictate);
             composer.classList.toggle('is-live-mode', effectiveLive);
@@ -35517,10 +36384,23 @@ function isEnglishBook(b) {
                 composerWrap.classList.toggle('is-studio-hidden', hideComposer);
             }
         }
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
+        const hideAttach = Boolean(effectiveImage || effectiveDictate || effectiveLive);
+        if (attachWrap) {
+            attachWrap.hidden = hideAttach;
+            if (hideAttach && hubAiOpenMenu === 'attach') _closeAllHubAiMenus();
+            else if (hubAiOpenMenu === 'attach') _renderAttachMenu();
+        }
+        const attachBtn = document.getElementById('btn-hub-ai-attach');
+        if (attachBtn) {
+            attachBtn.hidden = hideAttach;
+        }
         if (inputEl) {
             const trModelDef = _getActiveTranslateModelDef();
             const nextPlaceholder = effectiveImage
-                ? '描述你想生成的图片...'
+                ? (hubAiEditingImageTarget
+                    ? `描述如何修改这张图片（第 ${hubAiEditingImageTarget.editRound + 1}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮）...`
+                    : '描述你想生成的图片...')
                 : (effectiveDictate
                     ? '输入文字或点击上方麦克风听写...'
                     : (effectiveLive
@@ -35531,7 +36411,7 @@ function isEnglishBook(b) {
                                 : (trModelDef.trKind === 'live_s2s'
                                     ? '点击上方开始实时语音翻译...'
                                     : '请输入要翻译的内容...'))
-                            : (effectiveWordtrace ? '描述问题，输入 @ 可携带相关词条...' : '请输入问题...'))));
+                            : '请输入问题...')));
             if (inputEl.tagName === 'TEXTAREA') {
                 inputEl.placeholder = nextPlaceholder;
             } else {
@@ -35541,7 +36421,7 @@ function isEnglishBook(b) {
         _syncHubAiInputEmptyState();
 
         if (searchBtn) {
-            if (supportsSearch && !effectiveWordtrace && !effectiveImage && !effectiveTranslate && !effectiveDictate && !effectiveLive) {
+            if (supportsSearch && !effectiveImage && !effectiveTranslate && !effectiveDictate && !effectiveLive) {
                 searchBtn.style.display = 'inline-flex';
                 searchBtn.setAttribute('aria-checked', effectiveSearch ? 'true' : 'false');
                 searchBtn.classList.toggle('is-active', effectiveSearch);
@@ -35553,7 +36433,7 @@ function isEnglishBook(b) {
         }
 
         if (balancePill) {
-            if (authorized && (!isFree || effectiveImage)) {
+            if (authorized && (!isFree || effectiveImage || hubAiPendingAttachments.length > 0)) {
                 balancePill.style.display = 'inline-flex';
                 balancePill.setAttribute('aria-label', `词币余额 ${balance}`);
                 balancePill.innerHTML = `${HUB_AI_COIN_SVG}<span>${balance}</span>`;
@@ -35608,17 +36488,19 @@ function isEnglishBook(b) {
                 `;
             }
             const isGenerating = _isSessionGenerating(s.id);
-            const modeTag = s.lastMode === 'dictate'
-                ? '听写 · '
-                : (s.lastMode === 'live_dialog' ? '实时对话 · ' : '');
+            const displayTitle = _stripSessionTitlePrefix(s.title) || '新对话';
+            const modeLabel = _getSessionHistoryModeLabel(s);
             return `
                 <div class="hub-ai-history-item ${isActive ? 'active' : ''}" role="button" tabindex="0" onclick="selectHubAiSession('${safeId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectHubAiSession('${safeId}');}">
                     <div class="hub-ai-history-item-main">
                         <div class="hub-ai-history-item-title-row">
-                            <div class="hub-ai-history-item-title">${_safeEsc(s.title || '新对话')}</div>
+                            <div class="hub-ai-history-item-title">${_safeEsc(displayTitle)}</div>
                             ${isGenerating ? '<span class="hub-ai-history-pending-dot" title="正在后台生成" aria-label="正在后台生成"></span>' : ''}
                         </div>
-                        <div class="hub-ai-history-item-time">${_safeEsc(`${modeTag}${_formatShortTime(s.updatedAt)}`)}</div>
+                        <div class="hub-ai-history-item-meta">
+                            ${modeLabel ? `<span class="hub-ai-history-item-mode">${_safeEsc(modeLabel)}</span>` : ''}
+                            <span class="hub-ai-history-item-time">${_safeEsc(_formatShortTime(s.updatedAt))}</span>
+                        </div>
                     </div>
                     <div class="hub-ai-history-item-actions" onclick="event.stopPropagation()">
                         <button type="button" class="hub-ai-history-action-btn" onclick="startRenameHubAiSession('${safeId}', event)" title="重命名" aria-label="重命名对话">
@@ -36043,12 +36925,20 @@ function isEnglishBook(b) {
         const safeRatio = String(msg.imageRatio || '1x1').replace(':', 'x');
         const ratioDisplay = msg.imageRatio ? (msg.imageRatio === 'auto' ? '自动比例' : msg.imageRatio) : '';
         const metaStr = `${msg.modelLabel || HUB_AI_IMAGE_MODEL_LABEL}${ratioDisplay ? ` · ${ratioDisplay}` : ''}${msg.imageSize ? ` · ${msg.imageSize}` : ''}`;
+        const editRound = Number(msg.imageEditRound) || 0;
         hubAiLightboxState = {
             dataUrl,
             fileName: `wordtrace-${safeRatio}-${msg.imageSize || '1K'}.${ext}`,
             meta: metaStr,
-            prompt: msg.imagePrompt || ''
+            prompt: msg.imagePrompt || '',
+            msgIdx: idx,
+            editRound
         };
+        const lbEditBtn = document.getElementById('btn-hub-ai-lightbox-edit');
+        if (lbEditBtn) {
+            lbEditBtn.hidden = editRound >= HUB_AI_IMAGE_MAX_EDIT_ROUNDS;
+            lbEditBtn.title = `继续修改此图（还可修改 ${Math.max(0, HUB_AI_IMAGE_MAX_EDIT_ROUNDS - editRound)} 轮）`;
+        }
         const stageEl = dlg.querySelector('.hub-ai-img-lightbox-stage');
         if (stageEl) stageEl.classList.toggle('is-transparent-bg', msg.imageBackground === 'transparent');
         imgEl.src = dataUrl;
@@ -36067,6 +36957,576 @@ function isEnglishBook(b) {
         _triggerImageDownload(hubAiLightboxState.dataUrl, hubAiLightboxState.fileName);
     }
     window.downloadLightboxHubAiImage = downloadLightboxHubAiImage;
+
+    function _getPendingAttachmentsCoinCost() {
+        return hubAiPendingAttachments.reduce((sum, a) => sum + (Number(a && a.coinCost) || 0), 0);
+    }
+
+    function _compressImageDataUrlForUpload(dataUrl, { maxEdge = 1024, quality = 0.78, maxBytes = 350 * 1024, mime = 'image/jpeg' } = {}) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const origW = img.naturalWidth || img.width || 1;
+                    const origH = img.naturalHeight || img.height || 1;
+                    let scale = Math.min(1, maxEdge / Math.max(origW, origH));
+                    let q = quality;
+                    const outMime = (mime === 'image/png' || mime === 'image/webp') ? mime : 'image/jpeg';
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) { reject(new Error('canvas unavailable')); return; }
+
+                    for (let step = 0; step < 5; step++) {
+                        const w = Math.max(1, Math.round(origW * scale));
+                        const h = Math.max(1, Math.round(origH * scale));
+                        canvas.width = w;
+                        canvas.height = h;
+                        ctx.clearRect(0, 0, w, h);
+                        const resMime = (step >= 2) ? 'image/jpeg' : outMime;
+                        if (resMime === 'image/jpeg') {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, w, h);
+                        }
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const outUrl = resMime === 'image/png' ? canvas.toDataURL(resMime) : canvas.toDataURL(resMime, q);
+                        const b64 = (outUrl.split(',')[1] || '');
+                        const approxBytes = Math.floor(b64.length * 0.75);
+                        if (approxBytes <= maxBytes || step === 4) {
+                            resolve({ dataUrl: outUrl, base64: b64, mimeType: resMime, bytes: approxBytes });
+                            return;
+                        }
+                        scale *= 0.8;
+                        q = Math.max(0.55, q - 0.08);
+                    }
+                } catch (err) {
+                    reject(err);
+                }
+            };
+            img.onerror = () => reject(new Error('image load failed'));
+            img.src = dataUrl;
+        });
+    }
+
+    function _readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = () => reject(new Error('read failed'));
+            fr.readAsDataURL(file);
+        });
+    }
+
+    function _readFileAsText(file) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = () => reject(new Error('read failed'));
+            fr.readAsText(file, 'utf-8');
+        });
+    }
+
+    function _syncHubAiQuoteUI() {
+        const el = document.getElementById('hub-ai-composer-quote');
+        const txtEl = document.getElementById('hub-ai-composer-quote-text');
+        if (!el || !txtEl) return;
+        const hide = Boolean(!hubAiActiveQuote || !hubAiActiveQuote.text || hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled);
+        el.hidden = hide;
+        if (!hide) {
+            txtEl.textContent = hubAiActiveQuote.text.replace(/\s+/g, ' ').trim();
+        }
+    }
+
+    function _hideHubAiSelectionQuoteBtn() {
+        if (hubAiSelQuoteBtn) hubAiSelQuoteBtn.hidden = true;
+        hubAiSelQuotePending = null;
+    }
+
+    function _ensureHubAiSelectionQuoteBtn() {
+        if (hubAiSelQuoteBtn) return hubAiSelQuoteBtn;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'hub-ai-selection-quote-btn';
+        btn.className = 'hub-ai-selection-quote-btn';
+        btn.hidden = true;
+        btn.innerHTML = `${HUB_AI_QUOTE_SVG}<span>引用</span>`;
+        btn.addEventListener('mousedown', (e) => e.preventDefault());
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const pending = hubAiSelQuotePending;
+            _hideHubAiSelectionQuoteBtn();
+            if (pending && pending.text) {
+                setHubAiQuote(pending);
+                try {
+                    const sel = window.getSelection();
+                    if (sel) sel.removeAllRanges();
+                } catch (err) { }
+            }
+        });
+        document.body.appendChild(btn);
+        hubAiSelQuoteBtn = btn;
+        return btn;
+    }
+
+    function _maybeShowHubAiSelectionQuote() {
+        if (hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (!sel || sel.isCollapsed || !sel.rangeCount) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const selectedText = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+        if (selectedText.length < 2) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const listEl = document.getElementById('hub-ai-messages-list');
+        if (!listEl) return;
+        const range = sel.getRangeAt(0);
+        const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+        const endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+        if (!startEl || !endEl || !listEl.contains(startEl) || !listEl.contains(endEl)) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const msgEl = startEl.closest('.hub-ai-msg');
+        if (!msgEl || !startEl.closest('.hub-ai-msg-bubble')) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const rect = range.getBoundingClientRect();
+        if (!rect || (rect.width === 0 && rect.height === 0)) {
+            _hideHubAiSelectionQuoteBtn();
+            return;
+        }
+        const msgIdx = Number(msgEl.getAttribute('data-msg-idx'));
+        const role = msgEl.classList.contains('is-user') ? 'user' : 'assistant';
+        const zoom = (document.body && parseFloat(document.body.style.zoom)) || 1;
+        const btn = _ensureHubAiSelectionQuoteBtn();
+        hubAiSelQuotePending = { text: selectedText.slice(0, 300), role, msgIdx: Number.isFinite(msgIdx) ? msgIdx : -1 };
+        const x = Math.max(48, Math.min(window.innerWidth / zoom - 48, (rect.left + rect.width / 2) / zoom));
+        const y = Math.max(42, rect.top / zoom - 8);
+        btn.style.left = `${Math.round(x)}px`;
+        btn.style.top = `${Math.round(y)}px`;
+        btn.hidden = false;
+    }
+
+    function setHubAiQuote({ text, role = 'assistant', msgIdx = -1 } = {}) {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (!clean) return;
+        if (hubAiImageModeEnabled) {
+            hubAiImageModeEnabled = false;
+            _persistHubAiImagePref();
+        }
+        hubAiActiveQuote = { text: clean, role, msgIdx };
+        _syncHubAiQuoteUI();
+        _updateComposerMetaUI();
+        const ta = _getHubAiInputEl();
+        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 20);
+    }
+
+    function clearHubAiQuote() {
+        hubAiActiveQuote = null;
+        _syncHubAiQuoteUI();
+    }
+    window.clearHubAiQuote = clearHubAiQuote;
+
+    function quoteHubAiMessage(idx) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg || !msg.content) return;
+        let pickText = '';
+        try {
+            const sel = window.getSelection ? window.getSelection() : null;
+            if (sel && !sel.isCollapsed && sel.rangeCount) {
+                const candidate = String(sel.toString() || '').replace(/\s+/g, ' ').trim();
+                const node = sel.getRangeAt(0).startContainer;
+                const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+                const msgEl = el ? el.closest('.hub-ai-msg') : null;
+                if (candidate.length >= 2 && msgEl && Number(msgEl.getAttribute('data-msg-idx')) === idx) {
+                    pickText = candidate;
+                    sel.removeAllRanges();
+                }
+            }
+        } catch (e) { }
+        if (!pickText) {
+            pickText = _extractPlainTextForTts(msg.content).replace(/\s+/g, ' ').trim().slice(0, 220);
+        }
+        if (!pickText) return;
+        setHubAiQuote({ text: pickText, role: msg.role === 'user' ? 'user' : 'assistant', msgIdx: idx });
+        _hideHubAiSelectionQuoteBtn();
+    }
+    window.quoteHubAiMessage = quoteHubAiMessage;
+
+    function _syncHubAiImgEditUI() {
+        const el = document.getElementById('hub-ai-composer-img-edit');
+        const thumb = document.getElementById('hub-ai-composer-img-edit-thumb');
+        const label = document.getElementById('hub-ai-composer-img-edit-label');
+        const sub = document.getElementById('hub-ai-composer-img-edit-sub');
+        if (!el) return;
+        const show = Boolean(hubAiEditingImageTarget && hubAiImageModeEnabled && !hubAiDictateEnabled && !hubAiLiveEnabled);
+        el.hidden = !show;
+        if (show) {
+            if (thumb) thumb.src = hubAiEditingImageTarget.dataUrl || HUB_AI_IMG_PLACEHOLDER_SRC;
+            if (label) label.textContent = '继续修改图片';
+            if (sub) sub.textContent = `第 ${hubAiEditingImageTarget.editRound + 1} / ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`;
+        }
+    }
+
+    function clearHubAiEditingImage() {
+        hubAiEditingImageTarget = null;
+        _syncHubAiImgEditUI();
+        _updateComposerMetaUI();
+    }
+    window.clearHubAiEditingImage = clearHubAiEditingImage;
+
+    async function startEditHubAiGeneratedImage(idx) {
+        const session = _getActiveSession();
+        const msg = session && session.messages && session.messages[idx];
+        if (!msg || !msg.imageId) return;
+        const currentRound = Number(msg.imageEditRound) || 0;
+        if (currentRound >= HUB_AI_IMAGE_MAX_EDIT_ROUNDS) {
+            if (typeof showToast === 'function') showToast(`单张图片最多支持继续修改 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`);
+            return;
+        }
+        const dataUrl = await _loadAiImageFromCache(msg.imageId);
+        if (!dataUrl) {
+            if (typeof showToast === 'function') showToast('图片本地缓存已过期，无法继续修改');
+            return;
+        }
+        hubAiEditingImageTarget = {
+            imageId: msg.imageId,
+            dataUrl,
+            mimeType: msg.imageMime || 'image/png',
+            editRound: currentRound,
+            aspectRatio: msg.imageRatio || hubAiImageRatio,
+            imageSize: HUB_AI_IMAGE_SIZES.some(s => s.value === msg.imageSize) ? msg.imageSize : hubAiImageSize
+        };
+        hubAiImageModeEnabled = true;
+        hubAiTranslateEnabled = false;
+        hubAiSearchEnabled = false;
+        hubAiDictateEnabled = false;
+        hubAiLiveEnabled = false;
+        hubAiActiveQuote = null;
+        _persistHubAiImagePref();
+        if (msg.imageRatio && HUB_AI_IMAGE_RATIOS.some(r => r.value === msg.imageRatio)) hubAiImageRatio = msg.imageRatio;
+        if (msg.imageSize && HUB_AI_IMAGE_SIZES.some(s => s.value === msg.imageSize)) hubAiImageSize = msg.imageSize;
+        _closeAllHubAiMenus();
+        _ensureModelSelect({ forceSync: true });
+        _updateComposerMetaUI();
+        const ta = _getHubAiInputEl();
+        if (ta) setTimeout(() => { try { ta.focus(); } catch (e) { } }, 40);
+    }
+    window.startEditHubAiGeneratedImage = startEditHubAiGeneratedImage;
+
+    function editLightboxHubAiImage() {
+        const idx = hubAiLightboxState && typeof hubAiLightboxState.msgIdx === 'number' ? hubAiLightboxState.msgIdx : -1;
+        const dlg = document.getElementById('dialog-ai-image-preview');
+        if (dlg && dlg.open && typeof dlg.close === 'function') dlg.close();
+        if (idx >= 0) void startEditHubAiGeneratedImage(idx);
+    }
+    window.editLightboxHubAiImage = editLightboxHubAiImage;
+
+    function _renderHubAiAttachmentsBar() {
+        const el = document.getElementById('hub-ai-composer-attachments');
+        if (!el) return;
+        const hide = Boolean(!hubAiPendingAttachments.length || hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled);
+        el.hidden = hide;
+        if (hide) {
+            el.innerHTML = '';
+            return;
+        }
+        el.innerHTML = hubAiPendingAttachments.map((att, idx) => {
+            const isImg = att.kind === 'image';
+            const iconSvg = HUB_AI_ATT_ICON_SVGS[att.kind] || HUB_AI_ATT_ICON_SVGS.text;
+            return `
+                <div class="hub-ai-att-chip ${isImg ? 'is-image' : ''}" title="${_safeEsc(att.name)}（${att.coinCost}词币）">
+                    ${isImg && att.previewUrl ? `<img class="hub-ai-att-thumb" src="${att.previewUrl}" alt="">` : iconSvg}
+                    <span class="hub-ai-att-name">${_safeEsc(att.name)}</span>
+                    <span class="hub-ai-att-coin">${att.coinCost}词币</span>
+                    <button type="button" class="hub-ai-att-del" onclick="removeHubAiAttachment(${idx})" title="移除附件" aria-label="移除附件">
+                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function _getActiveAttachCapabilities() {
+        if (hubAiTranslateEnabled) {
+            const trModel = _getActiveTranslateModelDef();
+            const label = (trModel && (trModel.badgeLabel || trModel.label)) || '';
+            if (trModel && trModel.trKind === 'batch') {
+                return { image: false, audio: false, pdf: false, text: false, reason: '批量翻译不支持附件', modelLabel: label };
+            }
+            const isGemini = String((trModel && trModel.value) || '').startsWith('gemini-');
+            return { image: isGemini, audio: isGemini, pdf: isGemini, text: true, reason: isGemini ? '' : '当前模型不支持，请切至 Gemini', modelLabel: label };
+        }
+        const m = _getActiveModelDef();
+        const isGemini = String((m && m.value) || '').startsWith('gemini-');
+        return {
+            image: isGemini,
+            audio: isGemini,
+            pdf: isGemini,
+            text: true,
+            reason: isGemini ? '' : '当前模型不支持，请切至 Gemini',
+            modelLabel: (m && (m.badgeLabel || m.label)) || ''
+        };
+    }
+
+    function _renderAttachMenu() {
+        const menuEl = document.getElementById('hub-ai-attach-menu');
+        if (!menuEl) return;
+        const caps = _getActiveAttachCapabilities();
+        menuEl.innerHTML = HUB_AI_ATTACH_MENU_ITEMS.map(item => {
+            const enabled = Boolean(caps[item.kind]);
+            const subText = enabled ? item.sub : (caps.reason || '当前模型不支持');
+            return `
+                <button
+                    type="button"
+                    class="hub-ai-menu-item ${enabled ? '' : 'is-disabled'}"
+                    role="menuitem"
+                    ${enabled ? '' : 'disabled aria-disabled="true"'}
+                    onclick="triggerHubAiAttachKind('${item.kind}')"
+                >
+                    ${item.icon}
+                    <span class="hub-ai-attach-item-body">
+                        <span class="hub-ai-attach-item-title">${_safeEsc(item.title)}</span>
+                        <span class="hub-ai-attach-item-sub">${_safeEsc(subText)}</span>
+                    </span>
+                </button>
+            `;
+        }).join('');
+    }
+
+    function toggleHubAiAttachMenu(e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        const wrap = document.getElementById('hub-ai-attach-wrap');
+        const trig = document.getElementById('btn-hub-ai-attach');
+        if (!wrap || !trig) return;
+        const willOpen = hubAiOpenMenu !== 'attach';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'attach';
+            _renderAttachMenu();
+            wrap.classList.add('is-open');
+            trig.setAttribute('aria-expanded', 'true');
+            const menuEl = document.getElementById('hub-ai-attach-menu');
+            if (menuEl && typeof _syncHubAiMenuPosition === 'function') {
+                _syncHubAiMenuPosition(menuEl, trig);
+            }
+        }
+    }
+    window.toggleHubAiAttachMenu = toggleHubAiAttachMenu;
+
+    function triggerHubAiAttachKind(kind) {
+        const caps = _getActiveAttachCapabilities();
+        if (!caps[kind]) {
+            if (typeof showToast === 'function') showToast(caps.reason || '当前模型暂不支持该类型附件');
+            return;
+        }
+        const spec = HUB_AI_ATTACH_MENU_ITEMS.find(it => it.kind === kind);
+        _closeAllHubAiMenus();
+        const input = document.getElementById('hub-ai-attach-input');
+        if (!input) return;
+        if (spec) {
+            input.setAttribute('accept', spec.accept);
+            input.multiple = Boolean(spec.multiple);
+        }
+        input.click();
+    }
+    window.triggerHubAiAttachKind = triggerHubAiAttachKind;
+
+    function triggerHubAiAttachPicker() {
+        toggleHubAiAttachMenu();
+    }
+    window.triggerHubAiAttachPicker = triggerHubAiAttachPicker;
+
+    function removeHubAiAttachment(idx) {
+        if (idx >= 0 && idx < hubAiPendingAttachments.length) {
+            hubAiPendingAttachments.splice(idx, 1);
+            _renderHubAiAttachmentsBar();
+            _updateComposerMetaUI();
+        }
+    }
+    window.removeHubAiAttachment = removeHubAiAttachment;
+
+    function clearHubAiAttachments() {
+        hubAiPendingAttachments = [];
+        _renderHubAiAttachmentsBar();
+    }
+
+    async function handleHubAiAttachFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+        const caps = _getActiveAttachCapabilities();
+        for (const file of files) {
+            if (hubAiPendingAttachments.length >= HUB_AI_ATTACH_MAX_COUNT) {
+                if (typeof showToast === 'function') showToast(`单条消息最多上传 ${HUB_AI_ATTACH_MAX_COUNT} 个附件`);
+                break;
+            }
+            const name = String(file.name || '附件').slice(0, 60);
+            const type = String(file.type || '').toLowerCase();
+            if (type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(name)) {
+                if (!caps.image) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持图片附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持图片附件'));
+                    continue;
+                }
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(type) && !/\.(jpe?g|png|webp)$/i.test(name)) {
+                    if (typeof showToast === 'function') showToast(`不支持的图片格式：${name}`);
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_IMG_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`图片「${name}」超过 5MB 限制`);
+                    continue;
+                }
+                try {
+                    const rawUrl = await _readFileAsDataUrl(file);
+                    const comp = await _compressImageDataUrlForUpload(rawUrl, {
+                        maxEdge: 1024,
+                        quality: 0.78,
+                        maxBytes: HUB_AI_ATTACH_IMG_MAX_COMP_BYTES,
+                        mime: type || 'image/jpeg'
+                    });
+                    if (comp.bytes > HUB_AI_ATTACH_IMG_MAX_COMP_BYTES + 12000) {
+                        if (typeof showToast === 'function') showToast(`图片「${name}」压缩后仍超过 350KB，请换一张小图`);
+                        continue;
+                    }
+                    let previewUrl = comp.dataUrl;
+                    try {
+                        const mini = await _compressImageDataUrlForUpload(rawUrl, { maxEdge: 96, quality: 0.6, maxBytes: 6000, mime: 'image/jpeg' });
+                        previewUrl = mini.dataUrl;
+                    } catch (e) { }
+                    const imgCoinCost = Math.max(1, Math.ceil(file.size / (1024 * 1024))) * HUB_AI_ATTACH_COINS.imagePerMb;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'image',
+                        name,
+                        mimeType: comp.mimeType,
+                        dataBase64: comp.base64,
+                        previewUrl,
+                        rawSizeBytes: file.size,
+                        sizeBytes: comp.bytes,
+                        coinCost: imgCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`图片「${name}」处理失败`);
+                }
+            } else if (type.startsWith('audio/') || HUB_AI_ATTACH_AUDIO_EXT_RE.test(name)) {
+                if (!caps.audio) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持音频附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持音频附件'));
+                    continue;
+                }
+                if (hubAiPendingAttachments.some(a => a.kind === 'audio')) {
+                    if (typeof showToast === 'function') showToast(`单条消息最多上传 ${HUB_AI_ATTACH_MAX_AUDIO_COUNT} 个音频文件`);
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_AUDIO_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`音频「${name}」超过 3MB 限制`);
+                    continue;
+                }
+                try {
+                    const extMatch = name.toLowerCase().match(/\.([a-z0-9]+)$/);
+                    const extMime = extMatch ? HUB_AI_ATTACH_AUDIO_MIME_MAP[extMatch[1]] : '';
+                    const cleanType = type.split(';')[0].trim();
+                    const normMime = (cleanType && cleanType.startsWith('audio/') && cleanType !== 'audio/octet-stream')
+                        ? (cleanType === 'audio/mp3' ? 'audio/mpeg' : (cleanType === 'audio/x-wav' || cleanType === 'audio/wave' ? 'audio/wav' : (cleanType === 'audio/x-m4a' || cleanType === 'audio/m4a' ? 'audio/mp4' : cleanType)))
+                        : (extMime || 'audio/mpeg');
+                    const dataUrl = await _readFileAsDataUrl(file);
+                    const b64 = (dataUrl.split(',')[1] || '');
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'audio',
+                        name,
+                        mimeType: normMime,
+                        dataBase64: b64,
+                        sizeBytes: file.size,
+                        coinCost: HUB_AI_ATTACH_COINS.audio
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`音频「${name}」读取失败`);
+                }
+            } else if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+                if (!caps.pdf) {
+                    if (typeof showToast === 'function') showToast(caps.modelLabel ? `当前模型（${caps.modelLabel}）暂不支持 PDF 附件，请切换至 Gemini 模型` : (caps.reason || '当前模型暂不支持 PDF 附件'));
+                    continue;
+                }
+                if (hubAiPendingAttachments.some(a => a.kind === 'pdf')) {
+                    if (typeof showToast === 'function') showToast('单条消息最多上传 1 份 PDF');
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_PDF_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`PDF「${name}」超过 3MB 限制`);
+                    continue;
+                }
+                try {
+                    const dataUrl = await _readFileAsDataUrl(file);
+                    const b64 = (dataUrl.split(',')[1] || '');
+                    const pdfCoinCost = Math.max(1, Math.ceil(file.size / (1024 * 1024))) * HUB_AI_ATTACH_COINS.pdfPerMb;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'pdf',
+                        name,
+                        mimeType: 'application/pdf',
+                        dataBase64: b64,
+                        sizeBytes: file.size,
+                        coinCost: pdfCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`PDF「${name}」读取失败`);
+                }
+            } else if (type.startsWith('text/') || HUB_AI_ATTACH_TEXT_EXT_RE.test(name)) {
+                if (!caps.text) {
+                    if (typeof showToast === 'function') showToast(caps.reason || '当前模式暂不支持文本附件');
+                    continue;
+                }
+                if (file.size > HUB_AI_ATTACH_TEXT_MAX_RAW_BYTES) {
+                    if (typeof showToast === 'function') showToast(`文本「${name}」超过 100KB 限制`);
+                    continue;
+                }
+                try {
+                    const rawText = await _readFileAsText(file);
+                    const trimmed = rawText.replace(/\r\n/g, '\n').trim();
+                    if (!trimmed) continue;
+                    const existingChars = hubAiPendingAttachments
+                        .filter(a => a.kind === 'text')
+                        .reduce((s, a) => s + (a.textContent ? a.textContent.length : 0), 0);
+                    const maxAllow = Math.min(HUB_AI_ATTACH_TEXT_MAX_CHARS, Math.max(0, HUB_AI_ATTACH_TEXT_TOTAL_MAX_CHARS - existingChars));
+                    if (maxAllow <= 0) {
+                        if (typeof showToast === 'function') showToast('文本附件总长度已达 10000 字上限');
+                        continue;
+                    }
+                    const clipped = trimmed.length > maxAllow ? trimmed.slice(0, maxAllow) : trimmed;
+                    if (trimmed.length > clipped.length && typeof showToast === 'function') {
+                        showToast(`已自动截取前 ${clipped.length} 字`);
+                    }
+                    const textCoinCost = Math.max(1, Math.ceil(clipped.length / 1000)) * HUB_AI_ATTACH_COINS.textPer1k;
+                    hubAiPendingAttachments.push({
+                        id: `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                        kind: 'text',
+                        name,
+                        mimeType: 'text/plain',
+                        textContent: clipped,
+                        sizeBytes: file.size,
+                        coinCost: textCoinCost
+                    });
+                } catch (err) {
+                    if (typeof showToast === 'function') showToast(`文本「${name}」读取失败`);
+                }
+            } else {
+                if (typeof showToast === 'function') showToast(`暂不支持该文件格式：${name}`);
+            }
+        }
+        _renderHubAiAttachmentsBar();
+        _updateComposerMetaUI();
+    }
+    window.handleHubAiAttachFiles = handleHubAiAttachFiles;
 
     function _formatThinkingLabel(msg, streaming) {
         const hasContent = Boolean(msg && msg.content);
@@ -36138,7 +37598,8 @@ function isEnglishBook(b) {
                 </div>
             `;
         }
-        const isExpanded = !msg._thinkingCollapsed;
+        const thinkingDone = Boolean(hasContent || !isPending);
+        const isExpanded = msg._thinkingUserToggled ? !msg._thinkingCollapsed : !thinkingDone;
         const thinkingOpenAttr = isExpanded ? ' open' : '';
         const thinkingLabel = _formatThinkingLabel(msg, streaming);
         const toggleAttr = msgIdx >= 0 ? ` ontoggle="toggleHubAiThinkingDetails(${msgIdx}, this.open)"` : '';
@@ -36153,9 +37614,11 @@ function isEnglishBook(b) {
     }
 
     function toggleHubAiThinkingDetails(idx, isOpen) {
+        if (hubAiProgrammaticThinkingToggle) return;
         const session = _getActiveSession();
         const msg = session && session.messages && session.messages[idx];
         if (!msg) return;
+        msg._thinkingUserToggled = true;
         msg._thinkingCollapsed = !isOpen;
     }
     window.toggleHubAiThinkingDetails = toggleHubAiThinkingDetails;
@@ -36194,6 +37657,23 @@ function isEnglishBook(b) {
             .filter(Boolean);
         if (!lines.length) return '';
 
+        // 0. Markdown 表格形式：提取右列译文（跳过表头与分隔行）
+        const tableRows = lines.filter(l => /^\|.*\|$/.test(l));
+        if (tableRows.length >= 2) {
+            const cellsList = [];
+            for (let i = 0; i < tableRows.length; i++) {
+                const rawRow = tableRows[i].replace(/^\|/, '').replace(/\|$/, '');
+                const cols = rawRow.split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').replace(/<br\s*\/?>/gi, ' ').trim());
+                if (cols.length < 2) continue;
+                if (cols.every(c => /^:?-{2,}:?$/.test(c))) continue;
+                const leftNorm = cols[0].replace(/\s+/g, '');
+                const rightNorm = cols[1].replace(/\s+/g, '');
+                if ((leftNorm === '原文' && rightNorm === '译文') || (/^source$/i.test(leftNorm) && /^translation$/i.test(rightNorm))) continue;
+                if (cols[1]) cellsList.push(cols[1]);
+            }
+            if (cellsList.length > 0) return cellsList.join('\n');
+        }
+
         const hasCjk = (str) => /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/.test(str);
         const extracted = [];
         let matchedInlineSepCount = 0;
@@ -36206,7 +37686,7 @@ function isEnglishBook(b) {
                 .trim();
             if (!line) continue;
 
-            // 1. 若行首精确匹配对应原文（兼容原文自带破折号的情况）
+            // 1. 若行首精确匹配对应原文（兼容空格分隔与旧版破折号分隔）
             let strippedBySource = '';
             for (let si = 0; si < srcLines.length; si++) {
                 const src = srcLines[si];
@@ -36215,6 +37695,10 @@ function isEnglishBook(b) {
                     const sepMatch = rest.match(/^(?:—+|–+|--|\||｜|→|->|：|:)\s*([\s\S]+)$/);
                     if (sepMatch && sepMatch[1].trim()) {
                         strippedBySource = sepMatch[1].trim();
+                        break;
+                    }
+                    if (rest) {
+                        strippedBySource = rest;
                         break;
                     }
                 }
@@ -36333,8 +37817,7 @@ function isEnglishBook(b) {
     }
 
     function _isTtsSettingsCustomized() {
-        return hubAiTtsSettings.thinkingLevel !== HUB_AI_TTS_DEFAULT_SETTINGS.thinkingLevel
-            || hubAiTtsSettings.voiceName !== HUB_AI_TTS_DEFAULT_SETTINGS.voiceName
+        return hubAiTtsSettings.voiceName !== HUB_AI_TTS_DEFAULT_SETTINGS.voiceName
             || hubAiTtsSettings.speed !== HUB_AI_TTS_DEFAULT_SETTINGS.speed
             || hubAiTtsSettings.pitch !== HUB_AI_TTS_DEFAULT_SETTINGS.pitch
             || hubAiTtsSettings.tone !== HUB_AI_TTS_DEFAULT_SETTINGS.tone;
@@ -36359,7 +37842,6 @@ function isEnglishBook(b) {
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed === 'object') {
-                    if (HUB_AI_TTS_THINKING_LEVELS.some(x => x.value === parsed.thinkingLevel)) next.thinkingLevel = parsed.thinkingLevel;
                     if (HUB_AI_TTS_VOICES.some(x => x.value === parsed.voiceName)) next.voiceName = parsed.voiceName;
                     if (HUB_AI_TTS_SPEEDS.some(x => x.value === parsed.speed)) next.speed = parsed.speed;
                     if (HUB_AI_TTS_PITCHES.some(x => x.value === parsed.pitch)) next.pitch = parsed.pitch;
@@ -36367,6 +37849,7 @@ function isEnglishBook(b) {
                 }
             }
         } catch (e) { }
+        next.thinkingLevel = 'minimal';
         hubAiTtsSettings = next;
     }
 
@@ -36383,15 +37866,6 @@ function isEnglishBook(b) {
             <div class="hub-ai-tts-settings-head">
                 <span class="hub-ai-tts-settings-title">朗读设置</span>
                 ${isCustom ? '<button type="button" class="hub-ai-tts-reset-btn" onclick="resetHubAiTtsSettings()">重置</button>' : ''}
-            </div>
-            <div class="hub-ai-img-setting-group">
-                <div class="hub-ai-img-setting-label">合成速度（思考档位）</div>
-                <div class="hub-ai-img-seg-group" role="group" aria-label="合成速度（思考档位）">
-                    ${HUB_AI_TTS_THINKING_LEVELS.map(opt => {
-                        const active = hubAiTtsSettings.thinkingLevel === opt.value;
-                        return `<button type="button" class="hub-ai-img-seg-btn ${active ? 'is-active' : ''}" aria-pressed="${active ? 'true' : 'false'}" onclick="setHubAiTtsSetting('thinkingLevel', '${opt.value}')">${opt.label}</button>`;
-                    }).join('')}
-                </div>
             </div>
             <div class="hub-ai-img-setting-group">
                 <div class="hub-ai-img-setting-label">朗读音色</div>
@@ -36461,9 +37935,7 @@ function isEnglishBook(b) {
     window.toggleHubAiTtsSettingsMenu = toggleHubAiTtsSettingsMenu;
 
     function setHubAiTtsSetting(field, value) {
-        if (field === 'thinkingLevel' && HUB_AI_TTS_THINKING_LEVELS.some(x => x.value === value)) {
-            hubAiTtsSettings.thinkingLevel = value;
-        } else if (field === 'voiceName' && HUB_AI_TTS_VOICES.some(x => x.value === value)) {
+        if (field === 'voiceName' && HUB_AI_TTS_VOICES.some(x => x.value === value)) {
             hubAiTtsSettings.voiceName = value;
         } else if (field === 'speed' && HUB_AI_TTS_SPEEDS.some(x => x.value === value)) {
             hubAiTtsSettings.speed = value;
@@ -36560,8 +38032,8 @@ function isEnglishBook(b) {
         _stopHubAiTtsPlayback();
 
         const mySeq = hubAiTtsSeq;
-        const cfg = { ...hubAiTtsSettings };
-        const cacheKey = `${key}:${cfg.voiceName}:${cfg.thinkingLevel}:${cfg.speed}:${cfg.pitch}:${cfg.tone}:${cleanText}`;
+        const cfg = { ...hubAiTtsSettings, thinkingLevel: 'minimal' };
+        const cacheKey = `${key}:${cfg.voiceName}:minimal:${cfg.speed}:${cfg.pitch}:${cfg.tone}:${cleanText}`;
         const cached = hubAiTtsAudioCache.get(cacheKey);
         if (cached && cached.base64) {
             hubAiTtsPlayingKey = key;
@@ -36759,7 +38231,8 @@ function isEnglishBook(b) {
             const key = btn.getAttribute('data-tts-key') || '';
             const isPlaying = Boolean(key && hubAiTtsPlayingKey === key);
             const isLoading = Boolean(key && hubAiTtsLoadingKey === key);
-            const isUserBtn = btn.classList.contains('hub-ai-icon-action-btn');
+            const isIconOnly = btn.classList.contains('hub-ai-icon-action-btn');
+            const isUserBtn = Boolean(btn.closest('.hub-ai-user-actions'));
             const baseLabel = btn.getAttribute('data-tts-label') || (isUserBtn ? '朗读消息' : '朗读');
             btn.classList.toggle('is-playing', isPlaying || isLoading);
             btn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
@@ -36775,7 +38248,7 @@ function isEnglishBook(b) {
                 iconEl.classList.toggle('smart-tr-spin', isLoading);
                 iconEl.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
             }
-            if (!isUserBtn) {
+            if (!isIconOnly) {
                 const labelEl = btn.querySelector('span:not(.material-symbols-rounded)');
                 if (labelEl) {
                     labelEl.textContent = isLoading ? '加载中' : (isPlaying ? '停止' : baseLabel);
@@ -36802,6 +38275,30 @@ function isEnglishBook(b) {
     }
     window.readHubAiMessageAloud = readHubAiMessageAloud;
 
+    window.canReadHubAiShortText = function (text) {
+        const plain = _extractPlainTextForTts(text);
+        const units = _countTextUnits(plain);
+        return units > 0 && units < HUB_AI_SHORT_TTS_MAX_UNITS;
+    };
+
+    window.getHubAiShortTtsState = function (key) {
+        return {
+            playing: Boolean(key && hubAiTtsPlayingKey === key),
+            loading: Boolean(key && hubAiTtsLoadingKey === key)
+        };
+    };
+
+    window.playHubAiShortTextTts = async function ({ key, text, onUiUpdate = null } = {}) {
+        const plain = _extractPlainTextForTts(text);
+        const units = _countTextUnits(plain);
+        if (!key || units <= 0 || units >= HUB_AI_SHORT_TTS_MAX_UNITS) return;
+        await _playHubAiStreamTts({ key, plainText: plain, onUiUpdate });
+    };
+
+    window.stopHubAiShortTts = function () {
+        _stopHubAiTtsPlayback();
+    };
+
     function _renderActiveMessages({ scrollMode = 'preserve' } = {}) {
         const listEl = document.getElementById('hub-ai-messages-list');
         const titleEl = document.getElementById('hub-ai-active-title');
@@ -36811,7 +38308,9 @@ function isEnglishBook(b) {
         const prevScrollTop = scroller ? scroller.scrollTop : 0;
         const session = _getActiveSession();
         if (titleEl) {
-            titleEl.textContent = (!hubAiTempMode && session && session.messages && session.messages.length > 0 && session.title) ? session.title : '';
+            titleEl.textContent = (!hubAiTempMode && session && session.messages && session.messages.length > 0 && session.title)
+                ? _stripSessionTitlePrefix(session.title)
+                : '';
         }
 
         if (!session || !Array.isArray(session.messages) || session.messages.length === 0) {
@@ -36833,7 +38332,7 @@ function isEnglishBook(b) {
             }
             const welcomeKey = hubAiImageModeEnabled
                 ? 'img'
-                : (hubAiTranslateEnabled ? 'tr' : (hubAiWordtraceEnabled ? 'wt' : '0'));
+                : (hubAiTranslateEnabled ? 'tr' : (hubAiSearchEnabled ? 'sr' : '0'));
             const alreadyShowingSameWelcome = Boolean(
                 listEl.querySelector('.hub-ai-welcome:not(.is-temp-welcome)')
                 && hubAiWelcomeRenderedSeq === hubAiWelcomeSeq
@@ -36842,16 +38341,22 @@ function isEnglishBook(b) {
             if (alreadyShowingSameWelcome) return;
             hubAiWelcomeRenderedSeq = hubAiWelcomeSeq;
             listEl.dataset.wtWelcome = welcomeKey;
+            const welcomeSubHtml = (welcomeKey === '0' || welcomeKey === 'tr')
+                ? '<p class="hub-ai-welcome-sub is-mention-hint">输入 @ 可链接词迹知识库</p>'
+                : (welcomeKey === 'sr'
+                    ? '<p class="hub-ai-welcome-sub is-search-hint"><svg class="hub-ai-welcome-sub-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg><span>已开启联网搜索</span></p>'
+                    : '');
             listEl.innerHTML = `
                 <div class="hub-ai-welcome">
                     <h3><span id="hub-ai-welcome-text"></span></h3>
+                    ${welcomeSubHtml}
                 </div>
             `;
             const welcomeText = hubAiImageModeEnabled
                 ? '今天想创作点什么？'
                 : (hubAiTranslateEnabled
                     ? '请输入要翻译的内容'
-                    : (hubAiWordtraceEnabled ? '今天想学习哪个英语知识点？' : hubAiCurrentGreeting));
+                    : hubAiCurrentGreeting);
             _startWelcomeTypewriter(welcomeText);
             return;
         }
@@ -36892,22 +38397,24 @@ function isEnglishBook(b) {
                     let html = _safeEsc(rawStr);
                     if (linkedList.length > 0) {
                         const stash = [];
-                        const sortedWords = linkedList
-                            .map(item => (typeof item === 'string' ? item : item && item.word))
+                        const sortedEntries = linkedList
+                            .map(item => (typeof item === 'string'
+                                ? { word: item, books: [] }
+                                : (item && item.word ? { word: item.word, books: Array.isArray(item.books) ? item.books : [] } : null)))
                             .filter(Boolean)
-                            .sort((a, b) => b.length - a.length);
-                        for (let wi = 0; wi < sortedWords.length; wi++) {
-                            const w = sortedWords[wi];
+                            .sort((a, b) => b.word.length - a.word.length);
+                        for (let wi = 0; wi < sortedEntries.length; wi++) {
+                            const w = sortedEntries[wi].word;
                             const escW = _safeEsc(w);
+                            const escBooks = _safeEsc(sortedEntries[wi].books.slice(0, 4).join('\u001F'));
                             const safeReg = escW.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                            const encodedW = encodeURIComponent(w);
                             const isAsciiWord = /^[A-Za-z0-9]/.test(w) && /[A-Za-z0-9]$/.test(w);
                             const pattern = isAsciiWord
                                 ? new RegExp(`(?<![A-Za-z0-9])@?(${safeReg})(?![A-Za-z0-9])`, 'gi')
                                 : new RegExp(`@?(${safeReg})`, 'gi');
                             html = html.replace(pattern, (_, matchedWord) => {
                                 const idxTok = stash.length;
-                                stash.push(`<button type="button" class="hub-ai-inline-mention" data-word="${escW}" onclick="openHubAiInlineMentionCard(this, decodeURIComponent('${encodedW}'), event)" title="查看词条「${escW}」释义">${matchedWord}</button>`);
+                                stash.push(`<button type="button" class="hub-ai-inline-mention" data-word="${escW}" data-books="${escBooks}" title="查看词条「${escW}」释义">${matchedWord}</button>`);
                                 return `\uE005L${idxTok}\uE006`;
                             });
                         }
@@ -36923,8 +38430,24 @@ function isEnglishBook(b) {
                 const userTtsKey = _getTtsMsgKey(session, idx);
                 const isUserTtsPlaying = hubAiTtsPlayingKey === userTtsKey;
                 const isUserTtsLoading = hubAiTtsLoadingKey === userTtsKey;
+                const userQuoteHtml = (msg.quote && msg.quote.text)
+                    ? `<div class="hub-ai-user-quote" title="${_safeEsc(msg.quote.text)}">${_safeEsc(msg.quote.text)}</div>`
+                    : '';
+                const userAttHtml = (Array.isArray(msg.attachments) && msg.attachments.length > 0)
+                    ? `<div class="hub-ai-user-attachments">${msg.attachments.map(att => {
+                        const isImg = att.kind === 'image';
+                        const iconSvg = HUB_AI_ATT_ICON_SVGS[att.kind] || HUB_AI_ATT_ICON_SVGS.text;
+                        return `<span class="hub-ai-user-att-chip ${isImg && att.previewUrl ? 'has-thumb' : ''}" title="${_safeEsc(att.name)}">${isImg && att.previewUrl ? `<img src="${att.previewUrl}" alt="">` : iconSvg}<span>${_safeEsc(att.name)}</span></span>`;
+                    }).join('')}</div>`
+                    : '';
+                const userEditBadgeHtml = (msg.isImageEdit && Number(msg.editRound) > 0)
+                    ? `<div class="hub-ai-user-edit-badge">修改图片 · 第 ${Number(msg.editRound)}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮</div>`
+                    : '';
                 return `
                     <div class="hub-ai-msg is-user" data-msg-idx="${idx}">
+                        ${userEditBadgeHtml}
+                        ${userQuoteHtml}
+                        ${userAttHtml}
                         <div class="hub-ai-msg-bubble">${userBubbleHtml}</div>
                         <div class="hub-ai-user-actions ${(isUserTtsPlaying || isUserTtsLoading) ? 'has-active-tts' : ''}">
                             ${userTtsInfo ? `
@@ -36932,6 +38455,9 @@ function isEnglishBook(b) {
                                     <span class="material-symbols-rounded ${isUserTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isUserTtsLoading ? 'sync' : (isUserTtsPlaying ? 'stop' : 'volume_up')}</span>
                                 </button>
                             ` : ''}
+                            <button type="button" class="hub-ai-icon-action-btn" onclick="quoteHubAiMessage(${idx})" title="引用追问" aria-label="引用追问">
+                                ${HUB_AI_QUOTE_SVG}
+                            </button>
                             <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制消息">
                                 <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                             </button>
@@ -36947,12 +38473,19 @@ function isEnglishBook(b) {
             const modelTag = msg.modelLabel ? `<span class="smart-tr-source-badge ${isError ? 'is-warn' : 'is-ai'}">${_safeEsc(msg.modelLabel)}</span>` : '';
             const kbWords = Array.isArray(msg.kbMatchedWords) ? msg.kbMatchedWords : [];
             const trLangDef = msg.translateMode ? _getActiveTranslateLangDef(msg.translateTargetLang) : null;
-            const trFmtLabel = msg.translateMode ? (msg.translateOutputFormat === 'only' ? '仅译文' : '对照') : '';
+            const trFmtLabel = msg.translateMode
+                ? (msg.translateOutputFormat === 'only' ? '仅译文' : (msg.translateOutputFormat === 'table' ? '表格' : '对照'))
+                : '';
             const trTag = (!isError && msg.translateMode && trLangDef)
                 ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`翻译模式（${trLangDef.short} · ${trFmtLabel}）· 已参考词迹知识库：${kbWords.join('、')}`) : _safeEsc(`翻译模式（${trLangDef.short} · ${trFmtLabel}）`)}"><span class="material-symbols-rounded" aria-hidden="true">translate</span><span>${_safeEsc(trLangDef.short)}</span></span>`
                 : '';
-            const kbTag = (!isError && !msg.translateMode && msg.wordtraceMode)
-                ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`词迹知识库已引用：${kbWords.join('、')}`) : '词迹模式（聚焦英语学习）'}"><span class="material-symbols-rounded" aria-hidden="true">menu_book</span><span>${kbWords.length > 0 ? `词迹知识库` : '词迹模式'}</span></span>`
+            const kbTag = (!isError && !msg.translateMode && (msg.wordtraceMode || kbWords.length > 0))
+                ? `<span class="hub-ai-kb-tag" title="${kbWords.length > 0 ? _safeEsc(`词迹知识库已引用：${kbWords.join('、')}`) : '词迹知识库'}"><span class="material-symbols-rounded" aria-hidden="true">menu_book</span><span>词迹知识库</span></span>`
+                : '';
+            const imgEditRound = (!isError && msg.imageId) ? (Number(msg.imageEditRound) || 0) : 0;
+            const imgEditRemain = HUB_AI_IMAGE_MAX_EDIT_ROUNDS - imgEditRound;
+            const imgEditTag = (imgEditRound > 0)
+                ? `<span class="hub-ai-kb-tag" title="已基于原图修改 ${imgEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮"><span class="material-symbols-rounded" aria-hidden="true">edit</span><span>修改 ${imgEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS}</span></span>`
                 : '';
             const searchTag = (!isError && msg.searched)
                 ? '<span class="hub-ai-search-tag"><span class="material-symbols-rounded" aria-hidden="true">language</span><span>已联网</span></span>'
@@ -36966,11 +38499,17 @@ function isEnglishBook(b) {
             const isTtsLoading = hubAiTtsLoadingKey === ttsKey;
             return `
                 <div class="hub-ai-msg is-assistant ${isError ? 'is-error' : ''}" data-msg-idx="${idx}">
-                    ${(modelTag || trTag || kbTag || searchTag) ? `<div class="hub-ai-msg-meta">${modelTag}${trTag}${kbTag}${searchTag}</div>` : ''}
+                    ${(modelTag || trTag || kbTag || imgEditTag || searchTag) ? `<div class="hub-ai-msg-meta">${modelTag}${trTag}${kbTag}${imgEditTag}${searchTag}</div>` : ''}
                     <div class="hub-ai-msg-bubble">${bubbleBody}</div>
                     ${showActions ? `
                         <div class="hub-ai-msg-actions">
                             ${(!isError && msg.imageId) ? `
+                                ${(!sessionGenerating && imgEditRemain > 0) ? `
+                                    <button type="button" class="hub-ai-action-chip-btn" onclick="startEditHubAiGeneratedImage(${idx})" title="基于此图继续修改（还可修改 ${imgEditRemain} 轮）" aria-label="继续修改图片">
+                                        <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+                                        <span>继续修改</span>
+                                    </button>
+                                ` : (imgEditRemain <= 0 ? `<span class="hub-ai-img-round-limit">已达 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮修改上限</span>` : '')}
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="downloadHubAiMessageImage(${idx})" title="下载图片" aria-label="下载图片">
                                     <span class="material-symbols-rounded" aria-hidden="true">download</span>
                                 </button>
@@ -36979,16 +38518,23 @@ function isEnglishBook(b) {
                                 </button>
                             ` : ''}
                             ${(!isError && msg.content && !msg.imageId) ? `
+                                <button type="button" class="hub-ai-icon-action-btn" onclick="quoteHubAiMessage(${idx})" title="引用追问" aria-label="引用追问">
+                                    ${HUB_AI_QUOTE_SVG}
+                                </button>
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="copyHubAiMessage(${idx})" title="复制" aria-label="复制回复">
                                     <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
                                 </button>
                             ` : ''}
-                            ${ttsInfo ? `
-                                <button type="button" class="hub-ai-action-chip-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="${_safeEsc(ttsInfo.label)}" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : `${ttsInfo.label}`)}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : ttsInfo.label)}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
+                            ${ttsInfo ? (ttsInfo.isTranslation ? `
+                                <button type="button" class="hub-ai-action-chip-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="译文" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : '译文')}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : '译文')}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
                                     <span class="material-symbols-rounded ${isTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isTtsLoading ? 'sync' : (isTtsPlaying ? 'stop' : 'volume_up')}</span>
-                                    <span>${isTtsLoading ? '加载中' : (isTtsPlaying ? '停止' : ttsInfo.label)}</span>
+                                    <span>${isTtsLoading ? '加载中' : (isTtsPlaying ? '停止' : '译文')}</span>
                                 </button>
-                            ` : ''}
+                            ` : `
+                                <button type="button" class="hub-ai-icon-action-btn hub-ai-tts-btn ${isTtsPlaying || isTtsLoading ? 'is-playing' : ''}" data-tts-key="${_safeEsc(ttsKey)}" data-tts-label="朗读" onclick="readHubAiMessageAloud(${idx})" title="${isTtsLoading ? '点击取消加载' : (isTtsPlaying ? '停止朗读' : '朗读')}" aria-label="${isTtsLoading ? '取消加载' : (isTtsPlaying ? '停止朗读' : '朗读')}" aria-pressed="${isTtsPlaying ? 'true' : 'false'}">
+                                    <span class="material-symbols-rounded ${isTtsLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${isTtsLoading ? 'sync' : (isTtsPlaying ? 'stop' : 'volume_up')}</span>
+                                </button>
+                            `) : ''}
                             ${!sessionGenerating ? `
                                 <button type="button" class="hub-ai-icon-action-btn" onclick="retryHubAiMessage(${idx})" title="重试" aria-label="重新生成">
                                     <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
@@ -37139,6 +38685,7 @@ function isEnglishBook(b) {
                 if (hubAiUserTouchingScroll) hubAiUserTouchingScroll = false;
             }, { passive: true });
             scroller.addEventListener('scroll', () => {
+                _hideHubAiSelectionQuoteBtn();
                 const curTop = scroller.scrollTop;
                 if (hubAiProgrammaticScrollTop >= 0 && Math.abs(curTop - hubAiProgrammaticScrollTop) <= 4) {
                     hubAiProgrammaticScrollTop = -1;
@@ -37153,7 +38700,11 @@ function isEnglishBook(b) {
                 hubAiAutoFollowBottom = dist <= 12;
 
                 if (hubAiEditingLinkToken && hubAiEditingLinkReadonly) {
-                    _closeHubAiLinkEditor();
+                    const scrolledEnough = Math.abs(curTop - hubAiEditingLinkScrollTop) > 10;
+                    const pastGrace = (Date.now() - hubAiEditingLinkOpenedAt) > 250;
+                    if (scrolledEnough && pastGrace) {
+                        _closeHubAiLinkEditor();
+                    }
                 }
 
                 if (delta < 0) {
@@ -37178,6 +38729,13 @@ function isEnglishBook(b) {
 
         const msgList = document.getElementById('hub-ai-messages-list');
         if (msgList) {
+            msgList.addEventListener('click', (e) => {
+                const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+                const mentionBtn = targetEl && targetEl.closest ? targetEl.closest('.hub-ai-inline-mention') : null;
+                if (!mentionBtn) return;
+                const word = String(mentionBtn.dataset.word || mentionBtn.textContent || '').trim();
+                openHubAiInlineMentionCard(mentionBtn, word, e);
+            });
             msgList.addEventListener('scroll', (e) => {
                 const t = e.target;
                 if (!t || !t.classList || !t.classList.contains('hub-ai-thinking-content')) return;
@@ -37198,6 +38756,7 @@ function isEnglishBook(b) {
                 _syncHubAiInputEmptyState();
                 _autoResizeComposer();
                 _refreshHubAiMentionMenu(ta);
+                _syncComposerAutoWordtraceUI();
             });
             ta.addEventListener('paste', (e) => {
                 if (ta.tagName === 'TEXTAREA') return;
@@ -37221,6 +38780,7 @@ function isEnglishBook(b) {
                 _syncHubAiInputEmptyState();
                 _autoResizeComposer();
                 _refreshHubAiMentionMenu(ta);
+                _syncComposerAutoWordtraceUI();
             });
             ta.addEventListener('click', (e) => {
                 _clearBackspaceSelectedToken();
@@ -37253,6 +38813,7 @@ function isEnglishBook(b) {
                         if (parent) parent.removeChild(tok);
                         _syncHubAiInputEmptyState();
                         _autoResizeComposer();
+                        _syncComposerAutoWordtraceUI();
                         try {
                             const sel = window.getSelection();
                             if (sel) {
@@ -37352,6 +38913,8 @@ function isEnglishBook(b) {
                 _closeAllHubAiMenus();
                 _refreshHubAiMentionMenu(ta);
                 _scheduleHubAiMobileKeyboardLayout();
+                setTimeout(_scheduleHubAiMobileKeyboardLayout, 100);
+                setTimeout(_scheduleHubAiMobileKeyboardLayout, 300);
             });
             ta.addEventListener('blur', () => {
                 _clearBackspaceSelectedToken();
@@ -37371,10 +38934,53 @@ function isEnglishBook(b) {
                     _setHubAiComposerCollapsed(false);
                 }
             });
+            let composerDragDepth = 0;
+            const hasDragFiles = (e) => {
+                if (hubAiImageModeEnabled || hubAiDictateEnabled || hubAiLiveEnabled) return false;
+                const types = e && e.dataTransfer && e.dataTransfer.types;
+                return Boolean(types && Array.from(types).includes('Files'));
+            };
+            composerEl.addEventListener('dragenter', (e) => {
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                composerDragDepth++;
+                composerEl.classList.add('is-drag-over');
+                if (hubAiComposerCollapsed) _setHubAiComposerCollapsed(false);
+            });
+            composerEl.addEventListener('dragover', (e) => {
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+                composerEl.classList.add('is-drag-over');
+            });
+            composerEl.addEventListener('dragleave', () => {
+                if (composerDragDepth > 0) {
+                    composerDragDepth--;
+                    if (composerDragDepth === 0) composerEl.classList.remove('is-drag-over');
+                }
+            });
+            composerEl.addEventListener('drop', (e) => {
+                composerDragDepth = 0;
+                composerEl.classList.remove('is-drag-over');
+                if (!hasDragFiles(e)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    handleHubAiAttachFiles(e.dataTransfer.files);
+                }
+            });
         }
 
         const ws = document.getElementById('hub-ai-chat-workspace');
         if (ws) {
+            ws.addEventListener('mouseup', () => {
+                if (hubAiSelQuoteTimer) clearTimeout(hubAiSelQuoteTimer);
+                hubAiSelQuoteTimer = setTimeout(_maybeShowHubAiSelectionQuote, 30);
+            });
+            ws.addEventListener('touchend', () => {
+                if (hubAiSelQuoteTimer) clearTimeout(hubAiSelQuoteTimer);
+                hubAiSelQuoteTimer = setTimeout(_maybeShowHubAiSelectionQuote, 120);
+            });
             ws.addEventListener('focusin', (e) => {
                 if (e.target && e.target.matches && e.target.matches('.hub-ai-user-edit-textarea, .hub-ai-history-rename-input')) {
                     setTimeout(_syncHubAiMobileKeyboardLayout, 60);
@@ -37521,13 +39127,15 @@ function isEnglishBook(b) {
         }
 
         document.addEventListener('pointerdown', (e) => {
-            if (hubAiOpenMenu && !e.target.closest('.hub-ai-dropdown')) {
+            const targetEl = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+            if (!targetEl) return;
+            if (hubAiOpenMenu && !targetEl.closest('.hub-ai-dropdown')) {
                 _closeAllHubAiMenus();
             }
-            if (hubAiMentionOpen && !e.target.closest('#hub-ai-mention-popover') && !e.target.closest('#hub-ai-input')) {
+            if (hubAiMentionOpen && !targetEl.closest('#hub-ai-mention-popover') && !targetEl.closest('#hub-ai-input')) {
                 _closeHubAiMentionPopover();
             }
-            if (hubAiEditingLinkToken && !e.target.closest('#hub-ai-link-editor') && !e.target.closest('.hub-ai-word-link-token') && !e.target.closest('.hub-ai-inline-mention')) {
+            if (hubAiEditingLinkToken && !targetEl.closest('#hub-ai-link-editor') && !targetEl.closest('.hub-ai-word-link-token') && !targetEl.closest('.hub-ai-inline-mention')) {
                 _closeHubAiLinkEditor();
             }
         });
@@ -37570,7 +39178,11 @@ function isEnglishBook(b) {
                         ? 'hub-ai-img-more-wrap'
                         : (hubAiOpenMenu === 'tr-lang'
                             ? 'hub-ai-tr-lang-wrap'
-                            : (hubAiOpenMenu === 'tts-settings' ? 'hub-ai-tts-settings-wrap' : 'hub-ai-model-wrap')))
+                            : (hubAiOpenMenu === 'tr-format'
+                                ? 'hub-ai-tr-format-wrap'
+                                : (hubAiOpenMenu === 'tts-settings'
+                                    ? 'hub-ai-tts-settings-wrap'
+                                    : (hubAiOpenMenu === 'attach' ? 'hub-ai-attach-wrap' : 'hub-ai-model-wrap')))))
             );
             if (!activeDropdown) return;
 
@@ -37689,6 +39301,10 @@ function isEnglishBook(b) {
     function _resetHubAiUiTransientState() {
         _closeHubAiMentionPopover();
         _closeHubAiLinkEditor();
+        _hideHubAiSelectionQuoteBtn();
+        hubAiActiveQuote = null;
+        hubAiEditingImageTarget = null;
+        hubAiPendingAttachments = [];
         if (typeof hideSearchSelectionPopover === 'function') hideSearchSelectionPopover(false);
         hubAiEditingMsgIdx = -1;
         hubAiEditingMsgDraft = '';
@@ -37753,7 +39369,7 @@ function isEnglishBook(b) {
                 isTemp: true,
                 title: '临时对话',
                 lastModel: hubAiImageModeEnabled ? HUB_AI_IMAGE_MODEL_ID : hubAiSelectedModel,
-                lastMode: hubAiImageModeEnabled ? 'image' : (hubAiTranslateEnabled ? 'translate' : (hubAiWordtraceEnabled ? 'wordtrace' : (hubAiSearchEnabled ? 'search' : 'chat'))),
+                lastMode: hubAiImageModeEnabled ? 'image' : (hubAiTranslateEnabled ? 'translate' : (hubAiSearchEnabled ? 'search' : 'chat')),
                 lastTranslateLang: hubAiTranslateEnabled ? hubAiTranslateLang : undefined,
                 updatedAt: Date.now(),
                 messages: []
@@ -38034,11 +39650,24 @@ function isEnglishBook(b) {
                             contentEl.scrollTop = contentEl.scrollHeight;
                         }
                     }
+                    if (hasContent && !pendingMsg._thinkingAutoCollapsed && !pendingMsg._thinkingUserToggled) {
+                        pendingMsg._thinkingAutoCollapsed = true;
+                        pendingMsg._thinkingCollapsed = true;
+                        if (existingDetails.open) {
+                            hubAiProgrammaticThinkingToggle = true;
+                            existingDetails.open = false;
+                            setTimeout(() => { hubAiProgrammaticThinkingToggle = false; }, 0);
+                        }
+                    }
                 }
                 existingAnswer.innerHTML = hasContent ? _renderSafeMarkdown(pendingMsg.content) : '';
             } else {
+                if (hasReasoning && hasContent && !pendingMsg._thinkingAutoCollapsed && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 bubbleEl.innerHTML = _buildAssistantBodyHtml(pendingMsg, { streaming: true, msgIdx });
-                if (hasReasoning && hubAiThinkingAutoFollow) {
+                if (hasReasoning && hubAiThinkingAutoFollow && !pendingMsg._thinkingCollapsed) {
                     const contentEl = bubbleEl.querySelector('.hub-ai-thinking-content');
                     if (contentEl) contentEl.scrollTop = contentEl.scrollHeight;
                 }
@@ -38129,6 +39758,10 @@ function isEnglishBook(b) {
                     targetReasoning = fullReasoning;
                 }
                 if (thinkingStartAt) finalizeThinkingTimer();
+                if (targetReasoning && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 if (typeof fullContent === 'string' && fullContent.length > targetContent.length) {
                     targetContent = fullContent;
                 }
@@ -38161,6 +39794,10 @@ function isEnglishBook(b) {
                 if (thinkingStartAt) finalizeThinkingTimer();
                 pendingMsg.reasoning = targetReasoning.slice(0, shownReasoningLen).trim();
                 pendingMsg.content = targetContent.slice(0, shownContentLen).trim();
+                if (pendingMsg.reasoning && !pendingMsg._thinkingUserToggled) {
+                    pendingMsg._thinkingAutoCollapsed = true;
+                    pendingMsg._thinkingCollapsed = true;
+                }
                 cancelled = true;
                 if (rafId) {
                     cancelAnimationFrame(rafId);
@@ -38197,8 +39834,8 @@ function isEnglishBook(b) {
         if (isImageTurn) {
             hubAiImageModeEnabled = true;
             hubAiSearchEnabled = false;
-            hubAiWordtraceEnabled = false;
             hubAiTranslateEnabled = false;
+            _convertHubAiInputLinksToPlainText();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             if (nextMsg && nextMsg.imageRatio && HUB_AI_IMAGE_RATIOS.some(r => r.value === nextMsg.imageRatio)) {
@@ -38221,25 +39858,22 @@ function isEnglishBook(b) {
                 const activeModelDef = _getActiveModelDef();
                 if (nextMsg.translateMode) {
                     hubAiTranslateEnabled = true;
-                    hubAiWordtraceEnabled = false;
                     hubAiSearchEnabled = false;
                     if (nextMsg.translateTargetLang && HUB_AI_TRANSLATE_LANGS.some(l => l.value === nextMsg.translateTargetLang)) {
                         hubAiTranslateLang = nextMsg.translateTargetLang;
                     }
-                    if (nextMsg.translateOutputFormat === 'only' || nextMsg.translateOutputFormat === 'bilingual') {
+                    if (nextMsg.translateOutputFormat === 'only' || nextMsg.translateOutputFormat === 'bilingual' || nextMsg.translateOutputFormat === 'table') {
                         hubAiTranslateFormat = nextMsg.translateOutputFormat;
                     }
                 } else if (nextMsg.wordtraceMode) {
-                    hubAiWordtraceEnabled = true;
                     hubAiTranslateEnabled = false;
                     hubAiSearchEnabled = false;
                 } else if (nextMsg.searched && _modelSupportsSearch(activeModelDef)) {
                     hubAiSearchEnabled = true;
-                    hubAiWordtraceEnabled = false;
                     hubAiTranslateEnabled = false;
+                    _convertHubAiInputLinksToPlainText();
                 } else {
                     hubAiSearchEnabled = false;
-                    hubAiWordtraceEnabled = false;
                     hubAiTranslateEnabled = false;
                 }
             }
@@ -38283,10 +39917,9 @@ function isEnglishBook(b) {
         hubAiEditingMsgDraft = '';
         hubAiEditingIsImageTurn = false;
         session.messages = session.messages.slice(0, idx);
-        if (idx === 0) {
-            session.title = useImageModel
-                ? `生图：${newText.replace(/\s+/g, ' ').slice(0, 18)}`
-                : newText.replace(/\s+/g, ' ').slice(0, 22);
+        if (idx === 0 && !session.customRenamed) {
+            session.aiTitleGenerated = false;
+            session.title = newText.replace(/\s+/g, ' ').slice(0, 22);
         }
         if (useImageModel) {
             _dispatchHubAiImagePrompt(newText, {
@@ -38367,6 +40000,13 @@ function isEnglishBook(b) {
             return;
         }
 
+        const editTarget = hubAiEditingImageTarget;
+        const nextEditRound = editTarget ? (Number(editTarget.editRound) + 1) : 0;
+        if (editTarget && nextEditRound > HUB_AI_IMAGE_MAX_EDIT_ROUNDS) {
+            if (typeof showToast === 'function') showToast(`单张图片最多支持继续修改 ${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮`);
+            return;
+        }
+
         const sizeDef = HUB_AI_IMAGE_SIZES.find(s => s.value === imageSize) || _getActiveImageSizeDef();
         const reqBg = hubAiImageBackground;
         const reqWebSearch = Boolean(hubAiImageWebSearch);
@@ -38414,7 +40054,7 @@ function isEnglishBook(b) {
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: `生图：${cleanText.replace(/\s+/g, ' ').slice(0, 18)}`,
+                title: cleanText.replace(/\s+/g, ' ').slice(0, 20),
                 lastMode: 'image',
                 lastModel: HUB_AI_IMAGE_MODEL_ID,
                 updatedAt: Date.now(),
@@ -38436,7 +40076,13 @@ function isEnglishBook(b) {
 
         const saveIfPersistent = () => { if (!isTemp) _saveSessions(); };
 
-        session.messages.push({ role: 'user', content: cleanText, isImagePrompt: true, ts: Date.now() });
+        const userImgMsg = { role: 'user', content: cleanText, isImagePrompt: true, ts: Date.now() };
+        if (editTarget) {
+            userImgMsg.isImageEdit = true;
+            userImgMsg.editRound = nextEditRound;
+            userImgMsg.editRefImageId = editTarget.imageId;
+        }
+        session.messages.push(userImgMsg);
         const pendingMsg = {
             role: 'assistant',
             content: '',
@@ -38447,8 +40093,12 @@ function isEnglishBook(b) {
             imageSize: sizeDef.value,
             imageBackground: reqBg,
             imagePrompt: cleanText,
+            imageEditRound: nextEditRound || undefined,
+            parentImageId: editTarget ? editTarget.imageId : undefined,
             pending: true,
-            pendingText: `正在用 ${HUB_AI_IMAGE_MODEL_LABEL} 绘制图片...`,
+            pendingText: editTarget
+                ? `正在修改图片（第 ${nextEditRound}/${HUB_AI_IMAGE_MAX_EDIT_ROUNDS} 轮）...`
+                : `正在用 ${HUB_AI_IMAGE_MODEL_LABEL} 绘制图片...`,
             ts: Date.now()
         };
         session.messages.push(pendingMsg);
@@ -38456,6 +40106,8 @@ function isEnglishBook(b) {
         saveIfPersistent();
 
         if (clearComposer) {
+            hubAiEditingImageTarget = null;
+            _syncHubAiImgEditUI();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             _clearHubAiInput();
@@ -38510,6 +40162,17 @@ function isEnglishBook(b) {
                 passwordHash: savedPassHash,
                 requestId
             };
+            if (editTarget && editTarget.dataUrl) {
+                const compRef = await _compressImageDataUrlForUpload(editTarget.dataUrl, {
+                    maxEdge: 1536,
+                    quality: 0.85,
+                    maxBytes: 2 * 1024 * 1024,
+                    mime: editTarget.mimeType || 'image/jpeg'
+                });
+                imgPayload.sourceImageBase64 = compRef.base64;
+                imgPayload.sourceImageMimeType = compRef.mimeType;
+                imgPayload.editRound = nextEditRound;
+            }
             const resp = await invokeSupabaseEdgeFunction('ai-translate', imgPayload, { signal: controller.signal });
 
             if (task.cancelled) return;
@@ -38526,6 +40189,7 @@ function isEnglishBook(b) {
                 pendingMsg.imageRatio = data.aspectRatio || aspectRatio;
                 pendingMsg.imageSize = data.imageSize || sizeDef.value;
                 pendingMsg.imageBackground = data.background || reqBg;
+                if (nextEditRound > 0) pendingMsg.imageEditRound = Number(data.editRound) || nextEditRound;
                 pendingMsg.searched = Boolean(data.searched || data.imageSearched);
                 pendingMsg.content = data.caption || '';
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
@@ -38557,6 +40221,9 @@ function isEnglishBook(b) {
             delete pendingMsg.pendingText;
             session.updatedAt = Date.now();
             saveIfPersistent();
+            if (!isTemp && !pendingMsg.error && !session.aiTitleGenerated && !session.customRenamed) {
+                void _maybeGenerateAiSessionTitle(session, { userText: cleanText, mode: 'image' });
+            }
         } catch (err) {
             if (task.cancelled) return;
             if (err && err.name === 'AbortError') return;
@@ -38593,30 +40260,44 @@ function isEnglishBook(b) {
             return;
         }
         const cleanText = String(text || '').trim();
-        if (!cleanText) return;
-        if (cleanText.length > 1500) {
+        const pendingAtts = clearComposer ? hubAiPendingAttachments.slice() : [];
+        const activeQuote = (clearComposer && hubAiActiveQuote && hubAiActiveQuote.text) ? { ...hubAiActiveQuote } : null;
+        if (!cleanText && pendingAtts.length === 0) return;
+        const effectiveCleanText = cleanText || '请分析附件内容';
+        if (effectiveCleanText.length > 1500) {
             if (typeof showToast === 'function') showToast('单次输入请控制在 1500 字符以内');
             return;
         }
 
         const useTranslate = Boolean(hubAiTranslateEnabled);
         const translateTargetLang = useTranslate ? _getActiveTranslateLangDef().value : '';
-        const useWordtrace = Boolean(!useTranslate && hubAiWordtraceEnabled);
+        const activeModel = useTranslate
+            ? (HUB_AI_MODELS.find(m => m.value === _getActiveTranslateModelDef().value) || _getActiveTranslateModelDef())
+            : _getActiveModelDef();
+        const hasMediaAtt = pendingAtts.some(a => a.kind === 'image' || a.kind === 'audio' || a.kind === 'pdf');
+        const isGeminiModel = String(activeModel && activeModel.value || '').startsWith('gemini-');
+        if (hasMediaAtt && !isGeminiModel) {
+            if (typeof showToast === 'function') showToast('图片、音频与 PDF 附件仅支持 Gemini 模型（推荐免费 Gemini 3.1 Flash-Lite）');
+            return;
+        }
+        const attachCoinCost = pendingAtts.reduce((s, a) => s + (Number(a.coinCost) || 0), 0);
+        const useSearchPreliminary = Boolean(!useTranslate && hubAiSearchEnabled && _modelSupportsSearch(activeModel));
+        const allowLinks = Boolean(!useSearchPreliminary && !hubAiImageModeEnabled);
         let kbBuildResult = { contextText: '', matchedWords: [], entryCount: 0, estTokens: 0 };
         let explicitLinkedForMsg = [];
+        let combinedLinked = [];
 
         const baseLinked = Array.isArray(linkedWordsOverride)
             ? linkedWordsOverride
-            : (clearComposer ? _getHubAiInputLinkedWords() : []);
-        const needsKbAutoScan = Boolean(useWordtrace || (useTranslate && _isZhEnTranslateLang(translateTargetLang)));
+            : ((allowLinks && clearComposer) ? _getHubAiInputLinkedWords() : []);
         const hasAtMentionInText = /@[^\s@]/.test(cleanText);
+        const shouldLoadKb = Boolean(allowLinks && (baseLinked.length > 0 || hasAtMentionInText || (useTranslate && _isZhEnTranslateLang(translateTargetLang))));
 
-        if (window.AiKbManager && (needsKbAutoScan || baseLinked.length > 0 || hasAtMentionInText)) {
+        if (window.AiKbManager && shouldLoadKb) {
             try {
                 await window.AiKbManager.ensureLoaded();
             } catch (e) { }
-            const inlineMentioned = _extractMentionedWordsFromText(cleanText);
-            const combinedLinked = [];
+            const inlineMentioned = allowLinks ? _extractMentionedWordsFromText(cleanText) : [];
             const seenLinked = new Set();
             const pushLinked = (it) => {
                 if (!it) return;
@@ -38635,33 +40316,45 @@ function isEnglishBook(b) {
                 const books = (typeof it === 'object' && Array.isArray(it.books)) ? it.books.slice(0, 2) : [];
                 return { word: w, books };
             });
+        } else if (allowLinks && baseLinked.length > 0) {
+            combinedLinked = baseLinked.slice(0, HUB_AI_MAX_LINKED_WORDS);
+            explicitLinkedForMsg = combinedLinked.map(it => {
+                const w = typeof it === 'string' ? it : it.word;
+                const books = (typeof it === 'object' && Array.isArray(it.books)) ? it.books.slice(0, 2) : [];
+                return { word: w, books };
+            });
+        }
 
-            if (typeof window.AiKbManager.buildContextForPrompt === 'function') {
-                if (needsKbAutoScan) {
-                    kbBuildResult = window.AiKbManager.buildContextForPrompt(cleanText, combinedLinked, {
-                        maxChars: 650,
-                        maxEntries: 6
-                    });
-                } else if (combinedLinked.length > 0) {
-                    kbBuildResult = window.AiKbManager.buildContextForPrompt('', combinedLinked, {
-                        maxChars: 650,
-                        maxEntries: 6
-                    });
-                }
+        const useWordtrace = Boolean(!useTranslate && !useSearchPreliminary && combinedLinked.length > 0);
+        const needsKbAutoScan = Boolean(useWordtrace || (useTranslate && _isZhEnTranslateLang(translateTargetLang)));
+
+        if (window.AiKbManager && typeof window.AiKbManager.buildContextForPrompt === 'function') {
+            if (needsKbAutoScan) {
+                kbBuildResult = window.AiKbManager.buildContextForPrompt(cleanText, combinedLinked, {
+                    maxChars: 650,
+                    maxEntries: 6
+                });
+            } else if (combinedLinked.length > 0) {
+                kbBuildResult = window.AiKbManager.buildContextForPrompt('', combinedLinked, {
+                    maxChars: 650,
+                    maxEntries: 6
+                });
             }
         }
 
-        const activeModel = useTranslate
-            ? (HUB_AI_MODELS.find(m => m.value === _getActiveTranslateModelDef().value) || _getActiveTranslateModelDef())
-            : _getActiveModelDef();
         const isFree = Boolean(activeModel && activeModel.free);
         const isToy = _isToyEnv();
         const previewSession = targetSession || _getActiveSession();
-        const minNeedCoins = isFree ? 0 : _estimateMinChatReserve(previewSession, cleanText, null, kbBuildResult.estTokens);
+        const apiUserText = activeQuote ? `[引用内容]\n> ${activeQuote.text}\n\n${effectiveCleanText}` : effectiveCleanText;
+        const minNeedCoins = (isFree ? 0 : _estimateMinChatReserve(previewSession, apiUserText, null, kbBuildResult.estTokens)) + attachCoinCost;
 
-        if (!isFree) {
+        if (!isFree || attachCoinCost > 0) {
             if (!_isAuthorizedPaidAi()) {
-                if (typeof showToast === 'function') showToast('当前仅可使用免费模型 GLM-4.7-Flash');
+                if (attachCoinCost > 0 && isFree) {
+                    if (typeof showToast === 'function') showToast('上传附件需使用已授权账号并扣除词币');
+                    return;
+                }
+                if (typeof showToast === 'function') showToast('当前仅可使用免费模型（GLM-4.7-Flash / Gemini 3.1 Flash-Lite）');
                 hubAiSelectedModel = 'glm-4.7-flash';
                 _ensureModelSelect();
                 _updateComposerMetaUI();
@@ -38688,7 +40381,7 @@ function isEnglishBook(b) {
         const useThinking = Boolean(!useTranslate && hubAiThinkingEnabled && _modelSupportsThinking(activeModel));
         const effectiveEffort = useThinking ? _resolveEffectiveThinkingEffort(activeModel) : '';
         const useSearch = Boolean(!useTranslate && !useWordtrace && hubAiSearchEnabled && _modelSupportsSearch(activeModel));
-        const sessionMode = useTranslate ? 'translate' : (useWordtrace ? 'wordtrace' : (useSearch ? 'search' : 'chat'));
+        const sessionMode = useTranslate ? 'translate' : (useSearch ? 'search' : 'chat');
         if (isTemp) {
             if (!session || !session.isTemp) {
                 session = {
@@ -38712,7 +40405,7 @@ function isEnglishBook(b) {
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: useTranslate ? `翻译：${cleanText.replace(/\s+/g, ' ').slice(0, 18)}` : cleanText.replace(/\s+/g, ' ').slice(0, 22),
+                title: effectiveCleanText.replace(/\s+/g, ' ').slice(0, 22),
                 lastMode: sessionMode,
                 lastModel: activeModel.value,
                 lastTranslateLang: useTranslate ? translateTargetLang : undefined,
@@ -38736,7 +40429,7 @@ function isEnglishBook(b) {
             if (!isTemp) _saveSessions();
         };
 
-        const historyForApi = _buildHistoryForApi(session.messages, cleanText, { translateMode: useTranslate });
+        const historyForApi = _buildHistoryForApi(session.messages, apiUserText, { translateMode: useTranslate });
         const customPrompt = (!useWordtrace && !useTranslate) ? _clampSystemPrompt(hubAiSystemPrompt) : '';
         const initialPendingText = useTranslate
             ? '正在翻译...'
@@ -38744,9 +40437,20 @@ function isEnglishBook(b) {
                 ? '正在联网搜索...'
                 : '正在思考...');
 
-        const userMsgObj = { role: 'user', content: cleanText, ts: Date.now() };
+        const userMsgObj = { role: 'user', content: effectiveCleanText, ts: Date.now() };
         if (explicitLinkedForMsg.length > 0) {
             userMsgObj.linkedWords = explicitLinkedForMsg;
+        }
+        if (activeQuote) {
+            userMsgObj.quote = { text: activeQuote.text.slice(0, 300), role: activeQuote.role };
+        }
+        if (pendingAtts.length > 0) {
+            userMsgObj.attachments = pendingAtts.map(a => ({
+                kind: a.kind,
+                name: a.name,
+                coinCost: a.coinCost,
+                previewUrl: (a.kind === 'image' && a.previewUrl && a.previewUrl.length < 16000) ? a.previewUrl : undefined
+            }));
         }
         session.messages.push(userMsgObj);
         const translateOutputFormat = useTranslate ? _getActiveTranslateFormat() : '';
@@ -38766,7 +40470,7 @@ function isEnglishBook(b) {
             translateMode: useTranslate,
             translateTargetLang: useTranslate ? translateTargetLang : undefined,
             translateOutputFormat: useTranslate ? translateOutputFormat : undefined,
-            sourceText: useTranslate ? cleanText : undefined,
+            sourceText: useTranslate ? effectiveCleanText : undefined,
             kbMatchedWords: kbBuildResult.matchedWords && kbBuildResult.matchedWords.length > 0 ? kbBuildResult.matchedWords : undefined,
             pending: true,
             pendingText: initialPendingText,
@@ -38777,6 +40481,10 @@ function isEnglishBook(b) {
         saveIfPersistent();
 
         if (clearComposer) {
+            hubAiActiveQuote = null;
+            _syncHubAiQuoteUI();
+            hubAiPendingAttachments = [];
+            _renderHubAiAttachmentsBar();
             _closeHubAiMentionPopover();
             _closeHubAiLinkEditor();
             _clearHubAiInput();
@@ -38859,6 +40567,13 @@ function isEnglishBook(b) {
                 if (kbBuildResult.contextText) {
                     payload.kbContext = kbBuildResult.contextText;
                 }
+                if (pendingAtts.length > 0) {
+                    payload.attachments = pendingAtts.map(a => {
+                        if (a.kind === 'text') return { kind: 'text', name: a.name, textContent: a.textContent };
+                        if (a.kind === 'image') return { kind: 'image', name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64, rawSizeBytes: a.rawSizeBytes };
+                        return { kind: a.kind, name: a.name, mimeType: a.mimeType, dataBase64: a.dataBase64 };
+                    });
+                }
                 if (useThinking && effectiveEffort) {
                     payload.thinkingEffort = effectiveEffort;
                 }
@@ -38913,21 +40628,28 @@ function isEnglishBook(b) {
                 }
 
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
-                const actualCost = isFree ? 0 : (Number(data.cost) || minNeedCoins);
-                if (!isFree && totalTokens > 0) {
+                const actualCost = (isFree && attachCoinCost <= 0) ? 0 : (Number(data.cost) || minNeedCoins);
+                if (actualCost > 0 && totalTokens > 0 && !isFree) {
                     pendingMsg.usageTokens = totalTokens;
                     pendingMsg.usageCoins = actualCost;
                     pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
-                } else if (!isFree && actualCost > 0) {
+                } else if (actualCost > 0) {
                     pendingMsg.usageCoins = actualCost;
-                    pendingMsg.usageText = `${actualCost} 词币`;
+                    pendingMsg.usageText = isFree ? `附件 ${actualCost} 词币` : `${actualCost} 词币`;
                 }
-                if (!isFree && actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
+                if (actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({
                         balance: typeof data.balance === 'number' ? data.balance : null,
                         delta: -actualCost,
-                        title: totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话',
+                        title: isFree ? `AI 附件（${pendingAtts.length}份）` : (totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话'),
                         sourceType: 'ai_translate'
+                    });
+                }
+                if (!isTemp && !pendingMsg.error && !pendingMsg.stopped && pendingMsg.content && !session.aiTitleGenerated && !session.customRenamed) {
+                    void _maybeGenerateAiSessionTitle(session, {
+                        userText: effectiveCleanText,
+                        assistantText: pendingMsg.content,
+                        mode: useTranslate ? 'translate' : 'chat'
                     });
                 }
             } else {
@@ -39009,7 +40731,7 @@ function isEnglishBook(b) {
                     id: `temp_${Date.now().toString(36)}`,
                     isTemp: true,
                     title: '临时对话',
-                    lastMode: 'translate',
+                    lastMode: 'batch_translate',
                     lastModel: 'gemini-3.5-flash-lite',
                     lastTranslateLang: translateTargetLang,
                     lastTranslateFormat: translateOutputFormat,
@@ -39022,8 +40744,8 @@ function isEnglishBook(b) {
             const newId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
             session = {
                 id: newId,
-                title: `批量翻译：${lines[0].slice(0, 16)}`,
-                lastMode: 'translate',
+                title: lines[0].slice(0, 18),
+                lastMode: 'batch_translate',
                 lastModel: 'gemini-3.5-flash-lite',
                 lastTranslateLang: translateTargetLang,
                 lastTranslateFormat: translateOutputFormat,
@@ -39033,7 +40755,7 @@ function isEnglishBook(b) {
             hubAiSessions.unshift(session);
             hubAiActiveSessionId = newId;
         } else {
-            session.lastMode = 'translate';
+            session.lastMode = 'batch_translate';
             session.lastModel = 'gemini-3.5-flash-lite';
             session.lastTranslateLang = translateTargetLang;
             session.lastTranslateFormat = translateOutputFormat;
@@ -39097,14 +40819,17 @@ function isEnglishBook(b) {
             const data = (resp && resp.data) || {};
             if (resp && resp.ok && data.status === 'ok' && Array.isArray(data.translations)) {
                 const pureTranslations = data.translations.map(s => String(s || '').trim());
+                const escMdCell = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
                 const formatted = translateOutputFormat === 'only'
                     ? (lines.length > 1
                         ? pureTranslations.map((dst, i) => `${i + 1}. ${dst}`).join('\n')
                         : (pureTranslations[0] || ''))
-                    : lines.map((src, i) => {
-                        const dst = pureTranslations[i] || '';
-                        return lines.length > 1 ? `${i + 1}. ${src} — ${dst}` : `${src} — ${dst}`;
-                    }).join('\n');
+                    : (translateOutputFormat === 'table'
+                        ? `| 原文 | 译文 |\n| --- | --- |\n` + lines.map((src, i) => `| ${escMdCell(src)} | ${escMdCell(pureTranslations[i] || '')} |`).join('\n')
+                        : lines.map((src, i) => {
+                            const dst = pureTranslations[i] || '';
+                            return lines.length > 1 ? `${i + 1}. ${src} ${dst}` : `${src} ${dst}`;
+                        }).join('\n'));
                 pendingMsg.content = formatted;
                 pendingMsg.translatedText = pureTranslations.filter(Boolean).join('\n');
                 pendingMsg.modelLabel = data.displayModel || 'Gemini 3.5 Flash-Lite';
@@ -39122,6 +40847,13 @@ function isEnglishBook(b) {
                             sourceType: 'ai_translate'
                         });
                     }
+                }
+                if (!isTemp && !session.aiTitleGenerated && !session.customRenamed) {
+                    void _maybeGenerateAiSessionTitle(session, {
+                        userText: lines.slice(0, 5).join(' / '),
+                        assistantText: pendingMsg.content,
+                        mode: 'translate'
+                    });
                 }
             } else {
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
@@ -39165,7 +40897,7 @@ function isEnglishBook(b) {
 
         const ta = _getHubAiInputEl();
         const text = _getHubAiInputPlainText().trim();
-        if (!text) {
+        if (!text && hubAiPendingAttachments.length === 0) {
             if (ta) ta.focus();
             return;
         }
@@ -39239,7 +40971,7 @@ function isEnglishBook(b) {
             _renderHistoryList();
             _renderActiveMessages({ scrollMode: 'bottom' });
             _updateComposerMetaUI();
-            if (hubAiWordtraceEnabled && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
+            if (_isAutoWordtraceActive() && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
                 window.AiKbManager.ensureLoaded().catch(() => { });
             }
             if (!_isToyEnv() && typeof CoinManager !== 'undefined' && typeof CoinManager.syncFromCloud === 'function' && !CoinManager.isGuest()) {
@@ -39299,7 +41031,6 @@ function isEnglishBook(b) {
         let savedThinking = '0';
         let savedEffort = 'medium';
         let savedSearch = '0';
-        let savedWordtrace = '0';
         let savedTranslate = '0';
         let savedTranslateLang = 'auto';
         let savedTranslateFormat = 'bilingual';
@@ -39323,7 +41054,6 @@ function isEnglishBook(b) {
             savedThinking = readKey('vocab_hub_ai_thinking', '0');
             savedEffort = readKey('vocab_hub_ai_thinking_effort', 'medium');
             savedSearch = readKey('vocab_hub_ai_search', '0');
-            savedWordtrace = readKey('vocab_hub_ai_wordtrace', '0');
             savedTranslate = readKey('vocab_hub_ai_translate', '0');
             savedTranslateLang = readKey('vocab_hub_ai_translate_lang', 'auto');
             savedTranslateFormat = readKey('vocab_hub_ai_translate_format', 'bilingual');
@@ -39354,7 +41084,7 @@ function isEnglishBook(b) {
         hubAiImageImgSearch = savedImageImgSearch !== '0';
         hubAiImageModeEnabled = savedImageMode === '1';
         hubAiTranslateLang = HUB_AI_TRANSLATE_LANGS.some(l => l.value === savedTranslateLang) ? savedTranslateLang : 'auto';
-        hubAiTranslateFormat = (savedTranslateFormat === 'only' || savedTranslateFormat === 'bilingual') ? savedTranslateFormat : 'bilingual';
+        hubAiTranslateFormat = (savedTranslateFormat === 'only' || savedTranslateFormat === 'bilingual' || savedTranslateFormat === 'table') ? savedTranslateFormat : 'bilingual';
         try {
             const savedTrModel = localStorage.getItem('vocab_hub_ai_translate_model') || 'glm-4.7-flash';
             if (HUB_AI_TRANSLATE_MODELS.some(m => m.value === savedTrModel)) {
@@ -39362,8 +41092,7 @@ function isEnglishBook(b) {
             }
         } catch (e) { }
         hubAiTranslateEnabled = !hubAiImageModeEnabled && savedTranslate === '1';
-        hubAiWordtraceEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && savedWordtrace === '1';
-        hubAiSearchEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && !hubAiWordtraceEnabled && savedSearch === '1';
+        hubAiSearchEnabled = !hubAiImageModeEnabled && !hubAiTranslateEnabled && savedSearch === '1';
         hubAiSidebarCollapsed = savedCollapsed === '1';
         hubAiSystemPrompt = _clampSystemPrompt(savedSysPrompt);
         _loadHubAiTtsSettings();
@@ -39398,6 +41127,7 @@ function isEnglishBook(b) {
     const SVG_WAVE = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6.5" x2="8" y2="17.5"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>';
     const SVG_STOP = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
     const SVG_TRANSCRIPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="13.5" y2="14"/></svg>';
+    const SVG_TRANSCRIPT_OFF = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="12" y2="14"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
 
     const DICTATE_MODELS = [
@@ -39407,7 +41137,7 @@ function isEnglishBook(b) {
     ];
 
     const LIVE_DIALOG_MODELS = [
-        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, coins: 6, supportsThinkingLevel: true, desc: '可调思考档' },
+        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, coins: 6, supportsThinkingLevel: true, desc: '实时语音对话' },
         { value: 'gemini-3.8-live-extended-thinking', label: 'Gemini 3.8 Live Extended Thinking', free: true, coins: 8, supportsThinkingLevel: false, desc: '复杂推理' },
         { value: 'gemini-2.5-flash-native-audio-preview-12-2025', label: 'Gemini 2.5 Flash Native Audio Dialog', free: false, coins: 8, supportsThinkingLevel: false, desc: '原生音频对话' }
     ];
@@ -39450,12 +41180,21 @@ function isEnglishBook(b) {
     let dictateUndoStack = [];
     let dictateLiveInterim = '';
     let dictateLiveStatusText = '';
-    let dictateStatus = 'idle'; // 'idle' | 'recording' | 'processing' | 'live'
+    let dictateStatus = 'idle'; // 'idle' | 'recording' | 'processing' | 'live' | 'finishing'
     let dictateLastBadge = '';
     let dictateRecorder = null;
     let dictateLiveSession = null;
     let dictateSessionId = null;
     let dictateSaveTimer = 0;
+    let dictateStopSettleTimer = 0;
+    let dictateStopMaxTimer = 0;
+    let dictateSegmentIdleTimer = 0;
+
+    function _clearDictateLiveTimers() {
+        if (dictateStopSettleTimer) { clearTimeout(dictateStopSettleTimer); dictateStopSettleTimer = 0; }
+        if (dictateStopMaxTimer) { clearTimeout(dictateStopMaxTimer); dictateStopMaxTimer = 0; }
+        if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+    }
 
     // 实时语音译语音状态
     let liveTrModel = 'gemini-4-live-translate';
@@ -39474,11 +41213,16 @@ function isEnglishBook(b) {
     let liveDialogVoice = 'Kore';
     let liveDialogUseTtsVoiceover = true;
     let liveDialogShowTranscript = false;
-    let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'connected'
+    let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'reconnecting' | 'connected'
     let liveDialogMuted = false;
     let liveDialogSession = null;
     let liveDialogTtsPipeline = null;
     let liveDialogTtsSpeaking = false;
+    let liveDialogTtsLoading = false;
+    let liveDialogSyncedCaption = '';
+    let liveDialogSyncedTranscript = '';
+    let liveDialogPendingCommit = false;
+    let liveOrbFlipAnim = null;
     let liveDialogLastTtsModel = '';
     let liveDialogPreferredTtsModel = '';
     const liveDialogSkipTtsModels = new Map();
@@ -39689,6 +41433,8 @@ function isEnglishBook(b) {
     let _pendingLevelContainer = '';
     let _pendingLevelValue = 0;
     let _lastAppliedLevel = -1;
+    let _smoothedOrbLevel = 0;
+    let _smoothedWaveLevel = 0;
 
     function _updateLevelMeter(containerId, level) {
         const clamped = Math.max(0, Math.min(1, Number(level) || 0));
@@ -39702,19 +41448,27 @@ function isEnglishBook(b) {
             _levelRafId = 0;
             const lv = _pendingLevelValue;
             _lastAppliedLevel = lv;
+            _smoothedOrbLevel = _smoothedOrbLevel * 0.72 + lv * 0.28;
+            _smoothedWaveLevel = _smoothedWaveLevel * 0.8 + lv * 0.2;
             const el = _pendingLevelContainer ? document.getElementById(_pendingLevelContainer) : null;
             if (el) {
                 const bars = el.querySelectorAll('.hub-ai-live-bar');
-                const mult = [0.55, 0.88, 1.15, 0.92, 0.6];
-                for (let i = 0; i < bars.length; i++) {
-                    const h = Math.max(0.18, Math.min(1, lv * mult[i % mult.length] + 0.14));
-                    bars[i].style.transform = `scaleY(${h.toFixed(2)})`;
+                const mult = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
+                const isLiveCssDriven = el.classList.contains('is-theme-live') && (el.classList.contains('is-speaking') || el.classList.contains('is-thinking') || el.classList.contains('is-connecting') || el.classList.contains('is-muted'));
+                if (!isLiveCssDriven) {
+                    const effective = _smoothedWaveLevel < 0.035 ? 0 : _smoothedWaveLevel;
+                    const now = performance.now();
+                    for (let i = 0; i < bars.length; i++) {
+                        const phase = 0.9 + 0.12 * Math.sin(now * 0.0038 + i * 1.05);
+                        const barLvl = effective === 0 ? 0 : Math.min(1, effective * mult[i % mult.length] * phase);
+                        bars[i].style.setProperty('--bar-lvl', barLvl.toFixed(2));
+                    }
                 }
             }
-            // 同步驱动 ChatGPT Live 风格球体呼吸缩放（仅修改 CSS 变量，rAF 节流零主线程阻塞）
+            // 柔和低通滤波驱动球体极轻微响应（仅修改 CSS 变量，避免高频震动）
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb) {
-                orb.style.setProperty('--orb-level', lv.toFixed(3));
+                orb.style.setProperty('--orb-level', (_smoothedOrbLevel < 0.03 ? 0 : _smoothedOrbLevel).toFixed(3));
             }
         });
     }
@@ -39749,29 +41503,79 @@ function isEnglishBook(b) {
     function _patchLiveDialogTranscriptDom(kind) {
         const listEl = document.getElementById('hub-ai-live-dialog-list');
         if (!listEl) return false;
+        const mDef = _getLiveDialogModelDef();
+
+        const emptyHint = listEl.querySelector(':scope > .hub-ai-live-caption.is-state');
+        if (emptyHint) emptyHint.remove();
+
         if (kind === 'user') {
-            const txtEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming .hub-ai-live-entry-text');
-            if (!txtEl) return false;
-            txtEl.textContent = liveDialogCurrUser;
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-user is-streaming';
+                const txt = document.createElement('div');
+                txt.className = 'hub-ai-live-entry-text';
+                entryEl.appendChild(txt);
+                listEl.appendChild(entryEl);
+            }
+            const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+            if (txtEl) txtEl.textContent = liveDialogCurrUser;
             _scrollLiveListToBottomIfNear(listEl);
             return true;
         }
         if (kind === 'assistant') {
-            const txtEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming .hub-ai-live-entry-text');
-            if (!txtEl) return false;
-            txtEl.textContent = liveDialogCurrAssistant;
+            // 若用户流式字幕仍挂在前面，冻结其 streaming 态以便新助手气泡顺序衔接
+            const prevUserEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming');
+            if (prevUserEl && liveDialogCurrUser.trim()) {
+                prevUserEl.classList.remove('is-streaming');
+            }
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-assistant is-streaming';
+                entryEl.innerHTML = `<div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div><div class="hub-ai-live-entry-text"></div>`;
+                listEl.appendChild(entryEl);
+            }
+            const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+            if (txtEl) {
+                if (liveDialogUseTtsVoiceover) {
+                    txtEl.textContent = liveDialogSyncedTranscript || (liveDialogTtsLoading ? '正在加载语音...' : '');
+                } else {
+                    txtEl.textContent = liveDialogCurrAssistant;
+                }
+            }
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb) {
-                orb.classList.remove('is-listening', 'is-thinking');
-                orb.classList.add('is-speaking');
+                if (liveDialogUseTtsVoiceover && !liveDialogTtsSpeaking && liveDialogTtsLoading) {
+                    orb.classList.remove('is-listening', 'is-speaking');
+                    orb.classList.add('is-thinking');
+                } else if (!liveDialogUseTtsVoiceover || liveDialogTtsSpeaking) {
+                    orb.classList.remove('is-listening', 'is-thinking');
+                    orb.classList.add('is-speaking');
+                }
             }
             _scrollLiveListToBottomIfNear(listEl);
             return true;
         }
         if (kind === 'thought') {
-            const thoughtEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming .hub-ai-live-thought > div');
-            if (!thoughtEl) return false;
-            thoughtEl.textContent = liveDialogCurrThought;
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-assistant is-streaming';
+                entryEl.innerHTML = `<div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div><details class="hub-ai-live-thought" open><summary>正在思考...</summary><div></div></details><div class="hub-ai-live-entry-text"></div>`;
+                listEl.appendChild(entryEl);
+            }
+            let thoughtEl = entryEl.querySelector('.hub-ai-live-thought > div');
+            if (!thoughtEl) {
+                const det = document.createElement('details');
+                det.className = 'hub-ai-live-thought';
+                det.open = true;
+                det.innerHTML = '<summary>正在思考...</summary><div></div>';
+                const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+                entryEl.insertBefore(det, txtEl || null);
+                thoughtEl = det.querySelector('div');
+            }
+            if (thoughtEl) thoughtEl.textContent = liveDialogCurrThought;
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb && !liveDialogCurrAssistant.trim()) {
                 orb.classList.remove('is-listening');
@@ -39851,10 +41655,80 @@ function isEnglishBook(b) {
         }
     }
 
+    const DICTATE_TTS_KEY = 'studio:dictate:draft';
+
+    function _canReadDictateDraft(text) {
+        const s = String(text || '').trim();
+        if (!s) return false;
+        if (typeof window.canReadHubAiShortText === 'function') {
+            return Boolean(window.canReadHubAiShortText(s));
+        }
+        const cjk = s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g);
+        const nonCjk = s.replace(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g, ' ');
+        const words = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+        const total = (cjk ? cjk.length : 0) + (words ? words.length : 0);
+        const units = total > 0 ? total : Array.from(s).length;
+        return units > 0 && units < 200;
+    }
+
+    function _getDictateTtsState() {
+        if (typeof window.getHubAiShortTtsState === 'function') {
+            return window.getHubAiShortTtsState(DICTATE_TTS_KEY);
+        }
+        return { playing: false, loading: false };
+    }
+
+    function _stopDictateTtsIfActive() {
+        const st = _getDictateTtsState();
+        if ((st.playing || st.loading) && typeof window.stopHubAiShortTts === 'function') {
+            window.stopHubAiShortTts();
+        }
+    }
+
+    function _syncDictateTtsButtonUI() {
+        const btn = document.getElementById('btn-hub-ai-dictate-tts');
+        if (!btn) return;
+        const canRead = _canReadDictateDraft(dictateDraft);
+        btn.hidden = !canRead;
+        const st = _getDictateTtsState();
+        const isLoading = Boolean(st.loading);
+        const isPlaying = Boolean(st.playing);
+        btn.classList.toggle('is-playing', isPlaying || isLoading);
+        btn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
+        const label = isLoading ? '点击取消加载' : (isPlaying ? '停止朗读' : '朗读');
+        btn.title = label;
+        btn.setAttribute('aria-label', isLoading ? '取消加载' : (isPlaying ? '停止朗读' : '朗读听写内容'));
+        const icon = btn.querySelector('.material-symbols-rounded');
+        if (icon) {
+            icon.classList.toggle('smart-tr-spin', isLoading);
+            icon.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
+        }
+    }
+
+    async function playDictateDraftAloud() {
+        if (!_canReadDictateDraft(dictateDraft)) return;
+        if (typeof window.playHubAiShortTextTts !== 'function') {
+            _toast('语音播放引擎未就绪');
+            return;
+        }
+        await window.playHubAiShortTextTts({
+            key: DICTATE_TTS_KEY,
+            text: dictateDraft,
+            onUiUpdate: _syncDictateTtsButtonUI
+        });
+    }
+
     function stopAllSessions() {
+        _stopDictateTtsIfActive();
+        _clearDictateLiveTimers();
         if (dictateRecorder) {
             try { dictateRecorder.cancel(); } catch (e) { }
             dictateRecorder = null;
+        }
+        if (dictateLiveInterim.trim()) {
+            _syncDraftFromTextarea();
+            dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
+            _persistDictateHistory({ immediate: true });
         }
         if (dictateLiveSession) {
             try { dictateLiveSession.disconnect(); } catch (e) { }
@@ -39880,6 +41754,10 @@ function isEnglishBook(b) {
             liveDialogTtsPipeline = null;
         }
         liveDialogTtsSpeaking = false;
+        liveDialogTtsLoading = false;
+        liveDialogSyncedCaption = '';
+        liveDialogSyncedTranscript = '';
+        liveDialogPendingCommit = false;
         liveDialogStatus = 'idle';
         liveDialogMuted = false;
         _stopLiveTurnVoiceover();
@@ -39939,11 +41817,26 @@ function isEnglishBook(b) {
         }
     }
 
+    function _renderVoiceWaveHtml(id, extraClass = '') {
+        return `
+            <div class="hub-ai-live-wave ${extraClass}" id="${id}" aria-hidden="true">
+                <span class="hub-ai-live-bar is-dot"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar is-dot"></span>
+            </div>
+        `;
+    }
+
     function _renderLiquidOrbHtml(stateClass, extraClass = '') {
         return `
             <div id="hub-ai-live-orb" class="hub-ai-live-orb ${extraClass} ${stateClass}" aria-hidden="true">
                 <span class="hub-ai-live-orb-wave is-1"></span>
                 <span class="hub-ai-live-orb-wave is-2"></span>
+                <span class="hub-ai-live-orb-blob is-a"></span>
+                <span class="hub-ai-live-orb-blob is-b"></span>
                 <span class="hub-ai-live-orb-canvas"></span>
             </div>
         `;
@@ -40008,7 +41901,7 @@ function isEnglishBook(b) {
         const mDef = _getDictateModelDef();
         const isLiveModel = mDef.kind === 'live';
         const isSmartModel = mDef.kind === 'smart';
-        const isBusy = dictateStatus === 'processing';
+        const isBusy = dictateStatus === 'processing' || dictateStatus === 'finishing';
         const isActive = dictateStatus === 'recording' || dictateStatus === 'live';
         const hasDraft = Boolean(dictateDraft.trim());
         const draftCharCount = Array.from(dictateDraft.trim()).length;
@@ -40017,13 +41910,15 @@ function isEnglishBook(b) {
             ? '点击下方开始实时听写...'
             : (isSmartModel && dictateVoiceEditEnabled ? '说出修改指令，自动改写文稿...' : '点击下方开始听写，或直接输入草稿...');
 
-        const primaryLabel = isBusy
-            ? '识别中'
-            : (isActive
-                ? '停止'
-                : (isLiveModel
-                    ? '实时听写'
-                    : (isSmartModel && dictateVoiceEditEnabled && hasDraft ? '语音编辑' : '开始听写')));
+        const primaryLabel = dictateStatus === 'finishing'
+            ? '收尾中'
+            : (dictateStatus === 'processing'
+                ? '识别中'
+                : (isActive
+                    ? '停止'
+                    : (isLiveModel
+                        ? '实时听写'
+                        : (isSmartModel && dictateVoiceEditEnabled && hasDraft ? '语音编辑' : '开始听写'))));
 
         const primaryIcon = isBusy
             ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>'
@@ -40060,12 +41955,18 @@ function isEnglishBook(b) {
                             <span class="material-symbols-rounded" aria-hidden="true">replay</span>
                         </button>
                     ` : ''}
-                    ${hasDraft ? `
+                    <span id="hub-ai-dictate-draft-actions" class="hub-ai-dictate-draft-actions" ${hasDraft ? '' : 'hidden'}>
+                        ${(() => {
+                            const canRead = _canReadDictateDraft(dictateDraft);
+                            const st = _getDictateTtsState();
+                            const isLoading = Boolean(st.loading);
+                            const isPlaying = Boolean(st.playing);
+                            const iconName = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
+                            const label = isLoading ? '点击取消加载' : (isPlaying ? '停止朗读' : '朗读');
+                            return `<button type="button" id="btn-hub-ai-dictate-tts" class="hub-ai-icon-action-btn hub-ai-tts-btn ${isPlaying || isLoading ? 'is-playing' : ''}" ${canRead ? '' : 'hidden'} onclick="HubAiStudio.playDictateDraftAloud()" title="${label}" aria-label="${isLoading ? '取消加载' : (isPlaying ? '停止朗读' : '朗读听写内容')}" aria-pressed="${isPlaying ? 'true' : 'false'}"><span class="material-symbols-rounded ${isLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${iconName}</span></button>`;
+                        })()}
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.copyDictate()" title="复制" aria-label="复制">
                             <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
-                        </button>
-                        <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.sendDictateTo('chat')" title="发送到对话" aria-label="发送到对话">
-                            <span class="material-symbols-rounded" aria-hidden="true">send</span>
                         </button>
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.sendDictateTo('translate')" title="去翻译" aria-label="去翻译">
                             <span class="material-symbols-rounded" aria-hidden="true">translate</span>
@@ -40073,7 +41974,7 @@ function isEnglishBook(b) {
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.clearDictate()" title="清空" aria-label="清空">
                             <span class="material-symbols-rounded" aria-hidden="true">delete_outline</span>
                         </button>
-                    ` : ''}
+                    </span>
                     <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.exitStudio()" title="退出听写" aria-label="退出听写">
                         <span class="material-symbols-rounded" aria-hidden="true">close</span>
                     </button>
@@ -40088,7 +41989,7 @@ function isEnglishBook(b) {
                 oninput="HubAiStudio.onDictateDraftInput(this.value)"
             >${_esc(dictateDraft)}</textarea>
 
-            ${(dictateStatus === 'live' || dictateLiveInterim) ? `<div class="hub-ai-dictate-interim" id="hub-ai-dictate-interim"><span class="hub-ai-dictate-live-dot" aria-hidden="true"></span><span class="hub-ai-dictate-interim-text">${_esc(dictateLiveInterim || dictateLiveStatusText || '正在聆听...')}</span></div>` : ''}
+            ${(dictateStatus === 'live' || dictateStatus === 'finishing' || dictateLiveInterim) ? `<div class="hub-ai-dictate-interim" id="hub-ai-dictate-interim"><span class="hub-ai-dictate-live-dot" aria-hidden="true"></span><span class="hub-ai-dictate-interim-text">${_esc(dictateLiveInterim || dictateLiveStatusText || (dictateStatus === 'finishing' ? '正在识别最后一句...' : '正在聆听...'))}</span></div>` : ''}
 
             <div class="hub-ai-live-dock is-dictate">
                 <button
@@ -40098,13 +41999,9 @@ function isEnglishBook(b) {
                     onclick="HubAiStudio.toggleDictateCapture()"
                 >
                     ${primaryIcon}
-                    <span>${primaryLabel}</span>
+                    <span id="hub-ai-dictate-primary-label">${primaryLabel}</span>
                 </button>
-                ${isActive ? `
-                    <div class="hub-ai-live-wave" id="hub-ai-dictate-wave" aria-hidden="true">
-                        <span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span>
-                    </div>
-                ` : ''}
+                ${isActive ? _renderVoiceWaveHtml('hub-ai-dictate-wave', 'is-theme-dictate') : ''}
                 ${!isLiveModel ? `
                     <label class="hub-ai-studio-pill-btn is-tonal" title="上传音频">
                         <span class="material-symbols-rounded" aria-hidden="true">folder_open</span>
@@ -40139,20 +42036,38 @@ function isEnglishBook(b) {
         renderStage();
     }
 
-    function onDictateDraftInput(val) {
-        const hadText = Boolean(dictateDraft.trim());
-        dictateDraft = String(val || '');
-        const hasText = Boolean(dictateDraft.trim());
-        if (hasText) _persistDictateHistory({ immediate: false });
-        if (hadText !== hasText) {
-            renderStage();
-            return;
+    function _syncDictateDraftDependentUI() {
+        const trimmed = dictateDraft.trim();
+        const hasDraft = Boolean(trimmed);
+        const cnt = Array.from(trimmed).length;
+        const draftActionsEl = document.getElementById('hub-ai-dictate-draft-actions');
+        if (draftActionsEl) {
+            draftActionsEl.hidden = !hasDraft;
         }
         const countEl = document.getElementById('hub-ai-dictate-count');
-        if (countEl) countEl.textContent = `${Array.from(dictateDraft.trim()).length} 字`;
+        if (countEl) {
+            countEl.textContent = `${cnt} 字`;
+            countEl.hidden = cnt <= 0;
+        }
+        if (dictateStatus === 'idle') {
+            const mDef = _getDictateModelDef();
+            const labelEl = document.getElementById('hub-ai-dictate-primary-label');
+            if (labelEl && mDef.kind === 'smart' && dictateVoiceEditEnabled) {
+                labelEl.textContent = hasDraft ? '语音编辑' : '开始听写';
+            }
+        }
+        _syncDictateTtsButtonUI();
+    }
+
+    function onDictateDraftInput(val) {
+        _stopDictateTtsIfActive();
+        dictateDraft = String(val || '');
+        if (dictateDraft.trim()) _persistDictateHistory({ immediate: false });
+        _syncDictateDraftDependentUI();
     }
 
     function undoDictate() {
+        _stopDictateTtsIfActive();
         if (dictateUndoStack.length === 0) return;
         dictateDraft = dictateUndoStack.pop();
         if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
@@ -40160,6 +42075,8 @@ function isEnglishBook(b) {
     }
 
     function clearDictate() {
+        _stopDictateTtsIfActive();
+        _clearDictateLiveTimers();
         if (dictateDraft.trim()) dictateUndoStack.push(dictateDraft);
         dictateDraft = '';
         dictateLiveInterim = '';
@@ -40268,15 +42185,36 @@ function isEnglishBook(b) {
         }
     }
 
+    function _syncDraftFromTextarea() {
+        const ta = document.getElementById('hub-ai-dictate-textarea');
+        if (ta && ta.value !== dictateDraft) {
+            dictateDraft = ta.value;
+        }
+    }
+
     function _appendDictateSegment(base, seg) {
-        const left = String(base || '').trimEnd();
+        const rawBase = String(base || '');
         const right = String(seg || '').trim();
-        if (!right) return left;
-        if (!left) return right;
+        if (!right) return rawBase;
+        if (!rawBase.trim()) return rawBase.endsWith('\n') ? `${rawBase}${right}` : right;
+        if (/[\r\n]$/.test(rawBase)) return `${rawBase}${right}`;
+        const left = rawBase.trimEnd();
         const lastCh = left.charAt(left.length - 1);
         const firstCh = right.charAt(0);
         const needsSpace = /[A-Za-z0-9,.;:!?)]/.test(lastCh) && /[A-Za-z0-9(]/.test(firstCh);
         return needsSpace ? `${left} ${right}` : `${left}${right}`;
+    }
+
+    function _mergeTranscriptChunk(prevInterim, incomingChunk, { isReplacement = false } = {}) {
+        const prev = String(prevInterim || '');
+        const inc = String(incomingChunk || '');
+        if (!inc.trim()) return prev.trim();
+        if (isReplacement || !prev.trim()) return inc.trim();
+        const pTrim = prev.trim();
+        const iTrim = inc.trim();
+        if (iTrim.startsWith(pTrim)) return iTrim;
+        if (pTrim.endsWith(iTrim)) return pTrim;
+        return _appendDictateSegment(prev, inc);
     }
 
     function _syncDictateLiveUI() {
@@ -40285,32 +42223,76 @@ function isEnglishBook(b) {
             ta.value = dictateDraft;
             ta.scrollTop = ta.scrollHeight;
         }
-        const countEl = document.getElementById('hub-ai-dictate-count');
-        if (countEl) {
-            const cnt = Array.from(dictateDraft.trim()).length;
-            countEl.textContent = `${cnt} 字`;
-            countEl.hidden = cnt <= 0;
-        }
+        _syncDictateDraftDependentUI();
         const interTextEl = document.querySelector('#hub-ai-dictate-interim .hub-ai-dictate-interim-text');
         if (interTextEl) {
-            interTextEl.textContent = dictateLiveInterim || dictateLiveStatusText || '正在聆听...';
+            interTextEl.textContent = dictateLiveInterim || dictateLiveStatusText || (dictateStatus === 'finishing' ? '正在识别最后一句...' : '正在聆听...');
         }
+    }
+
+    function _commitDictateSegment(segText) {
+        if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+        _syncDraftFromTextarea();
+        const finalStr = String(segText || '').trim();
+        if (!finalStr) {
+            dictateLiveInterim = '';
+            return false;
+        }
+        dictateDraft = _appendDictateSegment(dictateDraft, finalStr);
+        dictateLiveInterim = '';
+        _persistDictateHistory({ immediate: true });
+        if (document.getElementById('hub-ai-dictate-textarea')) {
+            _syncDictateLiveUI();
+        } else {
+            renderStage();
+        }
+        return true;
+    }
+
+    function _finishLiveDictateStop(targetSess) {
+        if (targetSess && dictateLiveSession && dictateLiveSession !== targetSess) return;
+        _clearDictateLiveTimers();
+        if (dictateLiveInterim.trim()) {
+            _commitDictateSegment(dictateLiveInterim);
+        }
+        if (dictateLiveSession) {
+            const s = dictateLiveSession;
+            dictateLiveSession = null;
+            try { s.disconnect(); } catch (e) { }
+        }
+        dictateStatus = 'idle';
+        dictateLiveInterim = '';
+        dictateLiveStatusText = '';
+        _syncDraftFromTextarea();
+        if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
+        renderStage();
     }
 
     async function toggleDictateCapture() {
         if (!window.AiLiveAudio) return;
         const mDef = _getDictateModelDef();
 
+        if (dictateStatus === 'finishing') {
+            return;
+        }
         if (dictateStatus === 'live') {
-            if (dictateLiveInterim.trim()) {
-                dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
+            _syncDraftFromTextarea();
+            if (!dictateLiveSession) {
+                _finishLiveDictateStop(null);
+                return;
             }
-            dictateLiveInterim = '';
-            dictateLiveStatusText = '';
-            if (dictateLiveSession) { dictateLiveSession.disconnect(); dictateLiveSession = null; }
-            dictateStatus = 'idle';
-            if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
+            const sess = dictateLiveSession;
+            dictateStatus = 'finishing';
+            dictateLiveStatusText = '正在识别最后一句...';
+            if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+            const canWait = typeof sess.endInputStream === 'function' ? sess.endInputStream() : false;
             renderStage();
+            if (!canWait) {
+                _finishLiveDictateStop(sess);
+                return;
+            }
+            dictateStopMaxTimer = setTimeout(() => _finishLiveDictateStop(sess), 3200);
+            dictateStopSettleTimer = setTimeout(() => _finishLiveDictateStop(sess), 1500);
             return;
         }
         if (dictateStatus === 'recording') {
@@ -40329,30 +42311,41 @@ function isEnglishBook(b) {
             return;
         }
 
+        _stopDictateTtsIfActive();
         if (mDef.kind === 'live') {
             const auth = _getAuthInfo();
             let sawInterimEvent = false;
+            let gotInputTxInTurn = false;
+            _clearDictateLiveTimers();
+            _syncDraftFromTextarea();
             dictateStatus = 'live';
             dictateLiveInterim = '';
             dictateLiveStatusText = '正在连接...';
             renderStage();
             try {
-                const commitFinalSegment = (segText) => {
-                    const finalStr = String(segText || '').trim();
-                    if (!finalStr) return;
-                    dictateDraft = _appendDictateSegment(dictateDraft, finalStr);
-                    dictateLiveInterim = '';
-                    _persistDictateHistory({ immediate: true });
-                    if (document.getElementById('hub-ai-dictate-textarea')) {
-                        _syncDictateLiveUI();
-                    } else {
-                        renderStage();
+                let sess = null;
+                const bumpStopSettle = (ms) => {
+                    if (dictateStatus === 'finishing' && dictateLiveSession === sess) {
+                        if (dictateStopSettleTimer) { clearTimeout(dictateStopSettleTimer); }
+                        dictateStopSettleTimer = setTimeout(() => _finishLiveDictateStop(sess), ms);
                     }
                 };
-                const sess = window.AiLiveAudio.createLiveSession({
+                const scheduleSegmentIdleCommit = () => {
+                    if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+                    if (dictateStatus === 'live' && !sawInterimEvent && dictateLiveInterim.trim()) {
+                        dictateSegmentIdleTimer = setTimeout(() => {
+                            dictateSegmentIdleTimer = 0;
+                            if (dictateLiveSession === sess && dictateStatus === 'live' && dictateLiveInterim.trim()) {
+                                _commitDictateSegment(dictateLiveInterim);
+                                gotInputTxInTurn = false;
+                            }
+                        }, 1600);
+                    }
+                };
+                sess = window.AiLiveAudio.createLiveSession({
                     suppressNativeAudio: true,
                     onStatus: (st) => {
-                        if (st === 'connected') {
+                        if (st === 'connected' && dictateStatus === 'live') {
                             dictateLiveStatusText = '正在聆听...';
                             if (document.getElementById('hub-ai-dictate-interim')) _syncDictateLiveUI();
                             else renderStage();
@@ -40370,67 +42363,76 @@ function isEnglishBook(b) {
                     onInterimTranscript: (text) => {
                         if (!text) return;
                         sawInterimEvent = true;
+                        gotInputTxInTurn = true;
                         dictateLiveInterim = text;
                         if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        bumpStopSettle(950);
                     },
                     onInputTranscript: (chunk, finished, meta) => {
+                        gotInputTxInTurn = true;
                         const hasFinishedField = Boolean(meta && meta.hasFinishedField);
                         const shouldCommit = finished || sawInterimEvent || (!hasFinishedField && Boolean(chunk && chunk.trim()));
                         if (shouldCommit) {
-                            const merged = (chunk && chunk.trim()) ? chunk : dictateLiveInterim;
-                            commitFinalSegment(merged);
+                            const merged = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: sawInterimEvent && Boolean(chunk && chunk.trim()) });
+                            sawInterimEvent = false;
+                            _commitDictateSegment(merged);
+                            bumpStopSettle(350);
                             return;
                         }
                         if (!chunk) return;
-                        dictateLiveInterim = `${dictateLiveInterim}${chunk}`;
+                        dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
                         if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        scheduleSegmentIdleCommit();
+                        bumpStopSettle(950);
                     },
                     onOutputTranscript: (chunk, finished) => {
+                        if (gotInputTxInTurn) return;
                         if (finished) {
-                            commitFinalSegment(chunk || dictateLiveInterim);
+                            const merged = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
+                            _commitDictateSegment(merged);
+                            bumpStopSettle(350);
                         } else if (chunk) {
-                            dictateLiveInterim = `${dictateLiveInterim}${chunk}`;
+                            dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
                             if (document.getElementById('hub-ai-dictate-interim')) _syncDictateLiveUI();
                             else renderStage();
+                            scheduleSegmentIdleCommit();
+                            bumpStopSettle(950);
                         }
                     },
                     onTextDelta: (chunk) => {
-                        if (!chunk) return;
-                        dictateDraft = `${dictateDraft}${chunk}`;
-                        dictateLiveInterim = '';
-                        _persistDictateHistory({ immediate: false });
-                        if (document.getElementById('hub-ai-dictate-textarea')) {
+                        if (!chunk || gotInputTxInTurn) return;
+                        dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
+                        if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        scheduleSegmentIdleCommit();
+                        bumpStopSettle(950);
                     },
                     onTurnComplete: () => {
+                        gotInputTxInTurn = false;
+                        sawInterimEvent = false;
                         if (dictateLiveInterim.trim()) {
-                            commitFinalSegment(dictateLiveInterim);
+                            _commitDictateSegment(dictateLiveInterim);
+                        }
+                        if (dictateStatus === 'finishing' && dictateLiveSession === sess) {
+                            _finishLiveDictateStop(sess);
                         }
                     },
                     onLevel: (lvl) => _updateLevelMeter('hub-ai-dictate-wave', lvl),
                     onError: (err) => _toast((err && err.message) || '实时听写中断'),
                     onClose: () => {
                         if (dictateLiveSession === sess) {
-                            if (dictateLiveInterim.trim()) {
-                                dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
-                            }
-                            dictateLiveSession = null;
-                            dictateStatus = 'idle';
-                            dictateLiveInterim = '';
-                            dictateLiveStatusText = '';
-                            if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
-                            renderStage();
+                            _finishLiveDictateStop(sess);
                         }
                     }
                 });
@@ -40443,6 +42445,7 @@ function isEnglishBook(b) {
                     requestId: _makeRequestId('live_dict')
                 });
             } catch (err) {
+                _clearDictateLiveTimers();
                 if (dictateLiveSession) { try { dictateLiveSession.disconnect(); } catch (e) { } dictateLiveSession = null; }
                 dictateStatus = 'idle';
                 dictateLiveInterim = '';
@@ -40540,15 +42543,19 @@ function isEnglishBook(b) {
 
             <div class="hub-ai-live-dock">
                 ${isConnected ? `
-                    <button type="button" class="hub-ai-live-circle-btn ${liveTrMuted ? 'is-muted' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTrMute()" title="${liveTrMuted ? '取消静音' : '静音'}" aria-label="${liveTrMuted ? '取消静音' : '静音'}">
-                        ${liveTrMuted ? SVG_MIC_OFF : SVG_MIC}
+                    <button type="button" class="hub-ai-studio-pill-btn is-danger is-pulsing" onclick="HubAiStudio.toggleLiveTranslateSession()" title="结束同传" aria-label="结束同传">
+                        ${SVG_STOP}
+                        <span>结束同传</span>
                     </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-hangup" onclick="HubAiStudio.toggleLiveTranslateSession()" title="结束同传" aria-label="结束同传">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    ${_renderVoiceWaveHtml('hub-ai-livetr-wave', 'is-theme-translate')}
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveTrMuted ? 'is-muted' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTrMute()" title="${liveTrMuted ? '取消静音' : '静音'}" aria-label="${liveTrMuted ? '取消静音' : '静音'}" aria-pressed="${liveTrMuted ? 'true' : 'false'}">
+                        ${liveTrMuted ? SVG_MIC_OFF : SVG_MIC}
+                        <span>${liveTrMuted ? '已静音' : '静音'}</span>
                     </button>
                 ` : `
-                    <button type="button" class="hub-ai-live-circle-btn is-call-start" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveTranslateSession()" title="开始同传" aria-label="开始实时同传">
+                    <button type="button" class="hub-ai-studio-pill-btn is-primary" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveTranslateSession()" title="开始同传" aria-label="开始实时同传">
                         ${isConnecting ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>' : SVG_WAVE}
+                        <span>${isConnecting ? '连接中' : '开始同传'}</span>
                     </button>
                 `}
             </div>
@@ -40671,15 +42678,85 @@ function isEnglishBook(b) {
     // ========================================================================
     // 3. 实时对话 — 仿照 ChatGPT Live（无容器、液态球体、底部圆形控制栏、隐藏 composer）
     // ========================================================================
+    function _syncLiveCaptionAndOrbDom() {
+        const isConnected = liveDialogStatus === 'connected';
+        const isConnecting = liveDialogStatus === 'connecting';
+        const isReconnecting = liveDialogStatus === 'reconnecting';
+        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || (!liveDialogUseTtsVoiceover && Boolean(liveDialogCurrAssistant));
+        const isThinking = Boolean((liveDialogCurrThought && !liveDialogCurrAssistant) || (liveDialogUseTtsVoiceover && liveDialogTtsLoading && !liveDialogTtsSpeaking));
+
+        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
+        if (cap) {
+            let text = '';
+            let isState = false;
+            if (isConnecting) {
+                text = '正在连接...';
+                isState = true;
+            } else if (isReconnecting) {
+                text = '正在重连...';
+                isState = true;
+            } else if (isConnected) {
+                if (liveDialogUseTtsVoiceover) {
+                    if (liveDialogSyncedCaption) {
+                        text = liveDialogSyncedCaption;
+                    } else if (liveDialogTtsLoading || liveDialogCurrAssistant.trim()) {
+                        text = '正在加载语音...';
+                        isState = true;
+                    } else if (liveDialogCurrThought.trim()) {
+                        text = '正在思考...';
+                        isState = true;
+                    } else if (liveDialogCurrUser.trim()) {
+                        text = liveDialogCurrUser.trim();
+                    } else {
+                        text = liveDialogMuted ? '已静音' : '正在聆听';
+                        isState = true;
+                    }
+                } else {
+                    if (liveDialogCurrAssistant.trim()) text = liveDialogCurrAssistant.trim();
+                    else if (liveDialogCurrThought.trim()) { text = '正在思考...'; isState = true; }
+                    else if (liveDialogCurrUser.trim()) text = liveDialogCurrUser.trim();
+                    else { text = liveDialogMuted ? '已静音' : '正在聆听'; isState = true; }
+                }
+            }
+            if (text) {
+                cap.textContent = text;
+                cap.classList.toggle('is-state', isState);
+            }
+        }
+
+        const miniStatus = document.querySelector('#hub-ai-studio-stage .hub-ai-live-mini-status');
+        if (miniStatus) {
+            miniStatus.textContent = isConnecting
+                ? '正在连接...'
+                : (isReconnecting ? '正在重连...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接'));
+        }
+
+        const orb = document.getElementById('hub-ai-live-orb');
+        const nextStateClass = isConnecting || isReconnecting
+            ? 'is-connecting'
+            : (isThinking ? 'is-thinking' : (isSpeaking ? 'is-speaking' : (liveDialogMuted ? 'is-muted' : 'is-listening')));
+        if (orb && (isConnected || isConnecting || isReconnecting)) {
+            orb.classList.remove('is-idle', 'is-connecting', 'is-listening', 'is-speaking', 'is-thinking', 'is-muted');
+            orb.classList.add(nextStateClass);
+        }
+        const liveWave = document.getElementById('hub-ai-livedialog-wave');
+        if (liveWave && (isConnected || isConnecting || isReconnecting)) {
+            liveWave.classList.remove('is-idle', 'is-connecting', 'is-listening', 'is-speaking', 'is-thinking', 'is-muted');
+            liveWave.classList.add(nextStateClass);
+        }
+    }
+
     function _renderLiveDialogHtml() {
         const mDef = _getLiveDialogModelDef();
         const isConnected = liveDialogStatus === 'connected';
         const isConnecting = liveDialogStatus === 'connecting';
+        const isReconnecting = liveDialogStatus === 'reconnecting';
+        const isBusyConn = isConnected || isConnecting || isReconnecting;
         const isSettingsOpen = openPopover === 'settings';
-        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || Boolean(liveDialogCurrAssistant);
-        const isThinking = Boolean(liveDialogCurrThought && !liveDialogCurrAssistant);
+        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || (!liveDialogUseTtsVoiceover && Boolean(liveDialogCurrAssistant));
+        const isThinking = Boolean((liveDialogCurrThought && !liveDialogCurrAssistant) || (liveDialogUseTtsVoiceover && liveDialogTtsLoading && !liveDialogTtsSpeaking));
 
-        const orbStateClass = isConnecting
+        const orbStateClass = (isConnecting || isReconnecting)
             ? 'is-connecting'
             : (isConnected
                 ? (isThinking ? 'is-thinking' : (isSpeaking ? 'is-speaking' : (liveDialogMuted ? 'is-muted' : 'is-listening')))
@@ -40691,11 +42768,22 @@ function isEnglishBook(b) {
         if (isConnecting) {
             captionText = '正在连接...';
             captionIsState = true;
+        } else if (isReconnecting) {
+            captionText = '正在重连...';
+            captionIsState = true;
         } else if (isConnected) {
-            if (liveDialogCurrAssistant.trim()) captionText = liveDialogCurrAssistant.trim();
-            else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
-            else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
-            else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            if (liveDialogUseTtsVoiceover) {
+                if (liveDialogSyncedCaption) captionText = liveDialogSyncedCaption;
+                else if (liveDialogTtsLoading || liveDialogCurrAssistant.trim()) { captionText = '正在加载语音...'; captionIsState = true; }
+                else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
+                else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
+                else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            } else {
+                if (liveDialogCurrAssistant.trim()) captionText = liveDialogCurrAssistant.trim();
+                else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
+                else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
+                else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            }
         } else if (lastTurn && lastTurn.text) {
             captionText = lastTurn.text;
         } else {
@@ -40703,13 +42791,18 @@ function isEnglishBook(b) {
             captionIsState = true;
         }
 
-        const settingsSummary = `${_getVoiceLabel(liveDialogVoice)}${mDef.supportsThinkingLevel && liveDialogThinkingLevel !== 'minimal' ? ` · ${_getThinkingLabel(liveDialogThinkingLevel)}` : ''}`;
+        const settingsSummary = _getVoiceLabel(liveDialogVoice);
+
+        const streamingAssistantDisplay = liveDialogUseTtsVoiceover
+            ? (liveDialogSyncedTranscript || (liveDialogTtsLoading ? '正在加载语音...' : ''))
+            : liveDialogCurrAssistant;
 
         const centerHtml = liveDialogShowTranscript
             ? `
                 <div class="hub-ai-live-mini-head">
                     ${_renderLiquidOrbHtml(orbStateClass, 'is-mini')}
-                    <span class="hub-ai-live-mini-status">${isConnecting ? '正在连接...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接')}</span>
+                    <span class="hub-ai-live-mini-status">${isConnecting ? '正在连接...' : (isReconnecting ? '正在重连...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接'))}</span>
+                    ${isBusyConn ? _renderVoiceWaveHtml('hub-ai-livedialog-wave', `is-theme-live is-mini-wave ${orbStateClass}`) : ''}
                 </div>
                 <div class="hub-ai-live-stream" id="hub-ai-live-dialog-list">
                     ${liveDialogTurns.length === 0 && !liveDialogCurrUser && !liveDialogCurrAssistant && !liveDialogCurrThought ? `
@@ -40720,7 +42813,6 @@ function isEnglishBook(b) {
                             ${t.role === 'assistant' ? `
                                 <div class="hub-ai-live-entry-meta">
                                     <span class="hub-ai-live-meta-model">${_esc(t.modelLabel || mDef.label)}</span>
-                                    ${t.ttsModelLabel ? `<span class="hub-ai-live-meta-sep" aria-hidden="true">·</span><span class="hub-ai-live-meta-tts" data-live-tts-label="${idx}">${_esc(t.ttsModelLabel)}</span>` : `<span class="hub-ai-live-meta-sep" aria-hidden="true" hidden>·</span><span class="hub-ai-live-meta-tts" data-live-tts-label="${idx}" hidden></span>`}
                                     ${t.text ? `
                                         <button type="button" class="hub-ai-live-meta-play-btn ${liveDialogLoadingIdx === idx ? 'is-loading' : (liveDialogPlayingIdx === idx ? 'is-playing' : '')}" data-live-turn-idx="${idx}" onclick="HubAiStudio.playLiveTurnVoiceover(${idx})" title="${liveDialogLoadingIdx === idx ? '点击取消加载' : (liveDialogPlayingIdx === idx ? '停止朗读' : '朗读')}" aria-label="${liveDialogLoadingIdx === idx ? '取消加载' : (liveDialogPlayingIdx === idx ? '停止朗读' : '播放配音')}">
                                             <span class="material-symbols-rounded ${liveDialogLoadingIdx === idx ? 'smart-tr-spin' : ''}" aria-hidden="true">${liveDialogLoadingIdx === idx ? 'sync' : (liveDialogPlayingIdx === idx ? 'stop' : 'volume_up')}</span>
@@ -40741,7 +42833,7 @@ function isEnglishBook(b) {
                         <div class="hub-ai-live-entry is-assistant is-streaming">
                             <div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div>
                             ${liveDialogCurrThought ? `<details class="hub-ai-live-thought" open><summary>正在思考...</summary><div>${_esc(liveDialogCurrThought)}</div></details>` : ''}
-                            <div class="hub-ai-live-entry-text">${_esc(liveDialogCurrAssistant)}</div>
+                            <div class="hub-ai-live-entry-text">${_esc(streamingAssistantDisplay)}</div>
                         </div>
                     ` : ''}
                 </div>
@@ -40750,20 +42842,31 @@ function isEnglishBook(b) {
                 <div class="hub-ai-chatgpt-live-stage">
                     ${_renderLiquidOrbHtml(orbStateClass)}
                     <div class="hub-ai-live-caption ${captionIsState ? 'is-state' : ''}">${_esc(captionText)}</div>
+                    ${isBusyConn ? _renderVoiceWaveHtml('hub-ai-livedialog-wave', `is-theme-live ${orbStateClass}`) : ''}
                 </div>
             `;
 
         return `
             <div class="hub-ai-studio-bar is-live-top">
                 <div class="hub-ai-studio-bar-left">
-                    ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isConnected || isConnecting)}
+                    ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isBusyConn)}
                     <div class="hub-ai-studio-dropdown ${isSettingsOpen ? 'is-open' : ''}">
-                        <button type="button" class="hub-ai-studio-pill-trigger" ${isConnected || isConnecting ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
+                        <button type="button" class="hub-ai-studio-pill-trigger" ${isBusyConn ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
                             <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">tune</span>
                             <span class="hub-ai-studio-pill-trigger-text" data-live-settings-trigger-text>${_esc(settingsSummary)}</span>
                             <span class="material-symbols-rounded hub-ai-studio-chevron" aria-hidden="true">expand_more</span>
                         </button>
                         <div class="hub-ai-studio-menu is-settings-panel" role="menu" onclick="event.stopPropagation()">
+                            <div class="hub-ai-img-switch-list">
+                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
+                                    <span class="hub-ai-img-switch-left">
+                                        <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
+                                        <span class="hub-ai-img-switch-text">配音</span>
+                                    </span>
+                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
+                                </button>
+                            </div>
+                            <div class="hub-ai-img-setting-divider" aria-hidden="true"></div>
                             <div class="hub-ai-img-setting-group">
                                 <div class="hub-ai-img-setting-label">音色</div>
                                 <div class="hub-ai-studio-voice-grid" role="group" aria-label="音色选择">
@@ -40771,26 +42874,6 @@ function isEnglishBook(b) {
                                         <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
                                     `).join('')}
                                 </div>
-                            </div>
-                            ${mDef.supportsThinkingLevel ? `
-                                <div class="hub-ai-img-setting-group">
-                                    <div class="hub-ai-img-setting-label">思考档位</div>
-                                    <div class="hub-ai-img-seg-group" role="group" aria-label="思考档位">
-                                        ${LIVE_THINKING_LEVELS.map(lv => `
-                                            <button type="button" class="hub-ai-img-seg-btn ${liveDialogThinkingLevel === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" aria-pressed="${liveDialogThinkingLevel === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
-                                        `).join('')}
-                                    </div>
-                                </div>
-                            ` : ''}
-                            <div class="hub-ai-img-setting-divider" aria-hidden="true"></div>
-                            <div class="hub-ai-img-switch-list">
-                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
-                                    <span class="hub-ai-img-switch-left">
-                                        <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
-                                        <span class="hub-ai-img-switch-text">免费层优先配音</span>
-                                    </span>
-                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
-                                </button>
                             </div>
                         </div>
                     </div>
@@ -40810,26 +42893,31 @@ function isEnglishBook(b) {
             ${centerHtml}
 
             <div class="hub-ai-live-dock">
-                ${isConnected || isConnecting ? `
-                    <button type="button" class="hub-ai-live-circle-btn ${liveDialogMuted ? 'is-muted' : 'is-neutral'}" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveDialogMute()" title="${liveDialogMuted ? '取消静音' : '静音'}" aria-label="${liveDialogMuted ? '取消静音' : '静音'}">
+                ${isBusyConn ? `
+                    <button type="button" class="hub-ai-studio-pill-btn is-danger ${isConnected ? 'is-pulsing' : ''}" onclick="HubAiStudio.toggleLiveDialogSession()" title="${isConnecting ? '取消连接' : '挂断'}" aria-label="${isConnecting ? '取消连接' : '挂断实时对话'}">
+                        ${isConnecting || isReconnecting ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>' : SVG_STOP}
+                        <span>${isConnecting ? '取消' : '结束对话'}</span>
+                    </button>
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveDialogMuted ? 'is-muted' : 'is-tonal'}" ${isConnecting || isReconnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveDialogMute()" title="${liveDialogMuted ? '取消静音' : '静音'}" aria-label="${liveDialogMuted ? '取消静音' : '静音'}" aria-pressed="${liveDialogMuted ? 'true' : 'false'}">
                         ${liveDialogMuted ? SVG_MIC_OFF : SVG_MIC}
+                        <span>${liveDialogMuted ? '已静音' : '静音'}</span>
                     </button>
-                    <button type="button" class="hub-ai-live-circle-btn ${liveDialogShowTranscript ? 'is-active' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
-                        ${liveDialogShowTranscript ? SVG_ORB : SVG_TRANSCRIPT}
-                    </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-hangup" onclick="HubAiStudio.toggleLiveDialogSession()" title="挂断" aria-label="挂断实时对话">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveDialogShowTranscript ? 'is-active' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
+                        ${liveDialogShowTranscript ? SVG_TRANSCRIPT_OFF : SVG_TRANSCRIPT}
+                        <span>${liveDialogShowTranscript ? '关闭字幕' : '字幕'}</span>
                     </button>
                 ` : `
+                    <button type="button" class="hub-ai-studio-pill-btn is-primary" onclick="HubAiStudio.toggleLiveDialogSession()" title="开始实时对话" aria-label="开始实时对话">
+                        ${SVG_WAVE}
+                        <span>开始对话</span>
+                    </button>
                     ${liveDialogTurns.length > 0 ? `
-                        <button type="button" class="hub-ai-live-circle-btn ${liveDialogShowTranscript ? 'is-active' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
-                            ${liveDialogShowTranscript ? SVG_ORB : SVG_TRANSCRIPT}
+                        <button type="button" class="hub-ai-studio-pill-btn ${liveDialogShowTranscript ? 'is-active' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
+                            ${liveDialogShowTranscript ? SVG_TRANSCRIPT_OFF : SVG_TRANSCRIPT}
+                            <span>${liveDialogShowTranscript ? '关闭字幕' : '字幕'}</span>
                         </button>
                     ` : ''}
-                    <button type="button" class="hub-ai-live-circle-btn is-call-start" onclick="HubAiStudio.toggleLiveDialogSession()" title="开始实时对话" aria-label="开始实时对话">
-                        ${SVG_WAVE}
-                    </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-neutral" onclick="HubAiStudio.exitStudio()" title="返回文字对话" aria-label="退出实时对话">
+                    <button type="button" class="hub-ai-live-circle-btn is-neutral is-dictate-exit" onclick="HubAiStudio.exitStudio()" title="返回文字对话" aria-label="退出实时对话">
                         <span class="material-symbols-rounded" aria-hidden="true">close</span>
                     </button>
                 `}
@@ -40838,25 +42926,102 @@ function isEnglishBook(b) {
     }
 
     function toggleLiveTranscript() {
+        if (liveOrbFlipAnim) {
+            try { liveOrbFlipAnim.cancel(); } catch (e) { }
+            liveOrbFlipAnim = null;
+        }
+        const prevOrb = document.getElementById('hub-ai-live-orb');
+        const prevRect = prevOrb ? prevOrb.getBoundingClientRect() : null;
+        const reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
         liveDialogShowTranscript = !liveDialogShowTranscript;
         renderStage();
+
+        if (liveDialogShowTranscript) {
+            const streamEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-stream');
+            if (streamEl) {
+                streamEl.scrollTop = streamEl.scrollHeight;
+            }
+        }
+        if (reduceMotion) return;
+
+        const nextOrb = document.getElementById('hub-ai-live-orb');
+        if (nextOrb && prevRect && prevRect.width > 0 && prevRect.height > 0 && typeof nextOrb.animate === 'function') {
+            nextOrb.classList.add('is-flip-animating');
+            const nextRect = nextOrb.getBoundingClientRect();
+            if (nextRect.width > 0 && nextRect.height > 0) {
+                const effectiveZoom = (nextOrb.offsetWidth > 0 && nextRect.width > 0)
+                    ? (nextRect.width / nextOrb.offsetWidth)
+                    : 1;
+                const dx = ((prevRect.left + prevRect.width / 2) - (nextRect.left + nextRect.width / 2)) / effectiveZoom;
+                const dy = ((prevRect.top + prevRect.height / 2) - (nextRect.top + nextRect.height / 2)) / effectiveZoom;
+                const sx = prevRect.width / nextRect.width;
+                const sy = prevRect.height / nextRect.height;
+                const expanding = !liveDialogShowTranscript;
+                const anim = nextOrb.animate([
+                    { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})` },
+                    { transform: 'translate3d(0, 0, 0) scale(1)' }
+                ], {
+                    duration: expanding ? 420 : 380,
+                    easing: expanding ? 'cubic-bezier(0.22, 1.08, 0.36, 1)' : 'cubic-bezier(0.32, 0.72, 0, 1)',
+                    fill: 'both'
+                });
+                liveOrbFlipAnim = anim;
+                const cleanup = () => {
+                    nextOrb.classList.remove('is-flip-animating');
+                    if (liveOrbFlipAnim === anim) liveOrbFlipAnim = null;
+                };
+                anim.onfinish = cleanup;
+                anim.oncancel = cleanup;
+            } else {
+                nextOrb.classList.remove('is-flip-animating');
+            }
+        }
+
+        if (liveDialogShowTranscript) {
+            const streamEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-stream');
+            if (streamEl && typeof streamEl.animate === 'function') {
+                streamEl.animate([
+                    { opacity: 0, transform: 'translateY(14px)' },
+                    { opacity: 1, transform: 'translateY(0)' }
+                ], {
+                    duration: 300,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+            const statusEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-mini-status');
+            if (statusEl && typeof statusEl.animate === 'function') {
+                statusEl.animate([
+                    { opacity: 0, transform: 'translateX(-6px)' },
+                    { opacity: 1, transform: 'translateX(0)' }
+                ], {
+                    duration: 260,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+        } else {
+            const capEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
+            if (capEl && typeof capEl.animate === 'function') {
+                capEl.animate([
+                    { opacity: 0, transform: 'translateY(10px)' },
+                    { opacity: 1, transform: 'translateY(0)' }
+                ], {
+                    duration: 280,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+        }
     }
 
     function _syncLiveDialogSettingsPanelUI() {
         const stageEl = document.getElementById('hub-ai-studio-stage');
         if (!stageEl) return;
-        const mDef = _getLiveDialogModelDef();
         const summaryEl = stageEl.querySelector('[data-live-settings-trigger-text]');
         if (summaryEl) {
-            summaryEl.textContent = `${_getVoiceLabel(liveDialogVoice)}${mDef.supportsThinkingLevel && liveDialogThinkingLevel !== 'minimal' ? ` · ${_getThinkingLabel(liveDialogThinkingLevel)}` : ''}`;
+            summaryEl.textContent = _getVoiceLabel(liveDialogVoice);
         }
         stageEl.querySelectorAll('[data-live-voice]').forEach((btn) => {
             const active = btn.getAttribute('data-live-voice') === liveDialogVoice;
-            btn.classList.toggle('is-active', active);
-            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        stageEl.querySelectorAll('[data-live-thinking]').forEach((btn) => {
-            const active = btn.getAttribute('data-live-thinking') === liveDialogThinkingLevel;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
@@ -40924,20 +43089,6 @@ function isEnglishBook(b) {
                 icon.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
             }
         });
-        listEl.querySelectorAll('[data-live-tts-label]').forEach((el) => {
-            const idx = Number(el.getAttribute('data-live-tts-label'));
-            const turn = liveDialogTurns[idx];
-            const label = (turn && turn.ttsModelLabel) ? String(turn.ttsModelLabel) : '';
-            const sep = el.previousElementSibling;
-            if (label) {
-                el.textContent = label;
-                el.hidden = false;
-                if (sep && sep.classList.contains('hub-ai-live-meta-sep')) sep.hidden = false;
-            } else {
-                el.hidden = true;
-                if (sep && sep.classList.contains('hub-ai-live-meta-sep')) sep.hidden = true;
-            }
-        });
     }
 
     function clearLiveDialogTurns() {
@@ -41002,15 +43153,12 @@ function isEnglishBook(b) {
                 if (meta.tier === 'free' && meta.model) {
                     liveDialogPreferredTtsModel = String(meta.model);
                 }
-                if (meta.displayModel) {
-                    turn.ttsModelLabel = String(meta.displayModel);
-                    _syncLiveTurnPlayButtonsUI();
-                }
+                const ttsModelName = meta.displayModel ? String(meta.displayModel) : 'Gemini 3.8 Flash-Lite TTS';
                 const costNum = Number(meta.cost) || 0;
                 if (costNum > 0 && !metaPaidNotified) {
                     metaPaidNotified = true;
-                    _updateCoinBalance(meta, -costNum, `实时配音（${turn.ttsModelLabel || 'Gemini 3.8 Flash-Lite TTS'}）`);
-                    if (meta.paidFallback) _toast(`已切 ${turn.ttsModelLabel || 'Gemini 3.8 Flash-Lite TTS'} 付费层 · ${costNum} 词币`);
+                    _updateCoinBalance(meta, -costNum, `实时配音（${ttsModelName}）`);
+                    if (meta.paidFallback) _toast(`已切 ${ttsModelName} 付费层 · ${costNum} 词币`);
                 }
             };
 
@@ -41046,8 +43194,6 @@ function isEnglishBook(b) {
                     ttsMode: 'live_voiceover',
                     stream: true,
                     thinkingLevel: 'minimal',
-                    preferredModel: liveDialogPreferredTtsModel || undefined,
-                    skipModels: _getActiveSkipTtsModels(),
                     text: turn.text.slice(0, 780),
                     voiceName: liveDialogVoice,
                     username: auth.username,
@@ -41099,8 +43245,6 @@ function isEnglishBook(b) {
                 task: 'tts',
                 ttsMode: 'live_voiceover',
                 thinkingLevel: 'minimal',
-                preferredModel: liveDialogPreferredTtsModel || undefined,
-                skipModels: _getActiveSkipTtsModels(),
                 text: turn.text.slice(0, 780),
                 voiceName: liveDialogVoice,
                 username: auth.username,
@@ -41118,11 +43262,11 @@ function isEnglishBook(b) {
             if (Array.isArray(data.skippedModels)) _recordSkippedTtsModels(data.skippedModels);
             if (data.tier === 'free' && data.model) liveDialogPreferredTtsModel = String(data.model);
             turn.audioCache = { base64: data.audioBase64, mimeType: data.mimeType || 'audio/wav' };
-            turn.ttsModelLabel = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
+            const ttsModelName = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
             const costNum = Number(data.cost) || 0;
             if (costNum > 0) {
-                _updateCoinBalance(data, -costNum, `实时配音（${turn.ttsModelLabel}）`);
-                if (data.paidFallback) _toast(`已切 ${turn.ttsModelLabel} 付费层 · ${costNum} 词币`);
+                _updateCoinBalance(data, -costNum, `实时配音（${ttsModelName}）`);
+                if (data.paidFallback) _toast(`已切 ${ttsModelName} 付费层 · ${costNum} 词币`);
             }
             liveDialogLoadingIdx = -1;
             liveDialogPlayingIdx = idx;
@@ -41145,11 +43289,15 @@ function isEnglishBook(b) {
     async function toggleLiveDialogSession() {
         if (!window.AiLiveAudio) return;
         const mDef = _getLiveDialogModelDef();
-        if (liveDialogStatus === 'connected' || liveDialogStatus === 'connecting') {
+        if (liveDialogStatus === 'connected' || liveDialogStatus === 'connecting' || liveDialogStatus === 'reconnecting') {
             _commitPendingLiveDialogTurns(mDef);
             if (liveDialogTtsPipeline) { liveDialogTtsPipeline.dispose(); liveDialogTtsPipeline = null; }
             if (liveDialogSession) { liveDialogSession.disconnect(); liveDialogSession = null; }
             liveDialogTtsSpeaking = false;
+            liveDialogTtsLoading = false;
+            liveDialogSyncedCaption = '';
+            liveDialogSyncedTranscript = '';
+            liveDialogPendingCommit = false;
             liveDialogStatus = 'idle';
             liveDialogMuted = false;
             renderStage();
@@ -41165,21 +43313,55 @@ function isEnglishBook(b) {
         liveDialogCurrUser = '';
         liveDialogCurrAssistant = '';
         liveDialogCurrThought = '';
+        liveDialogTtsLoading = false;
+        liveDialogSyncedCaption = '';
+        liveDialogSyncedTranscript = '';
+        liveDialogPendingCommit = false;
         liveDialogLastTtsModel = '';
         liveDialogPaidFallbackNotified = false;
         renderStage();
 
-        // 若开启「免费层优先配音」，启动分句流水线预取 + AudioContext 无缝接续队列，结合客户端模型粘性缓存消除跨实例试错延迟
+        // 启动流式分句流水线预取 + AudioContext 环形播放（直连 Gemini 3.8 Flash-Lite TTS 付费层 + 字幕播放帧同步）
         if (liveDialogUseTtsVoiceover && typeof window.AiLiveAudio.createTtsPipeline === 'function') {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } }
+            const hasStreamFn = typeof window.invokeSupabaseEdgeFunctionStream === 'function';
             liveDialogTtsPipeline = window.AiLiveAudio.createTtsPipeline({
+                fetchChunkStream: hasStreamFn ? async (chunkText, { signal, onMeta, onAudioFrame }) => {
+                    const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
+                        task: 'tts',
+                        ttsMode: 'live_voiceover',
+                        stream: true,
+                        isStreamChunk: true,
+                        thinkingLevel: 'minimal',
+                        text: chunkText.slice(0, 220),
+                        voiceName: liveDialogVoice,
+                        username: auth.username,
+                        passwordHash: auth.passwordHash,
+                        requestId: _makeRequestId('live_tts')
+                    }, {
+                        signal,
+                        onDelta: (delta) => {
+                            if (delta && delta.meta && typeof onMeta === 'function') {
+                                onMeta(delta.meta);
+                            }
+                            if (delta && delta.audio && typeof onAudioFrame === 'function') {
+                                onAudioFrame(delta.audio, delta.mimeType || 'audio/L16;rate=24000');
+                            }
+                        }
+                    });
+                    const data = (resp && resp.data) || {};
+                    if (resp && resp.ok && !resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
+                        if (typeof onMeta === 'function') onMeta(data);
+                        onAudioFrame(data.audioBase64, data.mimeType || 'audio/wav');
+                    }
+                    return data;
+                } : null,
                 fetchChunkAudio: async (chunkText, signal) => {
                     const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
                         task: 'tts',
                         ttsMode: 'live_voiceover',
                         isStreamChunk: true,
-                        preferredModel: liveDialogPreferredTtsModel || undefined,
-                        skipModels: _getActiveSkipTtsModels(),
+                        thinkingLevel: 'minimal',
                         text: chunkText.slice(0, 220),
                         voiceName: liveDialogVoice,
                         username: auth.username,
@@ -41187,35 +43369,55 @@ function isEnglishBook(b) {
                         requestId: _makeRequestId('live_tts')
                     }, { signal });
                     const data = (resp && resp.data) || {};
-                    if (Array.isArray(data.skippedModels)) {
-                        _recordSkippedTtsModels(data.skippedModels);
-                    }
                     if (!resp || !resp.ok || data.status !== 'ok' || !data.audioBase64) {
                         return null;
-                    }
-                    if (data.tier === 'free' && data.model) {
-                        liveDialogPreferredTtsModel = String(data.model);
                     }
                     return data;
                 },
                 onChunkMeta: (data) => {
                     liveDialogLastTtsModel = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
-                    const costNum = Number(data.cost) || 0;
-                    if (costNum > 0) {
-                        _updateCoinBalance(data, -costNum, `实时配音（${liveDialogLastTtsModel}）`);
-                        if (data.paidFallback && !liveDialogPaidFallbackNotified) {
-                            liveDialogPaidFallbackNotified = true;
-                            _toast(`免费层配音已满，已自动切 ${liveDialogLastTtsModel} 付费层`);
+                },
+                onLoadingChange: (isLoad) => {
+                    liveDialogTtsLoading = Boolean(isLoad);
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        _patchLiveDialogTranscriptDom('assistant');
+                    }
+                },
+                onChunkPlayStart: ({ text, cumulativeText } = {}) => {
+                    liveDialogTtsLoading = false;
+                    if (text) liveDialogSyncedCaption = text;
+                    if (cumulativeText) liveDialogSyncedTranscript = cumulativeText;
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        _patchLiveDialogTranscriptDom('assistant');
+                    }
+                },
+                onTurnAudioComplete: () => {
+                    liveDialogTtsLoading = false;
+                    if (liveDialogPendingCommit) {
+                        liveDialogPendingCommit = false;
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        _commitPendingLiveDialogTurns(mDef);
+                        if (liveDialogShowTranscript) {
+                            renderStage();
+                        } else {
+                            _syncLiveCaptionAndOrbDom();
+                        }
+                    } else if (!liveDialogCurrAssistant.trim()) {
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        if (!liveDialogShowTranscript) {
+                            _syncLiveCaptionAndOrbDom();
                         }
                     }
                 },
                 onSpeakingChange: (isSpk) => {
                     liveDialogTtsSpeaking = Boolean(isSpk);
-                    const orb = document.getElementById('hub-ai-live-orb');
-                    if (orb && liveDialogStatus === 'connected') {
-                        orb.classList.toggle('is-speaking', liveDialogTtsSpeaking);
-                        orb.classList.toggle('is-listening', !liveDialogTtsSpeaking && !liveDialogMuted);
-                    }
+                    _syncLiveCaptionAndOrbDom();
                 }
             });
             // 在用户点击手势内提前预热 AudioContext，消除首句播放解锁延迟
@@ -41229,8 +43431,20 @@ function isEnglishBook(b) {
             let flushedForGeneration = false;
             const sess = window.AiLiveAudio.createLiveSession({
                 suppressNativeAudio: Boolean(liveDialogUseTtsVoiceover),
+                getHistoryTurns: () => liveDialogTurns
+                    .filter(t => t && String(t.text || '').trim())
+                    .map(t => ({
+                        role: t.role === 'user' ? 'user' : 'model',
+                        text: String(t.text).trim()
+                    })),
                 onStatus: (st) => {
-                    if (st === 'connected') { liveDialogStatus = 'connected'; renderStage(); }
+                    if (st === 'connected') {
+                        liveDialogStatus = 'connected';
+                        renderStage();
+                    } else if (st === 'reconnecting') {
+                        liveDialogStatus = 'reconnecting';
+                        _syncLiveCaptionAndOrbDom();
+                    }
                 },
                 onMeta: (meta) => {
                     const costNum = Number(meta.cost) || 0;
@@ -41241,24 +43455,43 @@ function isEnglishBook(b) {
                 },
                 onInterrupted: () => {
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
                     if (liveDialogTtsPipeline) liveDialogTtsPipeline.cancel();
+                    if (liveDialogCurrUser.trim() || liveDialogCurrAssistant.trim()) {
+                        _commitPendingLiveDialogTurns(mDef);
+                    }
+                    if (liveDialogShowTranscript) {
+                        renderStage();
+                    } else {
+                        _syncLiveCaptionAndOrbDom();
+                    }
                 },
                 onNativeSpeakingChange: (isSpk) => {
                     if (liveDialogUseTtsVoiceover) return;
                     liveDialogTtsSpeaking = Boolean(isSpk);
-                    const orb = document.getElementById('hub-ai-live-orb');
-                    if (orb && liveDialogStatus === 'connected') {
-                        orb.classList.toggle('is-speaking', liveDialogTtsSpeaking);
-                        orb.classList.toggle('is-listening', !liveDialogTtsSpeaking && !liveDialogMuted);
+                    _syncLiveCaptionAndOrbDom();
+                },
+                onInterimTranscript: (text) => {
+                    if (!text) return;
+                    liveDialogCurrUser = text;
+                    if (!liveDialogShowTranscript) {
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
+                            return;
+                        }
+                    } else if (_patchLiveDialogTranscriptDom('user')) {
+                        return;
                     }
+                    renderStage();
                 },
                 onInputTranscript: (chunk) => {
                     liveDialogCurrUser += chunk;
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        if (cap && !liveDialogCurrAssistant.trim()) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrUser.trim() || '正在聆听';
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
                             return;
                         }
                     } else if (_patchLiveDialogTranscriptDom('user')) {
@@ -41269,22 +43502,15 @@ function isEnglishBook(b) {
                 onOutputTranscript: (chunk) => {
                     receivedOutputTranscript = true;
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
+                        if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
                     }
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        const orb = document.getElementById('hub-ai-live-orb');
-                        if (cap) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrAssistant.trim();
-                            if (orb) {
-                                orb.classList.remove('is-listening', 'is-thinking');
-                                orb.classList.add('is-speaking');
-                            }
-                            return;
-                        }
+                        _syncLiveCaptionAndOrbDom();
+                        return;
                     } else if (_patchLiveDialogTranscriptDom('assistant')) {
                         return;
                     }
@@ -41293,17 +43519,15 @@ function isEnglishBook(b) {
                 onTextDelta: (chunk) => {
                     if (receivedOutputTranscript) return;
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
+                        if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
                     }
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        if (cap) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrAssistant.trim();
-                            return;
-                        }
+                        _syncLiveCaptionAndOrbDom();
+                        return;
                     } else if (_patchLiveDialogTranscriptDom('assistant')) {
                         return;
                     }
@@ -41312,15 +43536,8 @@ function isEnglishBook(b) {
                 onThoughtDelta: (chunk) => {
                     liveDialogCurrThought += chunk;
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        const orb = document.getElementById('hub-ai-live-orb');
-                        if (cap && !liveDialogCurrAssistant.trim()) {
-                            cap.classList.add('is-state');
-                            cap.textContent = '正在思考...';
-                            if (orb) {
-                                orb.classList.remove('is-listening');
-                                orb.classList.add('is-thinking');
-                            }
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
                             return;
                         }
                     } else if (_patchLiveDialogTranscriptDom('thought')) {
@@ -41341,9 +43558,19 @@ function isEnglishBook(b) {
                     }
                     flushedForGeneration = false;
                     receivedOutputTranscript = false;
+                    if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline && typeof liveDialogTtsPipeline.isBusy === 'function' && liveDialogTtsPipeline.isBusy()) {
+                        liveDialogPendingCommit = true;
+                        return;
+                    }
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
                     _commitPendingLiveDialogTurns(mDef);
                     if (liveDialogShowTranscript) {
                         renderStage();
+                    } else {
+                        _syncLiveCaptionAndOrbDom();
                     }
                 },
                 onLevel: (lvl) => _updateLevelMeter('hub-ai-livedialog-wave', lvl),
@@ -41353,6 +43580,10 @@ function isEnglishBook(b) {
                         _commitPendingLiveDialogTurns(mDef);
                         if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } liveDialogTtsPipeline = null; }
                         liveDialogTtsSpeaking = false;
+                        liveDialogTtsLoading = false;
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        liveDialogPendingCommit = false;
                         liveDialogSession = null;
                         liveDialogStatus = 'idle';
                         liveDialogMuted = false;
@@ -41361,14 +43592,21 @@ function isEnglishBook(b) {
                 }
             });
             liveDialogSession = sess;
+            const historyTurns = liveDialogTurns
+                .filter(t => t && String(t.text || '').trim())
+                .map(t => ({
+                    role: t.role === 'user' ? 'user' : 'model',
+                    text: String(t.text).trim()
+                }));
             await sess.connect({
                 model: mDef.value,
-                thinkingLevel: mDef.supportsThinkingLevel ? liveDialogThinkingLevel : 'minimal',
+                thinkingLevel: 'minimal',
                 voiceName: liveDialogVoice,
                 useTtsVoiceover: Boolean(liveDialogUseTtsVoiceover),
                 username: auth.username,
                 passwordHash: auth.passwordHash,
-                requestId: _makeRequestId('live_dlg')
+                requestId: _makeRequestId('live_dlg'),
+                historyTurns
             });
         } catch (err) {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } liveDialogTtsPipeline = null; }
@@ -41428,9 +43666,7 @@ function isEnglishBook(b) {
         if (session.liveVoice && LIVE_VOICES.some(v => v.value === session.liveVoice)) {
             liveDialogVoice = session.liveVoice;
         }
-        if (session.liveThinkingLevel && LIVE_THINKING_LEVELS.some(lv => lv.value === session.liveThinkingLevel)) {
-            liveDialogThinkingLevel = session.liveThinkingLevel;
-        }
+        liveDialogThinkingLevel = 'minimal';
         const msgs = Array.isArray(session.messages) ? session.messages : [];
         liveDialogTurns = msgs
             .filter(m => m && (m.content || m.reasoning))
@@ -41515,6 +43751,7 @@ function isEnglishBook(b) {
         clearDictate,
         copyDictate,
         sendDictateTo,
+        playDictateDraftAloud,
         handleDictateFileUpload,
         toggleDictateCapture,
         setLiveTrVoice,
@@ -72228,12 +74465,31 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.5';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.6';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.6',
+        date: '2026-12-27',
+        badge: '当前版本',
+        items: [
+            '移除手动「词迹模式」，默认与翻译模式输入 @ 链接词条时自动启用词迹知识库，切换其他模式自动还原纯文本。',
+            '对话标题支持 AI 自动精简概括。',
+            '重新设计实时对话与同传底部控制栏，精简朗读与实时对话设置（默认极速合成、隐藏播放时的配音模型名），美化语音输入波形条。',
+            '优化实时对话配音与稳定性（直连 Gemini 3.8 Flash-Lite TTS 付费层、更低延迟、字幕与配音同步并在加载时提示；支持会话续连防断线、续聊携带上下文）。',
+            'AI 听写支持 <200 字朗读并移除发送到对话按钮；实时转写每段完成后直接追加写入草稿且不覆盖已有内容，停止时先等待最后一句识别完成；翻译输出格式改为下拉菜单并新增「表格」格式，「对照」格式改为仅空格分隔。',
+            '新增免费模型 Gemini 3.1 Flash-Lite（支持联网搜索、思考与附件），标题生成优先 GLM-4.7-Flash 并以 Gemini 3.1 Flash-Lite 备用（关闭思考）。',
+            '新增消息引用追问（支持划词引用与一键引用）、AI 生图继续修改（最多 3 轮）及输入框左侧「+」附件菜单（支持图片 ≤5MB 1词币/MB、音频 ≤3MB 4词币、PDF ≤3MB 2词币/MB、文本前 5000 字 1词币/千字上传与拖拽，按模型能力自动启用/禁用）。',
+            '优化对话历史记录样式（移除前缀与「·」分隔符，缩小折叠项高度，小字默认收起并在选中/聚焦时展开，美化选中项 MD3 样式），AI 思考完成后自动收起思考内容，AI 规则弹窗补充附件限制说明。',
+            '优化引用与消息操作栏 UI（划词引用按钮改为浅色系、引用与默认朗读改为纯图标仅翻译模式显示「译文」，输入框引用条改为无框简洁排版），查词悬浮栏居中于选词正上方且 AI 模式下不弹出。',
+            '重新设计所有语音波浪条为统一 3px 粗细立体渐变波形与更紧凑 2px 间隙（语音输入主色 #002c4a 并垂直居中对齐），实时对话球体改为柔和形变与分裂融合动画。',
+            '优化字幕切换动画（修复放大瞬移并改为非线性缓动，按钮文案改为「关闭字幕」）、搜索页语音按钮、欢迎提示（支持「已开启联网搜索」）、AI 规则/设置面板无容器排版及听写/实时顶栏对齐。',
+            '修复打开应用即暂停其他应用后台音频、窄屏视口缩放偏移与输入框消失、AI 听写首字输入/删除收起键盘、点击消息词条链接无反应、手机端软键盘底部空隙及听写与实时对话音频会话报错的问题。'
+        ]
+    },
     {
         version: 'v2.20.5',
         date: '2026-12-26',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '更新模型定价。',
             '升级「语音转文字」。',
@@ -79312,10 +81568,13 @@ let _searchSelDebounceTimer = null;
 let _searchSelPinned = false;
 let _searchSelAnchorRect = null;
 let _searchSelReqToken = '';
-let _searchSelPlacement = 'below'; // 'below' | 'above'
-let _searchSelHAlign = 'left'; // 'left' | 'right'
-let _searchSelHOffset = 12;
+let _searchSelPlacement = 'above'; // 'above' | 'below'
+let _searchSelAnchorCenterX = 0;
 let _searchSelAvailH = 260;
+
+function getSearchSelectionZoom() {
+    return (document.body && parseFloat(document.body.style.zoom)) || 1;
+}
 
 function clearWindowTextSelection() {
     try {
@@ -79348,6 +81607,7 @@ function hideSearchSelectionPopover(clearSelection = false) {
     _searchSelRootText = '';
     _searchSelPinned = false;
     _searchSelAnchorRect = null;
+    _searchSelAnchorCenterX = 0;
     _searchSelReqToken = '';
     if (clearSelection) {
         clearWindowTextSelection();
@@ -79355,45 +81615,42 @@ function hideSearchSelectionPopover(clearSelection = false) {
 }
 window.hideSearchSelectionPopover = hideSearchSelectionPopover;
 
-function computeSearchSelectionLayout(anchorRect) {
-    const W = window.innerWidth;
-    const H = window.innerHeight;
+function computeSearchSelectionLayout(anchorRect, { hasResult = false } = {}) {
+    const zoom = getSearchSelectionZoom();
+    const W = window.innerWidth / zoom;
+    const H = window.innerHeight / zoom;
     const margin = 10;
-    const gap = 4;
-    const expandedW = Math.min(360, W - margin * 2);
+    const gap = 8;
 
-    const spaceBelow = H - anchorRect.bottom - gap - margin;
     const spaceAbove = anchorRect.top - gap - margin;
+    const spaceBelow = H - anchorRect.bottom - gap - margin;
 
-    _searchSelPlacement = (spaceBelow >= 240 || spaceBelow >= spaceAbove) ? 'below' : 'above';
-    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
-
-    if (anchorRect.left + expandedW <= W - margin) {
-        _searchSelHAlign = 'left';
-        _searchSelHOffset = Math.max(margin, anchorRect.left);
-    } else if (anchorRect.right - expandedW >= margin) {
-        _searchSelHAlign = 'right';
-        _searchSelHOffset = Math.max(margin, W - anchorRect.right);
+    if (!hasResult) {
+        _searchSelPlacement = (spaceAbove >= 48 || spaceAbove >= spaceBelow) ? 'above' : 'below';
     } else {
-        _searchSelHAlign = 'left';
-        _searchSelHOffset = margin;
+        _searchSelPlacement = (spaceAbove >= 180 || spaceAbove >= spaceBelow) ? 'above' : 'below';
     }
+    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
+    _searchSelAnchorCenterX = (anchorRect.left + anchorRect.right) / 2;
 }
 
 function applySearchSelectionPopoverPosition() {
     const pop = document.getElementById('search-selection-popover');
     if (!pop || !_searchSelAnchorRect) return;
 
-    const H = window.innerHeight;
-    const gap = 4;
+    const zoom = getSearchSelectionZoom();
+    const W = window.innerWidth / zoom;
+    const H = window.innerHeight / zoom;
+    const margin = 10;
+    const gap = 8;
 
-    if (_searchSelHAlign === 'right') {
-        pop.style.left = 'auto';
-        pop.style.right = `${Math.round(_searchSelHOffset)}px`;
-    } else {
-        pop.style.right = 'auto';
-        pop.style.left = `${Math.round(_searchSelHOffset)}px`;
-    }
+    const isExpanded = pop.classList.contains('has-result');
+    const popW = pop.offsetWidth || (isExpanded ? Math.min(360, W - margin * 2) : 210);
+    const desiredLeft = _searchSelAnchorCenterX - popW / 2;
+    const clampedLeft = Math.max(margin, Math.min(W - margin - popW, desiredLeft));
+
+    pop.style.right = 'auto';
+    pop.style.left = `${Math.round(clampedLeft)}px`;
 
     if (_searchSelPlacement === 'above') {
         pop.style.top = 'auto';
@@ -79414,7 +81671,11 @@ function getSearchSelectionContainer(node) {
     if (!node) return null;
     const el = (node.nodeType === 3) ? node.parentElement : node;
     if (!el || typeof el.closest !== 'function') return null;
-    if (el.closest('input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
+    const hubView = document.getElementById('view-hub');
+    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
+        return null;
+    }
+    if (el.closest('#hub-ai-panel, .hub-ai-view, input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
         return null;
     }
     const selPanel = el.closest('#search-selection-result-panel');
@@ -79429,18 +81690,16 @@ function getSearchSelectionContainer(node) {
     if (trView && trView.classList.contains('active') && el.closest('#smart-tr-results-list')) {
         return { container: document.getElementById('smart-tr-results-list'), inPopover: false };
     }
-    const hubView = document.getElementById('view-hub');
-    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
-        const aiBubble = el.closest('#hub-ai-messages-list .hub-ai-msg.is-assistant .hub-ai-msg-bubble');
-        if (aiBubble && !el.closest('summary, .hub-ai-code-head')) {
-            return { container: aiBubble, inPopover: false };
-        }
-    }
     return null;
 }
 
 function updateSearchSelectionPopover() {
     if (_searchSelPointerDownInToolbar) return;
+    const hubView = document.getElementById('view-hub');
+    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
+        hideSearchSelectionPopover(false);
+        return;
+    }
     const cfg = getSearchConfig();
     if (cfg && cfg.enableSelectionPopover === false) {
         hideSearchSelectionPopover(false);
@@ -79498,13 +81757,14 @@ function updateSearchSelectionPopover() {
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
 
+    const zoom = getSearchSelectionZoom();
     const nextRect = {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height
+        left: rect.left / zoom,
+        right: rect.right / zoom,
+        top: rect.top / zoom,
+        bottom: rect.bottom / zoom,
+        width: rect.width / zoom,
+        height: rect.height / zoom
     };
     const isSameSelection = Boolean(
         _searchSelAnchorRect &&
@@ -79519,13 +81779,13 @@ function updateSearchSelectionPopover() {
     _searchSelJustSelectedAt = Date.now();
     _searchSelAnchorRect = nextRect;
 
-    if (!isSameSelection || pop.style.display === 'none') {
-        computeSearchSelectionLayout(_searchSelAnchorRect);
-        applySearchSelectionPopoverPosition();
-    }
-
+    const wasHidden = pop.style.display === 'none' || !pop.style.display;
     pop.style.display = 'flex';
     pop.classList.add('is-visible');
+    if (!isSameSelection || wasHidden) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: pop.classList.contains('has-result') });
+        applySearchSelectionPopoverPosition();
+    }
 }
 
 function setSearchSelectionActiveButton(action) {
@@ -79553,6 +81813,10 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
 
     pop.classList.add('has-result');
     panel.style.display = 'flex';
+    if (_searchSelAnchorRect) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: true });
+        applySearchSelectionPopoverPosition();
+    }
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
@@ -79621,6 +81885,10 @@ async function showSearchSelectionFloatingSearch(text) {
 
     pop.classList.add('has-result');
     panel.style.display = 'flex';
+    if (_searchSelAnchorRect) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: true });
+        applySearchSelectionPopoverPosition();
+    }
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>

@@ -5971,10 +5971,13 @@ let _searchSelDebounceTimer = null;
 let _searchSelPinned = false;
 let _searchSelAnchorRect = null;
 let _searchSelReqToken = '';
-let _searchSelPlacement = 'below'; // 'below' | 'above'
-let _searchSelHAlign = 'left'; // 'left' | 'right'
-let _searchSelHOffset = 12;
+let _searchSelPlacement = 'above'; // 'above' | 'below'
+let _searchSelAnchorCenterX = 0;
 let _searchSelAvailH = 260;
+
+function getSearchSelectionZoom() {
+    return (document.body && parseFloat(document.body.style.zoom)) || 1;
+}
 
 function clearWindowTextSelection() {
     try {
@@ -6007,6 +6010,7 @@ function hideSearchSelectionPopover(clearSelection = false) {
     _searchSelRootText = '';
     _searchSelPinned = false;
     _searchSelAnchorRect = null;
+    _searchSelAnchorCenterX = 0;
     _searchSelReqToken = '';
     if (clearSelection) {
         clearWindowTextSelection();
@@ -6014,45 +6018,42 @@ function hideSearchSelectionPopover(clearSelection = false) {
 }
 window.hideSearchSelectionPopover = hideSearchSelectionPopover;
 
-function computeSearchSelectionLayout(anchorRect) {
-    const W = window.innerWidth;
-    const H = window.innerHeight;
+function computeSearchSelectionLayout(anchorRect, { hasResult = false } = {}) {
+    const zoom = getSearchSelectionZoom();
+    const W = window.innerWidth / zoom;
+    const H = window.innerHeight / zoom;
     const margin = 10;
-    const gap = 4;
-    const expandedW = Math.min(360, W - margin * 2);
+    const gap = 8;
 
-    const spaceBelow = H - anchorRect.bottom - gap - margin;
     const spaceAbove = anchorRect.top - gap - margin;
+    const spaceBelow = H - anchorRect.bottom - gap - margin;
 
-    _searchSelPlacement = (spaceBelow >= 240 || spaceBelow >= spaceAbove) ? 'below' : 'above';
-    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
-
-    if (anchorRect.left + expandedW <= W - margin) {
-        _searchSelHAlign = 'left';
-        _searchSelHOffset = Math.max(margin, anchorRect.left);
-    } else if (anchorRect.right - expandedW >= margin) {
-        _searchSelHAlign = 'right';
-        _searchSelHOffset = Math.max(margin, W - anchorRect.right);
+    if (!hasResult) {
+        _searchSelPlacement = (spaceAbove >= 48 || spaceAbove >= spaceBelow) ? 'above' : 'below';
     } else {
-        _searchSelHAlign = 'left';
-        _searchSelHOffset = margin;
+        _searchSelPlacement = (spaceAbove >= 180 || spaceAbove >= spaceBelow) ? 'above' : 'below';
     }
+    _searchSelAvailH = Math.max(120, _searchSelPlacement === 'below' ? spaceBelow : spaceAbove);
+    _searchSelAnchorCenterX = (anchorRect.left + anchorRect.right) / 2;
 }
 
 function applySearchSelectionPopoverPosition() {
     const pop = document.getElementById('search-selection-popover');
     if (!pop || !_searchSelAnchorRect) return;
 
-    const H = window.innerHeight;
-    const gap = 4;
+    const zoom = getSearchSelectionZoom();
+    const W = window.innerWidth / zoom;
+    const H = window.innerHeight / zoom;
+    const margin = 10;
+    const gap = 8;
 
-    if (_searchSelHAlign === 'right') {
-        pop.style.left = 'auto';
-        pop.style.right = `${Math.round(_searchSelHOffset)}px`;
-    } else {
-        pop.style.right = 'auto';
-        pop.style.left = `${Math.round(_searchSelHOffset)}px`;
-    }
+    const isExpanded = pop.classList.contains('has-result');
+    const popW = pop.offsetWidth || (isExpanded ? Math.min(360, W - margin * 2) : 210);
+    const desiredLeft = _searchSelAnchorCenterX - popW / 2;
+    const clampedLeft = Math.max(margin, Math.min(W - margin - popW, desiredLeft));
+
+    pop.style.right = 'auto';
+    pop.style.left = `${Math.round(clampedLeft)}px`;
 
     if (_searchSelPlacement === 'above') {
         pop.style.top = 'auto';
@@ -6073,7 +6074,11 @@ function getSearchSelectionContainer(node) {
     if (!node) return null;
     const el = (node.nodeType === 3) ? node.parentElement : node;
     if (!el || typeof el.closest !== 'function') return null;
-    if (el.closest('input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
+    const hubView = document.getElementById('view-hub');
+    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
+        return null;
+    }
+    if (el.closest('#hub-ai-panel, .hub-ai-view, input, textarea, select, button, .hub-search-bar, .hub-search-suggestions, .search-sel-toolbar-row, .search-sel-result-footer')) {
         return null;
     }
     const selPanel = el.closest('#search-selection-result-panel');
@@ -6088,18 +6093,16 @@ function getSearchSelectionContainer(node) {
     if (trView && trView.classList.contains('active') && el.closest('#smart-tr-results-list')) {
         return { container: document.getElementById('smart-tr-results-list'), inPopover: false };
     }
-    const hubView = document.getElementById('view-hub');
-    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
-        const aiBubble = el.closest('#hub-ai-messages-list .hub-ai-msg.is-assistant .hub-ai-msg-bubble');
-        if (aiBubble && !el.closest('summary, .hub-ai-code-head')) {
-            return { container: aiBubble, inPopover: false };
-        }
-    }
     return null;
 }
 
 function updateSearchSelectionPopover() {
     if (_searchSelPointerDownInToolbar) return;
+    const hubView = document.getElementById('view-hub');
+    if (hubView && hubView.classList.contains('active') && hubView.classList.contains('is-hub-ai-mode')) {
+        hideSearchSelectionPopover(false);
+        return;
+    }
     const cfg = getSearchConfig();
     if (cfg && cfg.enableSelectionPopover === false) {
         hideSearchSelectionPopover(false);
@@ -6157,13 +6160,14 @@ function updateSearchSelectionPopover() {
         pop.querySelectorAll('.search-sel-btn.is-active').forEach(b => b.classList.remove('is-active'));
     }
 
+    const zoom = getSearchSelectionZoom();
     const nextRect = {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height
+        left: rect.left / zoom,
+        right: rect.right / zoom,
+        top: rect.top / zoom,
+        bottom: rect.bottom / zoom,
+        width: rect.width / zoom,
+        height: rect.height / zoom
     };
     const isSameSelection = Boolean(
         _searchSelAnchorRect &&
@@ -6178,13 +6182,13 @@ function updateSearchSelectionPopover() {
     _searchSelJustSelectedAt = Date.now();
     _searchSelAnchorRect = nextRect;
 
-    if (!isSameSelection || pop.style.display === 'none') {
-        computeSearchSelectionLayout(_searchSelAnchorRect);
-        applySearchSelectionPopoverPosition();
-    }
-
+    const wasHidden = pop.style.display === 'none' || !pop.style.display;
     pop.style.display = 'flex';
     pop.classList.add('is-visible');
+    if (!isSameSelection || wasHidden) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: pop.classList.contains('has-result') });
+        applySearchSelectionPopoverPosition();
+    }
 }
 
 function setSearchSelectionActiveButton(action) {
@@ -6212,6 +6216,10 @@ async function showSearchSelectionFloatingTranslate(text, forceApi = false) {
 
     pop.classList.add('has-result');
     panel.style.display = 'flex';
+    if (_searchSelAnchorRect) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: true });
+        applySearchSelectionPopoverPosition();
+    }
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>
@@ -6280,6 +6288,10 @@ async function showSearchSelectionFloatingSearch(text) {
 
     pop.classList.add('has-result');
     panel.style.display = 'flex';
+    if (_searchSelAnchorRect) {
+        computeSearchSelectionLayout(_searchSelAnchorRect, { hasResult: true });
+        applySearchSelectionPopoverPosition();
+    }
     panel.innerHTML = `
         <div class="search-sel-result-loading">
             <span class="material-symbols-rounded" style="font-size:16px; animation:spin 1s linear infinite;">sync</span>

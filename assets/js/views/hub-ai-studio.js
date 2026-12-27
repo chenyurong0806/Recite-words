@@ -12,6 +12,7 @@
     const SVG_WAVE = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6.5" x2="8" y2="17.5"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>';
     const SVG_STOP = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
     const SVG_TRANSCRIPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="13.5" y2="14"/></svg>';
+    const SVG_TRANSCRIPT_OFF = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="12" y2="14"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
 
     const DICTATE_MODELS = [
@@ -21,7 +22,7 @@
     ];
 
     const LIVE_DIALOG_MODELS = [
-        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, coins: 6, supportsThinkingLevel: true, desc: '可调思考档' },
+        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, coins: 6, supportsThinkingLevel: true, desc: '实时语音对话' },
         { value: 'gemini-3.8-live-extended-thinking', label: 'Gemini 3.8 Live Extended Thinking', free: true, coins: 8, supportsThinkingLevel: false, desc: '复杂推理' },
         { value: 'gemini-2.5-flash-native-audio-preview-12-2025', label: 'Gemini 2.5 Flash Native Audio Dialog', free: false, coins: 8, supportsThinkingLevel: false, desc: '原生音频对话' }
     ];
@@ -64,12 +65,21 @@
     let dictateUndoStack = [];
     let dictateLiveInterim = '';
     let dictateLiveStatusText = '';
-    let dictateStatus = 'idle'; // 'idle' | 'recording' | 'processing' | 'live'
+    let dictateStatus = 'idle'; // 'idle' | 'recording' | 'processing' | 'live' | 'finishing'
     let dictateLastBadge = '';
     let dictateRecorder = null;
     let dictateLiveSession = null;
     let dictateSessionId = null;
     let dictateSaveTimer = 0;
+    let dictateStopSettleTimer = 0;
+    let dictateStopMaxTimer = 0;
+    let dictateSegmentIdleTimer = 0;
+
+    function _clearDictateLiveTimers() {
+        if (dictateStopSettleTimer) { clearTimeout(dictateStopSettleTimer); dictateStopSettleTimer = 0; }
+        if (dictateStopMaxTimer) { clearTimeout(dictateStopMaxTimer); dictateStopMaxTimer = 0; }
+        if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+    }
 
     // 实时语音译语音状态
     let liveTrModel = 'gemini-4-live-translate';
@@ -88,11 +98,16 @@
     let liveDialogVoice = 'Kore';
     let liveDialogUseTtsVoiceover = true;
     let liveDialogShowTranscript = false;
-    let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'connected'
+    let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'reconnecting' | 'connected'
     let liveDialogMuted = false;
     let liveDialogSession = null;
     let liveDialogTtsPipeline = null;
     let liveDialogTtsSpeaking = false;
+    let liveDialogTtsLoading = false;
+    let liveDialogSyncedCaption = '';
+    let liveDialogSyncedTranscript = '';
+    let liveDialogPendingCommit = false;
+    let liveOrbFlipAnim = null;
     let liveDialogLastTtsModel = '';
     let liveDialogPreferredTtsModel = '';
     const liveDialogSkipTtsModels = new Map();
@@ -303,6 +318,8 @@
     let _pendingLevelContainer = '';
     let _pendingLevelValue = 0;
     let _lastAppliedLevel = -1;
+    let _smoothedOrbLevel = 0;
+    let _smoothedWaveLevel = 0;
 
     function _updateLevelMeter(containerId, level) {
         const clamped = Math.max(0, Math.min(1, Number(level) || 0));
@@ -316,19 +333,27 @@
             _levelRafId = 0;
             const lv = _pendingLevelValue;
             _lastAppliedLevel = lv;
+            _smoothedOrbLevel = _smoothedOrbLevel * 0.72 + lv * 0.28;
+            _smoothedWaveLevel = _smoothedWaveLevel * 0.8 + lv * 0.2;
             const el = _pendingLevelContainer ? document.getElementById(_pendingLevelContainer) : null;
             if (el) {
                 const bars = el.querySelectorAll('.hub-ai-live-bar');
-                const mult = [0.55, 0.88, 1.15, 0.92, 0.6];
-                for (let i = 0; i < bars.length; i++) {
-                    const h = Math.max(0.18, Math.min(1, lv * mult[i % mult.length] + 0.14));
-                    bars[i].style.transform = `scaleY(${h.toFixed(2)})`;
+                const mult = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
+                const isLiveCssDriven = el.classList.contains('is-theme-live') && (el.classList.contains('is-speaking') || el.classList.contains('is-thinking') || el.classList.contains('is-connecting') || el.classList.contains('is-muted'));
+                if (!isLiveCssDriven) {
+                    const effective = _smoothedWaveLevel < 0.035 ? 0 : _smoothedWaveLevel;
+                    const now = performance.now();
+                    for (let i = 0; i < bars.length; i++) {
+                        const phase = 0.9 + 0.12 * Math.sin(now * 0.0038 + i * 1.05);
+                        const barLvl = effective === 0 ? 0 : Math.min(1, effective * mult[i % mult.length] * phase);
+                        bars[i].style.setProperty('--bar-lvl', barLvl.toFixed(2));
+                    }
                 }
             }
-            // 同步驱动 ChatGPT Live 风格球体呼吸缩放（仅修改 CSS 变量，rAF 节流零主线程阻塞）
+            // 柔和低通滤波驱动球体极轻微响应（仅修改 CSS 变量，避免高频震动）
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb) {
-                orb.style.setProperty('--orb-level', lv.toFixed(3));
+                orb.style.setProperty('--orb-level', (_smoothedOrbLevel < 0.03 ? 0 : _smoothedOrbLevel).toFixed(3));
             }
         });
     }
@@ -363,29 +388,79 @@
     function _patchLiveDialogTranscriptDom(kind) {
         const listEl = document.getElementById('hub-ai-live-dialog-list');
         if (!listEl) return false;
+        const mDef = _getLiveDialogModelDef();
+
+        const emptyHint = listEl.querySelector(':scope > .hub-ai-live-caption.is-state');
+        if (emptyHint) emptyHint.remove();
+
         if (kind === 'user') {
-            const txtEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming .hub-ai-live-entry-text');
-            if (!txtEl) return false;
-            txtEl.textContent = liveDialogCurrUser;
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-user is-streaming';
+                const txt = document.createElement('div');
+                txt.className = 'hub-ai-live-entry-text';
+                entryEl.appendChild(txt);
+                listEl.appendChild(entryEl);
+            }
+            const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+            if (txtEl) txtEl.textContent = liveDialogCurrUser;
             _scrollLiveListToBottomIfNear(listEl);
             return true;
         }
         if (kind === 'assistant') {
-            const txtEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming .hub-ai-live-entry-text');
-            if (!txtEl) return false;
-            txtEl.textContent = liveDialogCurrAssistant;
+            // 若用户流式字幕仍挂在前面，冻结其 streaming 态以便新助手气泡顺序衔接
+            const prevUserEl = listEl.querySelector('.hub-ai-live-entry.is-user.is-streaming');
+            if (prevUserEl && liveDialogCurrUser.trim()) {
+                prevUserEl.classList.remove('is-streaming');
+            }
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-assistant is-streaming';
+                entryEl.innerHTML = `<div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div><div class="hub-ai-live-entry-text"></div>`;
+                listEl.appendChild(entryEl);
+            }
+            const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+            if (txtEl) {
+                if (liveDialogUseTtsVoiceover) {
+                    txtEl.textContent = liveDialogSyncedTranscript || (liveDialogTtsLoading ? '正在加载语音...' : '');
+                } else {
+                    txtEl.textContent = liveDialogCurrAssistant;
+                }
+            }
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb) {
-                orb.classList.remove('is-listening', 'is-thinking');
-                orb.classList.add('is-speaking');
+                if (liveDialogUseTtsVoiceover && !liveDialogTtsSpeaking && liveDialogTtsLoading) {
+                    orb.classList.remove('is-listening', 'is-speaking');
+                    orb.classList.add('is-thinking');
+                } else if (!liveDialogUseTtsVoiceover || liveDialogTtsSpeaking) {
+                    orb.classList.remove('is-listening', 'is-thinking');
+                    orb.classList.add('is-speaking');
+                }
             }
             _scrollLiveListToBottomIfNear(listEl);
             return true;
         }
         if (kind === 'thought') {
-            const thoughtEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming .hub-ai-live-thought > div');
-            if (!thoughtEl) return false;
-            thoughtEl.textContent = liveDialogCurrThought;
+            let entryEl = listEl.querySelector('.hub-ai-live-entry.is-assistant.is-streaming');
+            if (!entryEl) {
+                entryEl = document.createElement('div');
+                entryEl.className = 'hub-ai-live-entry is-assistant is-streaming';
+                entryEl.innerHTML = `<div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div><details class="hub-ai-live-thought" open><summary>正在思考...</summary><div></div></details><div class="hub-ai-live-entry-text"></div>`;
+                listEl.appendChild(entryEl);
+            }
+            let thoughtEl = entryEl.querySelector('.hub-ai-live-thought > div');
+            if (!thoughtEl) {
+                const det = document.createElement('details');
+                det.className = 'hub-ai-live-thought';
+                det.open = true;
+                det.innerHTML = '<summary>正在思考...</summary><div></div>';
+                const txtEl = entryEl.querySelector('.hub-ai-live-entry-text');
+                entryEl.insertBefore(det, txtEl || null);
+                thoughtEl = det.querySelector('div');
+            }
+            if (thoughtEl) thoughtEl.textContent = liveDialogCurrThought;
             const orb = document.getElementById('hub-ai-live-orb');
             if (orb && !liveDialogCurrAssistant.trim()) {
                 orb.classList.remove('is-listening');
@@ -465,10 +540,80 @@
         }
     }
 
+    const DICTATE_TTS_KEY = 'studio:dictate:draft';
+
+    function _canReadDictateDraft(text) {
+        const s = String(text || '').trim();
+        if (!s) return false;
+        if (typeof window.canReadHubAiShortText === 'function') {
+            return Boolean(window.canReadHubAiShortText(s));
+        }
+        const cjk = s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g);
+        const nonCjk = s.replace(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/g, ' ');
+        const words = nonCjk.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+        const total = (cjk ? cjk.length : 0) + (words ? words.length : 0);
+        const units = total > 0 ? total : Array.from(s).length;
+        return units > 0 && units < 200;
+    }
+
+    function _getDictateTtsState() {
+        if (typeof window.getHubAiShortTtsState === 'function') {
+            return window.getHubAiShortTtsState(DICTATE_TTS_KEY);
+        }
+        return { playing: false, loading: false };
+    }
+
+    function _stopDictateTtsIfActive() {
+        const st = _getDictateTtsState();
+        if ((st.playing || st.loading) && typeof window.stopHubAiShortTts === 'function') {
+            window.stopHubAiShortTts();
+        }
+    }
+
+    function _syncDictateTtsButtonUI() {
+        const btn = document.getElementById('btn-hub-ai-dictate-tts');
+        if (!btn) return;
+        const canRead = _canReadDictateDraft(dictateDraft);
+        btn.hidden = !canRead;
+        const st = _getDictateTtsState();
+        const isLoading = Boolean(st.loading);
+        const isPlaying = Boolean(st.playing);
+        btn.classList.toggle('is-playing', isPlaying || isLoading);
+        btn.setAttribute('aria-pressed', isPlaying ? 'true' : 'false');
+        const label = isLoading ? '点击取消加载' : (isPlaying ? '停止朗读' : '朗读');
+        btn.title = label;
+        btn.setAttribute('aria-label', isLoading ? '取消加载' : (isPlaying ? '停止朗读' : '朗读听写内容'));
+        const icon = btn.querySelector('.material-symbols-rounded');
+        if (icon) {
+            icon.classList.toggle('smart-tr-spin', isLoading);
+            icon.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
+        }
+    }
+
+    async function playDictateDraftAloud() {
+        if (!_canReadDictateDraft(dictateDraft)) return;
+        if (typeof window.playHubAiShortTextTts !== 'function') {
+            _toast('语音播放引擎未就绪');
+            return;
+        }
+        await window.playHubAiShortTextTts({
+            key: DICTATE_TTS_KEY,
+            text: dictateDraft,
+            onUiUpdate: _syncDictateTtsButtonUI
+        });
+    }
+
     function stopAllSessions() {
+        _stopDictateTtsIfActive();
+        _clearDictateLiveTimers();
         if (dictateRecorder) {
             try { dictateRecorder.cancel(); } catch (e) { }
             dictateRecorder = null;
+        }
+        if (dictateLiveInterim.trim()) {
+            _syncDraftFromTextarea();
+            dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
+            _persistDictateHistory({ immediate: true });
         }
         if (dictateLiveSession) {
             try { dictateLiveSession.disconnect(); } catch (e) { }
@@ -494,6 +639,10 @@
             liveDialogTtsPipeline = null;
         }
         liveDialogTtsSpeaking = false;
+        liveDialogTtsLoading = false;
+        liveDialogSyncedCaption = '';
+        liveDialogSyncedTranscript = '';
+        liveDialogPendingCommit = false;
         liveDialogStatus = 'idle';
         liveDialogMuted = false;
         _stopLiveTurnVoiceover();
@@ -553,11 +702,26 @@
         }
     }
 
+    function _renderVoiceWaveHtml(id, extraClass = '') {
+        return `
+            <div class="hub-ai-live-wave ${extraClass}" id="${id}" aria-hidden="true">
+                <span class="hub-ai-live-bar is-dot"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar"></span>
+                <span class="hub-ai-live-bar is-dot"></span>
+            </div>
+        `;
+    }
+
     function _renderLiquidOrbHtml(stateClass, extraClass = '') {
         return `
             <div id="hub-ai-live-orb" class="hub-ai-live-orb ${extraClass} ${stateClass}" aria-hidden="true">
                 <span class="hub-ai-live-orb-wave is-1"></span>
                 <span class="hub-ai-live-orb-wave is-2"></span>
+                <span class="hub-ai-live-orb-blob is-a"></span>
+                <span class="hub-ai-live-orb-blob is-b"></span>
                 <span class="hub-ai-live-orb-canvas"></span>
             </div>
         `;
@@ -622,7 +786,7 @@
         const mDef = _getDictateModelDef();
         const isLiveModel = mDef.kind === 'live';
         const isSmartModel = mDef.kind === 'smart';
-        const isBusy = dictateStatus === 'processing';
+        const isBusy = dictateStatus === 'processing' || dictateStatus === 'finishing';
         const isActive = dictateStatus === 'recording' || dictateStatus === 'live';
         const hasDraft = Boolean(dictateDraft.trim());
         const draftCharCount = Array.from(dictateDraft.trim()).length;
@@ -631,13 +795,15 @@
             ? '点击下方开始实时听写...'
             : (isSmartModel && dictateVoiceEditEnabled ? '说出修改指令，自动改写文稿...' : '点击下方开始听写，或直接输入草稿...');
 
-        const primaryLabel = isBusy
-            ? '识别中'
-            : (isActive
-                ? '停止'
-                : (isLiveModel
-                    ? '实时听写'
-                    : (isSmartModel && dictateVoiceEditEnabled && hasDraft ? '语音编辑' : '开始听写')));
+        const primaryLabel = dictateStatus === 'finishing'
+            ? '收尾中'
+            : (dictateStatus === 'processing'
+                ? '识别中'
+                : (isActive
+                    ? '停止'
+                    : (isLiveModel
+                        ? '实时听写'
+                        : (isSmartModel && dictateVoiceEditEnabled && hasDraft ? '语音编辑' : '开始听写'))));
 
         const primaryIcon = isBusy
             ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>'
@@ -674,12 +840,18 @@
                             <span class="material-symbols-rounded" aria-hidden="true">replay</span>
                         </button>
                     ` : ''}
-                    ${hasDraft ? `
+                    <span id="hub-ai-dictate-draft-actions" class="hub-ai-dictate-draft-actions" ${hasDraft ? '' : 'hidden'}>
+                        ${(() => {
+                            const canRead = _canReadDictateDraft(dictateDraft);
+                            const st = _getDictateTtsState();
+                            const isLoading = Boolean(st.loading);
+                            const isPlaying = Boolean(st.playing);
+                            const iconName = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
+                            const label = isLoading ? '点击取消加载' : (isPlaying ? '停止朗读' : '朗读');
+                            return `<button type="button" id="btn-hub-ai-dictate-tts" class="hub-ai-icon-action-btn hub-ai-tts-btn ${isPlaying || isLoading ? 'is-playing' : ''}" ${canRead ? '' : 'hidden'} onclick="HubAiStudio.playDictateDraftAloud()" title="${label}" aria-label="${isLoading ? '取消加载' : (isPlaying ? '停止朗读' : '朗读听写内容')}" aria-pressed="${isPlaying ? 'true' : 'false'}"><span class="material-symbols-rounded ${isLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${iconName}</span></button>`;
+                        })()}
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.copyDictate()" title="复制" aria-label="复制">
                             <span class="material-symbols-rounded" aria-hidden="true">content_copy</span>
-                        </button>
-                        <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.sendDictateTo('chat')" title="发送到对话" aria-label="发送到对话">
-                            <span class="material-symbols-rounded" aria-hidden="true">send</span>
                         </button>
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.sendDictateTo('translate')" title="去翻译" aria-label="去翻译">
                             <span class="material-symbols-rounded" aria-hidden="true">translate</span>
@@ -687,7 +859,7 @@
                         <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.clearDictate()" title="清空" aria-label="清空">
                             <span class="material-symbols-rounded" aria-hidden="true">delete_outline</span>
                         </button>
-                    ` : ''}
+                    </span>
                     <button type="button" class="hub-ai-icon-action-btn" onclick="HubAiStudio.exitStudio()" title="退出听写" aria-label="退出听写">
                         <span class="material-symbols-rounded" aria-hidden="true">close</span>
                     </button>
@@ -702,7 +874,7 @@
                 oninput="HubAiStudio.onDictateDraftInput(this.value)"
             >${_esc(dictateDraft)}</textarea>
 
-            ${(dictateStatus === 'live' || dictateLiveInterim) ? `<div class="hub-ai-dictate-interim" id="hub-ai-dictate-interim"><span class="hub-ai-dictate-live-dot" aria-hidden="true"></span><span class="hub-ai-dictate-interim-text">${_esc(dictateLiveInterim || dictateLiveStatusText || '正在聆听...')}</span></div>` : ''}
+            ${(dictateStatus === 'live' || dictateStatus === 'finishing' || dictateLiveInterim) ? `<div class="hub-ai-dictate-interim" id="hub-ai-dictate-interim"><span class="hub-ai-dictate-live-dot" aria-hidden="true"></span><span class="hub-ai-dictate-interim-text">${_esc(dictateLiveInterim || dictateLiveStatusText || (dictateStatus === 'finishing' ? '正在识别最后一句...' : '正在聆听...'))}</span></div>` : ''}
 
             <div class="hub-ai-live-dock is-dictate">
                 <button
@@ -712,13 +884,9 @@
                     onclick="HubAiStudio.toggleDictateCapture()"
                 >
                     ${primaryIcon}
-                    <span>${primaryLabel}</span>
+                    <span id="hub-ai-dictate-primary-label">${primaryLabel}</span>
                 </button>
-                ${isActive ? `
-                    <div class="hub-ai-live-wave" id="hub-ai-dictate-wave" aria-hidden="true">
-                        <span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span><span class="hub-ai-live-bar"></span>
-                    </div>
-                ` : ''}
+                ${isActive ? _renderVoiceWaveHtml('hub-ai-dictate-wave', 'is-theme-dictate') : ''}
                 ${!isLiveModel ? `
                     <label class="hub-ai-studio-pill-btn is-tonal" title="上传音频">
                         <span class="material-symbols-rounded" aria-hidden="true">folder_open</span>
@@ -753,20 +921,38 @@
         renderStage();
     }
 
-    function onDictateDraftInput(val) {
-        const hadText = Boolean(dictateDraft.trim());
-        dictateDraft = String(val || '');
-        const hasText = Boolean(dictateDraft.trim());
-        if (hasText) _persistDictateHistory({ immediate: false });
-        if (hadText !== hasText) {
-            renderStage();
-            return;
+    function _syncDictateDraftDependentUI() {
+        const trimmed = dictateDraft.trim();
+        const hasDraft = Boolean(trimmed);
+        const cnt = Array.from(trimmed).length;
+        const draftActionsEl = document.getElementById('hub-ai-dictate-draft-actions');
+        if (draftActionsEl) {
+            draftActionsEl.hidden = !hasDraft;
         }
         const countEl = document.getElementById('hub-ai-dictate-count');
-        if (countEl) countEl.textContent = `${Array.from(dictateDraft.trim()).length} 字`;
+        if (countEl) {
+            countEl.textContent = `${cnt} 字`;
+            countEl.hidden = cnt <= 0;
+        }
+        if (dictateStatus === 'idle') {
+            const mDef = _getDictateModelDef();
+            const labelEl = document.getElementById('hub-ai-dictate-primary-label');
+            if (labelEl && mDef.kind === 'smart' && dictateVoiceEditEnabled) {
+                labelEl.textContent = hasDraft ? '语音编辑' : '开始听写';
+            }
+        }
+        _syncDictateTtsButtonUI();
+    }
+
+    function onDictateDraftInput(val) {
+        _stopDictateTtsIfActive();
+        dictateDraft = String(val || '');
+        if (dictateDraft.trim()) _persistDictateHistory({ immediate: false });
+        _syncDictateDraftDependentUI();
     }
 
     function undoDictate() {
+        _stopDictateTtsIfActive();
         if (dictateUndoStack.length === 0) return;
         dictateDraft = dictateUndoStack.pop();
         if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
@@ -774,6 +960,8 @@
     }
 
     function clearDictate() {
+        _stopDictateTtsIfActive();
+        _clearDictateLiveTimers();
         if (dictateDraft.trim()) dictateUndoStack.push(dictateDraft);
         dictateDraft = '';
         dictateLiveInterim = '';
@@ -882,15 +1070,36 @@
         }
     }
 
+    function _syncDraftFromTextarea() {
+        const ta = document.getElementById('hub-ai-dictate-textarea');
+        if (ta && ta.value !== dictateDraft) {
+            dictateDraft = ta.value;
+        }
+    }
+
     function _appendDictateSegment(base, seg) {
-        const left = String(base || '').trimEnd();
+        const rawBase = String(base || '');
         const right = String(seg || '').trim();
-        if (!right) return left;
-        if (!left) return right;
+        if (!right) return rawBase;
+        if (!rawBase.trim()) return rawBase.endsWith('\n') ? `${rawBase}${right}` : right;
+        if (/[\r\n]$/.test(rawBase)) return `${rawBase}${right}`;
+        const left = rawBase.trimEnd();
         const lastCh = left.charAt(left.length - 1);
         const firstCh = right.charAt(0);
         const needsSpace = /[A-Za-z0-9,.;:!?)]/.test(lastCh) && /[A-Za-z0-9(]/.test(firstCh);
         return needsSpace ? `${left} ${right}` : `${left}${right}`;
+    }
+
+    function _mergeTranscriptChunk(prevInterim, incomingChunk, { isReplacement = false } = {}) {
+        const prev = String(prevInterim || '');
+        const inc = String(incomingChunk || '');
+        if (!inc.trim()) return prev.trim();
+        if (isReplacement || !prev.trim()) return inc.trim();
+        const pTrim = prev.trim();
+        const iTrim = inc.trim();
+        if (iTrim.startsWith(pTrim)) return iTrim;
+        if (pTrim.endsWith(iTrim)) return pTrim;
+        return _appendDictateSegment(prev, inc);
     }
 
     function _syncDictateLiveUI() {
@@ -899,32 +1108,76 @@
             ta.value = dictateDraft;
             ta.scrollTop = ta.scrollHeight;
         }
-        const countEl = document.getElementById('hub-ai-dictate-count');
-        if (countEl) {
-            const cnt = Array.from(dictateDraft.trim()).length;
-            countEl.textContent = `${cnt} 字`;
-            countEl.hidden = cnt <= 0;
-        }
+        _syncDictateDraftDependentUI();
         const interTextEl = document.querySelector('#hub-ai-dictate-interim .hub-ai-dictate-interim-text');
         if (interTextEl) {
-            interTextEl.textContent = dictateLiveInterim || dictateLiveStatusText || '正在聆听...';
+            interTextEl.textContent = dictateLiveInterim || dictateLiveStatusText || (dictateStatus === 'finishing' ? '正在识别最后一句...' : '正在聆听...');
         }
+    }
+
+    function _commitDictateSegment(segText) {
+        if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+        _syncDraftFromTextarea();
+        const finalStr = String(segText || '').trim();
+        if (!finalStr) {
+            dictateLiveInterim = '';
+            return false;
+        }
+        dictateDraft = _appendDictateSegment(dictateDraft, finalStr);
+        dictateLiveInterim = '';
+        _persistDictateHistory({ immediate: true });
+        if (document.getElementById('hub-ai-dictate-textarea')) {
+            _syncDictateLiveUI();
+        } else {
+            renderStage();
+        }
+        return true;
+    }
+
+    function _finishLiveDictateStop(targetSess) {
+        if (targetSess && dictateLiveSession && dictateLiveSession !== targetSess) return;
+        _clearDictateLiveTimers();
+        if (dictateLiveInterim.trim()) {
+            _commitDictateSegment(dictateLiveInterim);
+        }
+        if (dictateLiveSession) {
+            const s = dictateLiveSession;
+            dictateLiveSession = null;
+            try { s.disconnect(); } catch (e) { }
+        }
+        dictateStatus = 'idle';
+        dictateLiveInterim = '';
+        dictateLiveStatusText = '';
+        _syncDraftFromTextarea();
+        if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
+        renderStage();
     }
 
     async function toggleDictateCapture() {
         if (!window.AiLiveAudio) return;
         const mDef = _getDictateModelDef();
 
+        if (dictateStatus === 'finishing') {
+            return;
+        }
         if (dictateStatus === 'live') {
-            if (dictateLiveInterim.trim()) {
-                dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
+            _syncDraftFromTextarea();
+            if (!dictateLiveSession) {
+                _finishLiveDictateStop(null);
+                return;
             }
-            dictateLiveInterim = '';
-            dictateLiveStatusText = '';
-            if (dictateLiveSession) { dictateLiveSession.disconnect(); dictateLiveSession = null; }
-            dictateStatus = 'idle';
-            if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
+            const sess = dictateLiveSession;
+            dictateStatus = 'finishing';
+            dictateLiveStatusText = '正在识别最后一句...';
+            if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+            const canWait = typeof sess.endInputStream === 'function' ? sess.endInputStream() : false;
             renderStage();
+            if (!canWait) {
+                _finishLiveDictateStop(sess);
+                return;
+            }
+            dictateStopMaxTimer = setTimeout(() => _finishLiveDictateStop(sess), 3200);
+            dictateStopSettleTimer = setTimeout(() => _finishLiveDictateStop(sess), 1500);
             return;
         }
         if (dictateStatus === 'recording') {
@@ -943,30 +1196,41 @@
             return;
         }
 
+        _stopDictateTtsIfActive();
         if (mDef.kind === 'live') {
             const auth = _getAuthInfo();
             let sawInterimEvent = false;
+            let gotInputTxInTurn = false;
+            _clearDictateLiveTimers();
+            _syncDraftFromTextarea();
             dictateStatus = 'live';
             dictateLiveInterim = '';
             dictateLiveStatusText = '正在连接...';
             renderStage();
             try {
-                const commitFinalSegment = (segText) => {
-                    const finalStr = String(segText || '').trim();
-                    if (!finalStr) return;
-                    dictateDraft = _appendDictateSegment(dictateDraft, finalStr);
-                    dictateLiveInterim = '';
-                    _persistDictateHistory({ immediate: true });
-                    if (document.getElementById('hub-ai-dictate-textarea')) {
-                        _syncDictateLiveUI();
-                    } else {
-                        renderStage();
+                let sess = null;
+                const bumpStopSettle = (ms) => {
+                    if (dictateStatus === 'finishing' && dictateLiveSession === sess) {
+                        if (dictateStopSettleTimer) { clearTimeout(dictateStopSettleTimer); }
+                        dictateStopSettleTimer = setTimeout(() => _finishLiveDictateStop(sess), ms);
                     }
                 };
-                const sess = window.AiLiveAudio.createLiveSession({
+                const scheduleSegmentIdleCommit = () => {
+                    if (dictateSegmentIdleTimer) { clearTimeout(dictateSegmentIdleTimer); dictateSegmentIdleTimer = 0; }
+                    if (dictateStatus === 'live' && !sawInterimEvent && dictateLiveInterim.trim()) {
+                        dictateSegmentIdleTimer = setTimeout(() => {
+                            dictateSegmentIdleTimer = 0;
+                            if (dictateLiveSession === sess && dictateStatus === 'live' && dictateLiveInterim.trim()) {
+                                _commitDictateSegment(dictateLiveInterim);
+                                gotInputTxInTurn = false;
+                            }
+                        }, 1600);
+                    }
+                };
+                sess = window.AiLiveAudio.createLiveSession({
                     suppressNativeAudio: true,
                     onStatus: (st) => {
-                        if (st === 'connected') {
+                        if (st === 'connected' && dictateStatus === 'live') {
                             dictateLiveStatusText = '正在聆听...';
                             if (document.getElementById('hub-ai-dictate-interim')) _syncDictateLiveUI();
                             else renderStage();
@@ -984,67 +1248,76 @@
                     onInterimTranscript: (text) => {
                         if (!text) return;
                         sawInterimEvent = true;
+                        gotInputTxInTurn = true;
                         dictateLiveInterim = text;
                         if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        bumpStopSettle(950);
                     },
                     onInputTranscript: (chunk, finished, meta) => {
+                        gotInputTxInTurn = true;
                         const hasFinishedField = Boolean(meta && meta.hasFinishedField);
                         const shouldCommit = finished || sawInterimEvent || (!hasFinishedField && Boolean(chunk && chunk.trim()));
                         if (shouldCommit) {
-                            const merged = (chunk && chunk.trim()) ? chunk : dictateLiveInterim;
-                            commitFinalSegment(merged);
+                            const merged = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: sawInterimEvent && Boolean(chunk && chunk.trim()) });
+                            sawInterimEvent = false;
+                            _commitDictateSegment(merged);
+                            bumpStopSettle(350);
                             return;
                         }
                         if (!chunk) return;
-                        dictateLiveInterim = `${dictateLiveInterim}${chunk}`;
+                        dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
                         if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        scheduleSegmentIdleCommit();
+                        bumpStopSettle(950);
                     },
                     onOutputTranscript: (chunk, finished) => {
+                        if (gotInputTxInTurn) return;
                         if (finished) {
-                            commitFinalSegment(chunk || dictateLiveInterim);
+                            const merged = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
+                            _commitDictateSegment(merged);
+                            bumpStopSettle(350);
                         } else if (chunk) {
-                            dictateLiveInterim = `${dictateLiveInterim}${chunk}`;
+                            dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
                             if (document.getElementById('hub-ai-dictate-interim')) _syncDictateLiveUI();
                             else renderStage();
+                            scheduleSegmentIdleCommit();
+                            bumpStopSettle(950);
                         }
                     },
                     onTextDelta: (chunk) => {
-                        if (!chunk) return;
-                        dictateDraft = `${dictateDraft}${chunk}`;
-                        dictateLiveInterim = '';
-                        _persistDictateHistory({ immediate: false });
-                        if (document.getElementById('hub-ai-dictate-textarea')) {
+                        if (!chunk || gotInputTxInTurn) return;
+                        dictateLiveInterim = _mergeTranscriptChunk(dictateLiveInterim, chunk, { isReplacement: false });
+                        if (document.getElementById('hub-ai-dictate-interim')) {
                             _syncDictateLiveUI();
                         } else {
                             renderStage();
                         }
+                        scheduleSegmentIdleCommit();
+                        bumpStopSettle(950);
                     },
                     onTurnComplete: () => {
+                        gotInputTxInTurn = false;
+                        sawInterimEvent = false;
                         if (dictateLiveInterim.trim()) {
-                            commitFinalSegment(dictateLiveInterim);
+                            _commitDictateSegment(dictateLiveInterim);
+                        }
+                        if (dictateStatus === 'finishing' && dictateLiveSession === sess) {
+                            _finishLiveDictateStop(sess);
                         }
                     },
                     onLevel: (lvl) => _updateLevelMeter('hub-ai-dictate-wave', lvl),
                     onError: (err) => _toast((err && err.message) || '实时听写中断'),
                     onClose: () => {
                         if (dictateLiveSession === sess) {
-                            if (dictateLiveInterim.trim()) {
-                                dictateDraft = _appendDictateSegment(dictateDraft, dictateLiveInterim);
-                            }
-                            dictateLiveSession = null;
-                            dictateStatus = 'idle';
-                            dictateLiveInterim = '';
-                            dictateLiveStatusText = '';
-                            if (dictateDraft.trim()) _persistDictateHistory({ immediate: true });
-                            renderStage();
+                            _finishLiveDictateStop(sess);
                         }
                     }
                 });
@@ -1057,6 +1330,7 @@
                     requestId: _makeRequestId('live_dict')
                 });
             } catch (err) {
+                _clearDictateLiveTimers();
                 if (dictateLiveSession) { try { dictateLiveSession.disconnect(); } catch (e) { } dictateLiveSession = null; }
                 dictateStatus = 'idle';
                 dictateLiveInterim = '';
@@ -1154,15 +1428,19 @@
 
             <div class="hub-ai-live-dock">
                 ${isConnected ? `
-                    <button type="button" class="hub-ai-live-circle-btn ${liveTrMuted ? 'is-muted' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTrMute()" title="${liveTrMuted ? '取消静音' : '静音'}" aria-label="${liveTrMuted ? '取消静音' : '静音'}">
-                        ${liveTrMuted ? SVG_MIC_OFF : SVG_MIC}
+                    <button type="button" class="hub-ai-studio-pill-btn is-danger is-pulsing" onclick="HubAiStudio.toggleLiveTranslateSession()" title="结束同传" aria-label="结束同传">
+                        ${SVG_STOP}
+                        <span>结束同传</span>
                     </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-hangup" onclick="HubAiStudio.toggleLiveTranslateSession()" title="结束同传" aria-label="结束同传">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    ${_renderVoiceWaveHtml('hub-ai-livetr-wave', 'is-theme-translate')}
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveTrMuted ? 'is-muted' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTrMute()" title="${liveTrMuted ? '取消静音' : '静音'}" aria-label="${liveTrMuted ? '取消静音' : '静音'}" aria-pressed="${liveTrMuted ? 'true' : 'false'}">
+                        ${liveTrMuted ? SVG_MIC_OFF : SVG_MIC}
+                        <span>${liveTrMuted ? '已静音' : '静音'}</span>
                     </button>
                 ` : `
-                    <button type="button" class="hub-ai-live-circle-btn is-call-start" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveTranslateSession()" title="开始同传" aria-label="开始实时同传">
+                    <button type="button" class="hub-ai-studio-pill-btn is-primary" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveTranslateSession()" title="开始同传" aria-label="开始实时同传">
                         ${isConnecting ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>' : SVG_WAVE}
+                        <span>${isConnecting ? '连接中' : '开始同传'}</span>
                     </button>
                 `}
             </div>
@@ -1285,15 +1563,85 @@
     // ========================================================================
     // 3. 实时对话 — 仿照 ChatGPT Live（无容器、液态球体、底部圆形控制栏、隐藏 composer）
     // ========================================================================
+    function _syncLiveCaptionAndOrbDom() {
+        const isConnected = liveDialogStatus === 'connected';
+        const isConnecting = liveDialogStatus === 'connecting';
+        const isReconnecting = liveDialogStatus === 'reconnecting';
+        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || (!liveDialogUseTtsVoiceover && Boolean(liveDialogCurrAssistant));
+        const isThinking = Boolean((liveDialogCurrThought && !liveDialogCurrAssistant) || (liveDialogUseTtsVoiceover && liveDialogTtsLoading && !liveDialogTtsSpeaking));
+
+        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
+        if (cap) {
+            let text = '';
+            let isState = false;
+            if (isConnecting) {
+                text = '正在连接...';
+                isState = true;
+            } else if (isReconnecting) {
+                text = '正在重连...';
+                isState = true;
+            } else if (isConnected) {
+                if (liveDialogUseTtsVoiceover) {
+                    if (liveDialogSyncedCaption) {
+                        text = liveDialogSyncedCaption;
+                    } else if (liveDialogTtsLoading || liveDialogCurrAssistant.trim()) {
+                        text = '正在加载语音...';
+                        isState = true;
+                    } else if (liveDialogCurrThought.trim()) {
+                        text = '正在思考...';
+                        isState = true;
+                    } else if (liveDialogCurrUser.trim()) {
+                        text = liveDialogCurrUser.trim();
+                    } else {
+                        text = liveDialogMuted ? '已静音' : '正在聆听';
+                        isState = true;
+                    }
+                } else {
+                    if (liveDialogCurrAssistant.trim()) text = liveDialogCurrAssistant.trim();
+                    else if (liveDialogCurrThought.trim()) { text = '正在思考...'; isState = true; }
+                    else if (liveDialogCurrUser.trim()) text = liveDialogCurrUser.trim();
+                    else { text = liveDialogMuted ? '已静音' : '正在聆听'; isState = true; }
+                }
+            }
+            if (text) {
+                cap.textContent = text;
+                cap.classList.toggle('is-state', isState);
+            }
+        }
+
+        const miniStatus = document.querySelector('#hub-ai-studio-stage .hub-ai-live-mini-status');
+        if (miniStatus) {
+            miniStatus.textContent = isConnecting
+                ? '正在连接...'
+                : (isReconnecting ? '正在重连...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接'));
+        }
+
+        const orb = document.getElementById('hub-ai-live-orb');
+        const nextStateClass = isConnecting || isReconnecting
+            ? 'is-connecting'
+            : (isThinking ? 'is-thinking' : (isSpeaking ? 'is-speaking' : (liveDialogMuted ? 'is-muted' : 'is-listening')));
+        if (orb && (isConnected || isConnecting || isReconnecting)) {
+            orb.classList.remove('is-idle', 'is-connecting', 'is-listening', 'is-speaking', 'is-thinking', 'is-muted');
+            orb.classList.add(nextStateClass);
+        }
+        const liveWave = document.getElementById('hub-ai-livedialog-wave');
+        if (liveWave && (isConnected || isConnecting || isReconnecting)) {
+            liveWave.classList.remove('is-idle', 'is-connecting', 'is-listening', 'is-speaking', 'is-thinking', 'is-muted');
+            liveWave.classList.add(nextStateClass);
+        }
+    }
+
     function _renderLiveDialogHtml() {
         const mDef = _getLiveDialogModelDef();
         const isConnected = liveDialogStatus === 'connected';
         const isConnecting = liveDialogStatus === 'connecting';
+        const isReconnecting = liveDialogStatus === 'reconnecting';
+        const isBusyConn = isConnected || isConnecting || isReconnecting;
         const isSettingsOpen = openPopover === 'settings';
-        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || Boolean(liveDialogCurrAssistant);
-        const isThinking = Boolean(liveDialogCurrThought && !liveDialogCurrAssistant);
+        const isSpeaking = liveDialogTtsSpeaking || liveDialogPlayingIdx >= 0 || (!liveDialogUseTtsVoiceover && Boolean(liveDialogCurrAssistant));
+        const isThinking = Boolean((liveDialogCurrThought && !liveDialogCurrAssistant) || (liveDialogUseTtsVoiceover && liveDialogTtsLoading && !liveDialogTtsSpeaking));
 
-        const orbStateClass = isConnecting
+        const orbStateClass = (isConnecting || isReconnecting)
             ? 'is-connecting'
             : (isConnected
                 ? (isThinking ? 'is-thinking' : (isSpeaking ? 'is-speaking' : (liveDialogMuted ? 'is-muted' : 'is-listening')))
@@ -1305,11 +1653,22 @@
         if (isConnecting) {
             captionText = '正在连接...';
             captionIsState = true;
+        } else if (isReconnecting) {
+            captionText = '正在重连...';
+            captionIsState = true;
         } else if (isConnected) {
-            if (liveDialogCurrAssistant.trim()) captionText = liveDialogCurrAssistant.trim();
-            else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
-            else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
-            else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            if (liveDialogUseTtsVoiceover) {
+                if (liveDialogSyncedCaption) captionText = liveDialogSyncedCaption;
+                else if (liveDialogTtsLoading || liveDialogCurrAssistant.trim()) { captionText = '正在加载语音...'; captionIsState = true; }
+                else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
+                else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
+                else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            } else {
+                if (liveDialogCurrAssistant.trim()) captionText = liveDialogCurrAssistant.trim();
+                else if (liveDialogCurrThought.trim()) { captionText = '正在思考...'; captionIsState = true; }
+                else if (liveDialogCurrUser.trim()) captionText = liveDialogCurrUser.trim();
+                else { captionText = liveDialogMuted ? '已静音' : '正在聆听'; captionIsState = true; }
+            }
         } else if (lastTurn && lastTurn.text) {
             captionText = lastTurn.text;
         } else {
@@ -1317,13 +1676,18 @@
             captionIsState = true;
         }
 
-        const settingsSummary = `${_getVoiceLabel(liveDialogVoice)}${mDef.supportsThinkingLevel && liveDialogThinkingLevel !== 'minimal' ? ` · ${_getThinkingLabel(liveDialogThinkingLevel)}` : ''}`;
+        const settingsSummary = _getVoiceLabel(liveDialogVoice);
+
+        const streamingAssistantDisplay = liveDialogUseTtsVoiceover
+            ? (liveDialogSyncedTranscript || (liveDialogTtsLoading ? '正在加载语音...' : ''))
+            : liveDialogCurrAssistant;
 
         const centerHtml = liveDialogShowTranscript
             ? `
                 <div class="hub-ai-live-mini-head">
                     ${_renderLiquidOrbHtml(orbStateClass, 'is-mini')}
-                    <span class="hub-ai-live-mini-status">${isConnecting ? '正在连接...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接')}</span>
+                    <span class="hub-ai-live-mini-status">${isConnecting ? '正在连接...' : (isReconnecting ? '正在重连...' : (isConnected ? (liveDialogMuted ? '已静音' : '通话中') : '未连接'))}</span>
+                    ${isBusyConn ? _renderVoiceWaveHtml('hub-ai-livedialog-wave', `is-theme-live is-mini-wave ${orbStateClass}`) : ''}
                 </div>
                 <div class="hub-ai-live-stream" id="hub-ai-live-dialog-list">
                     ${liveDialogTurns.length === 0 && !liveDialogCurrUser && !liveDialogCurrAssistant && !liveDialogCurrThought ? `
@@ -1334,7 +1698,6 @@
                             ${t.role === 'assistant' ? `
                                 <div class="hub-ai-live-entry-meta">
                                     <span class="hub-ai-live-meta-model">${_esc(t.modelLabel || mDef.label)}</span>
-                                    ${t.ttsModelLabel ? `<span class="hub-ai-live-meta-sep" aria-hidden="true">·</span><span class="hub-ai-live-meta-tts" data-live-tts-label="${idx}">${_esc(t.ttsModelLabel)}</span>` : `<span class="hub-ai-live-meta-sep" aria-hidden="true" hidden>·</span><span class="hub-ai-live-meta-tts" data-live-tts-label="${idx}" hidden></span>`}
                                     ${t.text ? `
                                         <button type="button" class="hub-ai-live-meta-play-btn ${liveDialogLoadingIdx === idx ? 'is-loading' : (liveDialogPlayingIdx === idx ? 'is-playing' : '')}" data-live-turn-idx="${idx}" onclick="HubAiStudio.playLiveTurnVoiceover(${idx})" title="${liveDialogLoadingIdx === idx ? '点击取消加载' : (liveDialogPlayingIdx === idx ? '停止朗读' : '朗读')}" aria-label="${liveDialogLoadingIdx === idx ? '取消加载' : (liveDialogPlayingIdx === idx ? '停止朗读' : '播放配音')}">
                                             <span class="material-symbols-rounded ${liveDialogLoadingIdx === idx ? 'smart-tr-spin' : ''}" aria-hidden="true">${liveDialogLoadingIdx === idx ? 'sync' : (liveDialogPlayingIdx === idx ? 'stop' : 'volume_up')}</span>
@@ -1355,7 +1718,7 @@
                         <div class="hub-ai-live-entry is-assistant is-streaming">
                             <div class="hub-ai-live-entry-meta"><span class="hub-ai-live-meta-model">${_esc(mDef.label)}</span></div>
                             ${liveDialogCurrThought ? `<details class="hub-ai-live-thought" open><summary>正在思考...</summary><div>${_esc(liveDialogCurrThought)}</div></details>` : ''}
-                            <div class="hub-ai-live-entry-text">${_esc(liveDialogCurrAssistant)}</div>
+                            <div class="hub-ai-live-entry-text">${_esc(streamingAssistantDisplay)}</div>
                         </div>
                     ` : ''}
                 </div>
@@ -1364,20 +1727,31 @@
                 <div class="hub-ai-chatgpt-live-stage">
                     ${_renderLiquidOrbHtml(orbStateClass)}
                     <div class="hub-ai-live-caption ${captionIsState ? 'is-state' : ''}">${_esc(captionText)}</div>
+                    ${isBusyConn ? _renderVoiceWaveHtml('hub-ai-livedialog-wave', `is-theme-live ${orbStateClass}`) : ''}
                 </div>
             `;
 
         return `
             <div class="hub-ai-studio-bar is-live-top">
                 <div class="hub-ai-studio-bar-left">
-                    ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isConnected || isConnecting)}
+                    ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isBusyConn)}
                     <div class="hub-ai-studio-dropdown ${isSettingsOpen ? 'is-open' : ''}">
-                        <button type="button" class="hub-ai-studio-pill-trigger" ${isConnected || isConnecting ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
+                        <button type="button" class="hub-ai-studio-pill-trigger" ${isBusyConn ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
                             <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">tune</span>
                             <span class="hub-ai-studio-pill-trigger-text" data-live-settings-trigger-text>${_esc(settingsSummary)}</span>
                             <span class="material-symbols-rounded hub-ai-studio-chevron" aria-hidden="true">expand_more</span>
                         </button>
                         <div class="hub-ai-studio-menu is-settings-panel" role="menu" onclick="event.stopPropagation()">
+                            <div class="hub-ai-img-switch-list">
+                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
+                                    <span class="hub-ai-img-switch-left">
+                                        <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
+                                        <span class="hub-ai-img-switch-text">配音</span>
+                                    </span>
+                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
+                                </button>
+                            </div>
+                            <div class="hub-ai-img-setting-divider" aria-hidden="true"></div>
                             <div class="hub-ai-img-setting-group">
                                 <div class="hub-ai-img-setting-label">音色</div>
                                 <div class="hub-ai-studio-voice-grid" role="group" aria-label="音色选择">
@@ -1385,26 +1759,6 @@
                                         <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
                                     `).join('')}
                                 </div>
-                            </div>
-                            ${mDef.supportsThinkingLevel ? `
-                                <div class="hub-ai-img-setting-group">
-                                    <div class="hub-ai-img-setting-label">思考档位</div>
-                                    <div class="hub-ai-img-seg-group" role="group" aria-label="思考档位">
-                                        ${LIVE_THINKING_LEVELS.map(lv => `
-                                            <button type="button" class="hub-ai-img-seg-btn ${liveDialogThinkingLevel === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" aria-pressed="${liveDialogThinkingLevel === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
-                                        `).join('')}
-                                    </div>
-                                </div>
-                            ` : ''}
-                            <div class="hub-ai-img-setting-divider" aria-hidden="true"></div>
-                            <div class="hub-ai-img-switch-list">
-                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
-                                    <span class="hub-ai-img-switch-left">
-                                        <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
-                                        <span class="hub-ai-img-switch-text">免费层优先配音</span>
-                                    </span>
-                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
-                                </button>
                             </div>
                         </div>
                     </div>
@@ -1424,26 +1778,31 @@
             ${centerHtml}
 
             <div class="hub-ai-live-dock">
-                ${isConnected || isConnecting ? `
-                    <button type="button" class="hub-ai-live-circle-btn ${liveDialogMuted ? 'is-muted' : 'is-neutral'}" ${isConnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveDialogMute()" title="${liveDialogMuted ? '取消静音' : '静音'}" aria-label="${liveDialogMuted ? '取消静音' : '静音'}">
+                ${isBusyConn ? `
+                    <button type="button" class="hub-ai-studio-pill-btn is-danger ${isConnected ? 'is-pulsing' : ''}" onclick="HubAiStudio.toggleLiveDialogSession()" title="${isConnecting ? '取消连接' : '挂断'}" aria-label="${isConnecting ? '取消连接' : '挂断实时对话'}">
+                        ${isConnecting || isReconnecting ? '<span class="material-symbols-rounded smart-tr-spin" aria-hidden="true">sync</span>' : SVG_STOP}
+                        <span>${isConnecting ? '取消' : '结束对话'}</span>
+                    </button>
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveDialogMuted ? 'is-muted' : 'is-tonal'}" ${isConnecting || isReconnecting ? 'disabled' : ''} onclick="HubAiStudio.toggleLiveDialogMute()" title="${liveDialogMuted ? '取消静音' : '静音'}" aria-label="${liveDialogMuted ? '取消静音' : '静音'}" aria-pressed="${liveDialogMuted ? 'true' : 'false'}">
                         ${liveDialogMuted ? SVG_MIC_OFF : SVG_MIC}
+                        <span>${liveDialogMuted ? '已静音' : '静音'}</span>
                     </button>
-                    <button type="button" class="hub-ai-live-circle-btn ${liveDialogShowTranscript ? 'is-active' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
-                        ${liveDialogShowTranscript ? SVG_ORB : SVG_TRANSCRIPT}
-                    </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-hangup" onclick="HubAiStudio.toggleLiveDialogSession()" title="挂断" aria-label="挂断实时对话">
-                        <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    <button type="button" class="hub-ai-studio-pill-btn ${liveDialogShowTranscript ? 'is-active' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
+                        ${liveDialogShowTranscript ? SVG_TRANSCRIPT_OFF : SVG_TRANSCRIPT}
+                        <span>${liveDialogShowTranscript ? '关闭字幕' : '字幕'}</span>
                     </button>
                 ` : `
+                    <button type="button" class="hub-ai-studio-pill-btn is-primary" onclick="HubAiStudio.toggleLiveDialogSession()" title="开始实时对话" aria-label="开始实时对话">
+                        ${SVG_WAVE}
+                        <span>开始对话</span>
+                    </button>
                     ${liveDialogTurns.length > 0 ? `
-                        <button type="button" class="hub-ai-live-circle-btn ${liveDialogShowTranscript ? 'is-active' : 'is-neutral'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '返回光球视图' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
-                            ${liveDialogShowTranscript ? SVG_ORB : SVG_TRANSCRIPT}
+                        <button type="button" class="hub-ai-studio-pill-btn ${liveDialogShowTranscript ? 'is-active' : 'is-tonal'}" onclick="HubAiStudio.toggleLiveTranscript()" title="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-label="${liveDialogShowTranscript ? '关闭字幕' : '查看字幕'}" aria-pressed="${liveDialogShowTranscript ? 'true' : 'false'}">
+                            ${liveDialogShowTranscript ? SVG_TRANSCRIPT_OFF : SVG_TRANSCRIPT}
+                            <span>${liveDialogShowTranscript ? '关闭字幕' : '字幕'}</span>
                         </button>
                     ` : ''}
-                    <button type="button" class="hub-ai-live-circle-btn is-call-start" onclick="HubAiStudio.toggleLiveDialogSession()" title="开始实时对话" aria-label="开始实时对话">
-                        ${SVG_WAVE}
-                    </button>
-                    <button type="button" class="hub-ai-live-circle-btn is-neutral" onclick="HubAiStudio.exitStudio()" title="返回文字对话" aria-label="退出实时对话">
+                    <button type="button" class="hub-ai-live-circle-btn is-neutral is-dictate-exit" onclick="HubAiStudio.exitStudio()" title="返回文字对话" aria-label="退出实时对话">
                         <span class="material-symbols-rounded" aria-hidden="true">close</span>
                     </button>
                 `}
@@ -1452,25 +1811,102 @@
     }
 
     function toggleLiveTranscript() {
+        if (liveOrbFlipAnim) {
+            try { liveOrbFlipAnim.cancel(); } catch (e) { }
+            liveOrbFlipAnim = null;
+        }
+        const prevOrb = document.getElementById('hub-ai-live-orb');
+        const prevRect = prevOrb ? prevOrb.getBoundingClientRect() : null;
+        const reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
         liveDialogShowTranscript = !liveDialogShowTranscript;
         renderStage();
+
+        if (liveDialogShowTranscript) {
+            const streamEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-stream');
+            if (streamEl) {
+                streamEl.scrollTop = streamEl.scrollHeight;
+            }
+        }
+        if (reduceMotion) return;
+
+        const nextOrb = document.getElementById('hub-ai-live-orb');
+        if (nextOrb && prevRect && prevRect.width > 0 && prevRect.height > 0 && typeof nextOrb.animate === 'function') {
+            nextOrb.classList.add('is-flip-animating');
+            const nextRect = nextOrb.getBoundingClientRect();
+            if (nextRect.width > 0 && nextRect.height > 0) {
+                const effectiveZoom = (nextOrb.offsetWidth > 0 && nextRect.width > 0)
+                    ? (nextRect.width / nextOrb.offsetWidth)
+                    : 1;
+                const dx = ((prevRect.left + prevRect.width / 2) - (nextRect.left + nextRect.width / 2)) / effectiveZoom;
+                const dy = ((prevRect.top + prevRect.height / 2) - (nextRect.top + nextRect.height / 2)) / effectiveZoom;
+                const sx = prevRect.width / nextRect.width;
+                const sy = prevRect.height / nextRect.height;
+                const expanding = !liveDialogShowTranscript;
+                const anim = nextOrb.animate([
+                    { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})` },
+                    { transform: 'translate3d(0, 0, 0) scale(1)' }
+                ], {
+                    duration: expanding ? 420 : 380,
+                    easing: expanding ? 'cubic-bezier(0.22, 1.08, 0.36, 1)' : 'cubic-bezier(0.32, 0.72, 0, 1)',
+                    fill: 'both'
+                });
+                liveOrbFlipAnim = anim;
+                const cleanup = () => {
+                    nextOrb.classList.remove('is-flip-animating');
+                    if (liveOrbFlipAnim === anim) liveOrbFlipAnim = null;
+                };
+                anim.onfinish = cleanup;
+                anim.oncancel = cleanup;
+            } else {
+                nextOrb.classList.remove('is-flip-animating');
+            }
+        }
+
+        if (liveDialogShowTranscript) {
+            const streamEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-stream');
+            if (streamEl && typeof streamEl.animate === 'function') {
+                streamEl.animate([
+                    { opacity: 0, transform: 'translateY(14px)' },
+                    { opacity: 1, transform: 'translateY(0)' }
+                ], {
+                    duration: 300,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+            const statusEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-mini-status');
+            if (statusEl && typeof statusEl.animate === 'function') {
+                statusEl.animate([
+                    { opacity: 0, transform: 'translateX(-6px)' },
+                    { opacity: 1, transform: 'translateX(0)' }
+                ], {
+                    duration: 260,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+        } else {
+            const capEl = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
+            if (capEl && typeof capEl.animate === 'function') {
+                capEl.animate([
+                    { opacity: 0, transform: 'translateY(10px)' },
+                    { opacity: 1, transform: 'translateY(0)' }
+                ], {
+                    duration: 280,
+                    easing: 'cubic-bezier(0.32, 0.72, 0, 1)'
+                });
+            }
+        }
     }
 
     function _syncLiveDialogSettingsPanelUI() {
         const stageEl = document.getElementById('hub-ai-studio-stage');
         if (!stageEl) return;
-        const mDef = _getLiveDialogModelDef();
         const summaryEl = stageEl.querySelector('[data-live-settings-trigger-text]');
         if (summaryEl) {
-            summaryEl.textContent = `${_getVoiceLabel(liveDialogVoice)}${mDef.supportsThinkingLevel && liveDialogThinkingLevel !== 'minimal' ? ` · ${_getThinkingLabel(liveDialogThinkingLevel)}` : ''}`;
+            summaryEl.textContent = _getVoiceLabel(liveDialogVoice);
         }
         stageEl.querySelectorAll('[data-live-voice]').forEach((btn) => {
             const active = btn.getAttribute('data-live-voice') === liveDialogVoice;
-            btn.classList.toggle('is-active', active);
-            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        stageEl.querySelectorAll('[data-live-thinking]').forEach((btn) => {
-            const active = btn.getAttribute('data-live-thinking') === liveDialogThinkingLevel;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
@@ -1538,20 +1974,6 @@
                 icon.textContent = isLoading ? 'sync' : (isPlaying ? 'stop' : 'volume_up');
             }
         });
-        listEl.querySelectorAll('[data-live-tts-label]').forEach((el) => {
-            const idx = Number(el.getAttribute('data-live-tts-label'));
-            const turn = liveDialogTurns[idx];
-            const label = (turn && turn.ttsModelLabel) ? String(turn.ttsModelLabel) : '';
-            const sep = el.previousElementSibling;
-            if (label) {
-                el.textContent = label;
-                el.hidden = false;
-                if (sep && sep.classList.contains('hub-ai-live-meta-sep')) sep.hidden = false;
-            } else {
-                el.hidden = true;
-                if (sep && sep.classList.contains('hub-ai-live-meta-sep')) sep.hidden = true;
-            }
-        });
     }
 
     function clearLiveDialogTurns() {
@@ -1616,15 +2038,12 @@
                 if (meta.tier === 'free' && meta.model) {
                     liveDialogPreferredTtsModel = String(meta.model);
                 }
-                if (meta.displayModel) {
-                    turn.ttsModelLabel = String(meta.displayModel);
-                    _syncLiveTurnPlayButtonsUI();
-                }
+                const ttsModelName = meta.displayModel ? String(meta.displayModel) : 'Gemini 3.8 Flash-Lite TTS';
                 const costNum = Number(meta.cost) || 0;
                 if (costNum > 0 && !metaPaidNotified) {
                     metaPaidNotified = true;
-                    _updateCoinBalance(meta, -costNum, `实时配音（${turn.ttsModelLabel || 'Gemini 3.8 Flash-Lite TTS'}）`);
-                    if (meta.paidFallback) _toast(`已切 ${turn.ttsModelLabel || 'Gemini 3.8 Flash-Lite TTS'} 付费层 · ${costNum} 词币`);
+                    _updateCoinBalance(meta, -costNum, `实时配音（${ttsModelName}）`);
+                    if (meta.paidFallback) _toast(`已切 ${ttsModelName} 付费层 · ${costNum} 词币`);
                 }
             };
 
@@ -1660,8 +2079,6 @@
                     ttsMode: 'live_voiceover',
                     stream: true,
                     thinkingLevel: 'minimal',
-                    preferredModel: liveDialogPreferredTtsModel || undefined,
-                    skipModels: _getActiveSkipTtsModels(),
                     text: turn.text.slice(0, 780),
                     voiceName: liveDialogVoice,
                     username: auth.username,
@@ -1713,8 +2130,6 @@
                 task: 'tts',
                 ttsMode: 'live_voiceover',
                 thinkingLevel: 'minimal',
-                preferredModel: liveDialogPreferredTtsModel || undefined,
-                skipModels: _getActiveSkipTtsModels(),
                 text: turn.text.slice(0, 780),
                 voiceName: liveDialogVoice,
                 username: auth.username,
@@ -1732,11 +2147,11 @@
             if (Array.isArray(data.skippedModels)) _recordSkippedTtsModels(data.skippedModels);
             if (data.tier === 'free' && data.model) liveDialogPreferredTtsModel = String(data.model);
             turn.audioCache = { base64: data.audioBase64, mimeType: data.mimeType || 'audio/wav' };
-            turn.ttsModelLabel = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
+            const ttsModelName = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
             const costNum = Number(data.cost) || 0;
             if (costNum > 0) {
-                _updateCoinBalance(data, -costNum, `实时配音（${turn.ttsModelLabel}）`);
-                if (data.paidFallback) _toast(`已切 ${turn.ttsModelLabel} 付费层 · ${costNum} 词币`);
+                _updateCoinBalance(data, -costNum, `实时配音（${ttsModelName}）`);
+                if (data.paidFallback) _toast(`已切 ${ttsModelName} 付费层 · ${costNum} 词币`);
             }
             liveDialogLoadingIdx = -1;
             liveDialogPlayingIdx = idx;
@@ -1759,11 +2174,15 @@
     async function toggleLiveDialogSession() {
         if (!window.AiLiveAudio) return;
         const mDef = _getLiveDialogModelDef();
-        if (liveDialogStatus === 'connected' || liveDialogStatus === 'connecting') {
+        if (liveDialogStatus === 'connected' || liveDialogStatus === 'connecting' || liveDialogStatus === 'reconnecting') {
             _commitPendingLiveDialogTurns(mDef);
             if (liveDialogTtsPipeline) { liveDialogTtsPipeline.dispose(); liveDialogTtsPipeline = null; }
             if (liveDialogSession) { liveDialogSession.disconnect(); liveDialogSession = null; }
             liveDialogTtsSpeaking = false;
+            liveDialogTtsLoading = false;
+            liveDialogSyncedCaption = '';
+            liveDialogSyncedTranscript = '';
+            liveDialogPendingCommit = false;
             liveDialogStatus = 'idle';
             liveDialogMuted = false;
             renderStage();
@@ -1779,21 +2198,55 @@
         liveDialogCurrUser = '';
         liveDialogCurrAssistant = '';
         liveDialogCurrThought = '';
+        liveDialogTtsLoading = false;
+        liveDialogSyncedCaption = '';
+        liveDialogSyncedTranscript = '';
+        liveDialogPendingCommit = false;
         liveDialogLastTtsModel = '';
         liveDialogPaidFallbackNotified = false;
         renderStage();
 
-        // 若开启「免费层优先配音」，启动分句流水线预取 + AudioContext 无缝接续队列，结合客户端模型粘性缓存消除跨实例试错延迟
+        // 启动流式分句流水线预取 + AudioContext 环形播放（直连 Gemini 3.8 Flash-Lite TTS 付费层 + 字幕播放帧同步）
         if (liveDialogUseTtsVoiceover && typeof window.AiLiveAudio.createTtsPipeline === 'function') {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } }
+            const hasStreamFn = typeof window.invokeSupabaseEdgeFunctionStream === 'function';
             liveDialogTtsPipeline = window.AiLiveAudio.createTtsPipeline({
+                fetchChunkStream: hasStreamFn ? async (chunkText, { signal, onMeta, onAudioFrame }) => {
+                    const resp = await window.invokeSupabaseEdgeFunctionStream('ai-translate', {
+                        task: 'tts',
+                        ttsMode: 'live_voiceover',
+                        stream: true,
+                        isStreamChunk: true,
+                        thinkingLevel: 'minimal',
+                        text: chunkText.slice(0, 220),
+                        voiceName: liveDialogVoice,
+                        username: auth.username,
+                        passwordHash: auth.passwordHash,
+                        requestId: _makeRequestId('live_tts')
+                    }, {
+                        signal,
+                        onDelta: (delta) => {
+                            if (delta && delta.meta && typeof onMeta === 'function') {
+                                onMeta(delta.meta);
+                            }
+                            if (delta && delta.audio && typeof onAudioFrame === 'function') {
+                                onAudioFrame(delta.audio, delta.mimeType || 'audio/L16;rate=24000');
+                            }
+                        }
+                    });
+                    const data = (resp && resp.data) || {};
+                    if (resp && resp.ok && !resp.streamed && data.audioBase64 && typeof onAudioFrame === 'function') {
+                        if (typeof onMeta === 'function') onMeta(data);
+                        onAudioFrame(data.audioBase64, data.mimeType || 'audio/wav');
+                    }
+                    return data;
+                } : null,
                 fetchChunkAudio: async (chunkText, signal) => {
                     const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
                         task: 'tts',
                         ttsMode: 'live_voiceover',
                         isStreamChunk: true,
-                        preferredModel: liveDialogPreferredTtsModel || undefined,
-                        skipModels: _getActiveSkipTtsModels(),
+                        thinkingLevel: 'minimal',
                         text: chunkText.slice(0, 220),
                         voiceName: liveDialogVoice,
                         username: auth.username,
@@ -1801,35 +2254,55 @@
                         requestId: _makeRequestId('live_tts')
                     }, { signal });
                     const data = (resp && resp.data) || {};
-                    if (Array.isArray(data.skippedModels)) {
-                        _recordSkippedTtsModels(data.skippedModels);
-                    }
                     if (!resp || !resp.ok || data.status !== 'ok' || !data.audioBase64) {
                         return null;
-                    }
-                    if (data.tier === 'free' && data.model) {
-                        liveDialogPreferredTtsModel = String(data.model);
                     }
                     return data;
                 },
                 onChunkMeta: (data) => {
                     liveDialogLastTtsModel = data.displayModel || 'Gemini 3.8 Flash-Lite TTS';
-                    const costNum = Number(data.cost) || 0;
-                    if (costNum > 0) {
-                        _updateCoinBalance(data, -costNum, `实时配音（${liveDialogLastTtsModel}）`);
-                        if (data.paidFallback && !liveDialogPaidFallbackNotified) {
-                            liveDialogPaidFallbackNotified = true;
-                            _toast(`免费层配音已满，已自动切 ${liveDialogLastTtsModel} 付费层`);
+                },
+                onLoadingChange: (isLoad) => {
+                    liveDialogTtsLoading = Boolean(isLoad);
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        _patchLiveDialogTranscriptDom('assistant');
+                    }
+                },
+                onChunkPlayStart: ({ text, cumulativeText } = {}) => {
+                    liveDialogTtsLoading = false;
+                    if (text) liveDialogSyncedCaption = text;
+                    if (cumulativeText) liveDialogSyncedTranscript = cumulativeText;
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        _patchLiveDialogTranscriptDom('assistant');
+                    }
+                },
+                onTurnAudioComplete: () => {
+                    liveDialogTtsLoading = false;
+                    if (liveDialogPendingCommit) {
+                        liveDialogPendingCommit = false;
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        _commitPendingLiveDialogTurns(mDef);
+                        if (liveDialogShowTranscript) {
+                            renderStage();
+                        } else {
+                            _syncLiveCaptionAndOrbDom();
+                        }
+                    } else if (!liveDialogCurrAssistant.trim()) {
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        if (!liveDialogShowTranscript) {
+                            _syncLiveCaptionAndOrbDom();
                         }
                     }
                 },
                 onSpeakingChange: (isSpk) => {
                     liveDialogTtsSpeaking = Boolean(isSpk);
-                    const orb = document.getElementById('hub-ai-live-orb');
-                    if (orb && liveDialogStatus === 'connected') {
-                        orb.classList.toggle('is-speaking', liveDialogTtsSpeaking);
-                        orb.classList.toggle('is-listening', !liveDialogTtsSpeaking && !liveDialogMuted);
-                    }
+                    _syncLiveCaptionAndOrbDom();
                 }
             });
             // 在用户点击手势内提前预热 AudioContext，消除首句播放解锁延迟
@@ -1843,8 +2316,20 @@
             let flushedForGeneration = false;
             const sess = window.AiLiveAudio.createLiveSession({
                 suppressNativeAudio: Boolean(liveDialogUseTtsVoiceover),
+                getHistoryTurns: () => liveDialogTurns
+                    .filter(t => t && String(t.text || '').trim())
+                    .map(t => ({
+                        role: t.role === 'user' ? 'user' : 'model',
+                        text: String(t.text).trim()
+                    })),
                 onStatus: (st) => {
-                    if (st === 'connected') { liveDialogStatus = 'connected'; renderStage(); }
+                    if (st === 'connected') {
+                        liveDialogStatus = 'connected';
+                        renderStage();
+                    } else if (st === 'reconnecting') {
+                        liveDialogStatus = 'reconnecting';
+                        _syncLiveCaptionAndOrbDom();
+                    }
                 },
                 onMeta: (meta) => {
                     const costNum = Number(meta.cost) || 0;
@@ -1855,24 +2340,43 @@
                 },
                 onInterrupted: () => {
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
                     if (liveDialogTtsPipeline) liveDialogTtsPipeline.cancel();
+                    if (liveDialogCurrUser.trim() || liveDialogCurrAssistant.trim()) {
+                        _commitPendingLiveDialogTurns(mDef);
+                    }
+                    if (liveDialogShowTranscript) {
+                        renderStage();
+                    } else {
+                        _syncLiveCaptionAndOrbDom();
+                    }
                 },
                 onNativeSpeakingChange: (isSpk) => {
                     if (liveDialogUseTtsVoiceover) return;
                     liveDialogTtsSpeaking = Boolean(isSpk);
-                    const orb = document.getElementById('hub-ai-live-orb');
-                    if (orb && liveDialogStatus === 'connected') {
-                        orb.classList.toggle('is-speaking', liveDialogTtsSpeaking);
-                        orb.classList.toggle('is-listening', !liveDialogTtsSpeaking && !liveDialogMuted);
+                    _syncLiveCaptionAndOrbDom();
+                },
+                onInterimTranscript: (text) => {
+                    if (!text) return;
+                    liveDialogCurrUser = text;
+                    if (!liveDialogShowTranscript) {
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
+                            return;
+                        }
+                    } else if (_patchLiveDialogTranscriptDom('user')) {
+                        return;
                     }
+                    renderStage();
                 },
                 onInputTranscript: (chunk) => {
                     liveDialogCurrUser += chunk;
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        if (cap && !liveDialogCurrAssistant.trim()) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrUser.trim() || '正在聆听';
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
                             return;
                         }
                     } else if (_patchLiveDialogTranscriptDom('user')) {
@@ -1883,22 +2387,15 @@
                 onOutputTranscript: (chunk) => {
                     receivedOutputTranscript = true;
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
+                        if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
                     }
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        const orb = document.getElementById('hub-ai-live-orb');
-                        if (cap) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrAssistant.trim();
-                            if (orb) {
-                                orb.classList.remove('is-listening', 'is-thinking');
-                                orb.classList.add('is-speaking');
-                            }
-                            return;
-                        }
+                        _syncLiveCaptionAndOrbDom();
+                        return;
                     } else if (_patchLiveDialogTranscriptDom('assistant')) {
                         return;
                     }
@@ -1907,17 +2404,15 @@
                 onTextDelta: (chunk) => {
                     if (receivedOutputTranscript) return;
                     flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
+                        if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
                     }
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        if (cap) {
-                            cap.classList.remove('is-state');
-                            cap.textContent = liveDialogCurrAssistant.trim();
-                            return;
-                        }
+                        _syncLiveCaptionAndOrbDom();
+                        return;
                     } else if (_patchLiveDialogTranscriptDom('assistant')) {
                         return;
                     }
@@ -1926,15 +2421,8 @@
                 onThoughtDelta: (chunk) => {
                     liveDialogCurrThought += chunk;
                     if (!liveDialogShowTranscript) {
-                        const cap = document.querySelector('#hub-ai-studio-stage .hub-ai-live-caption');
-                        const orb = document.getElementById('hub-ai-live-orb');
-                        if (cap && !liveDialogCurrAssistant.trim()) {
-                            cap.classList.add('is-state');
-                            cap.textContent = '正在思考...';
-                            if (orb) {
-                                orb.classList.remove('is-listening');
-                                orb.classList.add('is-thinking');
-                            }
+                        if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
+                            _syncLiveCaptionAndOrbDom();
                             return;
                         }
                     } else if (_patchLiveDialogTranscriptDom('thought')) {
@@ -1955,9 +2443,19 @@
                     }
                     flushedForGeneration = false;
                     receivedOutputTranscript = false;
+                    if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline && typeof liveDialogTtsPipeline.isBusy === 'function' && liveDialogTtsPipeline.isBusy()) {
+                        liveDialogPendingCommit = true;
+                        return;
+                    }
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
                     _commitPendingLiveDialogTurns(mDef);
                     if (liveDialogShowTranscript) {
                         renderStage();
+                    } else {
+                        _syncLiveCaptionAndOrbDom();
                     }
                 },
                 onLevel: (lvl) => _updateLevelMeter('hub-ai-livedialog-wave', lvl),
@@ -1967,6 +2465,10 @@
                         _commitPendingLiveDialogTurns(mDef);
                         if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } liveDialogTtsPipeline = null; }
                         liveDialogTtsSpeaking = false;
+                        liveDialogTtsLoading = false;
+                        liveDialogSyncedCaption = '';
+                        liveDialogSyncedTranscript = '';
+                        liveDialogPendingCommit = false;
                         liveDialogSession = null;
                         liveDialogStatus = 'idle';
                         liveDialogMuted = false;
@@ -1975,14 +2477,21 @@
                 }
             });
             liveDialogSession = sess;
+            const historyTurns = liveDialogTurns
+                .filter(t => t && String(t.text || '').trim())
+                .map(t => ({
+                    role: t.role === 'user' ? 'user' : 'model',
+                    text: String(t.text).trim()
+                }));
             await sess.connect({
                 model: mDef.value,
-                thinkingLevel: mDef.supportsThinkingLevel ? liveDialogThinkingLevel : 'minimal',
+                thinkingLevel: 'minimal',
                 voiceName: liveDialogVoice,
                 useTtsVoiceover: Boolean(liveDialogUseTtsVoiceover),
                 username: auth.username,
                 passwordHash: auth.passwordHash,
-                requestId: _makeRequestId('live_dlg')
+                requestId: _makeRequestId('live_dlg'),
+                historyTurns
             });
         } catch (err) {
             if (liveDialogTtsPipeline) { try { liveDialogTtsPipeline.dispose(); } catch (e) { } liveDialogTtsPipeline = null; }
@@ -2042,9 +2551,7 @@
         if (session.liveVoice && LIVE_VOICES.some(v => v.value === session.liveVoice)) {
             liveDialogVoice = session.liveVoice;
         }
-        if (session.liveThinkingLevel && LIVE_THINKING_LEVELS.some(lv => lv.value === session.liveThinkingLevel)) {
-            liveDialogThinkingLevel = session.liveThinkingLevel;
-        }
+        liveDialogThinkingLevel = 'minimal';
         const msgs = Array.isArray(session.messages) ? session.messages : [];
         liveDialogTurns = msgs
             .filter(m => m && (m.content || m.reasoning))
@@ -2129,6 +2636,7 @@
         clearDictate,
         copyDictate,
         sendDictateTo,
+        playDictateDraftAloud,
         handleDictateFileUpload,
         toggleDictateCapture,
         setLiveTrVoice,

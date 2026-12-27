@@ -8,7 +8,6 @@
 // ==========================================================================
 const AudioCache = new Map(); // 桌面端缓存最近 60 个 HTMLAudio 实例，实现 0 延迟二次秒播
 const MAX_CACHE_SIZE = 60;
-const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 let currentActiveAudio = null;
 let sharedMobileAudio = null;
 let isMobileAudioUnlocked = false;
@@ -36,6 +35,55 @@ function ensureMobilePlaybackAudioSession() {
     } catch (e) { }
 }
 
+// 空闲或录音结束时释放为 ambient，避免打开应用或结束录音后继续抢占其他应用后台音频
+function releaseMobilePlaybackAudioSession() {
+    if (!isMobileAudioDevice()) return;
+    if (typeof window !== 'undefined' && window.__isVoiceInputRecording) return;
+    try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+            if (navigator.audioSession.type !== 'ambient') {
+                navigator.audioSession.type = 'ambient';
+            }
+        }
+    } catch (e) {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                navigator.audioSession.type = 'auto';
+            }
+        } catch (e2) { }
+    }
+}
+
+// 统一管理手机端录音/通话与播放的 AudioSession 切换，避免报 "AudioSession category is not compatible with audio capture."
+function setMobileRecordingAudioSession(recording) {
+    if (typeof window === 'undefined') return;
+    if (recording) {
+        window.__isVoiceInputRecording = true;
+        try {
+            stopCurrentWordPlayback();
+        } catch (e) { }
+        try {
+            if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+                window.speechSynthesis.cancel();
+            }
+        } catch (e) { }
+        if (typeof navigator !== 'undefined' && navigator.audioSession) {
+            try {
+                if (navigator.audioSession.type !== 'play-and-record') {
+                    navigator.audioSession.type = 'play-and-record';
+                }
+            } catch (e) {
+                try {
+                    navigator.audioSession.type = 'auto';
+                } catch (e2) { }
+            }
+        }
+    } else {
+        window.__isVoiceInputRecording = false;
+        releaseMobilePlaybackAudioSession();
+    }
+}
+
 function getSharedMobileAudio() {
     if (typeof Audio === 'undefined') return null;
     if (!sharedMobileAudio) {
@@ -53,53 +101,6 @@ function getSharedMobileAudio() {
         sharedMobileAudio = audio;
     }
     return sharedMobileAudio;
-}
-
-function cleanupMobileAudioUnlockListeners() {
-    if (typeof document === 'undefined') return;
-    document.removeEventListener('pointerdown', unlockMobileAudioOnGesture);
-    document.removeEventListener('touchstart', unlockMobileAudioOnGesture);
-    document.removeEventListener('click', unlockMobileAudioOnGesture);
-}
-
-// 在首次用户手势时解锁共享的移动端 HTMLAudioElement，确保后续点击及切题自动发音均可通过 iOS/Android 播放策略校验
-function unlockMobileAudioOnGesture() {
-    if (!isMobileAudioDevice()) {
-        cleanupMobileAudioUnlockListeners();
-        return;
-    }
-    ensureMobilePlaybackAudioSession();
-    if (isMobileAudioUnlocked) {
-        cleanupMobileAudioUnlockListeners();
-        return;
-    }
-    if (isMobileAudioPlayingWord) return;
-    try {
-        const audio = getSharedMobileAudio();
-        if (!audio) return;
-        const prevMuted = audio.muted;
-        audio.muted = true;
-        audio.src = SILENT_WAV_DATA_URI;
-        const p = audio.play();
-        if (p && typeof p.then === 'function') {
-            p.then(() => {
-                if (!isMobileAudioPlayingWord) {
-                    try { audio.pause(); } catch (e) { }
-                    audio.muted = prevMuted;
-                } else {
-                    audio.muted = false;
-                }
-                isMobileAudioUnlocked = true;
-                cleanupMobileAudioUnlockListeners();
-            }).catch(() => {
-                audio.muted = false;
-            });
-        } else {
-            audio.muted = false;
-            isMobileAudioUnlocked = true;
-            cleanupMobileAudioUnlockListeners();
-        }
-    } catch (e) { }
 }
 
 function stopCurrentWordPlayback() {
@@ -168,19 +169,16 @@ function createWordAudioElement(url) {
     return audio;
 }
 
-ensureMobilePlaybackAudioSession();
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-            ensureMobilePlaybackAudioSession();
+        if (document.visibilityState === 'hidden' && !isMobileAudioPlayingWord) {
+            try {
+                if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type === 'playback') {
+                    releaseMobilePlaybackAudioSession();
+                }
+            } catch (e) { }
         }
     });
-    document.addEventListener('pointerdown', unlockMobileAudioOnGesture, { passive: true });
-    document.addEventListener('touchstart', unlockMobileAudioOnGesture, { passive: true });
-    document.addEventListener('click', unlockMobileAudioOnGesture, { passive: true });
-}
-if (typeof window !== 'undefined') {
-    window.addEventListener('pageshow', ensureMobilePlaybackAudioSession, { passive: true });
 }
 
 // ==========================================================================
@@ -623,5 +621,7 @@ if (typeof window !== 'undefined') {
     window.playDictationAudio = playDictationAudio;
     window.stopCurrentWordPlayback = stopCurrentWordPlayback;
     window.ensureMobilePlaybackAudioSession = ensureMobilePlaybackAudioSession;
+    window.releaseMobilePlaybackAudioSession = releaseMobilePlaybackAudioSession;
+    window.setMobileRecordingAudioSession = setMobileRecordingAudioSession;
     if (typeof speakNative === 'function') window.speakNative = speakNative;
 }

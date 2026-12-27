@@ -38,7 +38,7 @@
 
     <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/css/style.css?v=2.20.5" as="style">
+    <link rel="preload" href="./assets/css/style.css?v=2.20.6" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
@@ -770,7 +770,7 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.5" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.6" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
     <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
         html[data-crisis-return="true"] #view-hub {
@@ -863,7 +863,7 @@
     <script src="./assets/js/core/storage.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/voice-input.js" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/ai-live-audio.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/ai-live-audio.js?v=2.20.6" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/state.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
@@ -891,8 +891,8 @@
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
     <script src="./assets/js/views/auth.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.5" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js?v=2.20.6" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.6" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -1712,7 +1712,7 @@
                                 </svg>
                             </button>
                             <div id="hub-ai-tts-settings-wrap" class="hub-ai-dropdown hub-ai-topbar-dropdown">
-                                <button type="button" class="hub-ai-icon-btn hub-ai-tts-settings-btn" id="btn-hub-ai-tts-settings" aria-haspopup="menu" aria-expanded="false" aria-controls="hub-ai-tts-settings-menu" onclick="toggleHubAiTtsSettingsMenu(event)" aria-label="朗读设置" title="朗读设置（速度、音色、音调）">
+                                <button type="button" class="hub-ai-icon-btn hub-ai-tts-settings-btn" id="btn-hub-ai-tts-settings" aria-haspopup="menu" aria-expanded="false" aria-controls="hub-ai-tts-settings-menu" onclick="toggleHubAiTtsSettingsMenu(event)" aria-label="朗读设置" title="朗读设置（音色、语速、音调、语气）">
                                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                         <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
                                         <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
@@ -1742,15 +1742,11 @@
                         <div class="hub-ai-floating-modes" id="hub-ai-floating-modes" hidden aria-label="快捷模式">
                             <button type="button" id="btn-hub-ai-float-search" class="hub-ai-float-mode-btn" onclick="toggleHubAiSearch()" title="联网搜索" style="display:none;">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">language</span>
-                                <span>搜索</span>
+                                <span>联网搜索</span>
                             </button>
                             <button type="button" id="btn-hub-ai-float-translate" class="hub-ai-float-mode-btn" onclick="toggleHubAiTranslateMode()" title="翻译模式">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">translate</span>
                                 <span>翻译</span>
-                            </button>
-                            <button type="button" id="btn-hub-ai-float-wordtrace" class="hub-ai-float-mode-btn" onclick="toggleHubAiWordtraceMode()" title="词迹模式">
-                                <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
-                                <span>词迹</span>
                             </button>
                             <button type="button" id="btn-hub-ai-float-image" class="hub-ai-float-mode-btn" onclick="toggleHubAiImageMode()" title="AI 生图">
                                 <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">palette</span>
@@ -1805,6 +1801,24 @@
                                 </div>
                                 <div id="hub-ai-link-editor-meaning" class="hub-ai-link-editor-meaning"></div>
                             </div>
+                            <div id="hub-ai-composer-quote" class="hub-ai-composer-quote" hidden>
+                                <svg class="hub-ai-composer-quote-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.17 17c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94zm10 0c.51 0 .98-.29 1.2-.74l1.42-2.84c.14-.28.21-.58.21-.89V8c0-.55-.45-1-1-1h-4c-.55 0-1 .45-1 1v4c0 .55.45 1 1 1h2l-1.03 2.06c-.45.89.2 1.94 1.2 1.94z"/></svg>
+                                <span id="hub-ai-composer-quote-text" class="hub-ai-composer-quote-text"></span>
+                                <button type="button" class="hub-ai-composer-strip-close" onclick="clearHubAiQuote()" title="取消引用" aria-label="取消引用">
+                                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                                </button>
+                            </div>
+                            <div id="hub-ai-composer-img-edit" class="hub-ai-composer-img-edit" hidden>
+                                <img id="hub-ai-composer-img-edit-thumb" class="hub-ai-composer-img-edit-thumb" alt="待修改图片">
+                                <div class="hub-ai-composer-img-edit-info">
+                                    <span id="hub-ai-composer-img-edit-label" class="hub-ai-composer-img-edit-label">继续修改图片</span>
+                                    <span id="hub-ai-composer-img-edit-sub" class="hub-ai-composer-img-edit-sub">第 1 / 3 轮</span>
+                                </div>
+                                <button type="button" class="hub-ai-composer-strip-close" onclick="clearHubAiEditingImage()" title="取消修改" aria-label="取消修改">
+                                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                                </button>
+                            </div>
+                            <div id="hub-ai-composer-attachments" class="hub-ai-composer-attachments" hidden></div>
                             <div
                                 id="hub-ai-input"
                                 class="hub-ai-input is-empty"
@@ -1821,15 +1835,17 @@
                             ></div>
                             <div class="hub-ai-composer-footer" id="hub-ai-composer-footer">
                                 <div class="hub-ai-composer-left">
+                                    <div id="hub-ai-attach-wrap" class="hub-ai-dropdown hub-ai-attach-wrap">
+                                        <button type="button" id="btn-hub-ai-attach" class="hub-ai-attach-btn" onclick="toggleHubAiAttachMenu(event)" title="添加附件" aria-label="添加附件" aria-haspopup="menu" aria-expanded="false">
+                                            <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                                        </button>
+                                        <div id="hub-ai-attach-menu" class="hub-ai-menu hub-ai-attach-menu" role="menu" aria-label="上传附件"></div>
+                                        <input type="file" id="hub-ai-attach-input" hidden multiple accept="image/jpeg,image/png,image/webp,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.webm,.txt,.md,.json,.csv,.js,.ts,.py,.html,.css,.xml,.yaml,.yml,.sql,.log,application/pdf,.pdf" onchange="handleHubAiAttachFiles(this.files); this.value='';">
+                                    </div>
                                     <div id="hub-ai-thinking-wrap" class="hub-ai-dropdown hub-ai-thinking-wrap" style="display:none;"></div>
                                     <button type="button" id="btn-hub-ai-search" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiSearch()" title="联网搜索" style="display:none;">
                                         <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">language</span>
                                         <span class="hub-ai-mode-label">联网搜索</span>
-                                        <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
-                                    </button>
-                                    <button type="button" id="btn-hub-ai-wordtrace" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiWordtraceMode()" title="词迹模式：聚焦英语学习，启用词迹知识库，支持输入 @ 检索并链接词条">
-                                        <span class="material-symbols-rounded hub-ai-mode-icon" aria-hidden="true">menu_book</span>
-                                        <span class="hub-ai-mode-label">词迹模式</span>
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
                                     <button type="button" id="btn-hub-ai-translate-mode" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiTranslateMode()" title="AI 翻译：支持自动判断目标语言，可选仅译文或单行对照">
@@ -1838,7 +1854,7 @@
                                         <svg class="hub-ai-mode-close" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
                                     </button>
                                     <div id="hub-ai-tr-lang-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
-                                    <div id="hub-ai-tr-format-wrap" class="hub-ai-tr-format-wrap" style="display:none;"></div>
+                                    <div id="hub-ai-tr-format-wrap" class="hub-ai-dropdown hub-ai-img-opt-wrap" style="display:none;"></div>
                                     <button type="button" id="btn-hub-ai-dictate" class="hub-ai-mode-btn" role="switch" aria-checked="false" onclick="toggleHubAiDictateMode()" title="AI 听写">
                                         <svg class="hub-ai-mode-icon hub-ai-mode-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M9 21h6"/></svg>
                                         <span class="hub-ai-mode-label">听写</span>
@@ -6808,32 +6824,102 @@
             </form>
         </div>
         <div class="shop-dialog-body ai-tr-rules-body">
-            <dl class="ai-rules-kv-list">
-                <div class="ai-rules-kv-row">
-                    <dt>免费模型</dt>
-                    <dd class="is-free">GLM-4.7-Flash、Gemini Transcribe 1、Gemini Transcribe Live 1、Gemini 4 Live Translate、Gemini 4 Live、Gemini 3.8 Live Extended Thinking（免费层 0 词币）</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>对话计费</dt>
-                    <dd class="coin-num-tabular">Qwen3.8-Flash 200 tokens/词币；DeepSeek-V4.1-Flash 100 tokens/词币；Gemini 3.5 Flash-Lite 250 / Gemini 3.8 Flash 120 / Gemini 4 Helium 80 / Gemini 4 Hydrogen 70 / Gemini 4 Neon 40 tokens/词币</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>听写 / 实时 / 朗读</dt>
-                    <dd class="coin-num-tabular">Gemini 3.5 Transcribe 3词币；Gemini 3.5 Flash-Lite 批量翻译 3词币/20词·字；Live 翻译 5词币；Live 对话 6~8词币；Gemini 3.8 Flash-Lite TTS 2词币</dd>
-                </div>
-                <div class="ai-rules-kv-row">
-                    <dt>AI 生图</dt>
-                    <dd class="coin-num-tabular">Nano Banana 3：1K 40词币；2K 60词币</dd>
-                </div>
-            </dl>
-            <hr class="ai-rules-divider">
-            <ul class="ai-tr-rules-list">
-                <li>所有 Google 模型优先使用免费层 API，达到限速配额后自动切换付费层；免费模型超额切付费层时按对应词币价格结算。</li>
-                <li>少于 100 字的 AI 回答支持朗读，直接使用 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层（2 词币/次，同条回复重复播放免费）。</li>
-                <li>实时对话回话配音优先使用 4 个 Google TTS 免费层，用完自动切换 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层。</li>
-                <li>对话记录保存在本地，临时对话不保存；请求异常或超时自动退回词币。</li>
-                <li>输入 <code>@</code> 可链接词条；<strong>词迹模式</strong>与中英<strong>AI 翻译</strong>优先参考词迹知识库。</li>
-            </ul>
+            <div class="ai-rules-sections">
+                <section class="ai-rules-section">
+                    <div class="ai-rules-section-head">
+                        <h2 class="ai-rules-section-title">免费模型</h2>
+                        <span class="ai-rules-free-badge">免费层 0 词币</span>
+                    </div>
+                    <div class="ai-rules-chip-list">
+                        <span class="ai-rules-model-chip">GLM-4.7-Flash</span>
+                        <span class="ai-rules-model-chip">Gemini 3.1 Flash-Lite</span>
+                        <span class="ai-rules-model-chip">Gemini Transcribe 1</span>
+                        <span class="ai-rules-model-chip">Gemini Transcribe Live 1</span>
+                        <span class="ai-rules-model-chip">Gemini 4 Live Translate</span>
+                        <span class="ai-rules-model-chip">Gemini 4 Live</span>
+                        <span class="ai-rules-model-chip">Gemini 3.8 Live Extended Thinking</span>
+                    </div>
+                </section>
+                <section class="ai-rules-section">
+                    <h2 class="ai-rules-section-title">对话计费</h2>
+                    <div class="ai-rules-sublist coin-num-tabular">
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Qwen3.8-Flash</span>
+                            <span class="ai-rules-subrow-val">200 tokens/词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">DeepSeek-V4.1-Flash</span>
+                            <span class="ai-rules-subrow-val">100 tokens/词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 3.5 Flash-Lite / 3.8 Flash</span>
+                            <span class="ai-rules-subrow-val">250 / 120 tokens/词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 4 Helium / Hydrogen / Neon</span>
+                            <span class="ai-rules-subrow-val">80 / 70 / 40 tokens/词币</span>
+                        </div>
+                    </div>
+                </section>
+                <section class="ai-rules-section">
+                    <h2 class="ai-rules-section-title">听写 · 实时 · 朗读 · 生图</h2>
+                    <div class="ai-rules-sublist coin-num-tabular">
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 3.5 Transcribe</span>
+                            <span class="ai-rules-subrow-val">3 词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 3.5 Flash-Lite 批量翻译</span>
+                            <span class="ai-rules-subrow-val">3 词币 / 20 词·字</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Live 翻译 / Live 对话</span>
+                            <span class="ai-rules-subrow-val">5 词币 / 6~8 词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 3.8 Flash-Lite TTS</span>
+                            <span class="ai-rules-subrow-val">2 词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Nano Banana 3 生图</span>
+                            <span class="ai-rules-subrow-val">1K 40 词币 · 2K 60 词币</span>
+                        </div>
+                    </div>
+                </section>
+                <section class="ai-rules-section">
+                    <h2 class="ai-rules-section-title">附件上传与限制</h2>
+                    <div class="ai-rules-sublist coin-num-tabular">
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">图片（原图 ≤ 5MB，自动压缩上传）</span>
+                            <span class="ai-rules-subrow-val">1 词币 / MB</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">音频（MP3 / WAV / M4A / OGG / AAC / FLAC，≤ 3MB，限 1 个，仅限 Gemini 模型）</span>
+                            <span class="ai-rules-subrow-val">4 词币 / 个</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">文本 / 代码（自动截取前 5000 字/份，总计 ≤ 10000 字）</span>
+                            <span class="ai-rules-subrow-val">1 词币 / 千字</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">PDF 文档（≤ 3MB，限 1 份，仅限 Gemini 模型）</span>
+                            <span class="ai-rules-subrow-val">2 词币 / MB</span>
+                        </div>
+                    </div>
+                </section>
+                <section class="ai-rules-section ai-rules-notes">
+                    <h2 class="ai-rules-section-title">使用说明</h2>
+                    <ul class="ai-tr-rules-list">
+                        <li>所有 Google 模型优先使用免费层 API，达到限速配额后自动切换付费层；免费模型超额切付费层时按对应词币价格结算。</li>
+                        <li>单条消息最多上传 <strong>3 个附件</strong>（支持直接拖入输入框）；上传附件均需额外扣除词币（包括免费层模型）。图片、音频与 PDF 仅支持 Gemini 系列模型（推荐免费 <strong>Gemini 3.1 Flash-Lite</strong>），历史消息仅保留文件名不重复发送以节省 token。</li>
+                        <li>生成的图片支持点击「继续修改」，单张图片最多继续修改 <strong>3 轮</strong>。</li>
+                        <li>少于 200 字/词的回答与听写内容支持朗读，直接使用 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层（2 词币/次，同条回复重复播放免费）。</li>
+                        <li>实时对话回话配音直接使用 <strong>Gemini 3.8 Flash-Lite TTS</strong> 付费层。</li>
+                        <li>对话记录保存在本地，临时对话不保存；请求异常或超时自动退回词币。</li>
+                        <li>默认模式与翻译模式支持输入 <code>@</code> 链接词迹知识库词条（携带词条链接时自动启用词迹知识库）；中英 <strong>AI 翻译</strong>优先参考词迹知识库。</li>
+                    </ul>
+                </section>
+            </div>
         </div>
         <div class="shop-dialog-footer">
             <form method="dialog" style="margin:0;">
@@ -6848,6 +6934,10 @@
             <div class="hub-ai-img-lightbox-topbar">
                 <div id="hub-ai-img-lightbox-meta" class="hub-ai-img-lightbox-meta">Nano Banana 3</div>
                 <div class="hub-ai-img-lightbox-actions">
+                    <button type="button" class="hub-ai-img-lightbox-btn" id="btn-hub-ai-lightbox-edit" onclick="editLightboxHubAiImage()" title="继续修改此图" aria-label="继续修改此图" hidden>
+                        <span class="material-symbols-rounded" aria-hidden="true">edit</span>
+                        <span>继续修改</span>
+                    </button>
                     <button type="button" class="hub-ai-img-lightbox-btn" id="btn-hub-ai-lightbox-download" onclick="downloadLightboxHubAiImage()" title="下载图片" aria-label="下载图片">
                         <span class="material-symbols-rounded" aria-hidden="true">download</span>
                         <span>下载</span>

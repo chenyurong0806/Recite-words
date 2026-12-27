@@ -129,6 +129,10 @@
 
     function _stopActiveTtsAndSetAudioSession(recording) {
         if (typeof window === 'undefined') return;
+        if (typeof window.setMobileRecordingAudioSession === 'function') {
+            window.setMobileRecordingAudioSession(Boolean(recording));
+            return;
+        }
         window.__isVoiceInputRecording = Boolean(recording);
         if (recording) {
             try {
@@ -145,11 +149,19 @@
                 if (typeof navigator !== 'undefined' && navigator.audioSession) {
                     navigator.audioSession.type = 'play-and-record';
                 }
-            } catch (e) { }
+            } catch (e) {
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                        navigator.audioSession.type = 'auto';
+                    }
+                } catch (e2) { }
+            }
         } else {
             try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
+                if (typeof window.releaseMobilePlaybackAudioSession === 'function') {
+                    window.releaseMobilePlaybackAudioSession();
+                } else if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                    navigator.audioSession.type = 'ambient';
                 }
             } catch (e) { }
         }
@@ -168,13 +180,13 @@
         hud.hidden = true;
         hud.innerHTML = `
             <div class="voice-hud-indicator" aria-hidden="true">
-                <span class="voice-hud-dot"></span>
                 <div class="voice-hud-wave" id="voice-hud-wave">
+                    <span class="voice-hud-bar is-dot"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
                     <span class="voice-hud-bar"></span>
-                    <span class="voice-hud-bar"></span>
+                    <span class="voice-hud-bar is-dot"></span>
                 </div>
                 <span class="voice-hud-spinner" id="voice-hud-spinner">${SPINNER_SVG}</span>
             </div>
@@ -242,7 +254,7 @@
 
         if (!hud) return;
         if (state === 'idle') {
-            hud.classList.remove('is-visible', 'is-recording', 'is-transcribing');
+            hud.classList.remove('is-visible', 'is-recording', 'is-transcribing', 'is-meter-live');
             hud.hidden = true;
             return;
         }
@@ -251,19 +263,25 @@
         hud.classList.add('is-visible');
         hud.classList.toggle('is-recording', state === 'recording' || state === 'requesting');
         hud.classList.toggle('is-transcribing', state === 'transcribing');
+        if (state !== 'recording') {
+            hud.classList.remove('is-meter-live');
+        }
+        hud.setAttribute('aria-label', state === 'recording' ? '正在录音' : '语音输入状态');
 
         const statusEl = hud.querySelector('#voice-hud-status');
         const timerEl = hud.querySelector('#voice-hud-timer');
         const doneBtn = hud.querySelector('#voice-hud-done');
-        const sceneTitle = (activeSession && SCENE_LABELS[activeSession.scene]) || '语音输入';
 
         if (statusEl) {
             if (state === 'requesting') {
                 statusEl.textContent = '正在开启麦克风';
+                statusEl.style.display = '';
             } else if (state === 'recording') {
-                statusEl.textContent = `正在聆听`;
+                statusEl.textContent = '';
+                statusEl.style.display = 'none';
             } else if (state === 'transcribing') {
                 statusEl.textContent = '正在识别';
+                statusEl.style.display = '';
             }
         }
         if (timerEl) {
@@ -295,21 +313,26 @@
             analyserData = new Uint8Array(analyserNode.frequencyBinCount);
 
             const bars = Array.from(document.querySelectorAll('#voice-hud-wave .voice-hud-bar'));
-            const multipliers = [0.62, 0.9, 1.15, 0.88, 0.65];
+            const multipliers = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
+            const hudEl = document.getElementById('voice-input-hud');
+            if (hudEl) hudEl.classList.add('is-meter-live');
+            let smoothedLevel = 0;
 
             const tick = () => {
                 if (state !== 'recording' || !analyserNode || !analyserData) return;
                 analyserNode.getByteFrequencyData(analyserData);
                 let sum = 0;
-                const bins = Math.min(24, analyserData.length);
+                const bins = Math.min(28, analyserData.length);
                 for (let i = 1; i < bins; i++) sum += analyserData[i];
                 const avg = bins > 1 ? sum / ((bins - 1) * 255) : 0;
-                const level = Math.min(1, Math.max(0.08, avg * 2.4));
+                const rawLvl = avg < 0.035 ? 0 : Math.min(1, avg * 2.65);
+                smoothedLevel = smoothedLevel * 0.84 + rawLvl * 0.16;
 
+                const now = performance.now();
                 for (let i = 0; i < bars.length; i++) {
-                    const jitter = 0.85 + 0.3 * Math.sin(performance.now() * 0.012 + i * 1.4);
-                    const scale = Math.min(1, Math.max(0.2, level * multipliers[i] * jitter));
-                    bars[i].style.transform = `scaleY(${scale.toFixed(2)})`;
+                    const phase = 0.9 + 0.12 * Math.sin(now * 0.0042 + i * 1.05);
+                    const lvl = smoothedLevel < 0.03 ? 0 : Math.min(1, smoothedLevel * multipliers[i] * phase);
+                    bars[i].style.setProperty('--bar-lvl', lvl.toFixed(2));
                 }
                 meterRafId = requestAnimationFrame(tick);
             };
@@ -323,6 +346,11 @@
         if (meterRafId) {
             cancelAnimationFrame(meterRafId);
             meterRafId = 0;
+        }
+        const hudEl = typeof document !== 'undefined' ? document.getElementById('voice-input-hud') : null;
+        if (hudEl) {
+            hudEl.classList.remove('is-meter-live');
+            hudEl.querySelectorAll('.voice-hud-bar').forEach((bar) => bar.style.setProperty('--bar-lvl', '0'));
         }
         if (audioCtx) {
             try { audioCtx.close(); } catch (e) { }
@@ -807,11 +835,12 @@
             event.stopPropagation();
         }
         const searchBtn = document.getElementById('search-page-voice-btn');
+        const hubBtn = document.getElementById('hub-search-voice-btn');
         toggle({
             id: 'search',
             scene: 'search',
             langHint: 'auto',
-            button: searchBtn,
+            buttons: [searchBtn, hubBtn].filter(Boolean),
             onResult: _applySearchVoiceResult
         });
     }

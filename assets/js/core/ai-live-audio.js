@@ -17,6 +17,73 @@
     let activeTtsBlobUrl = '';
     let activeTtsOnEnd = null;
     let activeStreamPlayerStop = null;
+    let activeMicCaptureCount = 0;
+
+    function _applyRecordingAudioSessionType(preferred = 'play-and-record') {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                if (navigator.audioSession.type !== preferred) {
+                    navigator.audioSession.type = preferred;
+                }
+                return true;
+            }
+        } catch (e) {
+            if (preferred !== 'auto') {
+                try {
+                    navigator.audioSession.type = 'auto';
+                    return true;
+                } catch (e2) { }
+            }
+        }
+        return false;
+    }
+
+    function _enterRecordingAudioSession() {
+        activeMicCaptureCount++;
+        stopTts();
+        try {
+            if (typeof window.setMobileRecordingAudioSession === 'function') {
+                window.setMobileRecordingAudioSession(true);
+            }
+        } catch (e) { }
+        window.__isVoiceInputRecording = true;
+        _applyRecordingAudioSessionType('play-and-record');
+    }
+
+    function _leaveRecordingAudioSession() {
+        activeMicCaptureCount = Math.max(0, activeMicCaptureCount - 1);
+        if (activeMicCaptureCount > 0) return;
+        try {
+            if (typeof window.setMobileRecordingAudioSession === 'function') {
+                window.setMobileRecordingAudioSession(false);
+                return;
+            }
+        } catch (e) { }
+        window.__isVoiceInputRecording = false;
+        try {
+            if (typeof window.releaseMobilePlaybackAudioSession === 'function') {
+                window.releaseMobilePlaybackAudioSession();
+            } else if (typeof navigator !== 'undefined' && navigator.audioSession) {
+                navigator.audioSession.type = 'ambient';
+            }
+        } catch (e) { }
+    }
+
+    async function _acquireMicStreamWithAudioSession(audioConstraints) {
+        _applyRecordingAudioSessionType('play-and-record');
+        try {
+            return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        } catch (err) {
+            const msg = String((err && err.message) || err || '');
+            if (/AudioSession|audio capture/i.test(msg) && typeof navigator !== 'undefined' && navigator.audioSession) {
+                const nextType = navigator.audioSession.type === 'play-and-record' ? 'auto' : 'play-and-record';
+                _applyRecordingAudioSessionType(nextType);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+                return await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+            }
+            throw err;
+        }
+    }
 
     // 共享原生硬件采样率 AudioContext（latencyHint: 'playback'，避免频繁创建销毁与非原生采样率重采样抖动）
     let sharedPlaybackCtx = null;
@@ -47,7 +114,7 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
             if (d.type === 'push' && d.samples && d.samples.length > 0) {
                 const rate = Number(d.rate) || 24000;
                 this.eos = false;
-                this.queue.push({ samples: d.samples, rate });
+                this.queue.push({ samples: d.samples, rate, tag: d.tag || null });
             } else if (d.type === 'eos') {
                 this.eos = true;
                 if (!this.playing && this._bufferedSec() <= 0.0005) {
@@ -109,6 +176,10 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
         let i = 0;
         while (i < frames && this.queue.length > 0) {
             const cur = this.queue[0];
+            if (cur.tag) {
+                this.port.postMessage({ type: 'marker', tag: cur.tag });
+                cur.tag = null;
+            }
             const samples = cur.samples;
             const len = samples.length;
             const step = cur.rate / sampleRate;
@@ -282,16 +353,18 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         const rebufferSec = Math.max(0.05, (Number(options.rebufferMs) || 130) / 1000);
         const onStart = typeof options.onStart === 'function' ? options.onStart : () => {};
         const onIdle = typeof options.onIdle === 'function' ? options.onIdle : () => {};
+        const onMarker = typeof options.onMarker === 'function' ? options.onMarker : () => {};
 
         let disposed = false;
         let mode = 'init'; // 'init' | 'loading' | 'worklet' | 'fallback'
         let workletNode = null;
-        let pendingOps = []; // [{ type: 'push', samples, rate } | { type: 'eos' }]
+        let pendingOps = []; // [{ type: 'push', samples, rate, tag } | { type: 'eos' }]
 
         // 降级路径（无 AudioWorklet 时的合块防抖 BufferSource 调度器）
-        let fbQueue = []; // [{ samples: Float32Array, rate: number }]
+        let fbQueue = []; // [{ samples: Float32Array, rate: number, tag: any }]
         let fbBufferedSec = 0;
         let fbActiveSources = [];
+        let fbMarkerTimers = [];
         let fbNextTime = 0;
         let fbStarted = false;
         let fbEos = false;
@@ -337,8 +410,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     count++;
                 }
                 const merged = new Float32Array(totalLen);
+                const markers = [];
                 let off = 0;
                 for (let k = 0; k < count; k++) {
+                    if (fbQueue[k].tag) {
+                        markers.push({ offsetSec: off / rate, tag: fbQueue[k].tag });
+                    }
                     merged.set(fbQueue[k].samples, off);
                     off += fbQueue[k].samples.length;
                 }
@@ -358,6 +435,20 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 src.start(startAt);
                 fbNextTime = startAt + buf.duration;
                 fbActiveSources.push(src);
+                if (markers.length > 0) {
+                    for (let m = 0; m < markers.length; m++) {
+                        const mk = markers[m];
+                        const delayMs = Math.max(0, Math.round((startAt + mk.offsetSec - ctx.currentTime) * 1000));
+                        const timerId = window.setTimeout(() => {
+                            const ti = fbMarkerTimers.indexOf(timerId);
+                            if (ti >= 0) fbMarkerTimers.splice(ti, 1);
+                            if (!disposed) {
+                                try { onMarker(mk.tag); } catch (e) { }
+                            }
+                        }, delayMs);
+                        fbMarkerTimers.push(timerId);
+                    }
+                }
                 if (!fbStarted) {
                     fbStarted = true;
                     try { onStart(); } catch (e) { }
@@ -415,6 +506,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     if (!d) return;
                     if (d.type === 'start') {
                         try { onStart(); } catch (err) { }
+                    } else if (d.type === 'marker') {
+                        try { onMarker(d.tag); } catch (err) { }
                     } else if (d.type === 'idle') {
                         try { onIdle(); } catch (err) { }
                     }
@@ -425,7 +518,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 for (let i = 0; i < pendingOps.length; i++) {
                     const op = pendingOps[i];
                     if (op.type === 'push') {
-                        node.port.postMessage({ type: 'push', samples: op.samples, rate: op.rate }, [op.samples.buffer]);
+                        node.port.postMessage({ type: 'push', samples: op.samples, rate: op.rate, tag: op.tag || null }, [op.samples.buffer]);
                     } else if (op.type === 'eos') {
                         node.port.postMessage({ type: 'eos' });
                     }
@@ -442,7 +535,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             for (let i = 0; i < pendingOps.length; i++) {
                 const op = pendingOps[i];
                 if (op.type === 'push') {
-                    fbQueue.push({ samples: op.samples, rate: op.rate });
+                    fbQueue.push({ samples: op.samples, rate: op.rate, tag: op.tag || null });
                     fbBufferedSec += op.samples.length / op.rate;
                 } else if (op.type === 'eos') {
                     fbEos = true;
@@ -458,21 +551,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (mode === 'init') _init();
         }
 
-        function pushFloat32(samples, sampleRate = 24000) {
+        function pushFloat32(samples, sampleRate = 24000, tag = null) {
             if (disposed || !samples || samples.length === 0) return;
             _getSharedPlaybackCtx();
             if (mode === 'init') _init();
             if (mode === 'worklet' && workletNode) {
-                workletNode.port.postMessage({ type: 'push', samples, rate: sampleRate }, [samples.buffer]);
+                workletNode.port.postMessage({ type: 'push', samples, rate: sampleRate, tag: tag || null }, [samples.buffer]);
                 return;
             }
             if (mode === 'fallback') {
-                fbQueue.push({ samples, rate: sampleRate });
+                fbQueue.push({ samples, rate: sampleRate, tag: tag || null });
                 fbBufferedSec += samples.length / sampleRate;
                 _fbFlush(false);
                 return;
             }
-            pendingOps.push({ type: 'push', samples, rate: sampleRate });
+            pendingOps.push({ type: 'push', samples, rate: sampleRate, tag: tag || null });
         }
 
         function markEndOfStream() {
@@ -492,6 +585,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         function clear() {
             pendingOps = [];
             if (fbFlushTimer) { clearTimeout(fbFlushTimer); fbFlushTimer = 0; }
+            for (let i = 0; i < fbMarkerTimers.length; i++) {
+                try { clearTimeout(fbMarkerTimers[i]); } catch (e) { }
+            }
+            fbMarkerTimers = [];
             fbQueue = [];
             fbBufferedSec = 0;
             fbEos = false;
@@ -765,6 +862,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             onMeta: typeof options.onMeta === 'function' ? options.onMeta : () => {},
             onError: typeof options.onError === 'function' ? options.onError : () => {},
             onClose: typeof options.onClose === 'function' ? options.onClose : () => {},
+            getHistoryTurns: typeof options.getHistoryTurns === 'function' ? options.getHistoryTurns : null,
         };
 
         let ws = null;
@@ -781,11 +879,92 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         let heartbeatTimer = 0;
         let closed = false;
+        let endingStream = false;
         let setupCompleted = false;
+        let enteredRecSession = false;
         let sessionMeta = null;
         let lastProxyErrorMsg = '';
         let readyResolver = null;
         let readyRejecter = null;
+        let pendingHistoryTurns = [];
+        let lastTokenPayload = null;
+        let reconnectToken = '';
+        let latestResumptionHandle = '';
+        let reconnectAttempts = 0;
+        let reconnecting = false;
+        let hasConnectedOnce = false;
+        let rolloverTimer = 0;
+        let rolloverForceTimer = 0;
+        let rolloverPending = false;
+        let turnInFlight = false;
+        const LIVE_ROLLOVER_MS = 115000;
+        const LIVE_ROLLOVER_FORCE_MS = 20000;
+        const LIVE_RECONNECT_DELAYS_MS = [600, 1500, 3000];
+
+        function _clearRolloverTimers() {
+            if (rolloverTimer) { clearTimeout(rolloverTimer); rolloverTimer = 0; }
+            if (rolloverForceTimer) { clearTimeout(rolloverForceTimer); rolloverForceTimer = 0; }
+            rolloverPending = false;
+        }
+
+        function _scheduleRolloverTimer() {
+            _clearRolloverTimers();
+            rolloverTimer = window.setTimeout(() => {
+                rolloverTimer = 0;
+                if (closed || reconnecting) return;
+                if (!turnInFlight) {
+                    _triggerSeamlessReconnect('rollover', { silent: true });
+                } else {
+                    rolloverPending = true;
+                    rolloverForceTimer = window.setTimeout(() => {
+                        rolloverForceTimer = 0;
+                        if (!closed && !reconnecting && rolloverPending) {
+                            rolloverPending = false;
+                            _triggerSeamlessReconnect('rollover_force', { silent: true });
+                        }
+                    }, LIVE_ROLLOVER_FORCE_MS);
+                }
+            }, LIVE_ROLLOVER_MS);
+        }
+
+        function _isNonRetryableError(err) {
+            const msg = String((err && err.message) || err || '').toLowerCase();
+            const code = String((err && err.responseData && err.responseData.status) || '').toLowerCase();
+            const http = Number((err && err.httpStatus) || 0);
+            if ([401, 402, 403].includes(http)) return true;
+            if (['invalid_model', 'insufficient_coins', 'unauthorized', 'free_quota_exceeded'].includes(code)) return true;
+            if (/api key|unauthorized|permission|insufficient|词币不足|未授权/.test(msg)) return true;
+            return false;
+        }
+
+        function _normalizeHistoryTurns(rawTurns) {
+            if (!Array.isArray(rawTurns) || rawTurns.length === 0) return [];
+            const merged = [];
+            for (let i = 0; i < rawTurns.length; i++) {
+                const item = rawTurns[i];
+                if (!item || typeof item !== 'object') continue;
+                const text = String(item.text || '').trim();
+                if (!text) continue;
+                const role = item.role === 'user' ? 'user' : 'model';
+                if (merged.length > 0 && merged[merged.length - 1].role === role) {
+                    merged[merged.length - 1].text += `\n${text}`;
+                } else {
+                    merged.push({ role, text });
+                }
+            }
+            const MAX_TURNS = 16;
+            const MAX_CHARS = 3200;
+            const picked = [];
+            let charCount = 0;
+            for (let i = merged.length - 1; i >= 0 && picked.length < MAX_TURNS; i--) {
+                const entry = merged[i];
+                if (charCount + entry.text.length > MAX_CHARS && picked.length > 0) break;
+                const trimmed = entry.text.length > MAX_CHARS ? entry.text.slice(-MAX_CHARS) : entry.text;
+                picked.unshift({ role: entry.role, parts: [{ text: trimmed }] });
+                charCount += trimmed.length;
+            }
+            return picked;
+        }
 
         function _emitLevelThrottled(val) {
             pendingLevelVal = val;
@@ -810,8 +989,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (closed || suppressNativeAudio) return null;
             if (!pcmOut) {
                 pcmOut = _createContinuousPcmOutput({
-                    prebufferMs: 320,
-                    rebufferMs: 300,
+                    prebufferMs: 110,
+                    rebufferMs: 160,
                     onStart: () => _setNativeSpeaking(true),
                     onIdle: () => _setNativeSpeaking(false)
                 });
@@ -863,6 +1042,21 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
             if (msg.setupComplete) {
                 setupCompleted = true;
+                hasConnectedOnce = true;
+                reconnectAttempts = 0;
+                reconnecting = false;
+                if (pendingHistoryTurns.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
+                    try {
+                        ws.send(JSON.stringify({
+                            clientContent: {
+                                turns: pendingHistoryTurns,
+                                turnComplete: false
+                            }
+                        }));
+                    } catch (e) { }
+                    pendingHistoryTurns = [];
+                }
+                _scheduleRolloverTimer();
                 callbacks.onStatus('connected');
                 if (readyResolver) {
                     const res = readyResolver;
@@ -873,10 +1067,25 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 return;
             }
 
+            const sru = msg.sessionResumptionUpdate || msg.session_resumption_update;
+            if (sru && typeof sru === 'object') {
+                const handle = sru.newHandle || sru.new_handle;
+                if (typeof handle === 'string' && handle.trim() && sru.resumable !== false) {
+                    latestResumptionHandle = handle.trim();
+                }
+            }
+
+            const goAway = msg.goAway || msg.go_away;
+            if (goAway && hasConnectedOnce && !closed && !reconnecting) {
+                _triggerSeamlessReconnect('go_away', { silent: true });
+                return;
+            }
+
             const sc = msg.serverContent;
             if (!sc || typeof sc !== 'object') return;
 
             if (sc.interrupted) {
+                turnInFlight = false;
                 _stopAllScheduledPlayback();
                 callbacks.onInterrupted();
             }
@@ -898,6 +1107,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const outText = typeof outTr.text === 'string' ? outTr.text : '';
                 const isOutFinished = Boolean(outTr.finished);
                 if (outText || isOutFinished) {
+                    if (outText) turnInFlight = true;
                     callbacks.onOutputTranscript(outText, isOutFinished);
                 }
             }
@@ -907,6 +1117,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const p = parts[i];
                 if (!p || typeof p !== 'object') continue;
                 if (typeof p.text === 'string' && p.text) {
+                    turnInFlight = true;
                     if (p.thought === true) {
                         callbacks.onThoughtDelta(p.text);
                     } else {
@@ -917,6 +1128,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 if (inline && typeof inline.data === 'string' && inline.data) {
                     const m = String(inline.mimeType || inline.mime_type || 'audio/pcm;rate=24000');
                     if (m.toLowerCase().includes('audio')) {
+                        turnInFlight = true;
                         _enqueuePcm24kAudio(inline.data, m);
                     }
                 }
@@ -926,8 +1138,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 callbacks.onGenerationComplete();
             }
             if (sc.turnComplete) {
+                turnInFlight = false;
                 if (pcmOut) pcmOut.markEndOfStream();
                 callbacks.onTurnComplete();
+                if (rolloverPending && !closed && !reconnecting) {
+                    _clearRolloverTimers();
+                    _triggerSeamlessReconnect('rollover_idle', { silent: true });
+                }
             }
         }
 
@@ -935,13 +1152,11 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
                 throw new Error('当前浏览器不支持麦克风采集');
             }
-            micStream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                    channelCount: 1
-                }
+            micStream = await _acquireMicStreamWithAudioSession({
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                channelCount: 1
             });
             if (closed) {
                 micStream.getTracks().forEach(t => { try { t.stop(); } catch (e) { } });
@@ -954,7 +1169,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 await micCtx.resume().catch(() => { });
             }
             micSource = micCtx.createMediaStreamSource(micStream);
-            micProcessor = micCtx.createScriptProcessor(4096, 1, 1);
+            micProcessor = micCtx.createScriptProcessor(2048, 1, 1);
             const silentGain = micCtx.createGain();
             silentGain.gain.value = 0;
 
@@ -992,43 +1207,36 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             silentGain.connect(micCtx.destination);
         }
 
-        async function connect(tokenPayload) {
-            if (closed) return false;
-            callbacks.onStatus('connecting');
-            window.__isVoiceInputRecording = true;
-
-            if (!suppressNativeAudio) {
-                _ensureNativePcmOut();
+        function _closeSocketSilently() {
+            if (heartbeatTimer) {
+                clearInterval(heartbeatTimer);
+                heartbeatTimer = 0;
             }
-            await _startMicCapture();
-            if (closed) return false;
-
-            if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
-                throw new Error('当前环境不支持云端实时语音服务');
+            setupCompleted = false;
+            if (ws) {
+                try {
+                    ws.onopen = null;
+                    ws.onmessage = null;
+                    ws.onerror = null;
+                    ws.onclose = null;
+                    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                        ws.close(1000, 'reconnect');
+                    }
+                } catch (e) { }
+                ws = null;
             }
-            const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
-                task: 'live_token',
-                ...tokenPayload
-            });
-            if (closed) return false;
+        }
 
-            const data = (resp && resp.data) || {};
-            if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
-                const err = new Error(data.message || '实时会话初始化失败，请确认已部署最新 Edge Function');
-                err.responseData = data;
-                err.httpStatus = resp ? resp.status : 0;
-                throw err;
-            }
-
-            sessionMeta = data;
-            callbacks.onMeta(data);
-
-            return await new Promise((resolve, reject) => {
+        function _openWebSocketAndHandshake(data, { isReconnect = false } = {}) {
+            lastProxyErrorMsg = '';
+            return new Promise((resolve, reject) => {
                 readyResolver = resolve;
                 readyRejecter = reject;
+                let localWs;
                 try {
-                    ws = new WebSocket(data.wsUrl);
-                    ws.binaryType = 'arraybuffer';
+                    localWs = new WebSocket(data.wsUrl);
+                    localWs.binaryType = 'arraybuffer';
+                    ws = localWs;
                 } catch (err) {
                     readyResolver = null;
                     readyRejecter = null;
@@ -1040,7 +1248,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 let wsDecodeChain = Promise.resolve();
 
                 const handleRawFrameText = (rawText) => {
-                    if (closed || !rawText) return;
+                    if (closed || ws !== localWs || !rawText) return;
                     try {
                         const parsed = JSON.parse(rawText);
                         if (parsed && parsed.setupComplete) {
@@ -1051,38 +1259,38 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 };
 
                 const openTimer = setTimeout(() => {
-                    if (readyRejecter) {
+                    if (readyRejecter && ws === localWs) {
                         const rej = readyRejecter;
                         readyResolver = null;
                         readyRejecter = null;
+                        _closeSocketSilently();
                         rej(new Error('实时语音连接超时，请确认已将最新 ai-translate 函数部署到 Supabase'));
-                        disconnect();
                     }
                 }, 20000);
 
-                ws.onopen = () => {
-                    if (closed) {
+                localWs.onopen = () => {
+                    if (closed || ws !== localWs) {
                         clearTimeout(openTimer);
-                        try { ws.close(); } catch (e) { }
+                        try { localWs.close(); } catch (e) { }
                         return;
                     }
                     // 若后端处于 relayMode，服务端中继已自动发送 setup 并等待 setupComplete；
                     // 仅在兼容非中继旧端点时由前端补发 setup
                     if (!data.relayMode) {
                         try {
-                            ws.send(JSON.stringify({ setup: data.setup || { model: `models/${data.model}` } }));
+                            localWs.send(JSON.stringify({ setup: data.setup || { model: `models/${data.model}` } }));
                         } catch (e) { }
                     }
-                    // 25 秒应用层心跳，防止 Edge Function 闲置断连
+                    // 15 秒应用层心跳，防止 Edge Function / 中间代理闲置断连
                     heartbeatTimer = window.setInterval(() => {
                         if (!closed && ws && ws.readyState === WebSocket.OPEN) {
                             try { ws.send('{"ping":1}'); } catch (e) { }
                         }
-                    }, 25000);
+                    }, 15000);
                 };
 
-                ws.onmessage = (ev) => {
-                    if (closed) return;
+                localWs.onmessage = (ev) => {
+                    if (closed || ws !== localWs) return;
                     const payload = ev.data;
                     if (typeof payload === 'string') {
                         handleRawFrameText(payload);
@@ -1098,8 +1306,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
 
-                ws.onerror = () => {
-                    if (readyRejecter) {
+                localWs.onerror = () => {
+                    if (readyRejecter && ws === localWs) {
                         clearTimeout(openTimer);
                         const rej = readyRejecter;
                         readyResolver = null;
@@ -1108,8 +1316,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
 
-                ws.onclose = (ev) => {
+                localWs.onclose = (ev) => {
                     clearTimeout(openTimer);
+                    if (ws !== localWs) return;
                     const wasClosed = closed;
                     const reasonText = lastProxyErrorMsg
                         || (ev && ev.reason ? `实时连接关闭 (${ev.code}): ${ev.reason}` : '')
@@ -1120,7 +1329,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         readyResolver = null;
                         readyRejecter = null;
                         rej(new Error(reasonText || '实时连接已断开'));
-                    } else if (!wasClosed && reasonText && !lastProxyErrorMsg) {
+                        return;
+                    }
+                    if (!wasClosed && hasConnectedOnce && !reconnecting && !endingStream && !/quota|api key|billing|unauthorized|permission/i.test(reasonText)) {
+                        _triggerSeamlessReconnect('unexpected_close', { silent: false, closeEvent: ev });
+                        return;
+                    }
+                    if (!wasClosed && reasonText && !lastProxyErrorMsg) {
                         callbacks.onError(new Error(reasonText));
                     }
                     disconnect();
@@ -1129,6 +1344,129 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     }
                 };
             });
+        }
+
+        async function _triggerSeamlessReconnect(reason, { silent = false, closeEvent = null } = {}) {
+            if (closed || reconnecting || !lastTokenPayload) return;
+            reconnecting = true;
+            _clearRolloverTimers();
+            _closeSocketSilently();
+            if (!silent) {
+                callbacks.onStatus('reconnecting');
+            }
+            let lastErr = null;
+            for (let attempt = 0; attempt <= LIVE_RECONNECT_DELAYS_MS.length; attempt++) {
+                if (closed) return;
+                if (attempt > 0) {
+                    const delay = LIVE_RECONNECT_DELAYS_MS[attempt - 1] || 3000;
+                    await new Promise((r) => setTimeout(r, delay));
+                    if (closed) return;
+                }
+                reconnectAttempts = attempt + 1;
+                try {
+                    const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
+                        task: 'live_token',
+                        ...lastTokenPayload,
+                        reconnectToken: reconnectToken || undefined,
+                        resumptionHandle: latestResumptionHandle || undefined
+                    });
+                    if (closed) return;
+                    const data = (resp && resp.data) || {};
+                    if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
+                        const err = new Error(data.message || '实时会话重连失败');
+                        err.responseData = data;
+                        err.httpStatus = resp ? resp.status : 0;
+                        throw err;
+                    }
+                    sessionMeta = data;
+                    if (data.reconnectToken) reconnectToken = String(data.reconnectToken);
+                    if (!latestResumptionHandle && callbacks.getHistoryTurns) {
+                        pendingHistoryTurns = _normalizeHistoryTurns(callbacks.getHistoryTurns());
+                    } else {
+                        pendingHistoryTurns = [];
+                    }
+                    await _openWebSocketAndHandshake(data, { isReconnect: true });
+                    return;
+                } catch (err) {
+                    lastErr = err;
+                    if (_isNonRetryableError(err)) break;
+                    // 若 resumptionHandle 失效（如过期/404），下次重试改用历史上下文回填
+                    if (attempt >= 1 && latestResumptionHandle) {
+                        latestResumptionHandle = '';
+                    }
+                }
+            }
+            reconnecting = false;
+            if (!closed) {
+                callbacks.onError(lastErr || new Error('实时连接已断开，请重新开始对话'));
+                disconnect();
+                callbacks.onClose(closeEvent || { code: 1006, reason: 'reconnect failed' });
+            }
+        }
+
+        async function connect(tokenPayload) {
+            if (closed) return false;
+            const { historyTurns, ...edgeTokenPayload } = tokenPayload || {};
+            lastTokenPayload = { ...edgeTokenPayload };
+            pendingHistoryTurns = _normalizeHistoryTurns(historyTurns);
+            callbacks.onStatus('connecting');
+            if (!enteredRecSession) {
+                enteredRecSession = true;
+                _enterRecordingAudioSession();
+            }
+
+            try {
+                if (!suppressNativeAudio) {
+                    _ensureNativePcmOut();
+                }
+                await _startMicCapture();
+            } catch (err) {
+                if (enteredRecSession) {
+                    enteredRecSession = false;
+                    _leaveRecordingAudioSession();
+                }
+                throw err;
+            }
+            if (closed) return false;
+
+            if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
+                throw new Error('当前环境不支持云端实时语音服务');
+            }
+            const resp = await window.invokeSupabaseEdgeFunction('ai-translate', {
+                task: 'live_token',
+                ...edgeTokenPayload
+            });
+            if (closed) return false;
+
+            const data = (resp && resp.data) || {};
+            if (!resp || !resp.ok || data.status !== 'ok' || !data.wsUrl) {
+                const err = new Error(data.message || '实时会话初始化失败，请确认已部署最新 Edge Function');
+                err.responseData = data;
+                err.httpStatus = resp ? resp.status : 0;
+                throw err;
+            }
+
+            sessionMeta = data;
+            if (data.reconnectToken) reconnectToken = String(data.reconnectToken);
+            callbacks.onMeta(data);
+
+            return await _openWebSocketAndHandshake(data, { isReconnect: false });
+        }
+
+        function sendHistoryTurns(rawTurns) {
+            const turns = _normalizeHistoryTurns(rawTurns);
+            if (turns.length === 0 || !ws || ws.readyState !== WebSocket.OPEN || !setupCompleted) return false;
+            try {
+                ws.send(JSON.stringify({
+                    clientContent: {
+                        turns,
+                        turnComplete: false
+                    }
+                }));
+                return true;
+            } catch (e) {
+                return false;
+            }
         }
 
         function sendTextTurn(text) {
@@ -1157,30 +1495,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
-        function disconnect() {
-            if (closed) return;
-            closed = true;
-            setupCompleted = false;
-            if (heartbeatTimer) {
-                clearInterval(heartbeatTimer);
-                heartbeatTimer = 0;
-            }
-            _stopAllScheduledPlayback();
-            if (ws) {
-                try {
-                    ws.onopen = null;
-                    ws.onmessage = null;
-                    ws.onerror = null;
-                    ws.onclose = null;
-                    if (ws.readyState === WebSocket.OPEN) {
-                        try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) { }
-                        ws.close(1000, 'client disconnect');
-                    } else if (ws.readyState === WebSocket.CONNECTING) {
-                        ws.close();
-                    }
-                } catch (e) { }
-                ws = null;
-            }
+        function _stopMicCaptureOnly() {
             if (micProcessor) {
                 try { micProcessor.disconnect(); micProcessor.onaudioprocess = null; } catch (e) { }
                 micProcessor = null;
@@ -1201,24 +1516,73 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 cancelAnimationFrame(levelRafId);
                 levelRafId = 0;
             }
+            if (enteredRecSession) {
+                enteredRecSession = false;
+                _leaveRecordingAudioSession();
+            }
+            callbacks.onLevel(0);
+        }
+
+        function endInputStream() {
+            endingStream = true;
+            micMuted = true;
+            _clearRolloverTimers();
+            _stopMicCaptureOnly();
+            const canWait = Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted);
+            if (canWait) {
+                try {
+                    ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+                } catch (e) {
+                    return false;
+                }
+            }
+            return canWait;
+        }
+
+        function disconnect() {
+            if (closed) return;
+            closed = true;
+            endingStream = false;
+            reconnecting = false;
+            setupCompleted = false;
+            pendingHistoryTurns = [];
+            latestResumptionHandle = '';
+            reconnectToken = '';
+            _clearRolloverTimers();
+            if (heartbeatTimer) {
+                clearInterval(heartbeatTimer);
+                heartbeatTimer = 0;
+            }
+            _stopAllScheduledPlayback();
+            if (ws) {
+                try {
+                    ws.onopen = null;
+                    ws.onmessage = null;
+                    ws.onerror = null;
+                    ws.onclose = null;
+                    if (ws.readyState === WebSocket.OPEN) {
+                        try { ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })); } catch (e) { }
+                        ws.close(1000, 'client disconnect');
+                    } else if (ws.readyState === WebSocket.CONNECTING) {
+                        ws.close();
+                    }
+                } catch (e) { }
+                ws = null;
+            }
+            _stopMicCaptureOnly();
             if (pcmOut) {
                 pcmOut.dispose();
                 pcmOut = null;
             }
-            window.__isVoiceInputRecording = false;
-            try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
-                }
-            } catch (e) { }
-            callbacks.onLevel(0);
             callbacks.onStatus('disconnected');
         }
 
         return {
             connect,
             disconnect,
+            endInputStream,
             sendTextTurn,
+            sendHistoryTurns,
             setMuted,
             isConnected: () => Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted),
             getMeta: () => sessionMeta,
@@ -1271,6 +1635,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         let rafId = 0;
         let maxTimer = 0;
         let stopped = false;
+        let enteredRecSession = false;
 
         function _cleanup() {
             if (maxTimer) { clearTimeout(maxTimer); maxTimer = 0; }
@@ -1280,12 +1645,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 try { stream.getTracks().forEach(t => { try { t.stop(); } catch (e) { } }); } catch (e) { }
                 stream = null;
             }
-            window.__isVoiceInputRecording = false;
-            try {
-                if (typeof window.ensureMobilePlaybackAudioSession === 'function') {
-                    window.ensureMobilePlaybackAudioSession();
-                }
-            } catch (e) { }
+            if (enteredRecSession) {
+                enteredRecSession = false;
+                _leaveRecordingAudioSession();
+            }
             if (typeof onLevel === 'function') onLevel(0);
         }
 
@@ -1293,10 +1656,20 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function' || typeof window.MediaRecorder !== 'function') {
                 throw new Error('当前浏览器不支持录音功能');
             }
-            window.__isVoiceInputRecording = true;
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-            });
+            if (!enteredRecSession) {
+                enteredRecSession = true;
+                _enterRecordingAudioSession();
+            }
+            try {
+                stream = await _acquireMicStreamWithAudioSession({
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                });
+            } catch (err) {
+                _cleanup();
+                throw err;
+            }
             chunks = [];
             const preferred = _pickMimeType();
             const opts = { audioBitsPerSecond: 32000 };
@@ -1411,20 +1784,34 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     }
 
     // ------------------------------------------------------------------------
-    // 实时对话低延迟分句流水线 TTS 队列（节奏均衡分句并行预取 + AudioWorklet 连续环形播放）
+    // 实时对话低延迟分句流水线 TTS 队列（SSE 逐帧直出 + 并行预取 + AudioWorklet 环形播放）
     // ------------------------------------------------------------------------
     function createTtsPipeline(options = {}) {
+        const fetchChunkStream = typeof options.fetchChunkStream === 'function' ? options.fetchChunkStream : null;
         const fetchChunkAudio = typeof options.fetchChunkAudio === 'function' ? options.fetchChunkAudio : null;
         const onSpeakingChange = typeof options.onSpeakingChange === 'function' ? options.onSpeakingChange : () => {};
+        const onLoadingChange = typeof options.onLoadingChange === 'function' ? options.onLoadingChange : () => {};
+        const onChunkPlayStart = typeof options.onChunkPlayStart === 'function' ? options.onChunkPlayStart : () => {};
+        const onTurnAudioComplete = typeof options.onTurnAudioComplete === 'function' ? options.onTurnAudioComplete : () => {};
         const onChunkMeta = typeof options.onChunkMeta === 'function' ? options.onChunkMeta : () => {};
 
         let textBuffer = '';
         let seq = 0;
-        let pendingQueue = []; // [{ promise, controller }]
-        let pumping = false;
+        let chunkIdSeq = 0;
+        let emittedCumulativeText = '';
+        let pendingQueue = []; // [{ id, text, cumulativeText, controller, frames: [], done: false, pendingDecodeCount: 0, metaEmitted: false, markerAttached: false, frameCount: 0 }]
         let speaking = false;
+        let loading = false;
         let firstSentenceSent = false;
         let turnFlushed = false;
+        let idleFlushTimer = 0;
+
+        function _clearIdleFlushTimer() {
+            if (idleFlushTimer) {
+                clearTimeout(idleFlushTimer);
+                idleFlushTimer = 0;
+            }
+        }
 
         function _setSpeaking(val) {
             const next = Boolean(val);
@@ -1434,12 +1821,39 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
         }
 
+        function _setLoading(val) {
+            const next = Boolean(val);
+            if (loading !== next) {
+                loading = next;
+                try { onLoadingChange(loading); } catch (e) { }
+            }
+        }
+
         const pcmOut = _createContinuousPcmOutput({
-            prebufferMs: 320,
-            rebufferMs: 380,
-            onStart: () => _setSpeaking(true),
+            prebufferMs: 70,
+            rebufferMs: 115,
+            onStart: () => {
+                _setLoading(false);
+                _setSpeaking(true);
+            },
+            onMarker: (tag) => {
+                if (!tag) return;
+                _setLoading(false);
+                try {
+                    onChunkPlayStart({
+                        id: tag.id,
+                        text: tag.text,
+                        cumulativeText: tag.cumulativeText,
+                        fallback: false
+                    });
+                } catch (e) { }
+            },
             onIdle: () => {
-                if (pendingQueue.length === 0) _setSpeaking(false);
+                if (pendingQueue.length === 0 && !textBuffer.trim()) {
+                    _setSpeaking(false);
+                    _setLoading(false);
+                    try { onTurnAudioComplete(); } catch (e) { }
+                }
             }
         });
 
@@ -1457,58 +1871,144 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             return { float32: out, sampleRate: audioBuf.sampleRate || 24000 };
         }
 
-        async function _pump(mySeq) {
-            if (pumping) return;
-            pumping = true;
-            try {
-                while (pendingQueue.length > 0 && mySeq === seq) {
-                    const item = pendingQueue[0];
-                    let res = null;
-                    try {
-                        res = await item.promise;
-                    } catch (e) {
-                        res = null;
-                    }
-                    if (mySeq !== seq) break;
-                    pendingQueue.shift();
-                    if (res && res.audioBase64) {
-                        try { onChunkMeta(res); } catch (e) { }
-                        try {
-                            const decoded = await _decodeChunkToFloat32(res.audioBase64, res.mimeType);
-                            if (mySeq === seq && decoded && decoded.float32 && decoded.float32.length > 0) {
-                                pcmOut.pushFloat32(decoded.float32, decoded.sampleRate);
-                            }
-                        } catch (e) {
-                            playAudioBase64(res.audioBase64, res.mimeType);
-                        }
+        function _drainHead() {
+            while (pendingQueue.length > 0) {
+                const head = pendingQueue[0];
+                while (head.frames.length > 0) {
+                    const f = head.frames.shift();
+                    if (f && f.float32 && f.float32.length > 0) {
+                        const tag = !head.markerAttached
+                            ? { id: head.id, text: head.text, cumulativeText: head.cumulativeText }
+                            : null;
+                        head.markerAttached = true;
+                        head.frameCount++;
+                        pcmOut.pushFloat32(f.float32, f.sampleRate, tag);
                     }
                 }
-            } finally {
-                pumping = false;
-                if (mySeq === seq && pendingQueue.length > 0) {
-                    _pump(mySeq);
-                } else if (mySeq === seq && turnFlushed && pendingQueue.length === 0) {
-                    pcmOut.markEndOfStream();
+                if (!head.done || head.pendingDecodeCount > 0) break;
+                if (head.frameCount === 0) {
+                    _setLoading(false);
+                    try {
+                        onChunkPlayStart({
+                            id: head.id,
+                            text: head.text,
+                            cumulativeText: head.cumulativeText,
+                            fallback: true
+                        });
+                    } catch (e) { }
+                }
+                pendingQueue.shift();
+            }
+            if (turnFlushed && pendingQueue.length === 0) {
+                pcmOut.markEndOfStream();
+                if (!speaking && !textBuffer.trim()) {
+                    _setLoading(false);
+                    try { onTurnAudioComplete(); } catch (e) { }
                 }
             }
         }
 
+        function _pushFrameToItem(item, mySeq, base64, mimeType) {
+            if (mySeq !== seq || !base64) return;
+            try {
+                const rawBytes = _base64ToUint8Array(base64);
+                const fast = _decodeRawBytesToMonoFloat32(rawBytes, mimeType);
+                if (fast && fast.float32 && fast.float32.length > 0) {
+                    item.frames.push(fast);
+                    _drainHead();
+                    return;
+                }
+                item.pendingDecodeCount++;
+                const decodeTask = (async () => {
+                    try {
+                        const ctx = _getSharedPlaybackCtx();
+                        if (!ctx || mySeq !== seq) return;
+                        const copy = rawBytes.buffer.slice(rawBytes.byteOffset, rawBytes.byteOffset + rawBytes.byteLength);
+                        const audioBuf = await ctx.decodeAudioData(copy);
+                        if (mySeq !== seq) return;
+                        const ch0 = audioBuf.getChannelData(0);
+                        const out = new Float32Array(ch0.length);
+                        out.set(ch0);
+                        item.frames.push({ float32: out, sampleRate: audioBuf.sampleRate || 24000 });
+                    } catch (e) {
+                        if (mySeq === seq) playAudioBase64(base64, mimeType);
+                    } finally {
+                        item.pendingDecodeCount = Math.max(0, item.pendingDecodeCount - 1);
+                        if (mySeq === seq) _drainHead();
+                    }
+                })();
+                void decodeTask;
+            } catch (e) { }
+        }
+
         function _enqueueSentence(sentence) {
-            const clean = String(sentence || '').replace(/\s+/g, ' ').trim();
-            if (!clean || !fetchChunkAudio) return;
+            const rawStr = String(sentence || '');
+            const clean = rawStr.replace(/\s+/g, ' ').trim();
+            if (!clean || (!fetchChunkStream && !fetchChunkAudio)) return;
+            _clearIdleFlushTimer();
             const mySeq = seq;
             turnFlushed = false;
+            emittedCumulativeText += rawStr;
             const controller = new AbortController();
-            const promise = fetchChunkAudio(clean, controller.signal);
-            pendingQueue.push({ promise, controller });
+            const item = {
+                id: ++chunkIdSeq,
+                text: clean,
+                cumulativeText: emittedCumulativeText.trim(),
+                controller,
+                frames: [],
+                done: false,
+                pendingDecodeCount: 0,
+                metaEmitted: false,
+                markerAttached: false,
+                frameCount: 0
+            };
+            pendingQueue.push(item);
             firstSentenceSent = true;
-            _pump(mySeq);
+            if (!speaking) _setLoading(true);
+
+            const emitMetaOnce = (meta) => {
+                if (mySeq !== seq || !meta || item.metaEmitted) return;
+                item.metaEmitted = true;
+                try { onChunkMeta(meta); } catch (e) { }
+            };
+
+            if (fetchChunkStream) {
+                Promise.resolve()
+                    .then(() => fetchChunkStream(clean, {
+                        signal: controller.signal,
+                        onMeta: emitMetaOnce,
+                        onAudioFrame: (audioBase64, mimeType) => {
+                            _pushFrameToItem(item, mySeq, audioBase64, mimeType);
+                        }
+                    }))
+                    .then((res) => {
+                        if (mySeq !== seq) return;
+                        if (res) emitMetaOnce(res);
+                    })
+                    .catch(() => { })
+                    .finally(() => {
+                        item.done = true;
+                        if (mySeq === seq) _drainHead();
+                    });
+            } else {
+                Promise.resolve()
+                    .then(() => fetchChunkAudio(clean, controller.signal))
+                    .then(async (res) => {
+                        if (mySeq !== seq || !res || !res.audioBase64) return;
+                        emitMetaOnce(res);
+                        _pushFrameToItem(item, mySeq, res.audioBase64, res.mimeType);
+                    })
+                    .catch(() => { })
+                    .finally(() => {
+                        item.done = true;
+                        if (mySeq === seq) _drainHead();
+                    });
+            }
         }
 
         function _extractReadyChunks() {
             while (textBuffer.length > 0) {
-                // 均衡首句与续句长度，确保前一句播完前下一句已预取完毕，杜绝句间卡顿
-                const minSentenceLen = firstSentenceSent ? 16 : 9;
+                const minSentenceLen = firstSentenceSent ? 10 : 4;
                 const sentenceMatch = textBuffer.match(/^([\s\S]*?[。！？!?；;\n]+|[\s\S]*?\.(?:\s+|$))/);
                 if (sentenceMatch && sentenceMatch[1].trim().length >= minSentenceLen) {
                     const chunk = sentenceMatch[1];
@@ -1516,9 +2016,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     _enqueueSentence(chunk);
                     continue;
                 }
-                const clauseThreshold = firstSentenceSent ? 38 : 18;
+                const clauseThreshold = firstSentenceSent ? 20 : 9;
                 if (textBuffer.length >= clauseThreshold) {
-                    const clauseMatch = textBuffer.match(/^([\s\S]{10,}?[，,、：:]+)\s*/);
+                    const clauseMatch = textBuffer.match(/^([\s\S]{4,}?[，,、：:]+)\s*/);
                     if (clauseMatch) {
                         const chunk = clauseMatch[1];
                         textBuffer = textBuffer.slice(clauseMatch[0].length);
@@ -1526,14 +2026,29 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         continue;
                     }
                 }
-                if (textBuffer.length >= 68) {
-                    const cut = textBuffer.slice(0, 68);
-                    textBuffer = textBuffer.slice(68);
+                const hardCap = firstSentenceSent ? 46 : 22;
+                if (textBuffer.length >= hardCap) {
+                    const cut = textBuffer.slice(0, hardCap);
+                    textBuffer = textBuffer.slice(hardCap);
                     _enqueueSentence(cut);
                     continue;
                 }
                 break;
             }
+        }
+
+        function _scheduleIdleFlush() {
+            _clearIdleFlushTimer();
+            const minChars = firstSentenceSent ? 10 : 4;
+            if (textBuffer.trim().length < minChars) return;
+            idleFlushTimer = window.setTimeout(() => {
+                idleFlushTimer = 0;
+                const rem = textBuffer.trim();
+                if (rem.length >= (firstSentenceSent ? 10 : 4)) {
+                    textBuffer = '';
+                    _enqueueSentence(rem);
+                }
+            }, 220);
         }
 
         function warmUp() {
@@ -1543,24 +2058,28 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         function pushTextDelta(delta) {
             if (!delta) return;
             pcmOut.warmUp();
+            if (!speaking) _setLoading(true);
             textBuffer += String(delta);
             _extractReadyChunks();
+            _scheduleIdleFlush();
         }
 
         function flush() {
+            _clearIdleFlushTimer();
             const rem = textBuffer.trim();
             textBuffer = '';
             if (rem) _enqueueSentence(rem);
             turnFlushed = true;
             firstSentenceSent = false;
-            if (!pumping && pendingQueue.length === 0) {
-                pcmOut.markEndOfStream();
-            }
+            emittedCumulativeText = '';
+            _drainHead();
         }
 
         function cancel() {
             seq++;
+            _clearIdleFlushTimer();
             textBuffer = '';
+            emittedCumulativeText = '';
             firstSentenceSent = false;
             turnFlushed = false;
             for (let i = 0; i < pendingQueue.length; i++) {
@@ -1568,6 +2087,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
             pendingQueue = [];
             pcmOut.clear();
+            _setLoading(false);
             _setSpeaking(false);
         }
 
@@ -1582,7 +2102,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             flush,
             cancel,
             dispose,
-            isSpeaking: () => speaking
+            isSpeaking: () => speaking,
+            isBusy: () => Boolean(speaking || loading || pendingQueue.length > 0 || textBuffer.trim().length > 0)
         };
     }
 
@@ -1637,8 +2158,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         }
 
         const pcmOut = _createContinuousPcmOutput({
-            prebufferMs: 420,
-            rebufferMs: 520,
+            prebufferMs: 140,
+            rebufferMs: 220,
             onStart: () => {
                 if (stopped) return;
                 if (!started) {
