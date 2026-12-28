@@ -7,74 +7,154 @@
    首页「经典 / AI模式」切换与 AI 对话工作区控制器
    ========================================================================== */
 (function () {
+    const HUB_AI_COINS_PER_USD = 5000; // 1 词币 = $0.0002 USD
+
     const HUB_AI_MODELS = [
+        {
+            value: 'gemini-2.5-flash-lite',
+            label: 'Gemini 2.5 Flash-Lite',
+            badgeLabel: 'Gemini 2.5 Flash-Lite',
+            free: false,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 800,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.10, cachedInputUsdPerM: 0.025, outputUsdPerM: 0.40, offPeakMultiplier: 1 },
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'low',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
+            value: 'gemini-3.1-flash-lite',
+            label: 'Gemini 3.1 Flash-Lite',
+            badgeLabel: 'Gemini 3.1 Flash-Lite',
+            free: false,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 230,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.25, cachedInputUsdPerM: 0.025, outputUsdPerM: 1.50, offPeakMultiplier: 1 },
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
         {
             value: 'gemini-3.5-flash-lite',
             label: 'Gemini 3.5 Flash-Lite',
             badgeLabel: 'Gemini 3.5 Flash-Lite',
             free: false,
-            tokensPerCoin: 250,
-            minCoins: 2,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 140,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.30, cachedInputUsdPerM: 0.03, outputUsdPerM: 2.50, offPeakMultiplier: 1 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
-            supportsSearch: true
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
+            value: 'gemini-2.5-flash',
+            label: 'Gemini 2.5 Flash',
+            badgeLabel: 'Gemini 2.5 Flash',
+            free: false,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 140,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.30, cachedInputUsdPerM: 0.03, outputUsdPerM: 2.50, offPeakMultiplier: 1 },
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
+            value: 'gemini-3-flash',
+            label: 'Gemini 3 Flash',
+            badgeLabel: 'Gemini 3 Flash',
+            free: false,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 115,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.50, cachedInputUsdPerM: 0.05, outputUsdPerM: 3.00, offPeakMultiplier: 1 },
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
+        },
+        {
+            value: 'gemini-3.6-flash',
+            label: 'Gemini 3.6 Flash',
+            badgeLabel: 'Gemini 3.6 Flash',
+            free: false,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 90,
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.75, cachedInputUsdPerM: 0.075, outputUsdPerM: 3.75, offPeakMultiplier: 1 },
+            supportsThinking: true,
+            thinkingEfforts: ['low', 'medium', 'high'],
+            defaultThinkingEffort: 'medium',
+            supportsSearch: true,
+            supportsAttachments: true
         },
         {
             value: 'gemini-3.8-flash',
             label: 'Gemini 3.8 Flash',
             badgeLabel: 'Gemini 3.8 Flash',
             free: false,
-            tokensPerCoin: 120,
-            minCoins: 3,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 90,
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.75, cachedInputUsdPerM: 0.075, outputUsdPerM: 3.75, offPeakMultiplier: 1 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
-            supportsSearch: true
+            supportsSearch: true,
+            supportsAttachments: true
         },
         {
             value: 'gemini-helium',
             label: 'Gemini 4 Helium',
             badgeLabel: 'Gemini 4 Helium',
             free: false,
-            tokensPerCoin: 80,
-            minCoins: 4,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 45,
+            minCoins: 3,
+            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
-            supportsSearch: true
+            supportsSearch: true,
+            supportsAttachments: true
         },
         {
             value: 'gemini-4-hydrogen',
             label: 'Gemini 4 Hydrogen',
             badgeLabel: 'Gemini 4 Hydrogen',
             free: false,
-            tokensPerCoin: 70,
-            minCoins: 5,
+            isGoogleFreeFirst: true,
+            tokensPerCoin: 45,
+            minCoins: 3,
+            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
-            supportsSearch: true
-        },
-        {
-            value: 'gemini-4-neon',
-            label: 'Gemini 4 Neon',
-            badgeLabel: 'Gemini 4 Neon',
-            free: false,
-            tokensPerCoin: 40,
-            minCoins: 8,
-            supportsThinking: true,
-            thinkingEfforts: ['low', 'medium', 'high'],
-            defaultThinkingEffort: 'medium',
-            supportsSearch: true
+            supportsSearch: true,
+            supportsAttachments: true
         },
         {
             value: 'deepseek-flash',
             label: 'DeepSeek-V4.1-Flash',
             badgeLabel: 'DeepSeek-V4.1-Flash',
             free: false,
-            tokensPerCoin: 100,
-            minCoins: 3,
+            isGoogleFreeFirst: false,
+            hasPeakPricing: true,
+            tokensPerCoin: 260,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.30, cachedInputUsdPerM: 0.006, outputUsdPerM: 1.20, offPeakMultiplier: 0.5 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'high'],
             defaultThinkingEffort: 'high',
@@ -85,31 +165,22 @@
             label: 'Qwen3.8-Flash',
             badgeLabel: 'Qwen3.8-Flash',
             free: false,
-            tokensPerCoin: 200,
-            minCoins: 2,
+            isGoogleFreeFirst: false,
+            hasPeakPricing: false,
+            tokensPerCoin: 500,
+            minCoins: 1,
+            pricing: { inputUsdPerM: 0.15, cachedInputUsdPerM: 0.016, outputUsdPerM: 0.47, offPeakMultiplier: 1 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
             supportsSearch: true
         },
         {
-            value: 'gemini-3.1-flash-lite',
-            label: 'Gemini 3.1 Flash-Lite',
-            badgeLabel: 'Gemini 3.1 Flash-Lite',
-            free: true,
-            tokensPerCoin: 0,
-            minCoins: 0,
-            supportsThinking: true,
-            thinkingEfforts: ['low', 'medium', 'high'],
-            defaultThinkingEffort: 'medium',
-            supportsSearch: true,
-            supportsAttachments: true
-        },
-        {
             value: 'glm-4.7-flash',
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
             free: true,
+            isGoogleFreeFirst: false,
             tokensPerCoin: 0,
             minCoins: 0,
             supportsThinking: true,
@@ -125,6 +196,7 @@
             label: 'GLM-4.7-Flash',
             badgeLabel: 'GLM-4.7-Flash',
             free: true,
+            isGoogleFreeFirst: false,
             trKind: 'text',
             desc: '免费文本翻译'
         },
@@ -132,15 +204,17 @@
             value: 'gemini-3.1-flash-lite',
             label: 'Gemini 3.1 Flash-Lite',
             badgeLabel: 'Gemini 3.1 Flash-Lite',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             trKind: 'text',
-            desc: '免费文本翻译'
+            desc: '文本翻译'
         },
         {
             value: 'gemini-3.5-flash-lite',
             label: 'Gemini 3.5 Flash-Lite',
             badgeLabel: 'Gemini 3.5 Flash-Lite',
             free: false,
+            isGoogleFreeFirst: true,
             trKind: 'batch',
             coinsPerTier: 3,
             desc: '批量翻译'
@@ -149,7 +223,8 @@
             value: 'gemini-4-live-translate',
             label: 'Gemini 4 Live Translate',
             badgeLabel: 'Gemini 4 Live Translate',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             trKind: 'live_s2s',
             desc: '实时语音译语音'
         },
@@ -158,6 +233,7 @@
             label: 'Gemini 3.5 Live Translate',
             badgeLabel: 'Gemini 3.5 Live Translate',
             free: false,
+            isGoogleFreeFirst: true,
             trKind: 'live_s2s',
             coins: 5,
             desc: '实时语音译语音'
@@ -169,7 +245,8 @@
             value: 'gemini-transcribe-1',
             label: 'Gemini Transcribe 1',
             badgeLabel: 'Gemini Transcribe 1',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             desc: '语音转写'
         },
         {
@@ -177,6 +254,7 @@
             label: 'Gemini 3.5 Transcribe',
             badgeLabel: 'Gemini 3.5 Transcribe',
             free: false,
+            isGoogleFreeFirst: true,
             coins: 3,
             desc: '智能润色 · 语音编辑'
         },
@@ -184,7 +262,8 @@
             value: 'gemini-transcribe-live-1',
             label: 'Gemini Transcribe Live 1',
             badgeLabel: 'Gemini Transcribe Live 1',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             desc: '边说边出稿'
         }
     ];
@@ -194,14 +273,16 @@
             value: 'gemini-4-live',
             label: 'Gemini 4 Live',
             badgeLabel: 'Gemini 4 Live',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             desc: '可调思考档'
         },
         {
             value: 'gemini-3.8-live-extended-thinking',
             label: 'Gemini 3.8 Live Extended Thinking',
             badgeLabel: 'Gemini 3.8 Live Extended Thinking',
-            free: true,
+            free: false,
+            isGoogleFreeFirst: true,
             desc: '复杂推理'
         },
         {
@@ -209,6 +290,7 @@
             label: 'Gemini 2.5 Flash Native Audio Dialog',
             badgeLabel: 'Gemini 2.5 Flash Native Audio Dialog',
             free: false,
+            isGoogleFreeFirst: true,
             coins: 8,
             desc: '原生音频对话'
         }
@@ -1003,9 +1085,123 @@
         return `vocab_ai_chat_sessions_${userKey || 'guest'}`;
     }
 
+    // 实时模型额度状态与峰谷时判断（与服务端同步）
+    const hubAiModelRuntimeStates = new Map();
+    let hubAiStatusRefreshTimer = 0;
+    let hubAiStatusFetchInFlight = false;
+
+    function _getHubAiPricingPeriod(now = new Date()) {
+        // 与服务端一致：UTC 周一至周五 01:00–04:00 & 06:00–10:00（北京时间 09:00–12:00 & 14:00–18:00）为峰时，其余及周末为谷时
+        const day = now.getUTCDay();
+        const hour = now.getUTCHours();
+        const isWeekday = day >= 1 && day <= 5;
+        const isPeak = isWeekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
+        return { period: isPeak ? 'peak' : 'off_peak', label: isPeak ? '峰时' : '谷时', isPeak };
+    }
+
+    function _getHubAiModelRuntimeState(modelDef) {
+        const periodInfo = _getHubAiPricingPeriod();
+        if (!modelDef) {
+            return { tier: 'paid', isFree: false, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+        }
+        const modelId = typeof modelDef === 'string' ? modelDef : modelDef.value;
+        const isPermFree = typeof modelDef === 'object' && Boolean(modelDef.free);
+        const isGoogleFreeFirst = typeof modelDef === 'object' && Boolean(modelDef.isGoogleFreeFirst);
+        if (isPermFree) {
+            return { tier: 'free', isFree: true, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+        }
+        const cached = hubAiModelRuntimeStates.get(modelId);
+        if (cached && cached.tier) {
+            const now = Date.now();
+            let effTier = cached.tier;
+            if (effTier === 'disabled' && cached.paidResetAt && cached.paidResetAt <= now) {
+                effTier = 'paid';
+            }
+            if (effTier === 'paid' && isGoogleFreeFirst && cached.freeResetAt && cached.freeResetAt <= now) {
+                effTier = 'free';
+            }
+            return {
+                tier: effTier,
+                isFree: effTier === 'free',
+                isDisabled: effTier === 'disabled',
+                freeResetAt: cached.freeResetAt || null,
+                paidResetAt: cached.paidResetAt || null,
+                periodLabel: cached.pricePeriodLabel || periodInfo.label,
+                isPeak: (cached.pricePeriod || periodInfo.period) === 'peak'
+            };
+        }
+        if (isGoogleFreeFirst) {
+            return { tier: 'free', isFree: true, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+        }
+        return { tier: 'paid', isFree: false, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+    }
+    window.getHubAiModelRuntimeState = _getHubAiModelRuntimeState;
+
+    function _updateHubAiModelRuntimeState(modelId, statusObj) {
+        if (!modelId || !statusObj || typeof statusObj !== 'object') return;
+        hubAiModelRuntimeStates.set(String(modelId), {
+            tier: statusObj.tier || 'free',
+            freeHealthyCount: Number(statusObj.freeHealthyCount) || 0,
+            freeTotalCount: Number(statusObj.freeTotalCount) || 0,
+            freeResetAt: statusObj.freeResetAt ? Number(statusObj.freeResetAt) : null,
+            paidResetAt: statusObj.paidResetAt ? Number(statusObj.paidResetAt) : null,
+            pricePeriod: statusObj.pricePeriod || _getHubAiPricingPeriod().period,
+            pricePeriodLabel: statusObj.pricePeriodLabel || _getHubAiPricingPeriod().label
+        });
+        _ensureModelSelect({ forceSync: true });
+        if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
+            window.HubAiStudio.renderStage();
+        }
+    }
+    window.updateHubAiModelRuntimeState = _updateHubAiModelRuntimeState;
+
+    async function _refreshHubAiModelStatuses() {
+        if (hubAiStatusFetchInFlight || _isToyEnv() || typeof invokeSupabaseEdgeFunction !== 'function') return;
+        hubAiStatusFetchInFlight = true;
+        try {
+            const resp = await invokeSupabaseEdgeFunction('ai-translate', { task: 'model_status' });
+            const data = (resp && resp.data && typeof resp.data === 'object') ? resp.data : null;
+            if (resp && resp.ok && data && data.status === 'ok' && data.models && typeof data.models === 'object') {
+                Object.entries(data.models).forEach(([mId, st]) => {
+                    if (st && typeof st === 'object') {
+                        hubAiModelRuntimeStates.set(mId, {
+                            tier: st.tier || 'free',
+                            freeHealthyCount: Number(st.freeHealthyCount) || 0,
+                            freeTotalCount: Number(st.freeTotalCount) || 0,
+                            freeResetAt: st.freeResetAt ? Number(st.freeResetAt) : null,
+                            paidResetAt: st.paidResetAt ? Number(st.paidResetAt) : null,
+                            pricePeriod: st.pricePeriod || data.period || _getHubAiPricingPeriod().period,
+                            pricePeriodLabel: st.pricePeriodLabel || data.periodLabel || _getHubAiPricingPeriod().label
+                        });
+                    }
+                });
+                _ensureModelSelect({ forceSync: true });
+                _updateComposerMetaUI();
+                if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
+                    window.HubAiStudio.renderStage();
+                }
+            }
+        } catch (e) { }
+        finally {
+            hubAiStatusFetchInFlight = false;
+        }
+    }
+
+    function _formatShortCoinRateDesc(m) {
+        if (!m || !m.pricing) return m && m.desc ? m.desc : '';
+        const pInfo = _getHubAiPricingPeriod();
+        const mult = pInfo.isPeak ? 1 : (Number(m.pricing.offPeakMultiplier) || 1);
+        const inPerM = (m.pricing.inputUsdPerM * mult).toFixed(2);
+        const outPerM = (m.pricing.outputUsdPerM * mult).toFixed(2);
+        return `输入 $${inPerM} · 输出 $${outPerM} / M`;
+    }
+
     function _getAllowedModels() {
-        if (_isAuthorizedPaidAi()) return HUB_AI_MODELS;
-        return HUB_AI_MODELS.filter(m => m.free);
+        if (_isAuthorizedPaidAi()) return HUB_AI_MODELS.filter(m => !_getHubAiModelRuntimeState(m).isDisabled);
+        return HUB_AI_MODELS.filter(m => {
+            const rt = _getHubAiModelRuntimeState(m);
+            return rt.isFree && !rt.isDisabled;
+        });
     }
 
     function _getActiveModelDef() {
@@ -1074,7 +1270,8 @@
 
     function _estimateMinChatReserve(session, newText, historyMessagesOverride, extraKbTokens = 0) {
         const activeModel = _getActiveModelDef();
-        if (!activeModel || activeModel.free) return 0;
+        const rt = _getHubAiModelRuntimeState(activeModel);
+        if (!activeModel || rt.isFree) return 0;
         const baseMsgs = Array.isArray(historyMessagesOverride)
             ? historyMessagesOverride
             : ((session && Array.isArray(session.messages)) ? session.messages : []);
@@ -1086,8 +1283,14 @@
         for (let i = 0; i < packed.length; i++) {
             tokens += _estimateTokens(packed[i].content) + 4;
         }
+        const minC = Math.max(1, Number(activeModel.minCoins) || 1);
+        if (activeModel.pricing) {
+            const pInfo = _getHubAiPricingPeriod();
+            const mult = pInfo.isPeak ? 1 : (Number(activeModel.pricing.offPeakMultiplier) || 1);
+            const estUsd = ((tokens * activeModel.pricing.inputUsdPerM) + (Math.min(256, tokens) * activeModel.pricing.outputUsdPerM * 0.5)) / 1_000_000;
+            return Math.min(500, Math.max(minC, Math.ceil(estUsd * mult * HUB_AI_COINS_PER_USD)));
+        }
         const tpc = Math.max(1, Number(activeModel.tokensPerCoin) || HUB_AI_TOKENS_PER_COIN);
-        const minC = Math.max(1, Number(activeModel.minCoins) || 2);
         return Math.max(minC, Math.ceil(tokens / tpc));
     }
 
@@ -2410,29 +2613,39 @@
 
         const buildModelItemsHtml = (list, selectedVal) => list.map(m => {
             const selected = m.value === selectedVal;
-            const needsLogin = !m.free && isGuest;
-            const needsAuth = !m.free && !isGuest && !authorized;
-            const badgeHtml = m.free
-                ? '<span class="hub-ai-menu-meta-text is-free">免费</span>'
-                : (needsLogin
-                    ? '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>'
-                    : (needsAuth ? '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>' : ''));
-            const hasDesc = Boolean(m.desc);
+            const rt = _getHubAiModelRuntimeState(m);
+            const isDisabledModel = Boolean(rt.isDisabled);
+            const needsLogin = !isDisabledModel && !rt.isFree && isGuest;
+            const needsAuth = !isDisabledModel && !rt.isFree && !isGuest && !authorized;
+            let badgeHtml = '';
+            if (isDisabledModel) {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-disabled-hint">已达限额</span>';
+            } else if (rt.isFree) {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-free">免费</span>';
+            } else if (needsLogin) {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>';
+            } else if (needsAuth) {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>';
+            } else if (m.isGoogleFreeFirst || m.hasPeakPricing) {
+                badgeHtml = `<span class="hub-ai-menu-meta-text ${rt.isPeak ? 'is-peak' : 'is-offpeak'}">${_safeEsc(rt.periodLabel)}</span>`;
+            } else {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-paid-flat">按量</span>';
+            }
             return `
                 <button
                     type="button"
-                    class="hub-ai-menu-item ${selected ? 'is-selected' : ''} ${needsLogin ? 'is-guest-locked' : ''}"
+                    class="hub-ai-menu-item ${selected ? 'is-selected' : ''} ${needsLogin ? 'is-guest-locked' : ''} ${isDisabledModel ? 'is-model-disabled' : ''}"
                     role="menuitemradio"
                     aria-checked="${selected ? 'true' : 'false'}"
+                    ${isDisabledModel ? 'aria-disabled="true"' : ''}
                     data-model-value="${_safeEsc(m.value)}"
                     onclick="handleHubAiModelChange('${_safeEsc(m.value)}')"
                 >
-                    <span class="hub-ai-menu-item-main ${hasDesc ? 'has-desc' : ''}">
+                    <span class="hub-ai-menu-item-main">
                         <span class="hub-ai-menu-item-top">
                             <span class="hub-ai-menu-item-title">${_safeEsc(m.badgeLabel || m.label)}</span>
                             ${badgeHtml}
                         </span>
-                        ${hasDesc ? `<span class="hub-ai-menu-item-desc">${_safeEsc(m.desc)}</span>` : ''}
                     </span>
                     <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${selected ? 'check' : ''}</span>
                 </button>
@@ -2443,22 +2656,33 @@
         let menuItemsHtml = '';
         if (modeKey === 'image') {
             triggerText = HUB_AI_IMAGE_MODEL_LABEL;
-            const selected = !isGuest && authorized;
-            const badgeHtml = isGuest
-                ? '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>'
-                : (!authorized ? '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>' : '');
+            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, isGoogleFreeFirst: true });
+            const isImgDisabled = Boolean(imgRt.isDisabled);
+            const selected = !isImgDisabled && (imgRt.isFree || (!isGuest && authorized));
+            const badgeHtml = isImgDisabled
+                ? '<span class="hub-ai-menu-meta-text is-disabled-hint">已达限额</span>'
+                : (imgRt.isFree
+                    ? '<span class="hub-ai-menu-meta-text is-free">免费</span>'
+                    : (isGuest
+                        ? '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>'
+                        : (!authorized
+                            ? '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>'
+                            : `<span class="hub-ai-menu-meta-text ${imgRt.isPeak ? 'is-peak' : 'is-offpeak'}">${_safeEsc(imgRt.periodLabel)}</span>`)));
             menuItemsHtml = `
                 <button
                     type="button"
-                    class="hub-ai-menu-item ${selected ? 'is-selected' : ''} ${isGuest ? 'is-guest-locked' : ''}"
+                    class="hub-ai-menu-item ${selected ? 'is-selected' : ''} ${isGuest && !imgRt.isFree ? 'is-guest-locked' : ''} ${isImgDisabled ? 'is-model-disabled' : ''}"
                     role="menuitemradio"
                     aria-checked="${selected ? 'true' : 'false'}"
+                    ${isImgDisabled ? 'aria-disabled="true"' : ''}
                     data-model-value="${_safeEsc(HUB_AI_IMAGE_MODEL_ID)}"
                     onclick="handleHubAiModelChange('${_safeEsc(HUB_AI_IMAGE_MODEL_ID)}')"
                 >
                     <span class="hub-ai-menu-item-main">
-                        <span class="hub-ai-menu-item-title">${_safeEsc(HUB_AI_IMAGE_MODEL_LABEL)}</span>
-                        ${badgeHtml}
+                        <span class="hub-ai-menu-item-top">
+                            <span class="hub-ai-menu-item-title">${_safeEsc(HUB_AI_IMAGE_MODEL_LABEL)}</span>
+                            ${badgeHtml}
+                        </span>
                     </span>
                     <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${selected ? 'check' : ''}</span>
                 </button>
@@ -2528,8 +2752,14 @@
         const isGuest = _getUserKey() === 'guest';
         const authorized = _isAuthorizedPaidAi();
         if (val === HUB_AI_IMAGE_MODEL_ID) {
-            if (isGuest) { _jumpToLoginFromAi(); return; }
-            if (!authorized) {
+            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, isGoogleFreeFirst: true });
+            if (imgRt.isDisabled) {
+                _closeAllHubAiMenus();
+                if (typeof showToast === 'function') showToast(`${HUB_AI_IMAGE_MODEL_LABEL} 已达限额，暂不可用`);
+                return;
+            }
+            if (!imgRt.isFree && isGuest) { _jumpToLoginFromAi(); return; }
+            if (!imgRt.isFree && !authorized) {
                 _closeAllHubAiMenus();
                 if (typeof showToast === 'function') showToast(`${HUB_AI_IMAGE_MODEL_LABEL} 仅限已授权账号使用`);
                 return;
@@ -2540,10 +2770,16 @@
         if (hubAiTranslateEnabled) {
             const trTarget = HUB_AI_TRANSLATE_MODELS.find(m => m.value === val);
             if (!trTarget) { _closeAllHubAiMenus(); return; }
-            if (!trTarget.free && isGuest) { _jumpToLoginFromAi(); return; }
-            if (!trTarget.free && !authorized) {
+            const trRt = _getHubAiModelRuntimeState(trTarget);
+            if (trRt.isDisabled) {
                 _closeAllHubAiMenus();
-                if (typeof showToast === 'function') showToast(`${trTarget.label} 仅限已授权账号使用`);
+                if (typeof showToast === 'function') showToast(`${trTarget.label} 已达限额，暂不可用`);
+                return;
+            }
+            if (!trRt.isFree && isGuest) { _jumpToLoginFromAi(); return; }
+            if (!trRt.isFree && !authorized) {
+                _closeAllHubAiMenus();
+                if (typeof showToast === 'function') showToast(`${trTarget.label} 免费层已用完，仅限已授权账号使用付费层`);
                 return;
             }
             hubAiTranslateModel = trTarget.value;
@@ -2556,10 +2792,16 @@
         if (hubAiDictateEnabled) {
             const dTarget = HUB_AI_DICTATE_MODELS.find(m => m.value === val);
             if (!dTarget) { _closeAllHubAiMenus(); return; }
-            if (!dTarget.free && isGuest) { _jumpToLoginFromAi(); return; }
-            if (!dTarget.free && !authorized) {
+            const dRt = _getHubAiModelRuntimeState(dTarget);
+            if (dRt.isDisabled) {
                 _closeAllHubAiMenus();
-                if (typeof showToast === 'function') showToast(`${dTarget.label} 仅限已授权账号使用`);
+                if (typeof showToast === 'function') showToast(`${dTarget.label} 已达限额，暂不可用`);
+                return;
+            }
+            if (!dRt.isFree && isGuest) { _jumpToLoginFromAi(); return; }
+            if (!dRt.isFree && !authorized) {
+                _closeAllHubAiMenus();
+                if (typeof showToast === 'function') showToast(`${dTarget.label} 免费层已用完，仅限已授权账号使用付费层`);
                 return;
             }
             hubAiDictateModel = dTarget.value;
@@ -2571,10 +2813,16 @@
         if (hubAiLiveEnabled) {
             const lTarget = HUB_AI_LIVE_MODELS.find(m => m.value === val);
             if (!lTarget) { _closeAllHubAiMenus(); return; }
-            if (!lTarget.free && isGuest) { _jumpToLoginFromAi(); return; }
-            if (!lTarget.free && !authorized) {
+            const lRt = _getHubAiModelRuntimeState(lTarget);
+            if (lRt.isDisabled) {
                 _closeAllHubAiMenus();
-                if (typeof showToast === 'function') showToast(`${lTarget.label} 仅限已授权账号使用`);
+                if (typeof showToast === 'function') showToast(`${lTarget.label} 已达限额，暂不可用`);
+                return;
+            }
+            if (!lRt.isFree && isGuest) { _jumpToLoginFromAi(); return; }
+            if (!lRt.isFree && !authorized) {
+                _closeAllHubAiMenus();
+                if (typeof showToast === 'function') showToast(`${lTarget.label} 免费层已用完，仅限已授权账号使用付费层`);
                 return;
             }
             hubAiLiveModel = lTarget.value;
@@ -2588,14 +2836,20 @@
             _closeAllHubAiMenus();
             return;
         }
-        if (!targetModel.free && isGuest) {
+        const targetRt = _getHubAiModelRuntimeState(targetModel);
+        if (targetRt.isDisabled) {
+            _closeAllHubAiMenus();
+            if (typeof showToast === 'function') showToast(`${targetModel.badgeLabel || targetModel.label} 已达限额，暂不可用`);
+            return;
+        }
+        if (!targetRt.isFree && isGuest) {
             _jumpToLoginFromAi();
             return;
         }
-        if (!targetModel.free && !authorized) {
+        if (!targetRt.isFree && !authorized) {
             _closeAllHubAiMenus();
             if (typeof showToast === 'function') {
-                showToast(`${targetModel.badgeLabel || targetModel.label} 仅限已授权账号使用`);
+                showToast(`${targetModel.badgeLabel || targetModel.label} ${targetModel.isGoogleFreeFirst ? '免费层已用完，付费层' : ''}仅限已授权账号使用`);
             }
             return;
         }
@@ -4743,8 +4997,8 @@
         const isFree = !hubAiImageModeEnabled
             && !hubAiDictateEnabled
             && !hubAiLiveEnabled
-            && !(hubAiTranslateEnabled && !_getActiveTranslateModelDef().free)
-            && Boolean(activeModel && activeModel.free);
+            && !(hubAiTranslateEnabled && !_getHubAiModelRuntimeState(_getActiveTranslateModelDef()).isFree)
+            && Boolean(activeModel && _getHubAiModelRuntimeState(activeModel).isFree);
         const supportsSearch = _modelSupportsSearch(activeModel);
         const authorized = _isAuthorizedPaidAi();
         const balance = (authorized && typeof CoinManager !== 'undefined' && typeof CoinManager.getBalance === 'function')
@@ -8737,9 +8991,16 @@
                 if (nextEditRound > 0) pendingMsg.imageEditRound = Number(data.editRound) || nextEditRound;
                 pendingMsg.searched = Boolean(data.searched || data.imageSearched);
                 pendingMsg.content = data.caption || '';
+                const imgServerFree = Boolean(data.isFree || data.tier === 'free');
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState(HUB_AI_IMAGE_MODEL_ID, data.modelStatus);
+                }
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
-                const actualCost = Number(data.cost) || needCoins;
-                if (totalTokens > 0) {
+                const actualCost = imgServerFree ? 0 : (Number(data.cost) || needCoins);
+                if (imgServerFree) {
+                    pendingMsg.usageCoins = 0;
+                    pendingMsg.usageText = totalTokens > 0 ? `免费 · ${totalTokens} tokens` : '免费';
+                } else if (totalTokens > 0) {
                     pendingMsg.usageTokens = totalTokens;
                     pendingMsg.usageCoins = actualCost;
                     pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
@@ -8747,7 +9008,7 @@
                     pendingMsg.usageCoins = actualCost;
                     pendingMsg.usageText = `${actualCost} 词币`;
                 }
-                if (typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
+                if (actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({
                         balance: typeof data.balance === 'number' ? data.balance : null,
                         delta: -actualCost,
@@ -8756,6 +9017,11 @@
                     });
                 }
             } else {
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState(HUB_AI_IMAGE_MODEL_ID, data.modelStatus);
+                } else if (data.status === 'model_disabled') {
+                    _updateHubAiModelRuntimeState(HUB_AI_IMAGE_MODEL_ID, { tier: 'disabled', paidResetAt: Date.now() + 15 * 60000 });
+                }
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
@@ -8887,7 +9153,12 @@
             }
         }
 
-        const isFree = Boolean(activeModel && activeModel.free);
+        const activeModelRt = _getHubAiModelRuntimeState(activeModel);
+        if (activeModelRt.isDisabled) {
+            if (typeof showToast === 'function') showToast(`${activeModel.badgeLabel || activeModel.label} 已达限额，请切换其他模型`);
+            return;
+        }
+        const isFree = Boolean(activeModelRt.isFree);
         const isToy = _isToyEnv();
         const previewSession = targetSession || _getActiveSession();
         const apiUserText = activeQuote ? `[引用内容]\n> ${activeQuote.text}\n\n${effectiveCleanText}` : effectiveCleanText;
@@ -9172,21 +9443,30 @@
                     pendingMsg.searched = data.searched;
                 }
 
+                const serverIsFree = typeof data.isFree === 'boolean' ? data.isFree : (isFree && attachCoinCost <= 0);
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState(activeModel.value, data.modelStatus);
+                }
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
-                const actualCost = (isFree && attachCoinCost <= 0) ? 0 : (Number(data.cost) || minNeedCoins);
-                if (actualCost > 0 && totalTokens > 0 && !isFree) {
+                const actualCost = serverIsFree ? 0 : (Number(data.cost) || 0);
+                const periodTag = data.pricePeriodLabel && (activeModel.isGoogleFreeFirst || activeModel.hasPeakPricing)
+                    ? `${data.pricePeriodLabel} · `
+                    : '';
+                if (actualCost > 0 && totalTokens > 0 && !serverIsFree) {
                     pendingMsg.usageTokens = totalTokens;
                     pendingMsg.usageCoins = actualCost;
-                    pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
+                    pendingMsg.usageText = `${periodTag}${totalTokens} tokens · ${actualCost} 词币`;
                 } else if (actualCost > 0) {
                     pendingMsg.usageCoins = actualCost;
-                    pendingMsg.usageText = isFree ? `附件 ${actualCost} 词币` : `${actualCost} 词币`;
+                    pendingMsg.usageText = (isFree && attachCoinCost > 0 && data.tier === 'free')
+                        ? `附件 ${actualCost} 词币`
+                        : `${periodTag}${actualCost} 词币`;
                 }
                 if (actualCost > 0 && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({
                         balance: typeof data.balance === 'number' ? data.balance : null,
                         delta: -actualCost,
-                        title: isFree ? `AI 附件（${pendingAtts.length}份）` : (totalTokens > 0 ? `AI 对话（${totalTokens} tokens）` : 'AI 对话'),
+                        title: (data.tier === 'free' && attachCoinCost > 0) ? `AI 附件（${pendingAtts.length}份）` : (totalTokens > 0 ? `AI 对话（${periodTag}${totalTokens} tokens）` : 'AI 对话'),
                         sourceType: 'ai_translate'
                     });
                 }
@@ -9199,6 +9479,13 @@
                 }
             } else {
                 revealer.cancel();
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState(activeModel.value, data.modelStatus);
+                } else if (data.status === 'model_disabled') {
+                    _updateHubAiModelRuntimeState(activeModel.value, { tier: 'disabled', paidResetAt: Date.now() + 15 * 60000 });
+                } else if (data.status === 'free_quota_exceeded') {
+                    _updateHubAiModelRuntimeState(activeModel.value, { tier: 'paid', freeResetAt: Date.now() + 65000 });
+                }
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
@@ -9378,17 +9665,23 @@
                 pendingMsg.content = formatted;
                 pendingMsg.translatedText = pureTranslations.filter(Boolean).join('\n');
                 pendingMsg.modelLabel = data.displayModel || 'Gemini 3.5 Flash-Lite';
-                const costNum = Number(data.cost) || 0;
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState('gemini-3.5-flash-lite', data.modelStatus);
+                }
+                const costNum = data.isFree ? 0 : (Number(data.cost) || 0);
                 const totalTokens = Number(data.usage && data.usage.total_tokens) || 0;
                 if (totalTokens > 0) pendingMsg.usageTokens = totalTokens;
-                if (costNum > 0) {
+                if (data.isFree) {
+                    pendingMsg.usageText = `${lines.length} 条 · 免费`;
+                } else if (costNum > 0) {
+                    const pTag = data.pricePeriodLabel ? `${data.pricePeriodLabel} · ` : '';
                     pendingMsg.usageCoins = costNum;
-                    pendingMsg.usageText = `${lines.length} 条 · ${costNum} 词币`;
+                    pendingMsg.usageText = `${pTag}${lines.length} 条 · ${costNum} 词币`;
                     if (typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                         CoinManager.applyAiTranslateBalanceUpdate({
                             balance: typeof data.balance === 'number' ? data.balance : null,
                             delta: -costNum,
-                            title: `AI 批量翻译（Gemini 3.5 Flash-Lite · ${lines.length}条）`,
+                            title: `AI 批量翻译（Gemini 3.5 Flash-Lite · ${pTag}${lines.length}条）`,
                             sourceType: 'ai_translate'
                         });
                     }
@@ -9508,14 +9801,36 @@
             _bindHubAiEventsOnce();
             _setHubAiComposerCollapsed(false, { immediate: true });
             _loadSessionsForCurrentUser();
-            _applySessionContext(_getActiveSession());
+            // 打开 AI 模式自动打开新会话（不打断已在后台生成的任务）
+            _resetHubAiUiTransientState();
+            if (window.HubAiStudio) {
+                if (typeof window.HubAiStudio.stopAllSessions === 'function') window.HubAiStudio.stopAllSessions();
+                if (typeof window.HubAiStudio.startFreshSession === 'function') {
+                    window.HubAiStudio.startFreshSession('dictate');
+                    window.HubAiStudio.startFreshSession('live_dialog');
+                }
+            }
+            hubAiDictateEnabled = false;
+            hubAiLiveEnabled = false;
+            hubAiTempMode = false;
+            hubAiTempSession = null;
+            hubAiActiveSessionId = null;
+            _pickNextGreeting();
+            _applyModelForContext(null);
             _loadHubAiTtsSettings();
-        _renderHubAiTtsSettingsMenu();
-        _applyHubAiSidebarCollapsedUI();
+            _renderHubAiTtsSettingsMenu();
+            _applyHubAiSidebarCollapsedUI();
             hubAiWelcomeSeq++;
             _renderHistoryList();
             _renderActiveMessages({ scrollMode: 'bottom' });
             _updateComposerMetaUI();
+            void _refreshHubAiModelStatuses();
+            if (hubAiStatusRefreshTimer) clearInterval(hubAiStatusRefreshTimer);
+            hubAiStatusRefreshTimer = setInterval(() => {
+                if (hubDisplayMode === 'ai') {
+                    void _refreshHubAiModelStatuses();
+                }
+            }, 60000);
             if (_isAutoWordtraceActive() && window.AiKbManager && typeof window.AiKbManager.ensureLoaded === 'function') {
                 window.AiKbManager.ensureLoaded().catch(() => { });
             }
@@ -9523,6 +9838,10 @@
                 CoinManager.syncFromCloud({ force: false }).catch(() => { });
             }
         } else {
+            if (hubAiStatusRefreshTimer) {
+                clearInterval(hubAiStatusRefreshTimer);
+                hubAiStatusRefreshTimer = 0;
+            }
             if (typeof window !== 'undefined' && window.VoiceInput && typeof window.VoiceInput.cancel === 'function') {
                 window.VoiceInput.cancel();
             }

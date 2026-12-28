@@ -2033,12 +2033,24 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.7';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.8';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.8',
+        date: '2026-12-28',
+        badge: '当前版本',
+        items: [
+            '优化实时对话语音识别灵敏度（降低 VAD 触发阈值并增加轻量底噪衰减），减少误触发与断句过早。',
+            '实时对话设置面板支持调节并记忆思考档（极速 / 低 / 中 / 高），精简设置项与触发按钮文案，移除模型菜单副标题描述。',
+            '打开 AI 模式自动新建对话；电脑端编辑消息时同步隐藏底部输入框。',
+            '新增 Gemini 3.6 Flash、Gemini 3 Flash、Gemini 2.5 Flash 与 Gemini 2.5 Flash-Lite，移除 Gemini 4 Neon。',
+            '升级双免费层 Key 轮询与付费层切换逻辑：所有 Google 模型优先免费层并标注「免费」；免费层耗尽后移除标识并按 API 价格扣词币（标注峰时 / 谷时）；付费层达限额自动禁用；DeepSeek、Qwen 直接按 API 价格扣词币。'
+        ]
+    },
     {
         version: 'v2.20.7',
         date: '2026-12-27',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '移动端打开 AI 左侧栏改为仅从屏幕最左侧边缘滑动触发。',
             '适配移动端消息编辑框，编辑时自动隐藏底部输入框并保持视图可见。',

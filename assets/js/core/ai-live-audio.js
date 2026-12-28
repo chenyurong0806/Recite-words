@@ -871,6 +871,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
     // ------------------------------------------------------------------------
     function createLiveSession(options = {}) {
         const suppressNativeAudio = Boolean(options.suppressNativeAudio);
+        const softNoiseGateThreshold = Number(options.noiseGateThreshold) > 0 ? Number(options.noiseGateThreshold) : 0;
+        const softNoiseGateHoldMs = Math.max(120, Number(options.noiseGateHoldMs) || 320);
+        const softNoiseGateFloorGain = Math.min(1, Math.max(0.05, Number(options.noiseGateFloorGain) || 0.16));
         const callbacks = {
             onStatus: typeof options.onStatus === 'function' ? options.onStatus : () => {},
             onInterimTranscript: typeof options.onInterimTranscript === 'function' ? options.onInterimTranscript : () => {},
@@ -1217,6 +1220,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             const silentGain = micCtx.createGain();
             silentGain.gain.value = 0;
 
+            let gateLastLoudAt = 0;
+            let gateGain = 1;
+            const gateScratch = softNoiseGateThreshold > 0 ? new Float32Array(2048) : null;
+
             micProcessor.onaudioprocess = (ev) => {
                 if (closed || micMuted) {
                     _emitLevelThrottled(0);
@@ -1228,10 +1235,31 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     sumSq += inputData[i] * inputData[i];
                 }
                 const rms = Math.sqrt(sumSq / Math.max(1, inputData.length / 8));
-                _emitLevelThrottled(Math.min(1, rms * 5.2));
+                const rawLevel = Math.min(1, rms * 5.2);
+                const nowMs = performance.now();
+
+                let sendBuf = inputData;
+                if (softNoiseGateThreshold > 0) {
+                    if (rms >= softNoiseGateThreshold) {
+                        gateLastLoudAt = nowMs;
+                    }
+                    const isQuietHoldExpired = (nowMs - gateLastLoudAt) > softNoiseGateHoldMs;
+                    const targetGain = isQuietHoldExpired ? softNoiseGateFloorGain : 1;
+                    // 平滑过渡避免咔哒爆音，且仅轻度衰减环境底噪而非完全清零，以保留服务端 VAD 底噪基线
+                    gateGain += (targetGain - gateGain) * (targetGain > gateGain ? 0.65 : 0.18);
+                    if (gateGain < 0.985 && gateScratch && gateScratch.length >= inputData.length) {
+                        for (let i = 0; i < inputData.length; i++) {
+                            gateScratch[i] = inputData[i] * gateGain;
+                        }
+                        sendBuf = gateScratch.subarray(0, inputData.length);
+                    }
+                    _emitLevelThrottled(isQuietHoldExpired ? 0 : rawLevel);
+                } else {
+                    _emitLevelThrottled(rawLevel);
+                }
 
                 if (!ws || ws.readyState !== WebSocket.OPEN || !setupCompleted) return;
-                const pcm16 = _downsampleTo16kInt16(inputData, micCtx.sampleRate || 48000);
+                const pcm16 = _downsampleTo16kInt16(sendBuf, micCtx.sampleRate || 48000);
                 if (pcm16.length === 0) return;
                 const b64 = _uint8ArrayToBase64(new Uint8Array(pcm16.buffer));
                 try {

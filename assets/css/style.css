@@ -26513,6 +26513,10 @@ body.hub-ai-mode-active .container {
     pointer-events: auto;
 }
 
+.hub-ai-workspace.is-editing-user-msg .hub-ai-composer-wrap {
+    display: none !important;
+}
+
 .hub-ai-composer-wrap::before {
     content: "";
     position: absolute;
@@ -28491,6 +28495,47 @@ dialog.hub-ai-img-lightbox::backdrop {
     color: #86efac;
 }
 
+.hub-ai-menu-meta-text.is-peak {
+    color: #b45309;
+    opacity: 0.92;
+}
+
+[data-theme="dark"] .hub-ai-menu-meta-text.is-peak {
+    color: #fbbf24;
+}
+
+.hub-ai-menu-meta-text.is-offpeak {
+    color: #0369a1;
+    opacity: 0.92;
+}
+
+[data-theme="dark"] .hub-ai-menu-meta-text.is-offpeak {
+    color: #7dd3fc;
+}
+
+.hub-ai-menu-meta-text.is-paid-flat {
+    color: var(--md-sys-color-on-surface-variant);
+    opacity: 0.85;
+}
+
+.hub-ai-menu-meta-text.is-disabled-hint {
+    color: var(--md-sys-color-error, #ba1a1a);
+    opacity: 0.92;
+}
+
+[data-theme="dark"] .hub-ai-menu-meta-text.is-disabled-hint {
+    color: #f2b8b5;
+}
+
+.hub-ai-menu-item.is-model-disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+
+.hub-ai-menu-item.is-model-disabled:hover {
+    background: transparent;
+}
+
 .hub-ai-menu-check,
 .hub-ai-submenu-arrow {
     font-size: 14px;
@@ -28692,9 +28737,6 @@ dialog.hub-ai-img-lightbox::backdrop {
     }
     body.hub-ai-mode-active.hub-ai-kb-open .hub-ai-input {
         max-height: 96px;
-    }
-    .hub-ai-workspace.is-editing-user-msg .hub-ai-composer-wrap {
-        display: none !important;
     }
     .hub-ai-user-edit-box {
         width: 100%;
@@ -30445,6 +30487,24 @@ dialog.hub-ai-img-lightbox::backdrop {
 }
 
 .hub-ai-studio-voice-grid .hub-ai-img-ratio-chip {
+    height: 30px;
+    font-size: 0.76rem;
+}
+
+.hub-ai-studio-thinking-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.048);
+}
+
+[data-theme="dark"] .hub-ai-studio-thinking-grid {
+    background: rgba(255, 255, 255, 0.068);
+}
+
+.hub-ai-studio-thinking-grid .hub-ai-img-ratio-chip {
     height: 30px;
     font-size: 0.76rem;
 }

@@ -16,20 +16,20 @@
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
 
     const DICTATE_MODELS = [
-        { value: 'gemini-transcribe-1', label: 'Gemini Transcribe 1', free: true, kind: 'batch', coins: 2, desc: '语音转写' },
-        { value: 'gemini-3.5-transcribe', label: 'Gemini 3.5 Transcribe', free: false, kind: 'smart', coins: 3, supportsSmartDictation: true, supportsVoiceEditing: true, desc: '智能润色 · 语音编辑' },
-        { value: 'gemini-transcribe-live-1', label: 'Gemini Transcribe Live 1', free: true, kind: 'live', coins: 3, desc: '边说边出稿' }
+        { value: 'gemini-transcribe-1', label: 'Gemini Transcribe 1', free: true, isGoogleFreeFirst: true, kind: 'batch', coins: 2, desc: '语音转写' },
+        { value: 'gemini-3.5-transcribe', label: 'Gemini 3.5 Transcribe', free: false, isGoogleFreeFirst: true, kind: 'smart', coins: 3, supportsSmartDictation: true, supportsVoiceEditing: true, desc: '智能润色 · 语音编辑' },
+        { value: 'gemini-transcribe-live-1', label: 'Gemini Transcribe Live 1', free: true, isGoogleFreeFirst: true, kind: 'live', coins: 3, desc: '边说边出稿' }
     ];
 
     const LIVE_DIALOG_MODELS = [
-        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, coins: 6, supportsThinkingLevel: true, desc: '实时语音对话' },
-        { value: 'gemini-3.8-live-extended-thinking', label: 'Gemini 3.8 Live Extended Thinking', free: true, coins: 8, supportsThinkingLevel: true, desc: '复杂推理' },
-        { value: 'gemini-2.5-flash-native-audio-preview-12-2025', label: 'Gemini 2.5 Flash Native Audio Dialog', free: false, coins: 8, supportsThinkingLevel: false, desc: '原生音频对话' }
+        { value: 'gemini-4-live', label: 'Gemini 4 Live', free: true, isGoogleFreeFirst: true, coins: 6, supportsThinkingLevel: true, allowsMinimalThinking: true, desc: '实时语音对话' },
+        { value: 'gemini-3.8-live-extended-thinking', label: 'Gemini 3.8 Live Extended Thinking', free: true, isGoogleFreeFirst: true, coins: 8, supportsThinkingLevel: true, allowsMinimalThinking: false, desc: '复杂推理' },
+        { value: 'gemini-2.5-flash-native-audio-preview-12-2025', label: 'Gemini 2.5 Flash Native Audio Dialog', free: false, isGoogleFreeFirst: true, coins: 8, supportsThinkingLevel: false, allowsMinimalThinking: false, desc: '原生音频对话' }
     ];
 
     const LIVE_TRANSLATE_MODELS = [
-        { value: 'gemini-4-live-translate', label: 'Gemini 4 Live Translate', free: true, coins: 5, desc: '实时语音译语音' },
-        { value: 'gemini-3.5-live-translate-preview', label: 'Gemini 3.5 Live Translate', free: false, coins: 5, desc: '实时语音译语音' }
+        { value: 'gemini-4-live-translate', label: 'Gemini 4 Live Translate', free: true, isGoogleFreeFirst: true, coins: 5, desc: '实时语音译语音' },
+        { value: 'gemini-3.5-live-translate-preview', label: 'Gemini 3.5 Live Translate', free: false, isGoogleFreeFirst: true, coins: 5, desc: '实时语音译语音' }
     ];
 
     const LIVE_THINKING_LEVELS = [
@@ -97,6 +97,12 @@
     // 实时对话状态（ChatGPT Live 风格）
     let liveDialogModel = 'gemini-4-live';
     let liveDialogThinkingLevel = 'minimal';
+    try {
+        const savedLiveLv = localStorage.getItem('vocab_hub_ai_live_thinking_level');
+        if (savedLiveLv && LIVE_THINKING_LEVELS.some(v => v.value === savedLiveLv)) {
+            liveDialogThinkingLevel = savedLiveLv;
+        }
+    } catch (e) { }
     let liveDialogVoice = 'Kore';
     let liveDialogUseTtsVoiceover = true;
     let liveDialogShowTranscript = false;
@@ -748,6 +754,32 @@
         `;
     }
 
+    function _getEffectiveLiveThinkingLevel(mDef = _getLiveDialogModelDef(), lv = liveDialogThinkingLevel) {
+        if (!mDef || !mDef.supportsThinkingLevel) return '';
+        const allowed = mDef.allowsMinimalThinking === false
+            ? LIVE_THINKING_LEVELS.filter(item => item.value !== 'minimal')
+            : LIVE_THINKING_LEVELS;
+        if (allowed.some(item => item.value === lv)) return lv;
+        return mDef.allowsMinimalThinking === false ? 'low' : 'minimal';
+    }
+
+    function _getLiveSettingsSummaryText() {
+        return _getVoiceLabel(liveDialogVoice);
+    }
+
+    function _getStudioModelRuntime(modelDef) {
+        if (typeof window.getHubAiModelRuntimeState === 'function') {
+            return window.getHubAiModelRuntimeState(modelDef);
+        }
+        return {
+            tier: modelDef && (modelDef.free || modelDef.isGoogleFreeFirst) ? 'free' : 'paid',
+            isFree: Boolean(modelDef && (modelDef.free || modelDef.isGoogleFreeFirst)),
+            isDisabled: false,
+            periodLabel: '峰时',
+            isPeak: true
+        };
+    }
+
     function _renderModelDropdownHtml(mode, models, activeVal, disabled = false) {
         const auth = _getAuthInfo();
         const activeDef = models.find(m => m.value === activeVal) || models[0];
@@ -769,27 +801,33 @@
                 <div class="hub-ai-studio-menu" role="menu" onclick="event.stopPropagation()">
                     ${models.map(m => {
                         const selected = m.value === activeDef.value;
-                        const needsLogin = !m.free && !auth.isLoggedIn;
-                        const needsAuth = !m.free && auth.isLoggedIn && !auth.authorized;
-                        const badge = m.free
-                            ? '<span class="hub-ai-menu-meta-text is-free">免费</span>'
-                            : (needsLogin
-                                ? '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>'
-                                : (needsAuth ? '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>' : ''));
+                        const rt = _getStudioModelRuntime(m);
+                        const isDisabledModel = Boolean(rt.isDisabled);
+                        const needsLogin = !isDisabledModel && !rt.isFree && !auth.isLoggedIn;
+                        const needsAuth = !isDisabledModel && !rt.isFree && auth.isLoggedIn && !auth.authorized;
+                        const badge = isDisabledModel
+                            ? '<span class="hub-ai-menu-meta-text is-disabled-hint">已达限额</span>'
+                            : (rt.isFree
+                                ? '<span class="hub-ai-menu-meta-text is-free">免费</span>'
+                                : (needsLogin
+                                    ? '<span class="hub-ai-menu-meta-text is-login-hint">请先登录</span>'
+                                    : (needsAuth
+                                        ? '<span class="hub-ai-menu-meta-text is-locked-hint">需授权</span>'
+                                        : `<span class="hub-ai-menu-meta-text ${rt.isPeak ? 'is-peak' : 'is-offpeak'}">${_esc(rt.periodLabel)}</span>`)));
                         return `
                             <button
                                 type="button"
-                                class="hub-ai-menu-item ${selected ? 'is-selected' : ''}"
+                                class="hub-ai-menu-item ${selected ? 'is-selected' : ''} ${isDisabledModel ? 'is-model-disabled' : ''}"
                                 role="menuitemradio"
                                 aria-checked="${selected ? 'true' : 'false'}"
-                                onclick="HubAiStudio.selectModel('${mode}', '${_esc(m.value)}', event)"
+                                ${isDisabledModel ? 'aria-disabled="true"' : ''}
+                                onclick="${isDisabledModel ? `showToast && showToast('${_esc(m.label)} 已达限额，暂不可用')` : `HubAiStudio.selectModel('${mode}', '${_esc(m.value)}', event)`}"
                             >
-                                <span class="hub-ai-menu-item-main has-desc">
+                                <span class="hub-ai-menu-item-main">
                                     <span class="hub-ai-menu-item-top">
                                         <span class="hub-ai-menu-item-title">${_esc(m.label)}</span>
                                         ${badge}
                                     </span>
-                                    ${m.desc ? `<span class="hub-ai-menu-item-desc">${_esc(m.desc)}</span>` : ''}
                                 </span>
                                 <span class="material-symbols-rounded hub-ai-menu-check" aria-hidden="true">${selected ? 'check' : ''}</span>
                             </button>
@@ -1700,7 +1738,11 @@
             captionIsState = true;
         }
 
-        const settingsSummary = _getVoiceLabel(liveDialogVoice);
+        const settingsSummary = _getLiveSettingsSummaryText(mDef);
+        const effLiveThinking = _getEffectiveLiveThinkingLevel(mDef);
+        const thinkingOptions = mDef.allowsMinimalThinking === false
+            ? LIVE_THINKING_LEVELS.filter(item => item.value !== 'minimal')
+            : LIVE_THINKING_LEVELS;
 
         const streamingAssistantDisplay = liveDialogUseTtsVoiceover
             ? (liveDialogSyncedTranscript || (liveDialogTtsLoading ? '正在加载语音...' : ''))
@@ -1796,6 +1838,16 @@
                                     `).join('')}
                                 </div>
                             </div>
+                            ${mDef.supportsThinkingLevel ? `
+                                <div class="hub-ai-img-setting-group" data-live-thinking-group>
+                                    <div class="hub-ai-img-setting-label">思考档</div>
+                                    <div class="hub-ai-studio-thinking-grid" style="grid-template-columns: repeat(${thinkingOptions.length}, minmax(0, 1fr));" role="group" aria-label="思考档选择">
+                                        ${thinkingOptions.map(lv => `
+                                            <button type="button" class="hub-ai-img-ratio-chip ${effLiveThinking === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" aria-pressed="${effLiveThinking === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            ` : ''}
                         </div>
                     </div>
                 </div>
@@ -1934,12 +1986,19 @@
     function _syncLiveDialogSettingsPanelUI() {
         const stageEl = document.getElementById('hub-ai-studio-stage');
         if (!stageEl) return;
+        const mDef = _getLiveDialogModelDef();
+        const effLiveThinking = _getEffectiveLiveThinkingLevel(mDef);
         const summaryEl = stageEl.querySelector('[data-live-settings-trigger-text]');
         if (summaryEl) {
-            summaryEl.textContent = _getVoiceLabel(liveDialogVoice);
+            summaryEl.textContent = _getLiveSettingsSummaryText(mDef);
         }
         stageEl.querySelectorAll('[data-live-voice]').forEach((btn) => {
             const active = btn.getAttribute('data-live-voice') === liveDialogVoice;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        stageEl.querySelectorAll('[data-live-thinking]').forEach((btn) => {
+            const active = btn.getAttribute('data-live-thinking') === effLiveThinking;
             btn.classList.toggle('is-active', active);
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
@@ -1959,6 +2018,7 @@
     function setLiveDialogThinkingLevel(lv) {
         if (LIVE_THINKING_LEVELS.some(item => item.value === lv)) {
             liveDialogThinkingLevel = lv;
+            try { localStorage.setItem('vocab_hub_ai_live_thinking_level', lv); } catch (e) { }
             _syncLiveDialogSettingsPanelUI();
         }
     }
@@ -2362,6 +2422,9 @@
             let flushedForGeneration = false;
             const sess = window.AiLiveAudio.createLiveSession({
                 suppressNativeAudio: Boolean(liveDialogUseTtsVoiceover),
+                noiseGateThreshold: 0.014,
+                noiseGateHoldMs: 360,
+                noiseGateFloorGain: 0.14,
                 getHistoryTurns: () => liveDialogTurns
                     .filter(t => t && String(t.text || '').trim())
                     .map(t => ({
@@ -2378,6 +2441,9 @@
                     }
                 },
                 onMeta: (meta) => {
+                    if (meta && meta.modelStatus && typeof window.updateHubAiModelRuntimeState === 'function') {
+                        window.updateHubAiModelRuntimeState(mDef.value, meta.modelStatus);
+                    }
                     const costNum = Number(meta.cost) || 0;
                     if (costNum > 0) {
                         _updateCoinBalance(meta, -costNum, `实时对话（${meta.displayModel || mDef.label}）`);
@@ -2538,9 +2604,10 @@
                     role: t.role === 'user' ? 'user' : 'model',
                     text: String(t.text).trim()
                 }));
+            const effectiveThinkingLevel = _getEffectiveLiveThinkingLevel(mDef) || 'minimal';
             await sess.connect({
                 model: mDef.value,
-                thinkingLevel: mDef.value === 'gemini-3.8-live-extended-thinking' ? 'low' : 'minimal',
+                thinkingLevel: effectiveThinkingLevel,
                 voiceName: liveDialogVoice,
                 useTtsVoiceover: Boolean(liveDialogUseTtsVoiceover),
                 username: auth.username,
@@ -2606,7 +2673,9 @@
         if (session.liveVoice && LIVE_VOICES.some(v => v.value === session.liveVoice)) {
             liveDialogVoice = session.liveVoice;
         }
-        liveDialogThinkingLevel = 'minimal';
+        if (session.liveThinkingLevel && LIVE_THINKING_LEVELS.some(v => v.value === session.liveThinkingLevel)) {
+            liveDialogThinkingLevel = session.liveThinkingLevel;
+        }
         const msgs = Array.isArray(session.messages) ? session.messages : [];
         liveDialogTurns = msgs
             .filter(m => m && (m.content || m.reasoning))

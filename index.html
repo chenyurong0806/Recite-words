@@ -6667,53 +6667,44 @@
                     </div>
                     <div class="ai-rules-chip-list">
                         <span class="ai-rules-model-chip">GLM-4.7-Flash</span>
-                        <span class="ai-rules-model-chip">Gemini 3.1 Flash-Lite</span>
-                        <span class="ai-rules-model-chip">Gemini Transcribe 1</span>
-                        <span class="ai-rules-model-chip">Gemini Transcribe Live 1</span>
-                        <span class="ai-rules-model-chip">Gemini 4 Live Translate</span>
-                        <span class="ai-rules-model-chip">Gemini 4 Live</span>
-                        <span class="ai-rules-model-chip">Gemini 3.8 Live Extended Thinking</span>
+                        <span class="ai-rules-model-chip">全部 Google 模型（双免费层优先）</span>
                     </div>
                 </section>
                 <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">计费规则：</h2>
+                    <h2 class="ai-rules-section-title">计费规则（1 词币 = $0.0002 USD）：</h2>
                     <div class="ai-rules-sublist coin-num-tabular">
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Qwen3.8-Flash</span>
-                            <span class="ai-rules-subrow-val">200 tokens/词币</span>
+                            <span class="ai-rules-subrow-name">DeepSeek-V4.1-Flash（峰时 / 谷时 5 折）</span>
+                            <span class="ai-rules-subrow-val">$0.30/$1.20 · $0.15/$0.60 /M</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">DeepSeek-V4.1-Flash</span>
-                            <span class="ai-rules-subrow-val">100 tokens/词币</span>
+                            <span class="ai-rules-subrow-name">Qwen3.8-Flash（按量直扣）</span>
+                            <span class="ai-rules-subrow-val">$0.15 / $0.47 /M</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 3.5 Flash-Lite / 3.8 Flash</span>
-                            <span class="ai-rules-subrow-val">250 / 120 tokens/词币</span>
+                            <span class="ai-rules-subrow-name">Gemini 2.5 Flash-Lite / 3.1 Flash-Lite</span>
+                            <span class="ai-rules-subrow-val">$0.10/$0.40 · $0.25/$1.50 /M</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 4 Helium / Hydrogen / Neon</span>
-                            <span class="ai-rules-subrow-val">80 / 70 / 40 tokens/词币</span>
+                            <span class="ai-rules-subrow-name">Gemini 2.5 Flash / 3.5 Flash-Lite</span>
+                            <span class="ai-rules-subrow-val">$0.30 / $2.50 /M</span>
                         </div>
                         <div class="ai-rules-subrow">
-                        <span class="ai-rules-subrow-name">Gemini 3.5 Transcribe</span>
-                        <span class="ai-rules-subrow-val">3 词币</span>
-                    </div>
-                    <div class="ai-rules-subrow">
-                        <span class="ai-rules-subrow-name">Gemini 3.5 Flash-Lite 批量翻译</span>
-                        <span class="ai-rules-subrow-val">3 词币 / 20 字</span>
-                    </div>
-                    <div class="ai-rules-subrow">
-                        <span class="ai-rules-subrow-name">Live 翻译 / Live 对话</span>
-                        <span class="ai-rules-subrow-val">5 词币 / 6~8 词币</span>
-                    </div>
-                    <div class="ai-rules-subrow">
-                        <span class="ai-rules-subrow-name">Gemini 3.8 Flash-Lite TTS</span>
-                        <span class="ai-rules-subrow-val">2 词币</span>
-                    </div>
-                    <div class="ai-rules-subrow">
-                        <span class="ai-rules-subrow-name">Nano Banana 3 生图</span>
-                        <span class="ai-rules-subrow-val">1K 40 词币 / 2K 60 词币</span>
-                    </div>
+                            <span class="ai-rules-subrow-name">Gemini 3 Flash / 3.6 Flash / 3.8 Flash</span>
+                            <span class="ai-rules-subrow-val">$0.50/$3.00 · $0.75/$3.75 /M</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Gemini 4 Helium / Hydrogen</span>
+                            <span class="ai-rules-subrow-val">$1.50 / $7.50 /M</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">听写 / Live 翻译 / Live 对话（付费层）</span>
+                            <span class="ai-rules-subrow-val">2~3 / 5 / 6~8 词币</span>
+                        </div>
+                        <div class="ai-rules-subrow">
+                            <span class="ai-rules-subrow-name">Nano Banana 3 生图（付费层）</span>
+                            <span class="ai-rules-subrow-val">1K 40 词币 / 2K 60 词币</span>
+                        </div>
                     </div>
                 </section>
                 <section class="ai-rules-section">
@@ -6740,7 +6731,8 @@
                 <section class="ai-rules-section ai-rules-notes">
                     <h2 class="ai-rules-section-title">使用说明</h2>
                     <ul class="ai-tr-rules-list">
-                        <li>部分 Google 模型拥有<strong>免费额度</strong>，超额后需支付词币。</li>
+                        <li>所有 Google 模型<strong>优先使用双免费层额度</strong>（标注「免费」）；全部用完后移除「免费」标识，按 API 价格扣词币（标注「峰时 / 谷时」）；付费层达限额后自动禁用该模型。</li>
+                        <li>DeepSeek（峰时北京时间工作日 09:00–12:00 / 14:00–18:00，其余谷时 5 折）与 Qwen 直接按 API 价格扣词币。</li>
                         <li>单条消息最多上传 <strong>3 个附件</strong>；上传附件需<strong>额外扣除</strong>词币（包括免费模型）。图片、音频与 PDF 仅支持 Gemini 系列模型。</li>
                         <li>生成的图片支持修改，单张图片最多继续修改 <strong>3 轮</strong>。</li>
                         <li><strong>少于 200 字/词</strong>的回答与听写内容支持朗读（2 词币/条，重复播放免费）。</li>
