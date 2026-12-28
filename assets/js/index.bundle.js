@@ -2261,8 +2261,65 @@ async function supabaseUpdatePassword(username, oldPassword, newPassword) {
                     SafeStorage.setItem('vocab_device_accounts', JSON.stringify(list));
                 }
             }
+            if (typeof window !== 'undefined' && window.currentUserProfile && window.currentUserProfile.username === username) {
+                window.currentUserProfile.authHash = hashedNew;
+                SafeStorage.setItem('vocab_auth_session', JSON.stringify(window.currentUserProfile));
+            } else {
+                const rawSess = SafeStorage.getItem('vocab_auth_session');
+                if (rawSess) {
+                    const sess = JSON.parse(rawSess);
+                    if (sess && sess.username === username && sess.type !== 'bilibili') {
+                        sess.authHash = hashedNew;
+                        SafeStorage.setItem('vocab_auth_session', JSON.stringify(sess));
+                    }
+                }
+            }
         }
     } catch (e) { }
+}
+
+function getSavedCloudPasswordHash(username) {
+    const cleanName = String(username || '').trim();
+    if (!cleanName || cleanName.startsWith('游客')) return '';
+    try {
+        // 1. 当前内存登录态
+        if (typeof window !== 'undefined' && window.currentUserProfile && window.currentUserProfile.username === cleanName) {
+            const memHash = window.currentUserProfile.authHash || window.currentUserProfile.hashedPassword || '';
+            if (memHash && typeof memHash === 'string' && memHash.length <= 128) return memHash;
+        }
+        // 2. Cookie / Storage 冗余的 vocab_auth_session
+        const rawSess = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+            ? SafeStorage.getItem('vocab_auth_session')
+            : (typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('vocab_auth_session') : '');
+        if (rawSess) {
+            const sess = JSON.parse(rawSess);
+            if (sess && sess.username === cleanName && sess.type !== 'bilibili') {
+                const sHash = sess.authHash || sess.hashedPassword || '';
+                if (sHash && typeof sHash === 'string' && sHash.length <= 128) return sHash;
+            }
+        }
+        // 3. vocab_device_accounts（兼容 SafeStorage 与原生 localStorage）
+        const rawSources = [];
+        if (typeof SafeStorage !== 'undefined' && SafeStorage.getItem) {
+            const s = SafeStorage.getItem('vocab_device_accounts');
+            if (s) rawSources.push(s);
+        }
+        if (typeof window !== 'undefined' && window.localStorage) {
+            const ls = window.localStorage.getItem('vocab_device_accounts');
+            if (ls && !rawSources.includes(ls)) rawSources.push(ls);
+        }
+        for (const raw of rawSources) {
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+                const match = list.find(a => a && a.username === cleanName && a.type !== 'bilibili' && a.hashedPassword);
+                if (match && typeof match.hashedPassword === 'string') return match.hashedPassword;
+            }
+        }
+    } catch (e) { }
+    return '';
+}
+if (typeof window !== 'undefined') {
+    window.getSavedCloudPasswordHash = getSavedCloudPasswordHash;
 }
 
 async function supabaseDeleteAccount(username, password = null) {
@@ -4400,12 +4457,16 @@ function _compactAuthSessionForStorage(strVal, maxAvatarLen = 300) {
         const p = JSON.parse(strVal);
         if (p && typeof p === 'object') {
             const avatar = (typeof p.avatar === 'string' && p.avatar.length <= maxAvatarLen) ? p.avatar : '';
+            const rawHash = (typeof p.authHash === 'string' && p.authHash.length <= 128)
+                ? p.authHash
+                : ((typeof p.hashedPassword === 'string' && p.hashedPassword.length <= 128) ? p.hashedPassword : '');
             return JSON.stringify({
                 isLoggedIn: Boolean(p.isLoggedIn),
                 type: p.type || 'cloud',
                 username: p.username || '',
                 avatar,
-                openId: p.openId || ''
+                openId: p.openId || '',
+                authHash: rawHash
             });
         }
     } catch (e) { }
@@ -5669,6 +5730,11 @@ if (typeof window !== 'undefined') {
     let audioCtx = null;
     let analyserNode = null;
     let analyserData = null;
+    let analyserTimeData = null;
+    let peakRecordedRms = 0;
+    let meterSampleCount = 0;
+    let stopping = false;
+    let stopGraceTimerId = 0;
     let meterRafId = 0;
     let timerIntervalId = 0;
     let recordStartAt = 0;
@@ -5926,6 +5992,8 @@ if (typeof window !== 'undefined') {
 
     function _startAudioMeter(stream) {
         _stopAudioMeter();
+        peakRecordedRms = 0;
+        meterSampleCount = 0;
         try {
             const Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
@@ -5936,6 +6004,7 @@ if (typeof window !== 'undefined') {
             analyserNode.smoothingTimeConstant = 0.72;
             src.connect(analyserNode);
             analyserData = new Uint8Array(analyserNode.frequencyBinCount);
+            analyserTimeData = new Float32Array(analyserNode.fftSize);
 
             const bars = Array.from(document.querySelectorAll('#voice-hud-wave .voice-hud-bar'));
             const multipliers = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
@@ -5945,6 +6014,16 @@ if (typeof window !== 'undefined') {
 
             const tick = () => {
                 if (state !== 'recording' || !analyserNode || !analyserData) return;
+                if (analyserTimeData && typeof analyserNode.getFloatTimeDomainData === 'function') {
+                    analyserNode.getFloatTimeDomainData(analyserTimeData);
+                    let sq = 0;
+                    for (let i = 0; i < analyserTimeData.length; i++) {
+                        sq += analyserTimeData[i] * analyserTimeData[i];
+                    }
+                    const rms = Math.sqrt(sq / Math.max(1, analyserTimeData.length));
+                    if (rms > peakRecordedRms) peakRecordedRms = rms;
+                    meterSampleCount++;
+                }
                 analyserNode.getByteFrequencyData(analyserData);
                 let sum = 0;
                 const bins = Math.min(28, analyserData.length);
@@ -5983,6 +6062,7 @@ if (typeof window !== 'undefined') {
         }
         analyserNode = null;
         analyserData = null;
+        analyserTimeData = null;
     }
 
     function _stopMediaStream() {
@@ -6000,6 +6080,10 @@ if (typeof window !== 'undefined') {
         if (timerIntervalId) {
             clearInterval(timerIntervalId);
             timerIntervalId = 0;
+        }
+        if (stopGraceTimerId) {
+            clearTimeout(stopGraceTimerId);
+            stopGraceTimerId = 0;
         }
     }
 
@@ -6038,6 +6122,7 @@ if (typeof window !== 'undefined') {
 
     function _resetToIdle() {
         const prevButtons = activeSession && Array.isArray(activeSession.buttons) ? activeSession.buttons : [];
+        stopping = false;
         _cleanupResources();
         state = 'idle';
         activeSession = null;
@@ -6087,8 +6172,25 @@ if (typeof window !== 'undefined') {
         _updateHudAndButtons();
 
         try {
-            const audioBase64 = await _blobToBase64(blob);
-            if (seq !== sessionSeq) return;
+            let uploadMimeType = mimeType || blob.type || 'audio/webm';
+            let audioBase64 = '';
+            if (typeof window !== 'undefined' && window.AiLiveAudio && typeof window.AiLiveAudio.convertBlobTo16kWavBase64 === 'function') {
+                const wavConverted = await window.AiLiveAudio.convertBlobTo16kWavBase64(blob);
+                if (seq !== sessionSeq) return;
+                if (wavConverted && wavConverted.base64) {
+                    if (typeof wavConverted.peakRms === 'number' && wavConverted.peakRms < 0.004) {
+                        _resetToIdle();
+                        _toast('未检测到有效人声，请靠近麦克风重试');
+                        return;
+                    }
+                    audioBase64 = wavConverted.base64;
+                    uploadMimeType = wavConverted.mimeType || 'audio/wav';
+                }
+            }
+            if (!audioBase64) {
+                audioBase64 = await _blobToBase64(blob);
+                if (seq !== sessionSeq) return;
+            }
 
             if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
                 _resetToIdle();
@@ -6101,7 +6203,7 @@ if (typeof window !== 'undefined') {
                 task: 'asr',
                 scene: session.scene || 'chat',
                 langHint: session.langHint || 'auto',
-                mimeType: mimeType || blob.type || 'audio/webm',
+                mimeType: uploadMimeType,
                 audioBase64
             }, { signal: asrAbortController.signal });
 
@@ -6286,7 +6388,9 @@ if (typeof window !== 'undefined') {
             const audioConstraints = {
                 echoCancellation: true,
                 noiseSuppression: true,
-                autoGainControl: true
+                autoGainControl: true,
+                channelCount: 1,
+                sampleRate: { ideal: 16000 }
             };
             navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
                 .then((stream) => {
@@ -6299,7 +6403,7 @@ if (typeof window !== 'undefined') {
                     const preferredMime = _pickRecorderMimeType();
                     const recorderOpts = {};
                     if (preferredMime) recorderOpts.mimeType = preferredMime;
-                    recorderOpts.audioBitsPerSecond = 24000;
+                    recorderOpts.audioBitsPerSecond = 64000;
 
                     try {
                         mediaRecorder = new window.MediaRecorder(stream, recorderOpts);
@@ -6321,9 +6425,12 @@ if (typeof window !== 'undefined') {
                     };
                     mediaRecorder.onstop = () => {
                         if (seq !== sessionSeq) return;
+                        stopping = false;
                         const durationMs = Date.now() - recordStartAt;
                         const chunks = recordedChunks.slice();
                         const mime = recordedMimeType;
+                        const recPeakRms = peakRecordedRms;
+                        const recMeterCount = meterSampleCount;
                         _clearTimers();
                         _stopAudioMeter();
                         _stopMediaStream();
@@ -6334,6 +6441,11 @@ if (typeof window !== 'undefined') {
                         if (durationMs < MIN_RECORD_MS) {
                             _resetToIdle();
                             _toast('说话时间太短，请重试');
+                            return;
+                        }
+                        if (recMeterCount > 0 && recPeakRms < 0.006) {
+                            _resetToIdle();
+                            _toast('未检测到有效人声，请靠近麦克风重试');
                             return;
                         }
                         const blob = new Blob(chunks, { type: mime || 'audio/webm' });
@@ -6363,17 +6475,34 @@ if (typeof window !== 'undefined') {
 
     function stop() {
         if (state === 'recording') {
+            if (stopping) return true;
             if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-                try {
-                    mediaRecorder.stop();
-                    return true;
-                } catch (e) {
-                    _resetToIdle();
-                    return false;
+                stopping = true;
+                const stopSeq = sessionSeq;
+                if (stopGraceTimerId) {
+                    clearTimeout(stopGraceTimerId);
+                    stopGraceTimerId = 0;
                 }
+                stopGraceTimerId = setTimeout(() => {
+                    stopGraceTimerId = 0;
+                    if (stopSeq !== sessionSeq || !mediaRecorder || mediaRecorder.state === 'inactive') {
+                        stopping = false;
+                        return;
+                    }
+                    try {
+                        if (typeof mediaRecorder.requestData === 'function') {
+                            try { mediaRecorder.requestData(); } catch (e) { }
+                        }
+                        mediaRecorder.stop();
+                    } catch (e) {
+                        _resetToIdle();
+                    }
+                }, 180);
+                return true;
             }
             if (speechRecognition) {
                 try {
+                    stopping = true;
                     speechRecognition.stop();
                     return true;
                 } catch (e) {
@@ -6701,6 +6830,9 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
         this.fadeGain = 0;
         this.fadeStep = 1 / Math.max(1, Math.round(sampleRate * 0.005));
         this.lastOut = 0;
+        this.levelSumSq = 0;
+        this.levelCount = 0;
+        this.levelReportSamples = Math.max(128, Math.round(sampleRate * 0.05));
         this.disposed = false;
         this.port.onmessage = (e) => {
             const d = e && e.data;
@@ -6714,6 +6846,9 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
                 if (!this.playing && this._bufferedSec() <= 0.0005) {
                     this.eos = false;
                     this.underrunCount = 0;
+                    this.levelSumSq = 0;
+                    this.levelCount = 0;
+                    this.port.postMessage({ type: 'level', rms: 0 });
                     this.port.postMessage({ type: 'idle' });
                 }
             } else if (d.type === 'clear') {
@@ -6725,6 +6860,9 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
                 this.eos = false;
                 this.fadeGain = 0;
                 this.lastOut = 0;
+                this.levelSumSq = 0;
+                this.levelCount = 0;
+                this.port.postMessage({ type: 'level', rms: 0 });
             } else if (d.type === 'dispose') {
                 this.queue = [];
                 this.disposed = true;
@@ -6756,6 +6894,8 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
                 this.playing = true;
                 this.needRebuffer = false;
                 this.fadeGain = 0;
+                this.levelSumSq = 0;
+                this.levelCount = 0;
                 this.port.postMessage({ type: 'start' });
             } else {
                 for (let i = 0; i < frames; i++) {
@@ -6796,6 +6936,13 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
             }
             ch[i++] = val;
             this.lastOut = val;
+            this.levelSumSq += val * val;
+            this.levelCount++;
+            if (this.levelCount >= this.levelReportSamples) {
+                this.port.postMessage({ type: 'level', rms: Math.sqrt(this.levelSumSq / this.levelCount) });
+                this.levelSumSq = 0;
+                this.levelCount = 0;
+            }
             this.readPos += step;
             while (this.queue.length > 0 && Math.floor(this.readPos) >= this.queue[0].samples.length) {
                 this.readPos -= this.queue[0].samples.length;
@@ -6810,6 +6957,9 @@ class WordtracePcmRingProcessor extends AudioWorkletProcessor {
             }
             this.playing = false;
             this.fadeGain = 0;
+            this.levelSumSq = 0;
+            this.levelCount = 0;
+            this.port.postMessage({ type: 'level', rms: 0 });
             if (this.eos) {
                 this.eos = false;
                 this.needRebuffer = false;
@@ -6948,6 +7098,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         const onStart = typeof options.onStart === 'function' ? options.onStart : () => {};
         const onIdle = typeof options.onIdle === 'function' ? options.onIdle : () => {};
         const onMarker = typeof options.onMarker === 'function' ? options.onMarker : () => {};
+        const onOutputLevel = typeof options.onOutputLevel === 'function' ? options.onOutputLevel : () => {};
 
         let disposed = false;
         let mode = 'init'; // 'init' | 'loading' | 'worklet' | 'fallback'
@@ -6983,6 +7134,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 if (fbEos && fbActiveSources.length === 0) {
                     fbEos = false;
                     fbStarted = false;
+                    try { onOutputLevel(0); } catch (e) { }
                     try { onIdle(); } catch (e) { }
                 }
                 return;
@@ -7020,6 +7172,15 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const isUnderrunOrFirst = !fbStarted || fbNextTime < now + 0.008;
                 _applyMicroFade(merged, rate, isUnderrunOrFirst, fbEos && fbQueue.length === 0);
 
+                // 计算降级播放块 RMS 供回声/打断门限使用
+                let chunkSq = 0;
+                let chunkCnt = 0;
+                for (let s = 0; s < totalLen; s += 8) {
+                    chunkSq += merged[s] * merged[s];
+                    chunkCnt++;
+                }
+                const chunkRms = chunkCnt > 0 ? Math.sqrt(chunkSq / chunkCnt) : 0;
+
                 const buf = ctx.createBuffer(1, totalLen, rate);
                 buf.getChannelData(0).set(merged);
                 const src = ctx.createBufferSource();
@@ -7029,6 +7190,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 src.start(startAt);
                 fbNextTime = startAt + buf.duration;
                 fbActiveSources.push(src);
+                try { onOutputLevel(chunkRms); } catch (e) { }
                 if (markers.length > 0) {
                     for (let m = 0; m < markers.length; m++) {
                         const mk = markers[m];
@@ -7053,6 +7215,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     if (fbActiveSources.length === 0 && fbQueue.length === 0 && fbEos && !disposed) {
                         fbEos = false;
                         fbStarted = false;
+                        try { onOutputLevel(0); } catch (e) { }
                         try { onIdle(); } catch (e) { }
                     }
                 };
@@ -7102,7 +7265,10 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                         try { onStart(); } catch (err) { }
                     } else if (d.type === 'marker') {
                         try { onMarker(d.tag); } catch (err) { }
+                    } else if (d.type === 'level') {
+                        try { onOutputLevel(Number(d.rms) || 0); } catch (err) { }
                     } else if (d.type === 'idle') {
+                        try { onOutputLevel(0); } catch (err) { }
                         try { onIdle(); } catch (err) { }
                     }
                 };
@@ -7430,12 +7596,14 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             const arrBuf = await blob.arrayBuffer();
             ctx = new Ctx();
             const audioBuf = await ctx.decodeAudioData(arrBuf.slice(0));
-            // 混音为单声道 Float32
+            const sr = audioBuf.sampleRate || 48000;
+            // 混音为单声道 Float32（拷贝单声道避免修改底层缓冲区）
             const chCount = audioBuf.numberOfChannels || 1;
             const len = audioBuf.length;
+            if (!len) return null;
             let mono;
             if (chCount === 1) {
-                mono = audioBuf.getChannelData(0);
+                mono = new Float32Array(audioBuf.getChannelData(0));
             } else {
                 mono = new Float32Array(len);
                 for (let c = 0; c < chCount; c++) {
@@ -7443,13 +7611,78 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     for (let i = 0; i < len; i++) mono[i] += data[i] / chCount;
                 }
             }
-            const pcm16 = _downsampleTo16kInt16(mono, audioBuf.sampleRate || 48000);
+            // 1. 去除直流偏移
+            let dcSum = 0;
+            for (let i = 0; i < len; i++) dcSum += mono[i];
+            const dcOffset = dcSum / len;
+            if (Math.abs(dcOffset) > 1e-6) {
+                for (let i = 0; i < len; i++) mono[i] -= dcOffset;
+            }
+            // 2. 一阶高通滤波（~85Hz）去除风噪/桌面低频震动
+            const rc = 1 / (2 * Math.PI * 85);
+            const dt = 1 / sr;
+            const alpha = rc / (rc + dt);
+            let prevX = mono[0] || 0;
+            let prevY = 0;
+            for (let i = 0; i < len; i++) {
+                const x = mono[i];
+                const y = alpha * (prevY + x - prevX);
+                prevX = x;
+                prevY = y;
+                mono[i] = y;
+            }
+            // 3. 20ms 帧能量检测与首尾静音裁剪（保留前后 250ms 缓冲）
+            const frameSize = Math.max(1, Math.round(sr * 0.02));
+            const silenceRmsThreshold = 0.008;
+            let firstActiveFrame = -1;
+            let lastActiveFrame = -1;
+            let peakRms = 0;
+            const frameCount = Math.ceil(len / frameSize);
+            for (let f = 0; f < frameCount; f++) {
+                const fStart = f * frameSize;
+                const fEnd = Math.min(len, fStart + frameSize);
+                let sq = 0;
+                for (let i = fStart; i < fEnd; i++) sq += mono[i] * mono[i];
+                const rms = Math.sqrt(sq / Math.max(1, fEnd - fStart));
+                if (rms > peakRms) peakRms = rms;
+                if (rms >= silenceRmsThreshold) {
+                    if (firstActiveFrame === -1) firstActiveFrame = f;
+                    lastActiveFrame = f;
+                }
+            }
+            const padSamples = Math.round(sr * 0.25);
+            let trimmed = mono;
+            if (firstActiveFrame !== -1 && lastActiveFrame >= firstActiveFrame) {
+                const startIdx = Math.max(0, firstActiveFrame * frameSize - padSamples);
+                const endIdx = Math.min(len, (lastActiveFrame + 1) * frameSize + padSamples);
+                if (endIdx > startIdx) {
+                    trimmed = mono.subarray(startIdx, endIdx);
+                }
+            }
+            // 4. 温和峰值归一化（仅放大偏轻但非底噪的有效人声）
+            let peak = 0;
+            for (let i = 0; i < trimmed.length; i++) {
+                const a = Math.abs(trimmed[i]);
+                if (a > peak) peak = a;
+            }
+            if (peak >= 0.03 && peak < 0.55) {
+                const gain = Math.min(4.0, 0.82 / peak);
+                const norm = new Float32Array(trimmed.length);
+                for (let i = 0; i < trimmed.length; i++) {
+                    const v = trimmed[i] * gain;
+                    norm[i] = v > 1 ? 1 : (v < -1 ? -1 : v);
+                }
+                trimmed = norm;
+            }
+            const pcm16 = _downsampleTo16kInt16(trimmed, sr);
             if (!pcm16 || pcm16.length < 160) return null;
             const wavBytes = _wrapPcm16AsWav(new Uint8Array(pcm16.buffer), 16000, 1);
             if (wavBytes.byteLength > 3.5 * 1024 * 1024) return null;
             return {
                 base64: _uint8ArrayToBase64(wavBytes),
-                mimeType: 'audio/wav'
+                mimeType: 'audio/wav',
+                peakRms,
+                durationMs: Math.round((trimmed.length / sr) * 1000)
             };
         } catch (e) {
             return null;
@@ -7468,6 +7701,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         const softNoiseGateThreshold = Number(options.noiseGateThreshold) > 0 ? Number(options.noiseGateThreshold) : 0;
         const softNoiseGateHoldMs = Math.max(120, Number(options.noiseGateHoldMs) || 320);
         const softNoiseGateFloorGain = Math.min(1, Math.max(0.05, Number(options.noiseGateFloorGain) || 0.16));
+        const echoTailMs = Math.max(100, Number(options.echoTailMs) || 520);
+        let allowInterruptState = Boolean(options.allowInterrupt);
         const callbacks = {
             onStatus: typeof options.onStatus === 'function' ? options.onStatus : () => {},
             onInterimTranscript: typeof options.onInterimTranscript === 'function' ? options.onInterimTranscript : () => {},
@@ -7478,6 +7713,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             onGenerationComplete: typeof options.onGenerationComplete === 'function' ? options.onGenerationComplete : () => {},
             onTurnComplete: typeof options.onTurnComplete === 'function' ? options.onTurnComplete : () => {},
             onInterrupted: typeof options.onInterrupted === 'function' ? options.onInterrupted : () => {},
+            onLocalBargeIn: typeof options.onLocalBargeIn === 'function' ? options.onLocalBargeIn : () => {},
             onNativeSpeakingChange: typeof options.onNativeSpeakingChange === 'function' ? options.onNativeSpeakingChange : () => {},
             onLevel: typeof options.onLevel === 'function' ? options.onLevel : () => {},
             onMeta: typeof options.onMeta === 'function' ? options.onMeta : () => {},
@@ -7495,6 +7731,13 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         let pcmOut = null;
         let nativeSpeaking = false;
+        let nativeOutputRms = 0;
+        let externalSpeaking = false;
+        let externalOutputRms = 0;
+        let playbackEndedAt = 0;
+        let bargeInHoldFrames = 0;
+        let bargeInActive = false;
+        let preRollFrames = [];
         let nativeTurnAudioParts = [];
         let nativeTurnSampleRate = 24000;
         let nativeTurnSamples = 0;
@@ -7605,7 +7848,12 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         function _setNativeSpeaking(val) {
             const next = Boolean(val);
             if (nativeSpeaking !== next) {
+                const prev = nativeSpeaking;
                 nativeSpeaking = next;
+                if (prev && !next) {
+                    playbackEndedAt = performance.now();
+                    nativeOutputRms = 0;
+                }
                 try { callbacks.onNativeSpeakingChange(nativeSpeaking); } catch (e) { }
             }
         }
@@ -7617,6 +7865,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     prebufferMs: 110,
                     rebufferMs: 160,
                     onStart: () => _setNativeSpeaking(true),
+                    onOutputLevel: (rms) => { nativeOutputRms = Math.max(0, Number(rms) || 0); },
                     onIdle: () => _setNativeSpeaking(false)
                 });
                 pcmOut.warmUp();
@@ -7626,6 +7875,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
 
         function _stopAllScheduledPlayback() {
             if (pcmOut) pcmOut.clear();
+            nativeOutputRms = 0;
             _setNativeSpeaking(false);
         }
 
@@ -7726,9 +7976,18 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             if (!sc || typeof sc !== 'object') return;
 
             if (sc.interrupted) {
-                turnInFlight = false;
-                _stopAllScheduledPlayback();
-                callbacks.onInterrupted();
+                const nowMs = performance.now();
+                const inEchoWindow = nativeSpeaking || externalSpeaking || (playbackEndedAt > 0 && (nowMs - playbackEndedAt) < echoTailMs);
+                if (!allowInterruptState && inEchoWindow) {
+                    // 非打断模式下忽略 AI 播放期间/尾音期由回声触发的伪打断
+                } else {
+                    turnInFlight = false;
+                    bargeInHoldFrames = 0;
+                    bargeInActive = false;
+                    preRollFrames = [];
+                    _stopAllScheduledPlayback();
+                    callbacks.onInterrupted();
+                }
             }
             const interimTr = sc.interimInputTranscription || sc.interim_input_transcription;
             if (interimTr && typeof interimTr === 'object' && typeof interimTr.text === 'string' && interimTr.text) {
@@ -7818,8 +8077,28 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             let gateGain = 1;
             const gateScratch = softNoiseGateThreshold > 0 ? new Float32Array(2048) : null;
 
+            function _sendPcmFrame(floatBuf) {
+                if (!ws || ws.readyState !== WebSocket.OPEN || !setupCompleted) return;
+                const pcm16 = _downsampleTo16kInt16(floatBuf, micCtx.sampleRate || 48000);
+                if (pcm16.length === 0) return;
+                const b64 = _uint8ArrayToBase64(new Uint8Array(pcm16.buffer));
+                try {
+                    ws.send(JSON.stringify({
+                        realtimeInput: {
+                            audio: {
+                                mimeType: 'audio/pcm;rate=16000',
+                                data: b64
+                            }
+                        }
+                    }));
+                } catch (e) { }
+            }
+
             micProcessor.onaudioprocess = (ev) => {
                 if (closed || micMuted) {
+                    bargeInHoldFrames = 0;
+                    bargeInActive = false;
+                    preRollFrames = [];
                     _emitLevelThrottled(0);
                     return;
                 }
@@ -7832,6 +8111,61 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 const rawLevel = Math.min(1, rms * 5.2);
                 const nowMs = performance.now();
 
+                const isAiAudible = nativeSpeaking || externalSpeaking || (playbackEndedAt > 0 && (nowMs - playbackEndedAt) < echoTailMs);
+                const isAiBusy = isAiAudible || (!allowInterruptState && turnInFlight);
+
+                // Case A: 非打断模式且 AI 正在说话/思考/尾音回声期 -> 彻底丢弃上行麦克风音频
+                if (!allowInterruptState && isAiBusy) {
+                    bargeInHoldFrames = 0;
+                    bargeInActive = false;
+                    preRollFrames = [];
+                    _emitLevelThrottled(0);
+                    return;
+                }
+
+                // Case B: 允许实时打断且 AI 正在出声/尾音期 -> 动态能量比门限 + 5 帧确认 + 4 帧预录回放
+                if (allowInterruptState && isAiAudible) {
+                    if (!bargeInActive) {
+                        const outRms = Math.max(nativeOutputRms, externalOutputRms);
+                        const bargeInThreshold = Math.max(0.058, outRms * 0.55 + 0.036);
+                        const frameCopy = new Float32Array(inputData.length);
+                        frameCopy.set(inputData);
+                        preRollFrames.push(frameCopy);
+                        if (preRollFrames.length > 4) preRollFrames.shift();
+
+                        if (rms >= bargeInThreshold) {
+                            bargeInHoldFrames++;
+                        } else {
+                            bargeInHoldFrames = Math.max(0, bargeInHoldFrames - 1);
+                        }
+
+                        if (bargeInHoldFrames >= 5) {
+                            bargeInActive = true;
+                            bargeInHoldFrames = 0;
+                            turnInFlight = false;
+                            _stopAllScheduledPlayback();
+                            try { callbacks.onLocalBargeIn(); } catch (e) { }
+                            gateLastLoudAt = nowMs;
+                            _emitLevelThrottled(rawLevel);
+                            for (let k = 0; k < preRollFrames.length; k++) {
+                                _sendPcmFrame(preRollFrames[k]);
+                            }
+                            preRollFrames = [];
+                            return;
+                        }
+                        _emitLevelThrottled(0);
+                        return;
+                    }
+                    // bargeInActive 为 true：已确认真实打断，继续流式上传人声
+                } else {
+                    if (bargeInActive && rms < Math.max(0.014, softNoiseGateThreshold)) {
+                        bargeInActive = false;
+                    }
+                    bargeInHoldFrames = 0;
+                    preRollFrames = [];
+                }
+
+                // Case C: 常规软噪声门限流式上传
                 let sendBuf = inputData;
                 if (softNoiseGateThreshold > 0) {
                     if (rms >= softNoiseGateThreshold) {
@@ -7852,20 +8186,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                     _emitLevelThrottled(rawLevel);
                 }
 
-                if (!ws || ws.readyState !== WebSocket.OPEN || !setupCompleted) return;
-                const pcm16 = _downsampleTo16kInt16(sendBuf, micCtx.sampleRate || 48000);
-                if (pcm16.length === 0) return;
-                const b64 = _uint8ArrayToBase64(new Uint8Array(pcm16.buffer));
-                try {
-                    ws.send(JSON.stringify({
-                        realtimeInput: {
-                            audio: {
-                                mimeType: 'audio/pcm;rate=16000',
-                                data: b64
-                            }
-                        }
-                    }));
-                } catch (e) { }
+                _sendPcmFrame(sendBuf);
             };
 
             micSource.connect(micProcessor);
@@ -8245,6 +8566,45 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             callbacks.onStatus('disconnected');
         }
 
+        function setExternalSpeaking(isSpeaking, outputRms) {
+            const next = Boolean(isSpeaking);
+            if (externalSpeaking !== next) {
+                const prev = externalSpeaking;
+                externalSpeaking = next;
+                if (prev && !next) {
+                    playbackEndedAt = performance.now();
+                    externalOutputRms = 0;
+                }
+            }
+            if (typeof outputRms === 'number' && Number.isFinite(outputRms)) {
+                externalOutputRms = Math.max(0, outputRms);
+            }
+        }
+
+        function setExternalOutputLevel(rms) {
+            externalOutputRms = Math.max(0, Number(rms) || 0);
+        }
+
+        function setAllowInterrupt(enabled) {
+            const next = Boolean(enabled);
+            const prev = allowInterruptState;
+            allowInterruptState = next;
+            bargeInHoldFrames = 0;
+            bargeInActive = false;
+            preRollFrames = [];
+            if (lastTokenPayload) {
+                lastTokenPayload.allowInterrupt = next;
+            }
+            // 从禁用切到允许实时打断且当前已连接时，待空闲自动无感重连以刷新服务端 activityHandling
+            if (!prev && next && hasConnectedOnce && !closed && !reconnecting) {
+                if (!turnInFlight && !nativeSpeaking && !externalSpeaking) {
+                    _triggerSeamlessReconnect('allow_interrupt_toggle', { silent: true });
+                } else {
+                    rolloverPending = true;
+                }
+            }
+        }
+
         return {
             connect,
             disconnect,
@@ -8252,6 +8612,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             sendTextTurn,
             sendHistoryTurns,
             setMuted,
+            setExternalSpeaking,
+            setExternalOutputLevel,
+            setAllowInterrupt,
             takeTurnAudioCache,
             isConnected: () => Boolean(!closed && ws && ws.readyState === WebSocket.OPEN && setupCompleted),
             getMeta: () => sessionMeta,
@@ -8333,7 +8696,8 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
                 stream = await _acquireMicStreamWithAudioSession({
                     echoCancellation: true,
                     noiseSuppression: true,
-                    autoGainControl: true
+                    autoGainControl: true,
+                    channelCount: 1
                 });
             } catch (err) {
                 _cleanup();
@@ -8341,7 +8705,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             }
             chunks = [];
             const preferred = _pickMimeType();
-            const opts = { audioBitsPerSecond: 32000 };
+            const opts = { audioBitsPerSecond: 64000 };
             if (preferred) opts.mimeType = preferred;
             try {
                 recorder = new window.MediaRecorder(stream, opts);
@@ -8613,6 +8977,7 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
         const onChunkPlayStart = typeof options.onChunkPlayStart === 'function' ? options.onChunkPlayStart : () => {};
         const onTurnAudioComplete = typeof options.onTurnAudioComplete === 'function' ? options.onTurnAudioComplete : () => {};
         const onChunkMeta = typeof options.onChunkMeta === 'function' ? options.onChunkMeta : () => {};
+        const onOutputLevel = typeof options.onOutputLevel === 'function' ? options.onOutputLevel : () => {};
 
         let textBuffer = '';
         let seq = 0;
@@ -8671,6 +9036,9 @@ registerProcessor('${WORKLET_PROCESSOR_NAME}', WordtracePcmRingProcessor);
             onStart: () => {
                 _setLoading(false);
                 _setSpeaking(true);
+            },
+            onOutputLevel: (rms) => {
+                try { onOutputLevel(Math.max(0, Number(rms) || 0)); } catch (e) { }
             },
             onMarker: (tag) => {
                 if (!tag) return;
@@ -9348,7 +9716,18 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
             const parsed = JSON.parse(savedSession);
             if (parsed && parsed.isLoggedIn && parsed.username && !String(parsed.username).startsWith('游客')) {
                 const avatar = parsed.avatar || SafeStorage.getItem(`vocab_user_avatar_${parsed.username}`) || '';
-                currentUserProfile = { ...currentUserProfile, ...parsed, avatar };
+                let authHash = (typeof parsed.authHash === 'string' && parsed.authHash) ? parsed.authHash : '';
+                if (!authHash && parsed.type !== 'bilibili') {
+                    try {
+                        const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                        const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                        const match = Array.isArray(accList)
+                            ? accList.find(a => a && a.username === parsed.username && a.type !== 'bilibili' && a.hashedPassword)
+                            : null;
+                        if (match && match.hashedPassword) authHash = match.hashedPassword;
+                    } catch (e) { }
+                }
+                currentUserProfile = { ...currentUserProfile, ...parsed, avatar, authHash };
                 currentUser = currentUserProfile.username;
                 window.currentUser = currentUser;
                 window.currentUserProfile = currentUserProfile;
@@ -9364,6 +9743,16 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
         currentUserProfile.isLoggedIn = true;
         currentUserProfile.type = 'cloud';
         currentUserProfile.avatar = SafeStorage.getItem(`vocab_user_avatar_${pkUser}`) || currentUserProfile.avatar || '';
+        if (!currentUserProfile.authHash) {
+            try {
+                const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                const match = Array.isArray(accList)
+                    ? accList.find(a => a && a.username === pkUser && a.type !== 'bilibili' && a.hashedPassword)
+                    : null;
+                if (match && match.hashedPassword) currentUserProfile.authHash = match.hashedPassword;
+            } catch (e) { }
+        }
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
         return true;
@@ -9383,7 +9772,8 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
                         type: latestAcc.type || 'cloud',
                         username: latestAcc.username,
                         avatar: latestAcc.avatar || SafeStorage.getItem(`vocab_user_avatar_${latestAcc.username}`) || '',
-                        openId: latestAcc.openId || ''
+                        openId: latestAcc.openId || '',
+                        authHash: latestAcc.hashedPassword || ''
                     };
                     window.currentUser = currentUser;
                     window.currentUserProfile = currentUserProfile;
@@ -9500,12 +9890,29 @@ function loadUserData(username, profile = null) {
         }
         if (currentUserProfile.isLoggedIn && !currentUser.startsWith('游客')) {
             SafeStorage.removeItem('vocab_user_logged_out');
+            let authHash = (typeof currentUserProfile.authHash === 'string' && currentUserProfile.authHash.length <= 128)
+                ? currentUserProfile.authHash
+                : '';
+            if (!authHash && currentUserProfile.type !== 'bilibili') {
+                try {
+                    const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                    const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                    const match = Array.isArray(accList)
+                        ? accList.find(a => a && a.username === currentUser && a.type !== 'bilibili' && a.hashedPassword)
+                        : null;
+                    if (match && match.hashedPassword) {
+                        authHash = match.hashedPassword;
+                        currentUserProfile.authHash = authHash;
+                    }
+                } catch (e) { }
+            }
             const compactSession = {
                 isLoggedIn: true,
                 type: currentUserProfile.type || 'cloud',
                 username: currentUser,
                 avatar: (typeof currentUserProfile.avatar === 'string' && currentUserProfile.avatar.length <= 300) ? currentUserProfile.avatar : '',
-                openId: currentUserProfile.openId || ''
+                openId: currentUserProfile.openId || '',
+                authHash
             };
             SafeStorage.setItem('vocab_auth_session', JSON.stringify(compactSession));
         } else {
@@ -9514,7 +9921,8 @@ function loadUserData(username, profile = null) {
                 type: 'guest',
                 username: currentUser,
                 avatar: '',
-                openId: ''
+                openId: '',
+                authHash: ''
             }));
         }
     } else {
@@ -29574,7 +29982,8 @@ async function selectSavedAccountToLogin(username) {
             isLoggedIn: true,
             type: 'cloud',
             username: user.username,
-            avatar: user.avatar_url || ''
+            avatar: user.avatar_url || '',
+            authHash: acc.hashedPassword || ''
         };
         if (typeof restoreUserDataFromCloud === 'function') {
             restoreUserDataFromCloud(user);
@@ -29692,7 +30101,8 @@ async function handleCloudLogin() {
             isLoggedIn: true,
             type: 'cloud',
             username: user.username,
-            avatar: user.avatar_url || ''
+            avatar: user.avatar_url || '',
+            authHash: hashedPassword
         };
 
         // 如果用户有云端存储的数据，则全量恢复（学习进度、等级、艾宾浩斯记忆库）
@@ -29787,7 +30197,8 @@ async function handleCloudRegister() {
             isLoggedIn: true,
             type: 'cloud',
             username: newUser.username,
-            avatar: newUser.avatar_url || ''
+            avatar: newUser.avatar_url || '',
+            authHash: hashedPassword
         };
         recordDeviceAccount(newUser.username, newUser.avatar_url || '', 'cloud', hashedPassword);
 
@@ -33108,6 +33519,29 @@ function isEnglishBook(b) {
     }
     window.getHubAiModelRuntimeState = _getHubAiModelRuntimeState;
 
+    function _scheduleHubAiModelStatusRefresh() {
+        try {
+            if (hubAiStatusRefreshTimer) {
+                clearTimeout(hubAiStatusRefreshTimer);
+                hubAiStatusRefreshTimer = 0;
+            }
+            const now = Date.now();
+            let earliest = Infinity;
+            hubAiModelRuntimeStates.forEach((st) => {
+                if (!st) return;
+                if (st.freeResetAt && st.freeResetAt > now && st.freeResetAt < earliest) earliest = st.freeResetAt;
+                if (st.paidResetAt && st.paidResetAt > now && st.paidResetAt < earliest) earliest = st.paidResetAt;
+            });
+            if (Number.isFinite(earliest)) {
+                const delay = Math.max(5000, Math.min(120000, (earliest - now) + 1500));
+                hubAiStatusRefreshTimer = setTimeout(() => {
+                    hubAiStatusRefreshTimer = 0;
+                    void _refreshHubAiModelStatuses();
+                }, delay);
+            }
+        } catch (e) { }
+    }
+
     function _updateHubAiModelRuntimeState(modelId, statusObj) {
         if (!modelId || !statusObj || typeof statusObj !== 'object') return;
         hubAiModelRuntimeStates.set(String(modelId), {
@@ -33119,6 +33553,7 @@ function isEnglishBook(b) {
             pricePeriod: statusObj.pricePeriod || _getHubAiPricingPeriod().period,
             pricePeriodLabel: statusObj.pricePeriodLabel || _getHubAiPricingPeriod().label
         });
+        _scheduleHubAiModelStatusRefresh();
         _ensureModelSelect({ forceSync: true });
         if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
             window.HubAiStudio.renderStage();
@@ -33146,6 +33581,7 @@ function isEnglishBook(b) {
                         });
                     }
                 });
+                _scheduleHubAiModelStatusRefresh();
                 _ensureModelSelect({ forceSync: true });
                 _updateComposerMetaUI();
                 if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
@@ -38286,7 +38722,11 @@ function isEnglishBook(b) {
         const hasContent = Boolean(msg.content);
         const hasReasoning = Boolean(msg.reasoning);
         if (isError) {
-            return _safeEsc(msg.content);
+            const errText = _safeEsc(msg.content);
+            if (msg.reauthRequired) {
+                return `${errText}<div style="margin-top:8px;"><button type="button" class="btn btn-tonal btn-sm" onclick="window.promptHubAiCloudReauth && window.promptHubAiCloudReauth()"><span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">login</span>重新验证云端账号</button></div>`;
+            }
+            return errText;
         }
         if (isPending && !hasContent && !hasReasoning && !msg.imageId) {
             const pendingText = msg.pendingText || ('正在思考...');
@@ -40512,6 +40952,10 @@ function isEnglishBook(b) {
 
     function _getSavedPasswordHash(username) {
         if (!username) return '';
+        if (typeof window !== 'undefined' && typeof window.getSavedCloudPasswordHash === 'function') {
+            const h = window.getSavedCloudPasswordHash(username);
+            if (h) return h;
+        }
         try {
             const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
                 ? SafeStorage.getItem('vocab_device_accounts')
@@ -40524,6 +40968,21 @@ function isEnglishBook(b) {
         } catch (e) { }
         return '';
     }
+
+    function promptHubAiCloudReauth() {
+        const user = (typeof currentUser === 'string' && currentUser && !currentUser.startsWith('游客'))
+            ? currentUser
+            : ((typeof window !== 'undefined' && window.currentUser && !String(window.currentUser).startsWith('游客')) ? String(window.currentUser) : '');
+        if (typeof switchView === 'function') {
+            switchView('view-auth');
+        }
+        if (user && typeof showManualLoginForm === 'function') {
+            setTimeout(() => {
+                try { showManualLoginForm(user); } catch (e) { }
+            }, 60);
+        }
+    }
+    window.promptHubAiCloudReauth = promptHubAiCloudReauth;
 
     function _createStreamRevealer(task, sessionId, msgIdx, pendingMsg) {
         let targetReasoning = '';
@@ -41158,6 +41617,7 @@ function isEnglishBook(b) {
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 生图失败，请稍后重试');
             }
             pendingMsg.pending = false;
@@ -41625,6 +42085,7 @@ function isEnglishBook(b) {
                     setUserAiTranslateAccess(username, false);
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 回复失败，请稍后重试');
             }
             pendingMsg.pending = false;
@@ -41826,10 +42287,14 @@ function isEnglishBook(b) {
                     });
                 }
             } else {
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState('gemini-3.5-flash-lite', data.modelStatus);
+                }
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || '批量翻译失败，请稍后重试';
             }
             pendingMsg.pending = false;
@@ -42216,6 +42681,12 @@ function isEnglishBook(b) {
     } catch (e) { }
     let liveDialogVoice = 'Kore';
     let liveDialogUseTtsVoiceover = true;
+    let liveDialogAllowInterrupt = false;
+    try {
+        liveDialogAllowInterrupt = localStorage.getItem('vocab_hub_ai_live_allow_interrupt') === 'true';
+    } catch (e) { }
+    let liveDialogLastPlaybackEndedAt = 0;
+    let liveDialogLastAssistantText = '';
     let liveDialogShowTranscript = false;
     let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'reconnecting' | 'connected'
     let liveDialogMuted = false;
@@ -42404,19 +42875,37 @@ function isEnglishBook(b) {
         const username = isLoggedIn ? String(profile.username).trim() : '';
         let passwordHash = '';
         if (username) {
-            try {
-                const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                    ? (SafeStorage.getItem('vocab_device_accounts') || localStorage.getItem('vocab_device_accounts'))
-                    : localStorage.getItem('vocab_device_accounts');
-                const list = raw ? JSON.parse(raw) : [];
-                if (Array.isArray(list)) {
-                    const hit = list.find(a => a && a.username === username && a.type !== 'bilibili' && a.hashedPassword);
-                    if (hit && hit.hashedPassword) passwordHash = String(hit.hashedPassword).trim();
-                }
-            } catch (e) { }
+            if (typeof window !== 'undefined' && typeof window.getSavedCloudPasswordHash === 'function') {
+                passwordHash = window.getSavedCloudPasswordHash(username) || '';
+            }
+            if (!passwordHash) {
+                try {
+                    const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                        ? (SafeStorage.getItem('vocab_device_accounts') || localStorage.getItem('vocab_device_accounts'))
+                        : localStorage.getItem('vocab_device_accounts');
+                    const list = raw ? JSON.parse(raw) : [];
+                    if (Array.isArray(list)) {
+                        const hit = list.find(a => a && a.username === username && a.type !== 'bilibili' && a.hashedPassword);
+                        if (hit && hit.hashedPassword) passwordHash = String(hit.hashedPassword).trim();
+                    }
+                } catch (e) { }
+            }
         }
         const authorized = typeof window.isUserAuthorizedForAiTranslate === 'function' && window.isUserAuthorizedForAiTranslate();
         return { isLoggedIn, username, passwordHash, authorized };
+    }
+
+    function _handleMaybeReauthError(dataOrErr) {
+        const code = String((dataOrErr && (dataOrErr.status || dataOrErr.code)) || '');
+        const msg = String((dataOrErr && dataOrErr.message) || '');
+        if (code === 'reauth_required' || msg.includes('登录身份已过期')) {
+            _toast(msg || '登录身份已过期或未验证，请重新登录云端账号后再试');
+            if (typeof window !== 'undefined' && typeof window.promptHubAiCloudReauth === 'function') {
+                setTimeout(() => { window.promptHubAiCloudReauth(); }, 350);
+            }
+            return true;
+        }
+        return false;
     }
 
     function _makeRequestId(prefix) {
@@ -43185,7 +43674,9 @@ function isEnglishBook(b) {
             const data = (resp && resp.data) || {};
             if (!resp || !resp.ok || (data.status !== 'ok' && data.status !== 'empty_speech')) {
                 _updateCoinBalance(data, 0);
-                _toast(data.message || '听写失败');
+                if (!_handleMaybeReauthError(data)) {
+                    _toast(data.message || '听写失败');
+                }
                 return;
             }
             if (data.status === 'empty_speech' || !String(data.text || '').trim()) {
@@ -43665,6 +44156,8 @@ function isEnglishBook(b) {
         renderStage();
         try {
             const sess = window.AiLiveAudio.createLiveSession({
+                allowInterrupt: false,
+                echoTailMs: 420,
                 onStatus: (st) => {
                     if (st === 'connected') { liveTrStatus = 'connected'; renderStage(); }
                 },
@@ -43724,7 +44217,9 @@ function isEnglishBook(b) {
             if (liveTrSession) { try { liveTrSession.disconnect(); } catch (e) { } liveTrSession = null; }
             liveTrStatus = 'idle';
             renderStage();
-            _toast((err && err.message) || '启动失败');
+            if (!_handleMaybeReauthError(err)) {
+                _toast((err && err.message) || '启动失败');
+            }
         }
     }
 
@@ -43920,14 +44415,21 @@ function isEnglishBook(b) {
                 <div class="hub-ai-studio-bar-left">
                     ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isBusyConn)}
                     <div class="hub-ai-studio-dropdown ${isSettingsOpen ? 'is-open' : ''}">
-                        <button type="button" class="hub-ai-studio-pill-trigger" ${isBusyConn ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
+                        <button type="button" class="hub-ai-studio-pill-trigger" onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
                             <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">tune</span>
                             <span class="hub-ai-studio-pill-trigger-text" data-live-settings-trigger-text>${_esc(settingsSummary)}</span>
                             <span class="material-symbols-rounded hub-ai-studio-chevron" aria-hidden="true">expand_more</span>
                         </button>
                         <div class="hub-ai-studio-menu is-settings-panel" role="menu" onclick="event.stopPropagation()">
                             <div class="hub-ai-img-switch-list">
-                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
+                                <button type="button" class="hub-ai-img-switch-row" data-live-interrupt-switch role="switch" aria-checked="${liveDialogAllowInterrupt ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveAllowInterrupt()">
+                                    <span class="hub-ai-img-switch-left">
+                                        <span class="material-symbols-rounded" aria-hidden="true">front_hand</span>
+                                        <span class="hub-ai-img-switch-text">允许实时打断</span>
+                                    </span>
+                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
+                                </button>
+                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="switch" ${isBusyConn ? 'disabled' : ''} aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
                                     <span class="hub-ai-img-switch-left">
                                         <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
                                         <span class="hub-ai-img-switch-text">配音</span>
@@ -43940,7 +44442,7 @@ function isEnglishBook(b) {
                                 <div class="hub-ai-img-setting-label">音色</div>
                                 <div class="hub-ai-studio-voice-grid" role="group" aria-label="音色选择">
                                     ${LIVE_VOICES.map(v => `
-                                        <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
+                                        <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" ${isBusyConn ? 'disabled' : ''} aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
                                     `).join('')}
                                 </div>
                             </div>
@@ -43949,7 +44451,7 @@ function isEnglishBook(b) {
                                     <div class="hub-ai-img-setting-label">思考档</div>
                                     <div class="hub-ai-studio-thinking-grid" style="grid-template-columns: repeat(${thinkingOptions.length}, minmax(0, 1fr));" role="group" aria-label="思考档选择">
                                         ${thinkingOptions.map(lv => `
-                                            <button type="button" class="hub-ai-img-ratio-chip ${effLiveThinking === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" aria-pressed="${effLiveThinking === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
+                                            <button type="button" class="hub-ai-img-ratio-chip ${effLiveThinking === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" ${isBusyConn ? 'disabled' : ''} aria-pressed="${effLiveThinking === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
                                         `).join('')}
                                     </div>
                                 </div>
@@ -44112,6 +44614,10 @@ function isEnglishBook(b) {
         if (sw) {
             sw.setAttribute('aria-checked', liveDialogUseTtsVoiceover ? 'true' : 'false');
         }
+        const intSw = stageEl.querySelector('[data-live-interrupt-switch]');
+        if (intSw) {
+            intSw.setAttribute('aria-checked', liveDialogAllowInterrupt ? 'true' : 'false');
+        }
     }
 
     function setLiveDialogVoice(v) {
@@ -44137,6 +44643,49 @@ function isEnglishBook(b) {
     function toggleLiveTtsVoiceover() {
         liveDialogUseTtsVoiceover = !liveDialogUseTtsVoiceover;
         _syncLiveDialogSettingsPanelUI();
+    }
+
+    function setLiveAllowInterrupt(enable) {
+        liveDialogAllowInterrupt = Boolean(enable);
+        try { localStorage.setItem('vocab_hub_ai_live_allow_interrupt', liveDialogAllowInterrupt ? 'true' : 'false'); } catch (e) { }
+        if (liveDialogSession && typeof liveDialogSession.setAllowInterrupt === 'function') {
+            liveDialogSession.setAllowInterrupt(liveDialogAllowInterrupt);
+        }
+        _syncLiveDialogSettingsPanelUI();
+        _toast(liveDialogAllowInterrupt ? '已开启实时打断（对着麦克风说话可打断）' : '已关闭实时打断（有效防回声截断）');
+    }
+
+    function toggleLiveAllowInterrupt() {
+        setLiveAllowInterrupt(!liveDialogAllowInterrupt);
+    }
+
+    function _normalizeForEchoMatch(str) {
+        return String(str || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+    }
+
+    function _isLikelyAssistantEcho(candidateText, recentAssistantText) {
+        const cand = _normalizeForEchoMatch(candidateText);
+        if (!cand || cand.length > 20) return false;
+        const recent = _normalizeForEchoMatch(recentAssistantText);
+        if (!recent) return false;
+        if (recent.includes(cand)) return true;
+        if (cand.length < 2) return false;
+        // 统计字符级重合并兼容中英文短语回声
+        const recentChars = new Map();
+        for (let i = 0; i < recent.length; i++) {
+            const ch = recent[i];
+            recentChars.set(ch, (recentChars.get(ch) || 0) + 1);
+        }
+        let hit = 0;
+        for (let i = 0; i < cand.length; i++) {
+            const ch = cand[i];
+            const rem = recentChars.get(ch) || 0;
+            if (rem > 0) {
+                hit++;
+                recentChars.set(ch, rem - 1);
+            }
+        }
+        return (hit / cand.length) >= 0.75;
     }
 
     function toggleLiveDialogMute() {
@@ -44674,8 +45223,20 @@ function isEnglishBook(b) {
                         }
                     }
                 },
+                onOutputLevel: (rms) => {
+                    if (liveDialogSession && typeof liveDialogSession.setExternalOutputLevel === 'function') {
+                        liveDialogSession.setExternalOutputLevel(rms);
+                    }
+                },
                 onSpeakingChange: (isSpk) => {
+                    const prev = liveDialogTtsSpeaking;
                     liveDialogTtsSpeaking = Boolean(isSpk);
+                    if (prev && !liveDialogTtsSpeaking) {
+                        liveDialogLastPlaybackEndedAt = performance.now();
+                    }
+                    if (liveDialogSession && typeof liveDialogSession.setExternalSpeaking === 'function') {
+                        liveDialogSession.setExternalSpeaking(liveDialogTtsSpeaking);
+                    }
                     _syncLiveCaptionAndOrbDom();
                 }
             });
@@ -44688,11 +45249,37 @@ function isEnglishBook(b) {
         try {
             let receivedOutputTranscript = false;
             let flushedForGeneration = false;
+            liveDialogLastPlaybackEndedAt = 0;
+            liveDialogLastAssistantText = '';
+            const _isEchoTranscriptSuppressed = (candidateText) => {
+                const nowMs = performance.now();
+                const inEchoGuardWindow = liveDialogTtsSpeaking || (liveDialogLastPlaybackEndedAt > 0 && (nowMs - liveDialogLastPlaybackEndedAt) < 1500);
+                if (!inEchoGuardWindow) return false;
+                const recentText = liveDialogCurrAssistant.trim() || liveDialogLastAssistantText;
+                return _isLikelyAssistantEcho(candidateText, recentText);
+            };
             const sess = window.AiLiveAudio.createLiveSession({
                 suppressNativeAudio: Boolean(liveDialogUseTtsVoiceover),
+                allowInterrupt: Boolean(liveDialogAllowInterrupt),
+                echoTailMs: 520,
                 noiseGateThreshold: 0.014,
                 noiseGateHoldMs: 360,
                 noiseGateFloorGain: 0.14,
+                onLocalBargeIn: () => {
+                    flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
+                    if (liveDialogTtsPipeline) {
+                        try { liveDialogTtsPipeline.cancel(); } catch (e) { }
+                    }
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        renderStage();
+                    }
+                },
                 getHistoryTurns: () => liveDialogTurns
                     .filter(t => t && String(t.text || '').trim())
                     .map(t => ({
@@ -44739,11 +45326,16 @@ function isEnglishBook(b) {
                 },
                 onNativeSpeakingChange: (isSpk) => {
                     if (liveDialogUseTtsVoiceover) return;
+                    const prev = liveDialogTtsSpeaking;
                     liveDialogTtsSpeaking = Boolean(isSpk);
+                    if (prev && !liveDialogTtsSpeaking) {
+                        liveDialogLastPlaybackEndedAt = performance.now();
+                    }
                     _syncLiveCaptionAndOrbDom();
                 },
                 onInterimTranscript: (text) => {
                     if (!text) return;
+                    if (_isEchoTranscriptSuppressed(text)) return;
                     liveDialogCurrUser = text;
                     if (!liveDialogShowTranscript) {
                         if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
@@ -44756,6 +45348,8 @@ function isEnglishBook(b) {
                     renderStage();
                 },
                 onInputTranscript: (chunk) => {
+                    if (!chunk) return;
+                    if (_isEchoTranscriptSuppressed(liveDialogCurrUser + chunk) || _isEchoTranscriptSuppressed(chunk)) return;
                     liveDialogCurrUser += chunk;
                     if (!liveDialogShowTranscript) {
                         if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
@@ -44772,6 +45366,7 @@ function isEnglishBook(b) {
                     flushedForGeneration = false;
                     liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
+                    liveDialogLastAssistantText = liveDialogCurrAssistant;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
                         if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
@@ -44789,6 +45384,7 @@ function isEnglishBook(b) {
                     flushedForGeneration = false;
                     liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
+                    liveDialogLastAssistantText = liveDialogCurrAssistant;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
                         if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
@@ -44878,6 +45474,7 @@ function isEnglishBook(b) {
                 thinkingLevel: effectiveThinkingLevel,
                 voiceName: liveDialogVoice,
                 useTtsVoiceover: Boolean(liveDialogUseTtsVoiceover),
+                allowInterrupt: Boolean(liveDialogAllowInterrupt),
                 username: auth.username,
                 passwordHash: auth.passwordHash,
                 requestId: _makeRequestId('live_dlg'),
@@ -44889,7 +45486,9 @@ function isEnglishBook(b) {
             liveDialogTtsSpeaking = false;
             liveDialogStatus = 'idle';
             renderStage();
-            _toast((err && err.message) || '启动失败');
+            if (!_handleMaybeReauthError(err)) {
+                _toast((err && err.message) || '启动失败');
+            }
         }
     }
 
@@ -45041,6 +45640,8 @@ function isEnglishBook(b) {
         setLiveDialogThinkingLevel,
         setLiveTtsVoiceover,
         toggleLiveTtsVoiceover,
+        setLiveAllowInterrupt,
+        toggleLiveAllowInterrupt,
         toggleLiveDialogMute,
         clearLiveDialogTurns,
         playLiveTurnVoiceover,

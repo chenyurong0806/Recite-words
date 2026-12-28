@@ -494,7 +494,8 @@ async function selectSavedAccountToLogin(username) {
             isLoggedIn: true,
             type: 'cloud',
             username: user.username,
-            avatar: user.avatar_url || ''
+            avatar: user.avatar_url || '',
+            authHash: acc.hashedPassword || ''
         };
         if (typeof restoreUserDataFromCloud === 'function') {
             restoreUserDataFromCloud(user);
@@ -612,7 +613,8 @@ async function handleCloudLogin() {
             isLoggedIn: true,
             type: 'cloud',
             username: user.username,
-            avatar: user.avatar_url || ''
+            avatar: user.avatar_url || '',
+            authHash: hashedPassword
         };
 
         // 如果用户有云端存储的数据，则全量恢复（学习进度、等级、艾宾浩斯记忆库）
@@ -707,7 +709,8 @@ async function handleCloudRegister() {
             isLoggedIn: true,
             type: 'cloud',
             username: newUser.username,
-            avatar: newUser.avatar_url || ''
+            avatar: newUser.avatar_url || '',
+            authHash: hashedPassword
         };
         recordDeviceAccount(newUser.username, newUser.avatar_url || '', 'cloud', hashedPassword);
 

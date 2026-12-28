@@ -113,7 +113,18 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
             const parsed = JSON.parse(savedSession);
             if (parsed && parsed.isLoggedIn && parsed.username && !String(parsed.username).startsWith('游客')) {
                 const avatar = parsed.avatar || SafeStorage.getItem(`vocab_user_avatar_${parsed.username}`) || '';
-                currentUserProfile = { ...currentUserProfile, ...parsed, avatar };
+                let authHash = (typeof parsed.authHash === 'string' && parsed.authHash) ? parsed.authHash : '';
+                if (!authHash && parsed.type !== 'bilibili') {
+                    try {
+                        const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                        const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                        const match = Array.isArray(accList)
+                            ? accList.find(a => a && a.username === parsed.username && a.type !== 'bilibili' && a.hashedPassword)
+                            : null;
+                        if (match && match.hashedPassword) authHash = match.hashedPassword;
+                    } catch (e) { }
+                }
+                currentUserProfile = { ...currentUserProfile, ...parsed, avatar, authHash };
                 currentUser = currentUserProfile.username;
                 window.currentUser = currentUser;
                 window.currentUserProfile = currentUserProfile;
@@ -129,6 +140,16 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
         currentUserProfile.isLoggedIn = true;
         currentUserProfile.type = 'cloud';
         currentUserProfile.avatar = SafeStorage.getItem(`vocab_user_avatar_${pkUser}`) || currentUserProfile.avatar || '';
+        if (!currentUserProfile.authHash) {
+            try {
+                const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                const match = Array.isArray(accList)
+                    ? accList.find(a => a && a.username === pkUser && a.type !== 'bilibili' && a.hashedPassword)
+                    : null;
+                if (match && match.hashedPassword) currentUserProfile.authHash = match.hashedPassword;
+            } catch (e) { }
+        }
         window.currentUser = currentUser;
         window.currentUserProfile = currentUserProfile;
         return true;
@@ -148,7 +169,8 @@ function refreshCurrentUserProfileFromStorage(allowGenerateGuest = false) {
                         type: latestAcc.type || 'cloud',
                         username: latestAcc.username,
                         avatar: latestAcc.avatar || SafeStorage.getItem(`vocab_user_avatar_${latestAcc.username}`) || '',
-                        openId: latestAcc.openId || ''
+                        openId: latestAcc.openId || '',
+                        authHash: latestAcc.hashedPassword || ''
                     };
                     window.currentUser = currentUser;
                     window.currentUserProfile = currentUserProfile;
@@ -265,12 +287,29 @@ function loadUserData(username, profile = null) {
         }
         if (currentUserProfile.isLoggedIn && !currentUser.startsWith('游客')) {
             SafeStorage.removeItem('vocab_user_logged_out');
+            let authHash = (typeof currentUserProfile.authHash === 'string' && currentUserProfile.authHash.length <= 128)
+                ? currentUserProfile.authHash
+                : '';
+            if (!authHash && currentUserProfile.type !== 'bilibili') {
+                try {
+                    const rawAcc = SafeStorage.getItem('vocab_device_accounts');
+                    const accList = rawAcc ? JSON.parse(rawAcc) : [];
+                    const match = Array.isArray(accList)
+                        ? accList.find(a => a && a.username === currentUser && a.type !== 'bilibili' && a.hashedPassword)
+                        : null;
+                    if (match && match.hashedPassword) {
+                        authHash = match.hashedPassword;
+                        currentUserProfile.authHash = authHash;
+                    }
+                } catch (e) { }
+            }
             const compactSession = {
                 isLoggedIn: true,
                 type: currentUserProfile.type || 'cloud',
                 username: currentUser,
                 avatar: (typeof currentUserProfile.avatar === 'string' && currentUserProfile.avatar.length <= 300) ? currentUserProfile.avatar : '',
-                openId: currentUserProfile.openId || ''
+                openId: currentUserProfile.openId || '',
+                authHash
             };
             SafeStorage.setItem('vocab_auth_session', JSON.stringify(compactSession));
         } else {
@@ -279,7 +318,8 @@ function loadUserData(username, profile = null) {
                 type: 'guest',
                 username: currentUser,
                 avatar: '',
-                openId: ''
+                openId: '',
+                authHash: ''
             }));
         }
     } else {

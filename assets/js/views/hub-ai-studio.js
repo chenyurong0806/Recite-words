@@ -105,6 +105,12 @@
     } catch (e) { }
     let liveDialogVoice = 'Kore';
     let liveDialogUseTtsVoiceover = true;
+    let liveDialogAllowInterrupt = false;
+    try {
+        liveDialogAllowInterrupt = localStorage.getItem('vocab_hub_ai_live_allow_interrupt') === 'true';
+    } catch (e) { }
+    let liveDialogLastPlaybackEndedAt = 0;
+    let liveDialogLastAssistantText = '';
     let liveDialogShowTranscript = false;
     let liveDialogStatus = 'idle'; // 'idle' | 'connecting' | 'reconnecting' | 'connected'
     let liveDialogMuted = false;
@@ -293,19 +299,37 @@
         const username = isLoggedIn ? String(profile.username).trim() : '';
         let passwordHash = '';
         if (username) {
-            try {
-                const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
-                    ? (SafeStorage.getItem('vocab_device_accounts') || localStorage.getItem('vocab_device_accounts'))
-                    : localStorage.getItem('vocab_device_accounts');
-                const list = raw ? JSON.parse(raw) : [];
-                if (Array.isArray(list)) {
-                    const hit = list.find(a => a && a.username === username && a.type !== 'bilibili' && a.hashedPassword);
-                    if (hit && hit.hashedPassword) passwordHash = String(hit.hashedPassword).trim();
-                }
-            } catch (e) { }
+            if (typeof window !== 'undefined' && typeof window.getSavedCloudPasswordHash === 'function') {
+                passwordHash = window.getSavedCloudPasswordHash(username) || '';
+            }
+            if (!passwordHash) {
+                try {
+                    const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+                        ? (SafeStorage.getItem('vocab_device_accounts') || localStorage.getItem('vocab_device_accounts'))
+                        : localStorage.getItem('vocab_device_accounts');
+                    const list = raw ? JSON.parse(raw) : [];
+                    if (Array.isArray(list)) {
+                        const hit = list.find(a => a && a.username === username && a.type !== 'bilibili' && a.hashedPassword);
+                        if (hit && hit.hashedPassword) passwordHash = String(hit.hashedPassword).trim();
+                    }
+                } catch (e) { }
+            }
         }
         const authorized = typeof window.isUserAuthorizedForAiTranslate === 'function' && window.isUserAuthorizedForAiTranslate();
         return { isLoggedIn, username, passwordHash, authorized };
+    }
+
+    function _handleMaybeReauthError(dataOrErr) {
+        const code = String((dataOrErr && (dataOrErr.status || dataOrErr.code)) || '');
+        const msg = String((dataOrErr && dataOrErr.message) || '');
+        if (code === 'reauth_required' || msg.includes('登录身份已过期')) {
+            _toast(msg || '登录身份已过期或未验证，请重新登录云端账号后再试');
+            if (typeof window !== 'undefined' && typeof window.promptHubAiCloudReauth === 'function') {
+                setTimeout(() => { window.promptHubAiCloudReauth(); }, 350);
+            }
+            return true;
+        }
+        return false;
     }
 
     function _makeRequestId(prefix) {
@@ -1074,7 +1098,9 @@
             const data = (resp && resp.data) || {};
             if (!resp || !resp.ok || (data.status !== 'ok' && data.status !== 'empty_speech')) {
                 _updateCoinBalance(data, 0);
-                _toast(data.message || '听写失败');
+                if (!_handleMaybeReauthError(data)) {
+                    _toast(data.message || '听写失败');
+                }
                 return;
             }
             if (data.status === 'empty_speech' || !String(data.text || '').trim()) {
@@ -1554,6 +1580,8 @@
         renderStage();
         try {
             const sess = window.AiLiveAudio.createLiveSession({
+                allowInterrupt: false,
+                echoTailMs: 420,
                 onStatus: (st) => {
                     if (st === 'connected') { liveTrStatus = 'connected'; renderStage(); }
                 },
@@ -1613,7 +1641,9 @@
             if (liveTrSession) { try { liveTrSession.disconnect(); } catch (e) { } liveTrSession = null; }
             liveTrStatus = 'idle';
             renderStage();
-            _toast((err && err.message) || '启动失败');
+            if (!_handleMaybeReauthError(err)) {
+                _toast((err && err.message) || '启动失败');
+            }
         }
     }
 
@@ -1809,14 +1839,21 @@
                 <div class="hub-ai-studio-bar-left">
                     ${_renderModelDropdownHtml('live_dialog', LIVE_DIALOG_MODELS, liveDialogModel, isBusyConn)}
                     <div class="hub-ai-studio-dropdown ${isSettingsOpen ? 'is-open' : ''}">
-                        <button type="button" class="hub-ai-studio-pill-trigger" ${isBusyConn ? 'disabled' : ''} onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
+                        <button type="button" class="hub-ai-studio-pill-trigger" onclick="HubAiStudio.togglePopover('settings', event)" title="语音设置">
                             <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">tune</span>
                             <span class="hub-ai-studio-pill-trigger-text" data-live-settings-trigger-text>${_esc(settingsSummary)}</span>
                             <span class="material-symbols-rounded hub-ai-studio-chevron" aria-hidden="true">expand_more</span>
                         </button>
                         <div class="hub-ai-studio-menu is-settings-panel" role="menu" onclick="event.stopPropagation()">
                             <div class="hub-ai-img-switch-list">
-                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="menuitemcheckbox" aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
+                                <button type="button" class="hub-ai-img-switch-row" data-live-interrupt-switch role="switch" aria-checked="${liveDialogAllowInterrupt ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveAllowInterrupt()">
+                                    <span class="hub-ai-img-switch-left">
+                                        <span class="material-symbols-rounded" aria-hidden="true">front_hand</span>
+                                        <span class="hub-ai-img-switch-text">允许实时打断</span>
+                                    </span>
+                                    <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
+                                </button>
+                                <button type="button" class="hub-ai-img-switch-row" data-live-tts-switch role="switch" ${isBusyConn ? 'disabled' : ''} aria-checked="${liveDialogUseTtsVoiceover ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveTtsVoiceover()">
                                     <span class="hub-ai-img-switch-left">
                                         <span class="material-symbols-rounded" aria-hidden="true">record_voice_over</span>
                                         <span class="hub-ai-img-switch-text">配音</span>
@@ -1829,7 +1866,7 @@
                                 <div class="hub-ai-img-setting-label">音色</div>
                                 <div class="hub-ai-studio-voice-grid" role="group" aria-label="音色选择">
                                     ${LIVE_VOICES.map(v => `
-                                        <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
+                                        <button type="button" class="hub-ai-img-ratio-chip ${liveDialogVoice === v.value ? 'is-active' : ''}" data-live-voice="${v.value}" ${isBusyConn ? 'disabled' : ''} aria-pressed="${liveDialogVoice === v.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogVoice('${v.value}')">${v.label}</button>
                                     `).join('')}
                                 </div>
                             </div>
@@ -1838,7 +1875,7 @@
                                     <div class="hub-ai-img-setting-label">思考档</div>
                                     <div class="hub-ai-studio-thinking-grid" style="grid-template-columns: repeat(${thinkingOptions.length}, minmax(0, 1fr));" role="group" aria-label="思考档选择">
                                         ${thinkingOptions.map(lv => `
-                                            <button type="button" class="hub-ai-img-ratio-chip ${effLiveThinking === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" aria-pressed="${effLiveThinking === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
+                                            <button type="button" class="hub-ai-img-ratio-chip ${effLiveThinking === lv.value ? 'is-active' : ''}" data-live-thinking="${lv.value}" ${isBusyConn ? 'disabled' : ''} aria-pressed="${effLiveThinking === lv.value ? 'true' : 'false'}" onclick="HubAiStudio.setLiveDialogThinkingLevel('${lv.value}')">${lv.label}</button>
                                         `).join('')}
                                     </div>
                                 </div>
@@ -2001,6 +2038,10 @@
         if (sw) {
             sw.setAttribute('aria-checked', liveDialogUseTtsVoiceover ? 'true' : 'false');
         }
+        const intSw = stageEl.querySelector('[data-live-interrupt-switch]');
+        if (intSw) {
+            intSw.setAttribute('aria-checked', liveDialogAllowInterrupt ? 'true' : 'false');
+        }
     }
 
     function setLiveDialogVoice(v) {
@@ -2026,6 +2067,49 @@
     function toggleLiveTtsVoiceover() {
         liveDialogUseTtsVoiceover = !liveDialogUseTtsVoiceover;
         _syncLiveDialogSettingsPanelUI();
+    }
+
+    function setLiveAllowInterrupt(enable) {
+        liveDialogAllowInterrupt = Boolean(enable);
+        try { localStorage.setItem('vocab_hub_ai_live_allow_interrupt', liveDialogAllowInterrupt ? 'true' : 'false'); } catch (e) { }
+        if (liveDialogSession && typeof liveDialogSession.setAllowInterrupt === 'function') {
+            liveDialogSession.setAllowInterrupt(liveDialogAllowInterrupt);
+        }
+        _syncLiveDialogSettingsPanelUI();
+        _toast(liveDialogAllowInterrupt ? '已开启实时打断（对着麦克风说话可打断）' : '已关闭实时打断（有效防回声截断）');
+    }
+
+    function toggleLiveAllowInterrupt() {
+        setLiveAllowInterrupt(!liveDialogAllowInterrupt);
+    }
+
+    function _normalizeForEchoMatch(str) {
+        return String(str || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+    }
+
+    function _isLikelyAssistantEcho(candidateText, recentAssistantText) {
+        const cand = _normalizeForEchoMatch(candidateText);
+        if (!cand || cand.length > 20) return false;
+        const recent = _normalizeForEchoMatch(recentAssistantText);
+        if (!recent) return false;
+        if (recent.includes(cand)) return true;
+        if (cand.length < 2) return false;
+        // 统计字符级重合并兼容中英文短语回声
+        const recentChars = new Map();
+        for (let i = 0; i < recent.length; i++) {
+            const ch = recent[i];
+            recentChars.set(ch, (recentChars.get(ch) || 0) + 1);
+        }
+        let hit = 0;
+        for (let i = 0; i < cand.length; i++) {
+            const ch = cand[i];
+            const rem = recentChars.get(ch) || 0;
+            if (rem > 0) {
+                hit++;
+                recentChars.set(ch, rem - 1);
+            }
+        }
+        return (hit / cand.length) >= 0.75;
     }
 
     function toggleLiveDialogMute() {
@@ -2563,8 +2647,20 @@
                         }
                     }
                 },
+                onOutputLevel: (rms) => {
+                    if (liveDialogSession && typeof liveDialogSession.setExternalOutputLevel === 'function') {
+                        liveDialogSession.setExternalOutputLevel(rms);
+                    }
+                },
                 onSpeakingChange: (isSpk) => {
+                    const prev = liveDialogTtsSpeaking;
                     liveDialogTtsSpeaking = Boolean(isSpk);
+                    if (prev && !liveDialogTtsSpeaking) {
+                        liveDialogLastPlaybackEndedAt = performance.now();
+                    }
+                    if (liveDialogSession && typeof liveDialogSession.setExternalSpeaking === 'function') {
+                        liveDialogSession.setExternalSpeaking(liveDialogTtsSpeaking);
+                    }
                     _syncLiveCaptionAndOrbDom();
                 }
             });
@@ -2577,11 +2673,37 @@
         try {
             let receivedOutputTranscript = false;
             let flushedForGeneration = false;
+            liveDialogLastPlaybackEndedAt = 0;
+            liveDialogLastAssistantText = '';
+            const _isEchoTranscriptSuppressed = (candidateText) => {
+                const nowMs = performance.now();
+                const inEchoGuardWindow = liveDialogTtsSpeaking || (liveDialogLastPlaybackEndedAt > 0 && (nowMs - liveDialogLastPlaybackEndedAt) < 1500);
+                if (!inEchoGuardWindow) return false;
+                const recentText = liveDialogCurrAssistant.trim() || liveDialogLastAssistantText;
+                return _isLikelyAssistantEcho(candidateText, recentText);
+            };
             const sess = window.AiLiveAudio.createLiveSession({
                 suppressNativeAudio: Boolean(liveDialogUseTtsVoiceover),
+                allowInterrupt: Boolean(liveDialogAllowInterrupt),
+                echoTailMs: 520,
                 noiseGateThreshold: 0.014,
                 noiseGateHoldMs: 360,
                 noiseGateFloorGain: 0.14,
+                onLocalBargeIn: () => {
+                    flushedForGeneration = false;
+                    liveDialogPendingCommit = false;
+                    liveDialogTtsLoading = false;
+                    liveDialogSyncedCaption = '';
+                    liveDialogSyncedTranscript = '';
+                    if (liveDialogTtsPipeline) {
+                        try { liveDialogTtsPipeline.cancel(); } catch (e) { }
+                    }
+                    if (!liveDialogShowTranscript) {
+                        _syncLiveCaptionAndOrbDom();
+                    } else {
+                        renderStage();
+                    }
+                },
                 getHistoryTurns: () => liveDialogTurns
                     .filter(t => t && String(t.text || '').trim())
                     .map(t => ({
@@ -2628,11 +2750,16 @@
                 },
                 onNativeSpeakingChange: (isSpk) => {
                     if (liveDialogUseTtsVoiceover) return;
+                    const prev = liveDialogTtsSpeaking;
                     liveDialogTtsSpeaking = Boolean(isSpk);
+                    if (prev && !liveDialogTtsSpeaking) {
+                        liveDialogLastPlaybackEndedAt = performance.now();
+                    }
                     _syncLiveCaptionAndOrbDom();
                 },
                 onInterimTranscript: (text) => {
                     if (!text) return;
+                    if (_isEchoTranscriptSuppressed(text)) return;
                     liveDialogCurrUser = text;
                     if (!liveDialogShowTranscript) {
                         if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
@@ -2645,6 +2772,8 @@
                     renderStage();
                 },
                 onInputTranscript: (chunk) => {
+                    if (!chunk) return;
+                    if (_isEchoTranscriptSuppressed(liveDialogCurrUser + chunk) || _isEchoTranscriptSuppressed(chunk)) return;
                     liveDialogCurrUser += chunk;
                     if (!liveDialogShowTranscript) {
                         if (!liveDialogCurrAssistant.trim() && !liveDialogSyncedCaption) {
@@ -2661,6 +2790,7 @@
                     flushedForGeneration = false;
                     liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
+                    liveDialogLastAssistantText = liveDialogCurrAssistant;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
                         if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
@@ -2678,6 +2808,7 @@
                     flushedForGeneration = false;
                     liveDialogPendingCommit = false;
                     liveDialogCurrAssistant += chunk;
+                    liveDialogLastAssistantText = liveDialogCurrAssistant;
                     if (liveDialogUseTtsVoiceover && liveDialogTtsPipeline) {
                         if (!liveDialogSyncedCaption) liveDialogTtsLoading = true;
                         liveDialogTtsPipeline.pushTextDelta(chunk);
@@ -2767,6 +2898,7 @@
                 thinkingLevel: effectiveThinkingLevel,
                 voiceName: liveDialogVoice,
                 useTtsVoiceover: Boolean(liveDialogUseTtsVoiceover),
+                allowInterrupt: Boolean(liveDialogAllowInterrupt),
                 username: auth.username,
                 passwordHash: auth.passwordHash,
                 requestId: _makeRequestId('live_dlg'),
@@ -2778,7 +2910,9 @@
             liveDialogTtsSpeaking = false;
             liveDialogStatus = 'idle';
             renderStage();
-            _toast((err && err.message) || '启动失败');
+            if (!_handleMaybeReauthError(err)) {
+                _toast((err && err.message) || '启动失败');
+            }
         }
     }
 
@@ -2930,6 +3064,8 @@
         setLiveDialogThinkingLevel,
         setLiveTtsVoiceover,
         toggleLiveTtsVoiceover,
+        setLiveAllowInterrupt,
+        toggleLiveAllowInterrupt,
         toggleLiveDialogMute,
         clearLiveDialogTurns,
         playLiveTurnVoiceover,

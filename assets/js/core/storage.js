@@ -253,12 +253,16 @@ function _compactAuthSessionForStorage(strVal, maxAvatarLen = 300) {
         const p = JSON.parse(strVal);
         if (p && typeof p === 'object') {
             const avatar = (typeof p.avatar === 'string' && p.avatar.length <= maxAvatarLen) ? p.avatar : '';
+            const rawHash = (typeof p.authHash === 'string' && p.authHash.length <= 128)
+                ? p.authHash
+                : ((typeof p.hashedPassword === 'string' && p.hashedPassword.length <= 128) ? p.hashedPassword : '');
             return JSON.stringify({
                 isLoggedIn: Boolean(p.isLoggedIn),
                 type: p.type || 'cloud',
                 username: p.username || '',
                 avatar,
-                openId: p.openId || ''
+                openId: p.openId || '',
+                authHash: rawHash
             });
         }
     } catch (e) { }

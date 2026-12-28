@@ -1136,6 +1136,29 @@
     }
     window.getHubAiModelRuntimeState = _getHubAiModelRuntimeState;
 
+    function _scheduleHubAiModelStatusRefresh() {
+        try {
+            if (hubAiStatusRefreshTimer) {
+                clearTimeout(hubAiStatusRefreshTimer);
+                hubAiStatusRefreshTimer = 0;
+            }
+            const now = Date.now();
+            let earliest = Infinity;
+            hubAiModelRuntimeStates.forEach((st) => {
+                if (!st) return;
+                if (st.freeResetAt && st.freeResetAt > now && st.freeResetAt < earliest) earliest = st.freeResetAt;
+                if (st.paidResetAt && st.paidResetAt > now && st.paidResetAt < earliest) earliest = st.paidResetAt;
+            });
+            if (Number.isFinite(earliest)) {
+                const delay = Math.max(5000, Math.min(120000, (earliest - now) + 1500));
+                hubAiStatusRefreshTimer = setTimeout(() => {
+                    hubAiStatusRefreshTimer = 0;
+                    void _refreshHubAiModelStatuses();
+                }, delay);
+            }
+        } catch (e) { }
+    }
+
     function _updateHubAiModelRuntimeState(modelId, statusObj) {
         if (!modelId || !statusObj || typeof statusObj !== 'object') return;
         hubAiModelRuntimeStates.set(String(modelId), {
@@ -1147,6 +1170,7 @@
             pricePeriod: statusObj.pricePeriod || _getHubAiPricingPeriod().period,
             pricePeriodLabel: statusObj.pricePeriodLabel || _getHubAiPricingPeriod().label
         });
+        _scheduleHubAiModelStatusRefresh();
         _ensureModelSelect({ forceSync: true });
         if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
             window.HubAiStudio.renderStage();
@@ -1174,6 +1198,7 @@
                         });
                     }
                 });
+                _scheduleHubAiModelStatusRefresh();
                 _ensureModelSelect({ forceSync: true });
                 _updateComposerMetaUI();
                 if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
@@ -6314,7 +6339,11 @@
         const hasContent = Boolean(msg.content);
         const hasReasoning = Boolean(msg.reasoning);
         if (isError) {
-            return _safeEsc(msg.content);
+            const errText = _safeEsc(msg.content);
+            if (msg.reauthRequired) {
+                return `${errText}<div style="margin-top:8px;"><button type="button" class="btn btn-tonal btn-sm" onclick="window.promptHubAiCloudReauth && window.promptHubAiCloudReauth()"><span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">login</span>重新验证云端账号</button></div>`;
+            }
+            return errText;
         }
         if (isPending && !hasContent && !hasReasoning && !msg.imageId) {
             const pendingText = msg.pendingText || ('正在思考...');
@@ -8540,6 +8569,10 @@
 
     function _getSavedPasswordHash(username) {
         if (!username) return '';
+        if (typeof window !== 'undefined' && typeof window.getSavedCloudPasswordHash === 'function') {
+            const h = window.getSavedCloudPasswordHash(username);
+            if (h) return h;
+        }
         try {
             const raw = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
                 ? SafeStorage.getItem('vocab_device_accounts')
@@ -8552,6 +8585,21 @@
         } catch (e) { }
         return '';
     }
+
+    function promptHubAiCloudReauth() {
+        const user = (typeof currentUser === 'string' && currentUser && !currentUser.startsWith('游客'))
+            ? currentUser
+            : ((typeof window !== 'undefined' && window.currentUser && !String(window.currentUser).startsWith('游客')) ? String(window.currentUser) : '');
+        if (typeof switchView === 'function') {
+            switchView('view-auth');
+        }
+        if (user && typeof showManualLoginForm === 'function') {
+            setTimeout(() => {
+                try { showManualLoginForm(user); } catch (e) { }
+            }, 60);
+        }
+    }
+    window.promptHubAiCloudReauth = promptHubAiCloudReauth;
 
     function _createStreamRevealer(task, sessionId, msgIdx, pendingMsg) {
         let targetReasoning = '';
@@ -9186,6 +9234,7 @@
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 生图失败，请稍后重试');
             }
             pendingMsg.pending = false;
@@ -9653,6 +9702,7 @@
                     setUserAiTranslateAccess(username, false);
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 回复失败，请稍后重试');
             }
             pendingMsg.pending = false;
@@ -9854,10 +9904,14 @@
                     });
                 }
             } else {
+                if (data.modelStatus) {
+                    _updateHubAiModelRuntimeState('gemini-3.5-flash-lite', data.modelStatus);
+                }
                 if (typeof data.balance === 'number' && typeof CoinManager !== 'undefined' && typeof CoinManager.applyAiTranslateBalanceUpdate === 'function') {
                     CoinManager.applyAiTranslateBalanceUpdate({ balance: data.balance, delta: 0 });
                 }
                 pendingMsg.error = true;
+                if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
                 pendingMsg.content = data.message || '批量翻译失败，请稍后重试';
             }
             pendingMsg.pending = false;

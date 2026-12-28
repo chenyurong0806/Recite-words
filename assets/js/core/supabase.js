@@ -1289,8 +1289,65 @@ async function supabaseUpdatePassword(username, oldPassword, newPassword) {
                     SafeStorage.setItem('vocab_device_accounts', JSON.stringify(list));
                 }
             }
+            if (typeof window !== 'undefined' && window.currentUserProfile && window.currentUserProfile.username === username) {
+                window.currentUserProfile.authHash = hashedNew;
+                SafeStorage.setItem('vocab_auth_session', JSON.stringify(window.currentUserProfile));
+            } else {
+                const rawSess = SafeStorage.getItem('vocab_auth_session');
+                if (rawSess) {
+                    const sess = JSON.parse(rawSess);
+                    if (sess && sess.username === username && sess.type !== 'bilibili') {
+                        sess.authHash = hashedNew;
+                        SafeStorage.setItem('vocab_auth_session', JSON.stringify(sess));
+                    }
+                }
+            }
         }
     } catch (e) { }
+}
+
+function getSavedCloudPasswordHash(username) {
+    const cleanName = String(username || '').trim();
+    if (!cleanName || cleanName.startsWith('游客')) return '';
+    try {
+        // 1. 当前内存登录态
+        if (typeof window !== 'undefined' && window.currentUserProfile && window.currentUserProfile.username === cleanName) {
+            const memHash = window.currentUserProfile.authHash || window.currentUserProfile.hashedPassword || '';
+            if (memHash && typeof memHash === 'string' && memHash.length <= 128) return memHash;
+        }
+        // 2. Cookie / Storage 冗余的 vocab_auth_session
+        const rawSess = (typeof SafeStorage !== 'undefined' && SafeStorage.getItem)
+            ? SafeStorage.getItem('vocab_auth_session')
+            : (typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem('vocab_auth_session') : '');
+        if (rawSess) {
+            const sess = JSON.parse(rawSess);
+            if (sess && sess.username === cleanName && sess.type !== 'bilibili') {
+                const sHash = sess.authHash || sess.hashedPassword || '';
+                if (sHash && typeof sHash === 'string' && sHash.length <= 128) return sHash;
+            }
+        }
+        // 3. vocab_device_accounts（兼容 SafeStorage 与原生 localStorage）
+        const rawSources = [];
+        if (typeof SafeStorage !== 'undefined' && SafeStorage.getItem) {
+            const s = SafeStorage.getItem('vocab_device_accounts');
+            if (s) rawSources.push(s);
+        }
+        if (typeof window !== 'undefined' && window.localStorage) {
+            const ls = window.localStorage.getItem('vocab_device_accounts');
+            if (ls && !rawSources.includes(ls)) rawSources.push(ls);
+        }
+        for (const raw of rawSources) {
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+                const match = list.find(a => a && a.username === cleanName && a.type !== 'bilibili' && a.hashedPassword);
+                if (match && typeof match.hashedPassword === 'string') return match.hashedPassword;
+            }
+        }
+    } catch (e) { }
+    return '';
+}
+if (typeof window !== 'undefined') {
+    window.getSavedCloudPasswordHash = getSavedCloudPasswordHash;
 }
 
 async function supabaseDeleteAccount(username, password = null) {

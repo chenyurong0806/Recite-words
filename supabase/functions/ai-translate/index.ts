@@ -90,17 +90,20 @@ const IMAGE_SIZE_PRICING: Record<string, number> = {
 const DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-3";
 const DEFAULT_IMAGE_MODEL_DISPLAY = "Nano Banana 3";
 
-// Google 双免费层 Key 池与付费层冷却状态（内存 + Supabase 表共享）
-const GOOGLE_FREE_RPM_COOLDOWN_MS = 65_000;
-const GOOGLE_PAID_RPM_COOLDOWN_MS = 45_000;
+// Google 多免费层 Key 池与付费层冷却状态（内存 + Supabase 表共享）
+const GOOGLE_FREE_RPM_COOLDOWN_MS = 45_000;
+const GOOGLE_PAID_RPM_COOLDOWN_MS = 30_000;
 const GOOGLE_PAID_EXHAUSTED_COOLDOWN_MS = 15 * 60_000;
 const GOOGLE_INVALID_KEY_COOLDOWN_MS = 6 * 3600_000;
+const GOOGLE_PAID_INVALID_KEY_COOLDOWN_MS = 3600_000;
 const GOOGLE_NOT_FOUND_COOLDOWN_MS = 10 * 60_000;
-const MODEL_STATE_SYNC_TTL_MS = 20_000;
+const GOOGLE_OVERLOADED_FREE_COOLDOWN_MS = 20_000;
+const GOOGLE_OVERLOADED_PAID_COOLDOWN_MS = 15_000;
+const MODEL_STATE_SYNC_TTL_MS = 10_000;
 // API 定价换算基准：1 词币 = $0.0002 USD（即 $1 = 5000 词币）
 const COINS_PER_USD = 5000;
 
-type FreeKeySlot = "free_1" | "free_2";
+type FreeKeySlot = "free_1" | "free_2" | "free_3" | "free_4" | "free_5";
 type PricingPeriod = "peak" | "off_peak";
 
 interface GoogleKeyEntry {
@@ -111,6 +114,7 @@ interface GoogleKeyEntry {
 interface ModelTierStateEntry {
   free1Until: number;
   free2Until: number;
+  extraFreeUntil?: Record<string, number>;
   paidCooldownUntil: number;
   paidExhaustedUntil: number;
   lastErrorCode?: string;
@@ -118,6 +122,7 @@ interface ModelTierStateEntry {
 
 const modelTierStates = new Map<string, ModelTierStateEntry>();
 const freeKeyRrCursor = new Map<string, number>();
+const globalInvalidKeySlots = new Map<string, number>();
 let lastModelStateSyncAt = 0;
 const ttsCandidateCooldownUntil = new Map<string, number>();
 
@@ -568,13 +573,26 @@ const TTS_ALLOWED_VOICES = new Set([
 ]);
 
 function getGoogleFreeApiKeys(): GoogleKeyEntry[] {
-  const k1 = (Deno.env.get("GOOGLE_FREE_API_KEY_1") || "").trim();
-  const k2 = (Deno.env.get("GOOGLE_FREE_API_KEY_2") || "").trim();
-  const legacy = (Deno.env.get("GOOGLE_FREE_API_KEY") || "").trim();
+  const slots: Array<{ slot: FreeKeySlot; envName: string }> = [
+    { slot: "free_1", envName: "GOOGLE_FREE_API_KEY_1" },
+    { slot: "free_2", envName: "GOOGLE_FREE_API_KEY_2" },
+    { slot: "free_3", envName: "GOOGLE_FREE_API_KEY_3" },
+    { slot: "free_4", envName: "GOOGLE_FREE_API_KEY_4" },
+    { slot: "free_5", envName: "GOOGLE_FREE_API_KEY_5" },
+  ];
+  const seen = new Set<string>();
   const out: GoogleKeyEntry[] = [];
-  if (k1) out.push({ slot: "free_1", key: k1 });
-  if (k2 && k2 !== k1) out.push({ slot: "free_2", key: k2 });
-  if (out.length === 0 && legacy) out.push({ slot: "free_1", key: legacy });
+  for (const s of slots) {
+    const val = (Deno.env.get(s.envName) || "").trim();
+    if (val && !seen.has(val)) {
+      seen.add(val);
+      out.push({ slot: s.slot, key: val });
+    }
+  }
+  if (out.length === 0) {
+    const legacy = (Deno.env.get("GOOGLE_FREE_API_KEY") || "").trim();
+    if (legacy) out.push({ slot: "free_1", key: legacy });
+  }
   return out;
 }
 
@@ -598,6 +616,30 @@ function _getOrCreateTierState(modelId: string): ModelTierStateEntry {
     modelTierStates.set(modelId, entry);
   }
   return entry;
+}
+
+function _getSlotCooldownUntil(st: ModelTierStateEntry, slot: FreeKeySlot, now = Date.now()): number {
+  const globalUntil = globalInvalidKeySlots.get(slot) || 0;
+  if (globalUntil > 0 && globalUntil <= now) {
+    globalInvalidKeySlots.delete(slot);
+  }
+  let modelUntil = 0;
+  if (slot === "free_1") modelUntil = st.free1Until;
+  else if (slot === "free_2") modelUntil = st.free2Until;
+  else modelUntil = st.extraFreeUntil?.[slot] || 0;
+  return Math.max(globalUntil > now ? globalUntil : 0, modelUntil > now ? modelUntil : 0);
+}
+
+function _setSlotCooldownUntil(st: ModelTierStateEntry, slot: FreeKeySlot, untilMs: number): void {
+  if (slot === "free_1") {
+    st.free1Until = untilMs;
+  } else if (slot === "free_2") {
+    st.free2Until = untilMs;
+  } else {
+    if (!st.extraFreeUntil) st.extraFreeUntil = {};
+    if (untilMs > 0) st.extraFreeUntil[slot] = untilMs;
+    else delete st.extraFreeUntil[slot];
+  }
 }
 
 function _parseTimestamptzMs(val: unknown): number {
@@ -632,41 +674,132 @@ function getNextPacificMidnightMs(now = Date.now()): number {
   }
 }
 
+interface GoogleCooldownInfo {
+  durationMs: number;
+  isExhausted: boolean;
+  reason: string;
+  globalKeyInvalid?: boolean;
+}
+
+function _stripGoogleRateLimitBoilerplate(rawLower: string): string {
+  return rawLower
+    .replace(/please\s+check\s+your\s+plan\s+and\s+billing\s+details\.?/g, " ")
+    .replace(/check\s+your\s+plan\s+and\s+billing\s+details\.?/g, " ")
+    .replace(/plan\s+and\s+billing/g, " ")
+    .replace(/https?:\/\/ai\.google\.dev\/gemini-api\/docs\/rate-limits[^\s"')}]*/g, " ");
+}
+
 function computeGoogleCooldownMs(
   status: number,
   errorText: string,
   tier: "free" | "paid",
   retryAfterHeader?: string | null,
-): { durationMs: number; isExhausted: boolean; reason: string } {
-  const lower = String(errorText || "").toLowerCase();
-  const isDaily = /per\s*day|perday|\bdaily\b|\brpd\b|generaterequestsperday/.test(lower);
-  const isBilling = /billing|spend\s*cap|budget|insufficient\s*credit|account.*suspend|payment\s*required/.test(lower);
-  const isInvalidKey = /api_key_invalid|api key not valid|expired.*key|invalid.*api.*key/.test(lower);
-  const isPermission = status === 403 || lower.includes("permission") || lower.includes("not enabled") || lower.includes("free tier");
-  const isNotFound = status === 404 || lower.includes("not found");
+): GoogleCooldownInfo {
+  const rawStr = String(errorText || "");
+  const lower = rawStr.toLowerCase();
 
+  let parsedStatus = "";
+  let parsedMessage = "";
+  let retryDelaySecFromJson = 0;
+  let violationText = "";
+
+  try {
+    const obj = JSON.parse(rawStr) as Record<string, unknown>;
+    const errObj = (obj && typeof obj.error === "object" && obj.error)
+      ? obj.error as Record<string, unknown>
+      : obj;
+    if (typeof errObj.status === "string") parsedStatus = errObj.status.toLowerCase();
+    if (typeof errObj.message === "string") parsedMessage = errObj.message.toLowerCase();
+    const details = Array.isArray(errObj.details) ? errObj.details : [];
+    const violParts: string[] = [];
+    for (const det of details) {
+      if (!det || typeof det !== "object") continue;
+      const d = det as Record<string, unknown>;
+      const t = String(d["@type"] || "").toLowerCase();
+      if (t.includes("retryinfo") && typeof d.retryDelay === "string") {
+        const m = d.retryDelay.match(/([\d.]+)\s*s/i);
+        if (m) retryDelaySecFromJson = Math.max(retryDelaySecFromJson, Number(m[1]) || 0);
+      }
+      if (t.includes("quotafailure") && Array.isArray(d.violations)) {
+        for (const v of d.violations) {
+          if (!v || typeof v !== "object") continue;
+          const vo = v as Record<string, unknown>;
+          if (typeof vo.quotaMetric === "string") violParts.push(vo.quotaMetric);
+          if (typeof vo.quotaId === "string") violParts.push(vo.quotaId);
+          if (typeof vo.description === "string") violParts.push(vo.description);
+        }
+      }
+      if (t.includes("errorinfo") && typeof d.reason === "string") {
+        violParts.push(d.reason);
+      }
+    }
+    violationText = violParts.join(" ").toLowerCase();
+  } catch {
+    // 非 JSON 错误文本，走正则兜底
+  }
+
+  const combined = `${parsedStatus} ${parsedMessage} ${violationText} ${lower}`;
+  const cleanedForBilling = _stripGoogleRateLimitBoilerplate(`${parsedMessage} ${violationText} ${lower}`);
+
+  const isInvalidKey = /api_key_invalid|api key not valid|expired.*api.*key|invalid.*api.*key/.test(combined);
   if (isInvalidKey) {
-    return { durationMs: GOOGLE_INVALID_KEY_COOLDOWN_MS, isExhausted: true, reason: "invalid_key" };
+    return {
+      durationMs: tier === "free" ? GOOGLE_INVALID_KEY_COOLDOWN_MS : GOOGLE_PAID_INVALID_KEY_COOLDOWN_MS,
+      isExhausted: true,
+      reason: "invalid_key",
+      globalKeyInvalid: true,
+    };
   }
+
+  // 免费层明确返回 limit: 0 或不支持免费层
+  const isFreeZeroLimit = tier === "free" && (
+    /limit:\s*0\b/.test(combined) ||
+    /free_tier_requests.*limit:\s*0/.test(combined) ||
+    /free\s+tier\s+is\s+not\s+available/.test(combined) ||
+    /not\s+available\s+in\s+your\s+country/.test(combined)
+  );
+  if (isFreeZeroLimit) {
+    return { durationMs: 6 * 3600_000, isExhausted: true, reason: "free_tier_zero_limit" };
+  }
+
+  // 每日配额（RPD）耗尽：冷却至太平洋时间次日 00:05
+  const isDaily = /perday|per_day|per\s*day|\bdaily\b|\brpd\b|requestsperday|generaterequestsperday/.test(
+    violationText || combined,
+  );
   if (isDaily) {
-    return { durationMs: Math.max(30 * 60_000, getNextPacificMidnightMs() - Date.now()), isExhausted: true, reason: "daily_quota" };
+    return {
+      durationMs: Math.max(30 * 60_000, getNextPacificMidnightMs() - Date.now()),
+      isExhausted: true,
+      reason: "daily_quota",
+    };
   }
+
+  // 真实账单/额度耗尽（已剔除 Google 429 模板文案 "please check your plan and billing details"）
+  const isBilling = status === 402 || /billing\s*account|spend\s*cap|budget\s*exceeded|insufficient\s*credit|account.*suspend|payment\s*required|delinquent|prepayment/.test(cleanedForBilling);
   if (isBilling) {
-    return { durationMs: tier === "paid" ? GOOGLE_PAID_EXHAUSTED_COOLDOWN_MS : 6 * 3600_000, isExhausted: true, reason: "billing_limit" };
+    return {
+      durationMs: tier === "paid" ? GOOGLE_PAID_EXHAUSTED_COOLDOWN_MS : 6 * 3600_000,
+      isExhausted: true,
+      reason: "billing_limit",
+    };
   }
+
+  const isPermission = status === 403 || /\bpermission_denied\b|not\s+enabled|api\s+has\s+not\s+been\s+used/.test(combined);
   if (isPermission && tier === "free") {
     return { durationMs: 3600_000, isExhausted: true, reason: "free_tier_unavailable" };
   }
   if (isPermission && tier === "paid") {
     return { durationMs: GOOGLE_PAID_EXHAUSTED_COOLDOWN_MS, isExhausted: true, reason: "paid_permission" };
   }
+
+  const isNotFound = status === 404 || /\bnot_found\b|model\s+.*not\s+found/.test(combined);
   if (isNotFound) {
     return { durationMs: GOOGLE_NOT_FOUND_COOLDOWN_MS, isExhausted: true, reason: "model_not_found" };
   }
 
-  // 解析 Retry-After 或错误文本中的 "retry in Xs"
-  let hintSec = 0;
-  if (retryAfterHeader) {
+  // 解析 Retry-After / RetryInfo.retryDelay / "retry in Xs"
+  let hintSec = retryDelaySecFromJson;
+  if (!hintSec && retryAfterHeader) {
     const parsed = Number(retryAfterHeader);
     if (Number.isFinite(parsed) && parsed > 0) hintSec = parsed;
   }
@@ -674,38 +807,71 @@ function computeGoogleCooldownMs(
     const m = lower.match(/retry\s*(?:in|after)?\s*([\d.]+)\s*s/);
     if (m) hintSec = Number(m[1]) || 0;
   }
+
+  const isMinuteQuota = /perminute|per_minute|per\s*minute|\brpm\b|\btpm\b|requestsperminute|tokensperminute/.test(
+    violationText || combined,
+  );
   if (hintSec > 0) {
-    const clamped = Math.min(300_000, Math.max(25_000, Math.ceil(hintSec * 1000) + 2_000));
-    return { durationMs: clamped, isExhausted: false, reason: "rate_limit_retry_after" };
-  }
-  if (status === 429 || status === 503) {
+    const clamped = Math.min(90_000, Math.max(15_000, Math.ceil(hintSec * 1000) + 2_000));
     return {
-      durationMs: tier === "free" ? GOOGLE_FREE_RPM_COOLDOWN_MS : GOOGLE_PAID_RPM_COOLDOWN_MS,
-      isExhausted: tier === "paid" && /quota|exceeded|limit/.test(lower),
-      reason: status === 503 ? "overloaded" : "rpm_limit",
+      durationMs: clamped,
+      isExhausted: false,
+      reason: isMinuteQuota ? "rpm_limit" : "rate_limit_retry_after",
     };
   }
-  return { durationMs: GOOGLE_FREE_RPM_COOLDOWN_MS, isExhausted: false, reason: "transient" };
+
+  if (status === 429 || isMinuteQuota) {
+    return {
+      durationMs: tier === "free" ? GOOGLE_FREE_RPM_COOLDOWN_MS : GOOGLE_PAID_RPM_COOLDOWN_MS,
+      isExhausted: false,
+      reason: /tokensperminute|\btpm\b/.test(violationText || combined) ? "tpm_limit" : "rpm_limit",
+    };
+  }
+
+  if (status === 503 || status === 500 || status === 502 || status === 504) {
+    return {
+      durationMs: tier === "free" ? GOOGLE_OVERLOADED_FREE_COOLDOWN_MS : GOOGLE_OVERLOADED_PAID_COOLDOWN_MS,
+      isExhausted: false,
+      reason: "overloaded",
+    };
+  }
+
+  return {
+    durationMs: tier === "free" ? GOOGLE_FREE_RPM_COOLDOWN_MS : GOOGLE_PAID_RPM_COOLDOWN_MS,
+    isExhausted: false,
+    reason: "transient",
+  };
 }
 
-function getOrderedHealthyFreeKeys(modelId: string, now = Date.now()): GoogleKeyEntry[] {
+// 纯函数：只读查询健康免费 Key（不修改轮询游标）
+function getHealthyFreeKeys(modelId: string, now = Date.now()): GoogleKeyEntry[] {
   const all = getGoogleFreeApiKeys();
   if (all.length === 0) return [];
   const st = _getOrCreateTierState(modelId);
-  const healthy = all.filter((entry) => {
-    const until = entry.slot === "free_1" ? st.free1Until : st.free2Until;
-    if (until > 0 && until <= now) {
-      if (entry.slot === "free_1") st.free1Until = 0;
-      else st.free2Until = 0;
+  return all.filter((entry) => {
+    const until = _getSlotCooldownUntil(st, entry.slot, now);
+    if (until === 0) {
+      if (entry.slot === "free_1" && st.free1Until > 0 && st.free1Until <= now) st.free1Until = 0;
+      else if (entry.slot === "free_2" && st.free2Until > 0 && st.free2Until <= now) st.free2Until = 0;
+      else if (st.extraFreeUntil?.[entry.slot] && st.extraFreeUntil[entry.slot] <= now) delete st.extraFreeUntil[entry.slot];
       return true;
     }
-    return until <= now;
+    return false;
   });
+}
+
+// 可变函数：实际发起 API 调用前按轮询顺序选择健康免费 Key
+function selectOrderedHealthyFreeKeys(modelId: string, now = Date.now()): GoogleKeyEntry[] {
+  const healthy = getHealthyFreeKeys(modelId, now);
   if (healthy.length <= 1) return healthy;
-  // 按模型轮询负载均衡，避免流量集中压爆单个免费层 Key
   const cursor = (freeKeyRrCursor.get(modelId) || 0) % healthy.length;
   freeKeyRrCursor.set(modelId, cursor + 1);
   return [...healthy.slice(cursor), ...healthy.slice(0, cursor)];
+}
+
+// 兼容旧调用名（只读）
+function getOrderedHealthyFreeKeys(modelId: string, now = Date.now()): GoogleKeyEntry[] {
+  return getHealthyFreeKeys(modelId, now);
 }
 
 function isGooglePaidBlocked(modelId: string, now = Date.now()): { blocked: boolean; resetAt: number } {
@@ -717,7 +883,7 @@ function isGooglePaidBlocked(modelId: string, now = Date.now()): { blocked: bool
 }
 
 function isGoogleFreeCoolingDown(modelId: string, now = Date.now()): boolean {
-  return getOrderedHealthyFreeKeys(modelId, now).length === 0;
+  return getHealthyFreeKeys(modelId, now).length === 0;
 }
 
 function markGoogleFreeKeyCooldown(
@@ -728,13 +894,17 @@ function markGoogleFreeKeyCooldown(
   reason = "",
   supabaseUrl = "",
   serviceRoleKey = "",
+  globalKeyInvalid = false,
 ): number {
   const untilMs = Date.now() + Math.max(5_000, ms);
   const st = _getOrCreateTierState(modelId);
-  if (slot === "free_1") st.free1Until = Math.max(st.free1Until, untilMs);
-  else st.free2Until = Math.max(st.free2Until, untilMs);
+  const prev = _getSlotCooldownUntil(st, slot, 0);
+  _setSlotCooldownUntil(st, slot, Math.max(prev, untilMs));
+  if (globalKeyInvalid) {
+    globalInvalidKeySlots.set(slot, Math.max(globalInvalidKeySlots.get(slot) || 0, untilMs));
+  }
   if (errorCode) st.lastErrorCode = errorCode;
-  if (supabaseUrl && serviceRoleKey) {
+  if (supabaseUrl && serviceRoleKey && (slot === "free_1" || slot === "free_2")) {
     void callSupabaseRpc(supabaseUrl, serviceRoleKey, "upsert_ai_model_tier_state", {
       p_model_id: modelId,
       p_slot: slot,
@@ -778,6 +948,40 @@ function markGooglePaidLimit(
   return untilMs;
 }
 
+function markGoogleKeyHealthy(
+  modelId: string,
+  slot: FreeKeySlot | "paid",
+  supabaseUrl = "",
+  serviceRoleKey = "",
+): void {
+  const st = _getOrCreateTierState(modelId);
+  let dbSlot = "";
+  if (slot === "paid") {
+    if (st.paidCooldownUntil > 0 || st.paidExhaustedUntil > 0) {
+      st.paidCooldownUntil = 0;
+      st.paidExhaustedUntil = 0;
+      dbSlot = "clear_paid";
+    }
+  } else {
+    const prev = _getSlotCooldownUntil(st, slot, 0);
+    if (prev > 0 || globalInvalidKeySlots.has(slot)) {
+      _setSlotCooldownUntil(st, slot, 0);
+      globalInvalidKeySlots.delete(slot);
+      if (slot === "free_1") dbSlot = "clear_free_1";
+      else if (slot === "free_2") dbSlot = "clear_free_2";
+    }
+  }
+  if (dbSlot && supabaseUrl && serviceRoleKey) {
+    void callSupabaseRpc(supabaseUrl, serviceRoleKey, "upsert_ai_model_tier_state", {
+      p_model_id: modelId,
+      p_slot: dbSlot,
+      p_until: new Date().toISOString(),
+      p_error_code: null,
+      p_error_reason: null,
+    }).catch(() => {});
+  }
+}
+
 async function syncModelStatesFromDb(supabaseUrl: string, serviceRoleKey: string, force = false): Promise<void> {
   if (!supabaseUrl || !serviceRoleKey) return;
   const now = Date.now();
@@ -795,10 +999,11 @@ async function syncModelStatesFromDb(supabaseUrl: string, serviceRoleKey: string
       const f2 = _parseTimestamptzMs(row.free_key2_cooldown_until);
       const pc = _parseTimestamptzMs(row.paid_cooldown_until);
       const pe = _parseTimestamptzMs(row.paid_exhausted_until);
-      cur.free1Until = f1 > now ? Math.max(cur.free1Until, f1) : 0;
-      cur.free2Until = f2 > now ? Math.max(cur.free2Until, f2) : 0;
-      cur.paidCooldownUntil = pc > now ? Math.max(cur.paidCooldownUntil, pc) : 0;
-      cur.paidExhaustedUntil = pe > now ? Math.max(cur.paidExhaustedUntil, pe) : 0;
+      // 不以 DB 的旧 0 值覆盖本地尚未过期的内存冷却状态
+      cur.free1Until = Math.max(cur.free1Until > now ? cur.free1Until : 0, f1 > now ? f1 : 0);
+      cur.free2Until = Math.max(cur.free2Until > now ? cur.free2Until : 0, f2 > now ? f2 : 0);
+      cur.paidCooldownUntil = Math.max(cur.paidCooldownUntil > now ? cur.paidCooldownUntil : 0, pc > now ? pc : 0);
+      cur.paidExhaustedUntil = Math.max(cur.paidExhaustedUntil > now ? cur.paidExhaustedUntil : 0, pe > now ? pe : 0);
       if (typeof row.last_error_code === "string") cur.lastErrorCode = row.last_error_code;
     }
   } catch {
@@ -833,13 +1038,13 @@ function getGoogleModelEffectiveStatus(modelId: string, now = Date.now()): Model
   const freeKeys = getGoogleFreeApiKeys();
   const paidKey = getGooglePaidApiKey();
   const st = _getOrCreateTierState(modelId);
-  const healthyFree = getOrderedHealthyFreeKeys(modelId, now);
+  const healthyFree = getHealthyFreeKeys(modelId, now);
   const paidStatus = isGooglePaidBlocked(modelId, now);
   const periodInfo = getPricingPeriod(new Date(now));
 
   const freeCooldowns: number[] = [];
   for (const k of freeKeys) {
-    const u = k.slot === "free_1" ? st.free1Until : st.free2Until;
+    const u = _getSlotCooldownUntil(st, k.slot, now);
     if (u > now) freeCooldowns.push(u);
   }
   const freeResetAt = freeCooldowns.length > 0 ? Math.min(...freeCooldowns) : null;
@@ -920,7 +1125,7 @@ function buildAllModelStatusesSnapshot(now = Date.now()): Record<string, ModelRu
 }
 
 function isGoogleQuotaOrTierError(status: number, errorText: string): boolean {
-  if (status === 429 || status === 503) return true;
+  if (status === 429 || status === 503 || status === 502 || status === 504) return true;
   const lower = String(errorText || "").toLowerCase();
   if (status === 401 || status === 402 || status === 403 || status === 404 || status === 400) {
     if (
@@ -933,8 +1138,11 @@ function isGoogleQuotaOrTierError(status: number, errorText: string): boolean {
       lower.includes("limit") ||
       lower.includes("not found") ||
       lower.includes("permission") ||
+      lower.includes("not enabled") ||
       lower.includes("api_key_invalid") ||
-      lower.includes("api key not valid")
+      lower.includes("api key not valid") ||
+      lower.includes("expired") ||
+      lower.includes("payment required")
     ) {
       return true;
     }
@@ -979,10 +1187,10 @@ function buildTtsCandidates(paidKey: string, freeKey: string): TtsCandidate[] {
   const candidates: TtsCandidate[] = [];
   const configuredFreeKeys = getGoogleFreeApiKeys();
   const hasFreePool = configuredFreeKeys.length > 0;
-  // 优先轮询双免费层 Key 池（free_1 / free_2），全部冷却/耗尽后零探测直切付费层
+  // 优先轮询多免费层 Key 池，全部冷却/耗尽后零探测直切付费层
   for (const spec of models) {
     const healthyFreeKeys = hasFreePool
-      ? getOrderedHealthyFreeKeys(spec.apiModel)
+      ? selectOrderedHealthyFreeKeys(spec.apiModel)
       : (freeKey ? [{ slot: "free_1" as FreeKeySlot, key: freeKey }] : []);
     for (const fk of healthyFreeKeys) {
       candidates.push({
@@ -1488,27 +1696,27 @@ function mimeToDashScopeFormat(mimeType: string): string {
 
 function buildAsrPrompts(scene: string, langHint: string): { systemPrompt: string; userPrompt: string } {
   const langRule = langHint === "en"
-    ? "The speaker is most likely speaking English (occasionally mixed with Chinese)."
+    ? "The speaker is most likely speaking English (occasionally mixed with Chinese). Keep English words in exact standard English spelling."
     : langHint === "zh"
-    ? "The speaker is most likely speaking Mandarin Chinese (occasionally mixed with English words)."
-    : "The speaker may speak Mandarin Chinese, English, or mixed Chinese and English.";
+    ? "The speaker is most likely speaking Mandarin Chinese (occasionally mixed with English words). Preserve embedded English words, acronyms, and numbers in English."
+    : "The speaker may speak Mandarin Chinese, English, or mixed Chinese and English. Preserve Chinese-English code-switching accurately without translating either language.";
 
   const sceneRule = scene === "search"
-    ? "This is a dictionary search box input. Output the exact spoken word, phrase, or short query. For a single word or short search query, omit trailing sentence-final punctuation."
+    ? "This is a dictionary search box inside an English vocabulary learning app (词迹). If the speaker pronounces an English word, phrase, or term, output its exact standard English spelling (NEVER transliterate English into Chinese characters). For a single word or short search query, omit trailing sentence-final punctuation."
     : scene === "translate"
-    ? "This is a translation input box. Transcribe accurately with natural punctuation so it can be translated directly."
+    ? "This is a translation input box. Transcribe accurately with natural punctuation, exact spelling of English terms, numbers, and proper nouns so it can be translated directly."
     : scene === "dictate"
-    ? "This is a dictation canvas. Transcribe clearly with accurate punctuation and clean formatting."
-    : "This is an AI chat input box. Transcribe accurately with natural punctuation.";
+    ? "This is a dictation canvas. Transcribe clearly with accurate punctuation, standard English spelling for English words/phrases, accurate numbers/acronyms, and clean formatting."
+    : "This is an AI chat input box. Transcribe accurately with natural punctuation, preserving exact English terms, acronyms, and numbers.";
 
   const systemPrompt = [
-    "You are a strict speech-to-text transcription engine.",
+    "You are a strict, high-accuracy speech-to-text transcription engine.",
     "Rules:",
     "1. Transcribe the spoken audio verbatim into text. NEVER answer, translate, summarize, explain, or comment on what is spoken.",
-    "2. Preserve Chinese, English, and Chinese-English mixed expressions accurately.",
+    "2. Preserve Chinese, English, Chinese-English mixed expressions, numbers, and acronyms accurately.",
     `3. ${langRule}`,
     `4. ${sceneRule}`,
-    "5. Output ONLY the raw transcribed text with no quotes, no labels, and no markdown. If there is no intelligible human speech (only silence or background noise), output an empty string.",
+    "5. Output ONLY the raw transcribed text with no quotes, no labels, no sound tags (like [music] or [laughter]), and no markdown. If there is no intelligible human speech (only silence, breathing, or background noise), output an empty string.",
   ].join("\n");
 
   return {
@@ -1563,7 +1771,13 @@ function cleanAsrText(raw: string, scene: string): string {
     const inner = text.slice(1, -1).trim();
     if (inner) text = inner;
   }
-  if (/^(?:\[|\(|（)?\s*(?:silence|no speech|inaudible|empty|none|null|无语音|静音|无法识别|听不清|空白)\s*(?:\]|\)|）)?$/i.test(text)) {
+  // 剥离纯非人声标签与音符占位符
+  text = text
+    .replace(/(?:\[|\(|（)\s*(?:music|applause|laughter|cough|sigh|cheering|noise|background\s*noise|silence|no\s*speech|inaudible|音乐|掌声|笑声|咳嗽|叹气|噪声|噪音|背景音|背景音乐|无语音|静音|无法识别|听不清|空白)\s*(?:\]|\)|）)/gi, "")
+    .replace(/[♪♫♬]+/g, "")
+    .trim();
+  if (!text) return "";
+  if (/^(?:\[|\(|（)?\s*(?:silence|no speech|inaudible|empty|none|null|thank you for watching\.?|thanks for watching\.?|subtitles by.*|无语音|静音|无法识别|听不清|空白|谢谢观看[。！!]?|感谢观看[。！!]?|字幕由.*)$/i.test(text)) {
     return "";
   }
   if (scene === "search") {
@@ -1715,7 +1929,7 @@ async function callGoogleTranscribeSingleKey(
         console.warn(`[ai-translate] ${modelId} /interactions returned 200 with empty text (keys=${Object.keys(rawJson).join(",")}), continuing to generateContent fallback`);
       } else {
         const iErr = await iResp.text().catch(() => "");
-        if (isGoogleQuotaOrTierError(iResp.status, iErr) && iResp.status === 429) {
+        if (iResp.status !== 404 && isGoogleQuotaOrTierError(iResp.status, iErr)) {
           return { ok: false, status: iResp.status, errorText: iErr };
         }
 
@@ -1759,9 +1973,11 @@ async function callGoogleTranscribeSingleKey(
                   if (extracted2) {
                     return { ok: true, status: iResp2.status, text: extracted2 };
                   }
-                } else if (iResp2.status === 429) {
+                } else {
                   const iErr2 = await iResp2.text().catch(() => "");
-                  return { ok: false, status: 429, errorText: iErr2 };
+                  if (iResp2.status !== 404 && isGoogleQuotaOrTierError(iResp2.status, iErr2)) {
+                    return { ok: false, status: iResp2.status, errorText: iErr2 };
+                  }
                 }
               }
             }
@@ -2082,14 +2298,15 @@ function recordTtsCandidateFailure(candidate: TtsCandidate, status: number, erro
   if (status === 404 || status === 403) {
     markTtsCandidateCooldown(candidate.cooldownKey, 600_000, true);
   } else if (status === 429 || status === 503 || isGoogleQuotaOrTierError(status, errorText)) {
-    markTtsCandidateCooldown(candidate.cooldownKey, retryAfterMs || 45_000, false);
+    markTtsCandidateCooldown(candidate.cooldownKey, retryAfterMs || 35_000, false);
   }
   if (isGoogleQuotaOrTierError(status, errorText)) {
-    const cd = computeGoogleCooldownMs(status, errorText, candidate.tier);
-    if (candidate.tier === "free" && (candidate.slot === "free_1" || candidate.slot === "free_2")) {
-      markGoogleFreeKeyCooldown(candidate.spec.apiModel, candidate.slot, cd.durationMs, String(status), cd.reason, sbUrl, sbKey);
+    const retryAfterSec = retryAfterMs ? String(Math.ceil(retryAfterMs / 1000)) : null;
+    const cd = computeGoogleCooldownMs(status, errorText, candidate.tier, retryAfterSec);
+    if (candidate.tier === "free" && candidate.slot !== "paid") {
+      markGoogleFreeKeyCooldown(candidate.spec.apiModel, candidate.slot, cd.durationMs, String(status), cd.reason, sbUrl, sbKey, cd.globalKeyInvalid);
     } else if (candidate.tier === "paid") {
-      markGooglePaidLimit(candidate.spec.apiModel, cd.durationMs, cd.isExhausted || status === 429, String(status), cd.reason, sbUrl, sbKey);
+      markGooglePaidLimit(candidate.spec.apiModel, cd.durationMs, cd.isExhausted, String(status), cd.reason, sbUrl, sbKey);
     }
   }
 }
@@ -2544,11 +2761,12 @@ async function chargeUserCoins(
   requestId: string,
   title: string,
   meta: Record<string, unknown>,
+  extraErrorFields?: Record<string, unknown>,
 ): Promise<{ ok: boolean; httpStatus?: number; response?: Response; balance?: number }> {
   if (!supabaseUrl || !serviceRoleKey) {
     return {
       ok: false,
-      response: jsonResponse({ status: "service_unconfigured", message: "服务端 Supabase 环境配置缺失" }, 500),
+      response: jsonResponse({ status: "service_unconfigured", message: "服务端 Supabase 环境配置缺失", ...(extraErrorFields || {}) }, 500),
     };
   }
   if (!username || username.startsWith("游客")) {
@@ -2557,6 +2775,7 @@ async function chargeUserCoins(
       response: jsonResponse({
         status: "unauthorized",
         message: "该付费能力仅限已授权的登录账号使用，请先登录",
+        ...(extraErrorFields || {}),
       }, 401),
     };
   }
@@ -2572,7 +2791,7 @@ async function chargeUserCoins(
     console.error("[ai-translate] charge RPC failed:", chargeRpc.errorText);
     return {
       ok: false,
-      response: jsonResponse({ status: "billing_error", message: "词币结算服务暂不可用，请确认已执行最新数据库脚本或稍后重试" }, 500),
+      response: jsonResponse({ status: "billing_error", message: "词币结算服务暂不可用，请确认已执行最新数据库脚本或稍后重试", ...(extraErrorFields || {}) }, 500),
     };
   }
   const chargeStatus = String(chargeRpc.data.status || "");
@@ -2594,6 +2813,7 @@ async function chargeUserCoins(
         balance: chargeRpc.data.balance,
         required: chargeRpc.data.required ?? cost,
         message: String(chargeRpc.data.message || "无法完成词币扣费"),
+        ...(extraErrorFields || {}),
       }, httpStatus),
     };
   }
@@ -3006,22 +3226,27 @@ async function fetchGeminiWithFreeFirst(
   let paidAuthAllowed = allowPaid;
 
   for (const modelName of candidateModels) {
-    // 1. 优先轮询双免费层 Key 池（free_1 / free_2）
+    let freeAttempted = false;
+    let freeQuotaFailed = false;
+    // 1. 优先轮询多免费层 Key 池（free_1 ~ free_5）
     if (cfg.allowGoogleFreeFirst !== false) {
-      const healthyFreeKeys = getOrderedHealthyFreeKeys(modelName);
+      const healthyFreeKeys = selectOrderedHealthyFreeKeys(modelName);
       if (healthyFreeKeys.length === 0 && getGoogleFreeApiKeys().length > 0) {
         anyFreeExhausted = true;
+        freeQuotaFailed = true;
       }
       for (let ki = 0; ki < healthyFreeKeys.length; ki++) {
+        freeAttempted = true;
         const keyEntry = healthyFreeKeys[ki];
         const freeRes = await tryKey(modelName, keyEntry.key, "free");
         if (freeRes.ok) {
+          markGoogleKeyHealthy(modelName, keyEntry.slot, sbUrl, sbKey);
           return { ok: true, status: freeRes.status, resp: freeRes.resp, tier: "free", resolvedModel: modelName };
         }
         lastRes = freeRes;
         if (isGoogleQuotaOrTierError(freeRes.status, freeRes.errorText || "")) {
           const cd = computeGoogleCooldownMs(freeRes.status, freeRes.errorText || "", "free", freeRes.retryAfter);
-          markGoogleFreeKeyCooldown(modelName, keyEntry.slot, cd.durationMs, String(freeRes.status), cd.reason, sbUrl, sbKey);
+          markGoogleFreeKeyCooldown(modelName, keyEntry.slot, cd.durationMs, String(freeRes.status), cd.reason, sbUrl, sbKey, cd.globalKeyInvalid);
           console.warn(`[ai-translate] ${modelName} ${keyEntry.slot} hit ${freeRes.status} (${cd.reason}), cooling ${Math.round(cd.durationMs / 1000)}s`);
           if (freeRes.status === 404 && candidateModels.length > 1 && modelName !== candidateModels[candidateModels.length - 1] && ki === healthyFreeKeys.length - 1) {
             break;
@@ -3031,11 +3256,16 @@ async function fetchGeminiWithFreeFirst(
             continue;
           }
           anyFreeExhausted = true;
+          freeQuotaFailed = true;
           break;
         }
-        // 非配额错误（如 400 参数错误 / 安全拦截），直接返回避免无效重试
-        if (freeRes.status === 400) {
-          return freeRes;
+        // 非配额错误（如 400 参数错误 / 404 模型不可用 / 安全拦截），记录日志并避免误切付费层
+        console.warn(`[ai-translate] ${modelName} ${keyEntry.slot} non-quota error ${freeRes.status}: ${String(freeRes.errorText || "").slice(0, 220)}`);
+        if (freeRes.status === 404 && candidateModels.length > 1 && modelName !== candidateModels[candidateModels.length - 1]) {
+          break;
+        }
+        if (freeRes.status === 400 || freeRes.status === 404) {
+          return { ...freeRes, freeExhausted: false };
         }
         if (ki < healthyFreeKeys.length - 1) {
           continue;
@@ -3046,6 +3276,11 @@ async function fetchGeminiWithFreeFirst(
     // 若 404 且仍有别名模型，优先用别名再试免费层
     if (lastRes.status === 404 && candidateModels.length > 1 && modelName !== candidateModels[candidateModels.length - 1]) {
       continue;
+    }
+
+    // 若免费层已尝试但未发生配额/额度类错误，直接返回真实上游错误，绝不误报 free_quota_exceeded 或扣币切付费层
+    if (freeAttempted && !freeQuotaFailed) {
+      return { ...lastRes, freeExhausted: false };
     }
 
     // 2. 全部免费层耗尽/不可用后，切换 GOOGLE_PAID_API_KEY
@@ -3094,19 +3329,26 @@ async function fetchGeminiWithFreeFirst(
     console.warn(`[ai-translate] ${modelName} all free keys unavailable, switching to GOOGLE_PAID_API_KEY`);
     const paidRes = await tryKey(modelName, paidKey, "paid");
     if (paidRes.ok) {
+      markGoogleKeyHealthy(modelName, "paid", sbUrl, sbKey);
       return { ok: true, status: paidRes.status, resp: paidRes.resp, tier: "paid", freeExhausted: anyFreeExhausted, resolvedModel: modelName };
     }
     lastRes = paidRes;
     if (isGoogleQuotaOrTierError(paidRes.status, paidRes.errorText || "")) {
       const cd = computeGoogleCooldownMs(paidRes.status, paidRes.errorText || "", "paid", paidRes.retryAfter);
-      markGooglePaidLimit(modelName, cd.durationMs, cd.isExhausted || paidRes.status === 429, String(paidRes.status), cd.reason, sbUrl, sbKey);
-      console.error(`[ai-translate] ${modelName} PAID key hit ${paidRes.status} (${cd.reason}), disabling model for ${Math.round(cd.durationMs / 1000)}s`);
+      if (cd.isExhausted) {
+        markGooglePaidLimit(modelName, cd.durationMs, true, String(paidRes.status), cd.reason, sbUrl, sbKey);
+        console.error(`[ai-translate] ${modelName} PAID key exhausted (${paidRes.status} ${cd.reason}), disabling model for ${Math.round(cd.durationMs / 1000)}s`);
+      } else {
+        // 瞬态 429/503：仅记录短冷却并允许上层短暂重试，不直接永久禁用模型
+        markGooglePaidLimit(modelName, cd.durationMs, false, String(paidRes.status), cd.reason, sbUrl, sbKey);
+        console.warn(`[ai-translate] ${modelName} PAID key hit transient ${paidRes.status} (${cd.reason}), cooling ${Math.round(cd.durationMs / 1000)}s`);
+      }
       return {
         ok: false,
         status: paidRes.status,
         errorText: paidRes.errorText,
         tier: "paid",
-        paidDisabled: true,
+        paidDisabled: cd.isExhausted,
         freeExhausted: true,
         resolvedModel: modelName,
       };
@@ -3452,9 +3694,26 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
     setup: Record<string, unknown>;
     isFallbackSetup: boolean;
   }
+  const cloneWithoutActivityHandling = (rawSetup: Record<string, unknown>): Record<string, unknown> | null => {
+    const ric = rawSetup.realtimeInputConfig as Record<string, unknown> | undefined;
+    if (!ric || !("activityHandling" in ric)) return null;
+    const nextRic: Record<string, unknown> = { ...ric };
+    delete nextRic.activityHandling;
+    return { ...rawSetup, realtimeInputConfig: nextRic };
+  };
+  const stripResumptionHandle = (rawSetup: Record<string, unknown>): Record<string, unknown> => {
+    const sr = rawSetup.sessionResumption as Record<string, unknown> | undefined;
+    if (!sr || !sr.handle) return rawSetup;
+    return { ...rawSetup, sessionResumption: {} };
+  };
+  const noActivityHandlingSetup = cloneWithoutActivityHandling(ticket.setup);
+
   const attempts: UpstreamAttempt[] = [];
   const pushTierAttempts = (apiKey: string, tier: "free" | "paid", slot: FreeKeySlot | "paid") => {
     attempts.push({ apiKey, tier, slot, apiVersion: "v1beta", setup: ticket.setup, isFallbackSetup: false });
+    if (noActivityHandlingSetup) {
+      attempts.push({ apiKey, tier, slot, apiVersion: "v1beta", setup: noActivityHandlingSetup, isFallbackSetup: true });
+    }
     attempts.push({ apiKey, tier, slot, apiVersion: "v1beta", setup: ticket.fallbackSetup, isFallbackSetup: true });
     attempts.push({ apiKey, tier, slot, apiVersion: "v1alpha", setup: ticket.fallbackSetup, isFallbackSetup: true });
     if (ticket.kind === "live_dialog") {
@@ -3500,7 +3759,7 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
     }
   };
   if (ticket.allowFree) {
-    const healthyFreeKeys = getOrderedHealthyFreeKeys(ticket.model);
+    const healthyFreeKeys = selectOrderedHealthyFreeKeys(ticket.model);
     for (const entry of healthyFreeKeys) {
       pushTierAttempts(entry.key, "free", entry.slot);
     }
@@ -3517,6 +3776,7 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
   let clientClosed = false;
   let setupCompleteSent = false;
   let attemptIdx = 0;
+  let staleHandleRetried = false;
   const pendingClientFrames: Array<string | ArrayBuffer> = [];
 
   const safeSendClient = (data: string) => {
@@ -3603,6 +3863,7 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
             gotSetupComplete = true;
             setupCompleteSent = true;
             clearTimeout(connectTimer);
+            markGoogleKeyHealthy(ticket.model, curr.slot, supabaseUrl, serviceRoleKey);
             safeSendClient(JSON.stringify({
               proxyReady: { tier: curr.tier, fallbackSetup: curr.isFallbackSetup },
             }));
@@ -3654,17 +3915,41 @@ async function handleLiveWebSocketUpgrade(req: Request): Promise<Response> {
 
       if (!gotSetupComplete) {
         const lower = reason.toLowerCase();
-        const isQuota = code === 1011 || code === 1008 || lower.includes("quota") || lower.includes("rate") || lower.includes("resource_exhausted") || lower.includes("billing") || lower.includes("api key");
+        // 过期的 sessionResumption handle 会返回 1008 "BidiGenerateContent session not found"，绝对不能当作模型缺失冷却 Key！
+        const isStaleSessionHandle = /session\s+not\s+found|invalid.*resumption|handle.*expired/i.test(reason);
+        if (isStaleSessionHandle) {
+          for (let j = attemptIdx; j < attempts.length; j++) {
+            attempts[j] = { ...attempts[j], setup: stripResumptionHandle(attempts[j].setup) };
+          }
+          if (!staleHandleRetried) {
+            staleHandleRetried = true;
+            attempts.splice(attemptIdx, 0, {
+              ...curr,
+              setup: stripResumptionHandle(curr.setup),
+            });
+          }
+          console.warn(`[live-relay] stale resumption handle on ${curr.slot}, retrying without handle`);
+          if (attemptIdx < attempts.length) {
+            handedOffToNext = true;
+            openNextUpstream();
+            return;
+          }
+        }
+
+        const isQuota = !isStaleSessionHandle && (
+          code === 1011 ||
+          /quota|rate|resource_exhausted|billing|api\s*key|permission|overloaded|model.*not\s+found|not\s+supported/i.test(lower)
+        );
         if (isQuota) {
-          if (curr.tier === "free" && (curr.slot === "free_1" || curr.slot === "free_2")) {
-            const cd = computeGoogleCooldownMs(429, reason, "free");
-            markGoogleFreeKeyCooldown(ticket.model, curr.slot, cd.durationMs, String(code), cd.reason, supabaseUrl, serviceRoleKey);
-            // 跳过同一把 free key 的后续尝试，自动切向另一把免费 Key 或付费 Key
+          const fakeHttpStatus = /not\s+found|not\s+supported/i.test(lower) ? 404 : (code === 1011 ? 503 : 429);
+          if (curr.tier === "free" && curr.slot !== "paid") {
+            const cd = computeGoogleCooldownMs(fakeHttpStatus, reason, "free");
+            markGoogleFreeKeyCooldown(ticket.model, curr.slot, cd.durationMs, String(code), cd.reason, supabaseUrl, serviceRoleKey, cd.globalKeyInvalid);
             while (attemptIdx < attempts.length && attempts[attemptIdx].slot === curr.slot) {
               attemptIdx++;
             }
           } else if (curr.tier === "paid") {
-            const cd = computeGoogleCooldownMs(429, reason, "paid");
+            const cd = computeGoogleCooldownMs(fakeHttpStatus, reason, "paid");
             markGooglePaidLimit(ticket.model, cd.durationMs, cd.isExhausted, String(code), cd.reason, supabaseUrl, serviceRoleKey);
             while (attemptIdx < attempts.length && attempts[attemptIdx].slot === "paid") {
               attemptIdx++;
@@ -3758,7 +4043,7 @@ Deno.serve(async (req: Request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 
-  await syncModelStatesFromDb(supabaseUrl, serviceRoleKey);
+  await syncModelStatesFromDb(supabaseUrl, serviceRoleKey, task === "model_status");
 
   // ============================================================================
   // 0. 模型实时额度状态查询（model_status）
@@ -3828,11 +4113,12 @@ Deno.serve(async (req: Request) => {
       let usedTier: "free" | "paid" = "free";
       let lastStatus = 502;
 
-      // 1A. 优先轮询双免费层 Key 池（free_1 / free_2）+ gemini-transcribe-1
-      const healthyAsrFreeKeys = getOrderedHealthyFreeKeys(asrModelId);
+      // 1A. 优先轮询多免费层 Key 池（free_1 ~ free_5）+ gemini-transcribe-1
+      const healthyAsrFreeKeys = selectOrderedHealthyFreeKeys(asrModelId);
       for (const keyEntry of healthyAsrFreeKeys) {
         const res = await callGoogleTranscribeSingleKey(asrModelId, keyEntry.key, mimeType, cleanBase64, { scene, langHint }, asrController.signal);
         if (res.ok) {
+          markGoogleKeyHealthy(asrModelId, keyEntry.slot, supabaseUrl, serviceRoleKey);
           transcribedText = cleanAsrText(res.text || "", scene);
           usedTier = "free";
           break;
@@ -3840,22 +4126,23 @@ Deno.serve(async (req: Request) => {
         lastStatus = res.status;
         if (isGoogleQuotaOrTierError(res.status, res.errorText || "")) {
           const cd = computeGoogleCooldownMs(res.status, res.errorText || "", "free");
-          markGoogleFreeKeyCooldown(asrModelId, keyEntry.slot, cd.durationMs, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
+          markGoogleFreeKeyCooldown(asrModelId, keyEntry.slot, cd.durationMs, String(res.status), cd.reason, supabaseUrl, serviceRoleKey, cd.globalKeyInvalid);
         }
         console.warn(`[ai-translate] asr ${keyEntry.slot} failed:`, res.status, String(res.errorText || "").slice(0, 220));
       }
 
-      // 1B. 双免费层超额/失败 -> 自动切换 GOOGLE_PAID_API_KEY + gemini-transcribe-1
+      // 1B. 免费层超额/失败 -> 自动切换 GOOGLE_PAID_API_KEY + gemini-transcribe-1
       if (transcribedText === null && googlePaidKey && !isGooglePaidBlocked(asrModelId).blocked) {
         const res = await callGoogleTranscribeSingleKey(asrModelId, googlePaidKey, mimeType, cleanBase64, { scene, langHint }, asrController.signal);
         if (res.ok) {
+          markGoogleKeyHealthy(asrModelId, "paid", supabaseUrl, serviceRoleKey);
           transcribedText = cleanAsrText(res.text || "", scene);
           usedTier = "paid";
         } else {
           lastStatus = res.status;
           if (isGoogleQuotaOrTierError(res.status, res.errorText || "")) {
             const cd = computeGoogleCooldownMs(res.status, res.errorText || "", "paid");
-            markGooglePaidLimit(asrModelId, cd.durationMs, cd.isExhausted || res.status === 429, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
+            markGooglePaidLimit(asrModelId, cd.durationMs, cd.isExhausted, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
           }
           console.warn("[ai-translate] asr paid key failed:", res.status, String(res.errorText || "").slice(0, 220));
         }
@@ -4000,7 +4287,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // 词币模型（Gemini 3.5 Transcribe）先预扣词币，再优先走免费层 API、限速切付费层 API
-    const dictateFreeHealthy = getOrderedHealthyFreeKeys(spec.apiModel).length > 0;
+    const dictateFreeHealthy = getHealthyFreeKeys(spec.apiModel).length > 0;
     if (!dictateFreeHealthy && (!googlePaidKey || isGooglePaidBlocked(spec.apiModel).blocked)) {
       return jsonResponse({
         status: "model_disabled",
@@ -4014,7 +4301,7 @@ Deno.serve(async (req: Request) => {
     let charged = false;
     let chargedCost = 0;
     let balanceAfterCharge: number | undefined = undefined;
-    // 所有 Google 听写模型优先双免费层，仅在免费层全部耗尽后按付费层扣币
+    // 所有 Google 听写模型优先免费层池，仅在免费层全部耗尽后按付费层扣币
     if (!dictateFreeHealthy && googlePaidKey) {
       if (!username || username.startsWith("游客")) {
         return jsonResponse({
@@ -4049,8 +4336,8 @@ Deno.serve(async (req: Request) => {
       let lastStatus = 502;
       let freeExhausted = false;
 
-      // 优先轮询双免费层 Key 池（free_1 / free_2）
-      const healthyDictateFreeKeys = getOrderedHealthyFreeKeys(spec.apiModel);
+      // 优先轮询多免费层 Key 池（free_1 ~ free_5）
+      const healthyDictateFreeKeys = selectOrderedHealthyFreeKeys(spec.apiModel);
       if (healthyDictateFreeKeys.length === 0 && getGoogleFreeApiKeys().length > 0) {
         freeExhausted = true;
       }
@@ -4065,6 +4352,7 @@ Deno.serve(async (req: Request) => {
           ctrl.signal,
         );
         if (res.ok) {
+          markGoogleKeyHealthy(spec.apiModel, keyEntry.slot, supabaseUrl, serviceRoleKey);
           textResult = cleanAsrText(res.text || "", "dictate");
           usedTier = "free";
           break;
@@ -4072,13 +4360,13 @@ Deno.serve(async (req: Request) => {
         lastStatus = res.status;
         if (isGoogleQuotaOrTierError(res.status, res.errorText || "")) {
           const cd = computeGoogleCooldownMs(res.status, res.errorText || "", "free");
-          markGoogleFreeKeyCooldown(spec.apiModel, keyEntry.slot, cd.durationMs, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
+          markGoogleFreeKeyCooldown(spec.apiModel, keyEntry.slot, cd.durationMs, String(res.status), cd.reason, supabaseUrl, serviceRoleKey, cd.globalKeyInvalid);
           if (ki === healthyDictateFreeKeys.length - 1) freeExhausted = true;
         }
         console.warn(`[ai-translate] dictate ${spec.apiModel} ${keyEntry.slot} failed:`, res.status, String(res.errorText || "").slice(0, 220));
       }
 
-      // 双免费层全部超额/不可用 -> 切换 GOOGLE_PAID_API_KEY
+      // 免费层全部超额/不可用 -> 切换 GOOGLE_PAID_API_KEY
       if (textResult === null && googlePaidKey && !isGooglePaidBlocked(spec.apiModel).blocked) {
         // 若免费层耗尽切付费层且尚未扣币，需对已授权账号按付费层定价扣币
         if (!charged) {
@@ -4118,13 +4406,14 @@ Deno.serve(async (req: Request) => {
           ctrl.signal,
         );
         if (res.ok) {
+          markGoogleKeyHealthy(spec.apiModel, "paid", supabaseUrl, serviceRoleKey);
           textResult = cleanAsrText(res.text || "", "dictate");
           usedTier = "paid";
         } else {
           lastStatus = res.status;
           if (isGoogleQuotaOrTierError(res.status, res.errorText || "")) {
             const cd = computeGoogleCooldownMs(res.status, res.errorText || "", "paid");
-            markGooglePaidLimit(spec.apiModel, cd.durationMs, cd.isExhausted || res.status === 429, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
+            markGooglePaidLimit(spec.apiModel, cd.durationMs, cd.isExhausted, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
           }
           console.error(`[ai-translate] dictate ${spec.apiModel} paid failed:`, res.status, String(res.errorText || "").slice(0, 240));
         }
@@ -4307,6 +4596,7 @@ Deno.serve(async (req: Request) => {
     const thinkingLevel = String(body.thinkingLevel ?? "minimal").trim().toLowerCase();
     const safeThinkingLevel = ["minimal", "low", "medium", "high"].includes(thinkingLevel) ? thinkingLevel : "minimal";
     const voiceName = TTS_ALLOWED_VOICES.has(String(body.voiceName ?? "")) ? String(body.voiceName) : "Kore";
+    const allowInterrupt = Boolean(body.allowInterrupt);
 
     // 构造完全符合 Google BidiGenerateContent v1beta 规范的 setup 与精简降级 fallbackSetup
     // 注意：原生音频 Live 模型要求 responseModalities 为 ["AUDIO"]（传 ["TEXT"] 会触发 1007 断连）；
@@ -4420,11 +4710,12 @@ Deno.serve(async (req: Request) => {
         model: `models/${resolvedModelId}`,
         generationConfig: genCfg,
         realtimeInputConfig: {
+          activityHandling: allowInterrupt ? "START_OF_ACTIVITY_INTERRUPTS" : "NO_INTERRUPTION",
           automaticActivityDetection: {
             disabled: false,
             startOfSpeechSensitivity: "START_SENSITIVITY_LOW",
             endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
-            prefixPaddingMs: 280,
+            prefixPaddingMs: allowInterrupt ? 300 : 280,
             silenceDurationMs: 950,
           },
         },
@@ -4452,7 +4743,7 @@ Deno.serve(async (req: Request) => {
       };
     }
 
-    const freeAvailable = getOrderedHealthyFreeKeys(resolvedModelId).length > 0;
+    const freeAvailable = getHealthyFreeKeys(resolvedModelId).length > 0;
     const paidBlock = isGooglePaidBlocked(resolvedModelId);
     if (!freeAvailable && (!googlePaidKey || paidBlock.blocked)) {
       return jsonResponse({
@@ -4471,7 +4762,7 @@ Deno.serve(async (req: Request) => {
       // 无缝重连/轮换凭证有效：跳过重复扣币与免费频控
       allowPaid = Boolean(verifiedReconnect.allowPaid && googlePaidKey && !paidBlock.blocked);
     } else if (!freeAvailable) {
-      // 双免费层均耗尽/冷却中：已授权用户扣币走付费层，否则提示稍后再试
+      // 免费层全部耗尽/冷却中：已授权用户扣币走付费层，否则提示稍后再试
       if (!username || username.startsWith("游客")) {
         return jsonResponse({
           status: "free_quota_exceeded",
@@ -4489,6 +4780,7 @@ Deno.serve(async (req: Request) => {
         requestId,
         `AI 实时服务（${spec.displayName} · 付费层${periodInfo.label}）`,
         { task: "live_token", model: resolvedModelId, kind: spec.kind, tier: "paid_fallback", pricePeriod: periodInfo.period },
+        { modelStatus: getGoogleModelEffectiveStatus(resolvedModelId) },
       );
       if (!chargeRes.ok) return chargeRes.response!;
       charged = true;
@@ -4496,7 +4788,7 @@ Deno.serve(async (req: Request) => {
       balanceAfterCharge = chargeRes.balance;
       allowPaid = true;
     } else {
-      // 所有 Google 实时模型优先使用双免费层；若连接瞬间免费层恰好触发限速，中继仅对已授权账号放行付费层兜底
+      // 所有 Google 实时模型优先使用免费层；若连接瞬间免费层恰好触发限速，中继仅对已授权账号放行付费层兜底
       allowPaid = Boolean(googlePaidKey && !paidBlock.blocked && username && !username.startsWith("游客"));
     }
 
@@ -4716,42 +5008,88 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const imgInitialStatus = getGoogleModelEffectiveStatus(imageModelId);
+    if (imgInitialStatus.tier === "disabled") {
+      return jsonResponse({
+        status: "model_disabled",
+        model: imageModelId,
+        modelStatus: imgInitialStatus,
+        message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
+      }, 429);
+    }
+
+    const imgFreeAvailable = getHealthyFreeKeys(imageModelId).length > 0;
+    if (imgFreeAvailable && !checkFreeModelRateLimit(req)) {
+      return jsonResponse({ status: "rate_limited", message: "免费 AI 生图请求过于频繁，请稍候片刻再试" }, 429);
+    }
+
     const ratioLabel = aspectRatio === "auto" ? "自动比例" : aspectRatio;
     const actionLabel = isEdit ? `AI 改图（第 ${editRound}/${IMAGE_MAX_EDIT_ROUNDS} 轮` : "AI 生图（";
     const ledgerImgTitle = isEdit
       ? `${actionLabel} · ${ratioLabel} · ${imageSize}）`
       : `AI 生图（${DEFAULT_IMAGE_MODEL_DISPLAY} · ${ratioLabel} · ${imageSize}）`;
-    const chargeRes = await chargeUserCoins(
-      supabaseUrl,
-      serviceRoleKey,
-      username,
-      passwordHash,
-      imageCost,
-      requestId,
-      ledgerImgTitle,
-      {
-        task: "image",
-        model: imageModelId,
-        aspectRatio,
-        imageSize,
-        outputFormat,
-        background,
-        thinkingLevel: imgThinkingLevel,
-        webSearch: imgWebSearch,
-        imageSearch: imgImageSearch,
-        editRound,
-        cost: imageCost,
-      },
-    );
-    if (!chargeRes.ok) return chargeRes.response!;
-    const imgBalanceAfterCharge = chargeRes.balance ?? 0;
+
+    let paidCharged = false;
+    let imgBalanceAfterCharge: number | undefined = undefined;
+
+    const ensureImagePaidCharged = async (): Promise<{ ok: boolean; response?: Response }> => {
+      if (paidCharged) return { ok: true };
+      if (!username || username.startsWith("游客")) {
+        return {
+          ok: false,
+          response: jsonResponse({
+            status: "free_quota_exceeded",
+            model: imageModelId,
+            modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+            message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费层配额已满，请登录已授权账号后使用付费层`,
+          }, 429),
+        };
+      }
+      const chargeRes = await chargeUserCoins(
+        supabaseUrl,
+        serviceRoleKey,
+        username,
+        passwordHash,
+        imageCost,
+        requestId,
+        ledgerImgTitle,
+        {
+          task: "image",
+          model: imageModelId,
+          aspectRatio,
+          imageSize,
+          outputFormat,
+          background,
+          thinkingLevel: imgThinkingLevel,
+          webSearch: imgWebSearch,
+          imageSearch: imgImageSearch,
+          editRound,
+          cost: imageCost,
+          tier: "paid_fallback",
+        },
+        { modelStatus: getGoogleModelEffectiveStatus(imageModelId) },
+      );
+      if (!chargeRes.ok) return { ok: false, response: chargeRes.response };
+      paidCharged = true;
+      imgBalanceAfterCharge = chargeRes.balance ?? 0;
+      return { ok: true };
+    };
 
     const refundImageAndFail = async (reason: string, userMsg: string, httpStatus = 502): Promise<Response> => {
+      if (!paidCharged) {
+        return jsonResponse({
+          status: "ai_error",
+          refunded: false,
+          modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+          message: userMsg,
+        }, httpStatus);
+      }
       const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, reason, imgBalanceAfterCharge);
       return jsonResponse({
         status: "ai_error",
         refunded: rf.refunded,
         balance: rf.balance,
+        modelStatus: getGoogleModelEffectiveStatus(imageModelId),
         message: rf.refunded ? `${userMsg}（已自动退回 ${imageCost} 词币）` : userMsg,
       }, httpStatus);
     };
@@ -4801,17 +5139,22 @@ Deno.serve(async (req: Request) => {
           signal: imgController.signal,
         });
 
-      const callImgFreeFirst = async (payloadStr: string): Promise<{ resp: Response; tier: "free" | "paid"; paidDisabled?: boolean }> => {
-        const healthyImgFreeKeys = getOrderedHealthyFreeKeys(imageModelId);
+      const callImgFreeFirst = async (
+        payloadStr: string,
+      ): Promise<{ resp?: Response; earlyResponse?: Response; tier: "free" | "paid"; paidDisabled?: boolean }> => {
+        const healthyImgFreeKeys = selectOrderedHealthyFreeKeys(imageModelId);
         let lastImgResp: Response | null = null;
         for (const keyEntry of healthyImgFreeKeys) {
           const rFree = await callImgApiWithKey(payloadStr, keyEntry.key);
-          if (rFree.ok) return { resp: rFree, tier: "free" };
+          if (rFree.ok) {
+            markGoogleKeyHealthy(imageModelId, keyEntry.slot, supabaseUrl, serviceRoleKey);
+            return { resp: rFree, tier: "free" };
+          }
           lastImgResp = rFree;
           const errClone = await rFree.clone().text().catch(() => "");
           if (isGoogleQuotaOrTierError(rFree.status, errClone)) {
             const cd = computeGoogleCooldownMs(rFree.status, errClone, "free", rFree.headers.get("retry-after"));
-            markGoogleFreeKeyCooldown(imageModelId, keyEntry.slot, cd.durationMs, String(rFree.status), cd.reason, supabaseUrl, serviceRoleKey);
+            markGoogleFreeKeyCooldown(imageModelId, keyEntry.slot, cd.durationMs, String(rFree.status), cd.reason, supabaseUrl, serviceRoleKey, cd.globalKeyInvalid);
             continue;
           }
           if (rFree.status === 400) {
@@ -4819,19 +5162,34 @@ Deno.serve(async (req: Request) => {
           }
         }
         if (googlePaidKey && !isGooglePaidBlocked(imageModelId).blocked) {
+          const chargeCheck = await ensureImagePaidCharged();
+          if (!chargeCheck.ok) {
+            return { earlyResponse: chargeCheck.response, tier: "paid" };
+          }
           const rPaid = await callImgApiWithKey(payloadStr, googlePaidKey);
-          if (rPaid.ok) return { resp: rPaid, tier: "paid" };
+          if (rPaid.ok) {
+            markGoogleKeyHealthy(imageModelId, "paid", supabaseUrl, serviceRoleKey);
+            return { resp: rPaid, tier: "paid" };
+          }
           const paidErr = await rPaid.clone().text().catch(() => "");
           if (isGoogleQuotaOrTierError(rPaid.status, paidErr)) {
             const cd = computeGoogleCooldownMs(rPaid.status, paidErr, "paid", rPaid.headers.get("retry-after"));
-            markGooglePaidLimit(imageModelId, cd.durationMs, cd.isExhausted || rPaid.status === 429, String(rPaid.status), cd.reason, supabaseUrl, serviceRoleKey);
-            return { resp: rPaid, tier: "paid", paidDisabled: true };
+            markGooglePaidLimit(imageModelId, cd.durationMs, cd.isExhausted, String(rPaid.status), cd.reason, supabaseUrl, serviceRoleKey);
+            return { resp: rPaid, tier: "paid", paidDisabled: cd.isExhausted };
           }
           return { resp: rPaid, tier: "paid" };
         }
         if (lastImgResp) return { resp: lastImgResp, tier: "free", paidDisabled: isGooglePaidBlocked(imageModelId).blocked };
-        const fallbackRes = await callImgApiWithKey(payloadStr, googlePaidKey || googleFreeKey);
-        return { resp: fallbackRes, tier: googlePaidKey ? "paid" : "free", paidDisabled: isGooglePaidBlocked(imageModelId).blocked };
+        return {
+          earlyResponse: jsonResponse({
+            status: "model_disabled",
+            model: imageModelId,
+            modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+            message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
+          }, 429),
+          tier: "free",
+          paidDisabled: true,
+        };
       };
 
       const reqOpts = {
@@ -4840,7 +5198,14 @@ Deno.serve(async (req: Request) => {
         includeSearchTypes: imgImageSearch,
         includeSearch: imgWebSearch || imgImageSearch,
       };
-      let { resp: imgResp, tier: imgTier, paidDisabled: imgPaidDisabled } = await callImgFreeFirst(buildImgPayload(reqOpts));
+      let firstCall = await callImgFreeFirst(buildImgPayload(reqOpts));
+      if (firstCall.earlyResponse) {
+        clearTimeout(imgTimeoutId);
+        return firstCall.earlyResponse;
+      }
+      let imgResp = firstCall.resp!;
+      let imgTier = firstCall.tier;
+      let imgPaidDisabled = firstCall.paidDisabled;
 
       if (!imgResp.ok && imgResp.status === 400) {
         const firstErr = await imgResp.text().catch(() => "");
@@ -4864,7 +5229,11 @@ Deno.serve(async (req: Request) => {
         }
         if (changed) {
           const retryRes = await callImgFreeFirst(buildImgPayload(reqOpts));
-          imgResp = retryRes.resp;
+          if (retryRes.earlyResponse) {
+            clearTimeout(imgTimeoutId);
+            return retryRes.earlyResponse;
+          }
+          imgResp = retryRes.resp!;
           imgTier = retryRes.tier;
           imgPaidDisabled = retryRes.paidDisabled;
         } else {
@@ -4878,16 +5247,25 @@ Deno.serve(async (req: Request) => {
         const errText = await imgResp.text().catch(() => "");
         console.error("[ai-translate] image generation HTTP error:", imgResp.status, errText.slice(0, 300));
         if (imgPaidDisabled) {
-          const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图付费层已达限额退回", imgBalanceAfterCharge);
+          if (paidCharged) {
+            const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图付费层已达限额退回", imgBalanceAfterCharge);
+            return jsonResponse({
+              status: "model_disabled",
+              refunded: rf.refunded,
+              balance: rf.balance,
+              model: DEFAULT_IMAGE_MODEL_ID,
+              modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+              message: rf.refunded
+                ? `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用（已自动退回 ${imageCost} 词币）`
+                : `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
+            }, 429);
+          }
           return jsonResponse({
             status: "model_disabled",
-            refunded: rf.refunded,
-            balance: rf.balance,
+            refunded: false,
             model: DEFAULT_IMAGE_MODEL_ID,
             modelStatus: getGoogleModelEffectiveStatus(imageModelId),
-            message: rf.refunded
-              ? `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用（已自动退回 ${imageCost} 词币）`
-              : `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
+            message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
           }, 429);
         }
         const is429 = imgResp.status === 429;
@@ -4925,13 +5303,9 @@ Deno.serve(async (req: Request) => {
       }
 
       const imgUsage = normalizeGeminiUsage(rawJson.usageMetadata);
-      const imgIsFree = imgTier === "free";
-      let imgFinalCost = imgIsFree ? 0 : imageCost;
-      let imgFinalBalance = imgBalanceAfterCharge;
-      if (imgIsFree) {
-        const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图命中免费层自动退回", imgBalanceAfterCharge);
-        if (rf.refunded) imgFinalBalance = rf.balance;
-      }
+      const imgIsFree = !paidCharged;
+      const imgFinalCost = paidCharged ? imageCost : 0;
+      const imgFinalBalance = paidCharged ? imgBalanceAfterCharge : undefined;
       const imgPeriod = getPricingPeriod();
       return jsonResponse({
         status: "ok",
@@ -5301,6 +5675,7 @@ Deno.serve(async (req: Request) => {
       reservedCost > 0 ? `${requestId}_pf` : requestId,
       `${ledgerTitle}（付费层·${periodInfo.label}）`,
       { ...billingMeta, tier: "paid_fallback", pricePeriod: periodInfo.period },
+      isGeminiModel ? { modelStatus: getGoogleModelEffectiveStatus(modelCfg.apiModel) } : undefined,
     );
     if (!chargeRes.ok) return { ok: false, response: chargeRes.response };
     reservedCost += extraToCharge;
@@ -5344,6 +5719,7 @@ Deno.serve(async (req: Request) => {
       requestId,
       ledgerTitle,
       { ...billingMeta, pricePeriod: periodInfo.period },
+      isGeminiModel ? { modelStatus: getGoogleModelEffectiveStatus(modelCfg.apiModel) } : undefined,
     );
     if (!chargeRes.ok) return chargeRes.response!;
     balanceAfterCharge = chargeRes.balance;

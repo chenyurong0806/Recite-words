@@ -44,6 +44,11 @@
     let audioCtx = null;
     let analyserNode = null;
     let analyserData = null;
+    let analyserTimeData = null;
+    let peakRecordedRms = 0;
+    let meterSampleCount = 0;
+    let stopping = false;
+    let stopGraceTimerId = 0;
     let meterRafId = 0;
     let timerIntervalId = 0;
     let recordStartAt = 0;
@@ -301,6 +306,8 @@
 
     function _startAudioMeter(stream) {
         _stopAudioMeter();
+        peakRecordedRms = 0;
+        meterSampleCount = 0;
         try {
             const Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
@@ -311,6 +318,7 @@
             analyserNode.smoothingTimeConstant = 0.72;
             src.connect(analyserNode);
             analyserData = new Uint8Array(analyserNode.frequencyBinCount);
+            analyserTimeData = new Float32Array(analyserNode.fftSize);
 
             const bars = Array.from(document.querySelectorAll('#voice-hud-wave .voice-hud-bar'));
             const multipliers = [0.18, 0.56, 1.0, 0.88, 0.5, 0.16];
@@ -320,6 +328,16 @@
 
             const tick = () => {
                 if (state !== 'recording' || !analyserNode || !analyserData) return;
+                if (analyserTimeData && typeof analyserNode.getFloatTimeDomainData === 'function') {
+                    analyserNode.getFloatTimeDomainData(analyserTimeData);
+                    let sq = 0;
+                    for (let i = 0; i < analyserTimeData.length; i++) {
+                        sq += analyserTimeData[i] * analyserTimeData[i];
+                    }
+                    const rms = Math.sqrt(sq / Math.max(1, analyserTimeData.length));
+                    if (rms > peakRecordedRms) peakRecordedRms = rms;
+                    meterSampleCount++;
+                }
                 analyserNode.getByteFrequencyData(analyserData);
                 let sum = 0;
                 const bins = Math.min(28, analyserData.length);
@@ -358,6 +376,7 @@
         }
         analyserNode = null;
         analyserData = null;
+        analyserTimeData = null;
     }
 
     function _stopMediaStream() {
@@ -375,6 +394,10 @@
         if (timerIntervalId) {
             clearInterval(timerIntervalId);
             timerIntervalId = 0;
+        }
+        if (stopGraceTimerId) {
+            clearTimeout(stopGraceTimerId);
+            stopGraceTimerId = 0;
         }
     }
 
@@ -413,6 +436,7 @@
 
     function _resetToIdle() {
         const prevButtons = activeSession && Array.isArray(activeSession.buttons) ? activeSession.buttons : [];
+        stopping = false;
         _cleanupResources();
         state = 'idle';
         activeSession = null;
@@ -462,8 +486,25 @@
         _updateHudAndButtons();
 
         try {
-            const audioBase64 = await _blobToBase64(blob);
-            if (seq !== sessionSeq) return;
+            let uploadMimeType = mimeType || blob.type || 'audio/webm';
+            let audioBase64 = '';
+            if (typeof window !== 'undefined' && window.AiLiveAudio && typeof window.AiLiveAudio.convertBlobTo16kWavBase64 === 'function') {
+                const wavConverted = await window.AiLiveAudio.convertBlobTo16kWavBase64(blob);
+                if (seq !== sessionSeq) return;
+                if (wavConverted && wavConverted.base64) {
+                    if (typeof wavConverted.peakRms === 'number' && wavConverted.peakRms < 0.004) {
+                        _resetToIdle();
+                        _toast('未检测到有效人声，请靠近麦克风重试');
+                        return;
+                    }
+                    audioBase64 = wavConverted.base64;
+                    uploadMimeType = wavConverted.mimeType || 'audio/wav';
+                }
+            }
+            if (!audioBase64) {
+                audioBase64 = await _blobToBase64(blob);
+                if (seq !== sessionSeq) return;
+            }
 
             if (typeof window.invokeSupabaseEdgeFunction !== 'function') {
                 _resetToIdle();
@@ -476,7 +517,7 @@
                 task: 'asr',
                 scene: session.scene || 'chat',
                 langHint: session.langHint || 'auto',
-                mimeType: mimeType || blob.type || 'audio/webm',
+                mimeType: uploadMimeType,
                 audioBase64
             }, { signal: asrAbortController.signal });
 
@@ -661,7 +702,9 @@
             const audioConstraints = {
                 echoCancellation: true,
                 noiseSuppression: true,
-                autoGainControl: true
+                autoGainControl: true,
+                channelCount: 1,
+                sampleRate: { ideal: 16000 }
             };
             navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
                 .then((stream) => {
@@ -674,7 +717,7 @@
                     const preferredMime = _pickRecorderMimeType();
                     const recorderOpts = {};
                     if (preferredMime) recorderOpts.mimeType = preferredMime;
-                    recorderOpts.audioBitsPerSecond = 24000;
+                    recorderOpts.audioBitsPerSecond = 64000;
 
                     try {
                         mediaRecorder = new window.MediaRecorder(stream, recorderOpts);
@@ -696,9 +739,12 @@
                     };
                     mediaRecorder.onstop = () => {
                         if (seq !== sessionSeq) return;
+                        stopping = false;
                         const durationMs = Date.now() - recordStartAt;
                         const chunks = recordedChunks.slice();
                         const mime = recordedMimeType;
+                        const recPeakRms = peakRecordedRms;
+                        const recMeterCount = meterSampleCount;
                         _clearTimers();
                         _stopAudioMeter();
                         _stopMediaStream();
@@ -709,6 +755,11 @@
                         if (durationMs < MIN_RECORD_MS) {
                             _resetToIdle();
                             _toast('说话时间太短，请重试');
+                            return;
+                        }
+                        if (recMeterCount > 0 && recPeakRms < 0.006) {
+                            _resetToIdle();
+                            _toast('未检测到有效人声，请靠近麦克风重试');
                             return;
                         }
                         const blob = new Blob(chunks, { type: mime || 'audio/webm' });
@@ -738,17 +789,34 @@
 
     function stop() {
         if (state === 'recording') {
+            if (stopping) return true;
             if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-                try {
-                    mediaRecorder.stop();
-                    return true;
-                } catch (e) {
-                    _resetToIdle();
-                    return false;
+                stopping = true;
+                const stopSeq = sessionSeq;
+                if (stopGraceTimerId) {
+                    clearTimeout(stopGraceTimerId);
+                    stopGraceTimerId = 0;
                 }
+                stopGraceTimerId = setTimeout(() => {
+                    stopGraceTimerId = 0;
+                    if (stopSeq !== sessionSeq || !mediaRecorder || mediaRecorder.state === 'inactive') {
+                        stopping = false;
+                        return;
+                    }
+                    try {
+                        if (typeof mediaRecorder.requestData === 'function') {
+                            try { mediaRecorder.requestData(); } catch (e) { }
+                        }
+                        mediaRecorder.stop();
+                    } catch (e) {
+                        _resetToIdle();
+                    }
+                }, 180);
+                return true;
             }
             if (speechRecognition) {
                 try {
+                    stopping = true;
                     speechRecognition.stop();
                     return true;
                 } catch (e) {
