@@ -14,19 +14,12 @@
 // 支持任务：
 // - task = "model_status" : 返回全部模型当前可用层级（free / paid / disabled）与峰谷时状态
 // - task = "translate"    : 批量翻译（GLM-4.7-Flash 免费；Google 模型优先免费层，超额按 API 价格扣币）
-// - task = "chat"         : 多轮 AI 对话 / 翻译模式（DeepSeek/Qwen 直扣；Google 优先双免费层，超额按 API 价格并标注峰谷时，付费限额后禁用）
+// - task = "chat"         : 多轮 AI 对话 / 词迹模式 / 翻译模式（DeepSeek/Qwen 直扣；Google 优先双免费层，超额按 API 价格并标注峰谷时，付费限额后禁用）
 // - task = "image"        : AI 生图（Nano Banana 3，优先双免费层，超额切付费层 1K 40 / 2K 60 词币）
 // - task = "asr"          : 语音转文字（双免费层 -> 付费层 -> 兜底百炼 ASR）
-// - task = "dictate"      : AI 听写（优先双免费层，超额切付费层）
+// - task = "dictate"      : AI 听写（优先双免费层，超额切付费层，支持 Smart Dictation / Voice Editing）
 // - task = "live_token"   : 签发 Google Live API 临时令牌（优化低误触 VAD，支持思考档调节）
-// - task = "tts"          : 语音合成（优先双免费层，限速/耗尽后零探测直切付费层）
-// - task = "translate"  : 批量中英翻译（GLM-4.7-Flash 免费；Gemini 3.5 Flash-Lite 3词币/20词·字）
-// - task = "chat"       : 多轮 AI 对话 / 词迹模式 / 翻译模式（按模型分级 token/词币计费）
-// - task = "image"      : AI 生图（Nano Banana 3，1K 40词币 / 2K 60词币，优先 Google 免费层）
-// - task = "asr"        : 语音转文字（Gemini Transcribe 1 免费模型，超额切付费层，兜底阿里云百炼 ASR）
-// - task = "dictate"    : AI 听写（Gemini Transcribe 1 免费；Gemini 3.5 Transcribe 词币，支持 Smart Dictation / Voice Editing）
-// - task = "live_token" : 签发 Google Live API 临时令牌（Transcribe Live 1 / 4 Live Translate / 3.5 Live Translate / 4 Live / 3.8 Live Extended Thinking / 2.5 Flash Native Audio Dialog）
-// - task = "tts"        : 语音合成（无字数限制，支持多模型/多 Key 自动故障转移与长文本分段拼接）
+// - task = "tts"          : 语音合成（无字数限制，优先双免费层，支持多模型/多 Key 自动故障转移与长文本分段拼接）
 // ============================================================================
 
 const CORS_HEADERS: Record<string, string> = {
@@ -97,9 +90,36 @@ const IMAGE_SIZE_PRICING: Record<string, number> = {
 const DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-3";
 const DEFAULT_IMAGE_MODEL_DISPLAY = "Nano Banana 3";
 
-// Google 免费层单模型限速冷却（毫秒），避免高频重复触发免费层 429
-const GOOGLE_FREE_COOLDOWN_MS = 60_000;
-const googleFreeCooldownUntil = new Map<string, number>();
+// Google 双免费层 Key 池与付费层冷却状态（内存 + Supabase 表共享）
+const GOOGLE_FREE_RPM_COOLDOWN_MS = 65_000;
+const GOOGLE_PAID_RPM_COOLDOWN_MS = 45_000;
+const GOOGLE_PAID_EXHAUSTED_COOLDOWN_MS = 15 * 60_000;
+const GOOGLE_INVALID_KEY_COOLDOWN_MS = 6 * 3600_000;
+const GOOGLE_NOT_FOUND_COOLDOWN_MS = 10 * 60_000;
+const MODEL_STATE_SYNC_TTL_MS = 20_000;
+// API 定价换算基准：1 词币 = $0.0002 USD（即 $1 = 5000 词币）
+const COINS_PER_USD = 5000;
+
+type FreeKeySlot = "free_1" | "free_2";
+type PricingPeriod = "peak" | "off_peak";
+
+interface GoogleKeyEntry {
+  slot: FreeKeySlot;
+  key: string;
+}
+
+interface ModelTierStateEntry {
+  free1Until: number;
+  free2Until: number;
+  paidCooldownUntil: number;
+  paidExhaustedUntil: number;
+  lastErrorCode?: string;
+}
+
+const modelTierStates = new Map<string, ModelTierStateEntry>();
+const freeKeyRrCursor = new Map<string, number>();
+let lastModelStateSyncAt = 0;
+const ttsCandidateCooldownUntil = new Map<string, number>();
 
 type ThinkingEffort = "low" | "medium" | "high";
 
@@ -937,6 +957,7 @@ interface TtsCandidate {
   spec: TtsModelSpec;
   apiKey: string;
   tier: "paid" | "free";
+  slot: FreeKeySlot | "paid";
   cooldownKey: string;
 }
 
@@ -956,23 +977,34 @@ function getTtsCandidateModels(): TtsModelSpec[] {
 function buildTtsCandidates(paidKey: string, freeKey: string): TtsCandidate[] {
   const models = getTtsCandidateModels();
   const candidates: TtsCandidate[] = [];
+  const configuredFreeKeys = getGoogleFreeApiKeys();
+  const hasFreePool = configuredFreeKeys.length > 0;
+  // 优先轮询双免费层 Key 池（free_1 / free_2），全部冷却/耗尽后零探测直切付费层
+  for (const spec of models) {
+    const healthyFreeKeys = hasFreePool
+      ? getOrderedHealthyFreeKeys(spec.apiModel)
+      : (freeKey ? [{ slot: "free_1" as FreeKeySlot, key: freeKey }] : []);
+    for (const fk of healthyFreeKeys) {
+      candidates.push({
+        spec,
+        apiKey: fk.key,
+        tier: "free",
+        slot: fk.slot,
+        cooldownKey: `${fk.slot}:${spec.apiModel}`,
+      });
+    }
+  }
   if (paidKey) {
     for (const spec of models) {
+      if (isGooglePaidBlocked(spec.apiModel).blocked) continue;
+      if (hasFreePool && configuredFreeKeys.some((fk) => fk.key === paidKey)) continue;
+      if (!hasFreePool && freeKey && freeKey === paidKey) continue;
       candidates.push({
         spec,
         apiKey: paidKey,
         tier: "paid",
+        slot: "paid",
         cooldownKey: `paid:${spec.apiModel}`,
-      });
-    }
-  }
-  if (freeKey && freeKey !== paidKey) {
-    for (const spec of models) {
-      candidates.push({
-        spec,
-        apiKey: freeKey,
-        tier: "free",
-        cooldownKey: `free:${spec.apiModel}`,
       });
     }
   }
@@ -2045,10 +2077,20 @@ interface TtsFailoverOpenResult {
 }
 
 function recordTtsCandidateFailure(candidate: TtsCandidate, status: number, errorText: string, retryAfterMs?: number): void {
+  const sbUrl = Deno.env.get("SUPABASE_URL") || "";
+  const sbKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   if (status === 404 || status === 403) {
     markTtsCandidateCooldown(candidate.cooldownKey, 600_000, true);
   } else if (status === 429 || status === 503 || isGoogleQuotaOrTierError(status, errorText)) {
     markTtsCandidateCooldown(candidate.cooldownKey, retryAfterMs || 45_000, false);
+  }
+  if (isGoogleQuotaOrTierError(status, errorText)) {
+    const cd = computeGoogleCooldownMs(status, errorText, candidate.tier);
+    if (candidate.tier === "free" && (candidate.slot === "free_1" || candidate.slot === "free_2")) {
+      markGoogleFreeKeyCooldown(candidate.spec.apiModel, candidate.slot, cd.durationMs, String(status), cd.reason, sbUrl, sbKey);
+    } else if (candidate.tier === "paid") {
+      markGooglePaidLimit(candidate.spec.apiModel, cd.durationMs, cd.isExhausted || status === 429, String(status), cd.reason, sbUrl, sbKey);
+    }
   }
 }
 
@@ -4528,111 +4570,6 @@ Deno.serve(async (req: Request) => {
     const googleFreeKey = getGoogleFreeApiKey();
     const googlePaidKey = getGooglePaidApiKey();
 
-    const ctrl = new AbortController();
-    const timeoutId = setTimeout(() => ctrl.abort(), 35_000);
-
-    try {
-      // 4A / 4B. 语音合成（短内容朗读 & 实时对话配音）：
-      // 优先轮询双免费层 Key 池（free_1 / free_2），全部冷却/耗尽后零探测直切 GOOGLE_PAID_API_KEY
-      const isShort = ttsMode === "short_reply";
-      const rateBucket = isShort ? shortTtsIpRateBucket : liveTtsIpRateBucket;
-      const rateWindow = isShort ? SHORT_TTS_IP_WINDOW_MS : LIVE_TTS_IP_WINDOW_MS;
-      const rateMax = isShort ? SHORT_TTS_IP_MAX_REQS : LIVE_TTS_IP_MAX_REQS;
-      if (!checkRateBucket(req, rateBucket, rateWindow, rateMax)) {
-        clearTimeout(timeoutId);
-        return jsonResponse({ status: "rate_limited", message: isShort ? "朗读请求过于频繁，请稍候再试" : "回话配音请求过于频繁，请稍候再试" }, 429);
-      }
-
-      const healthyTtsFreeKeys = getOrderedHealthyFreeKeys(PAID_TTS_MODEL.apiModel);
-      const ttsPaidBlocked = isGooglePaidBlocked(PAID_TTS_MODEL.apiModel).blocked;
-      const ttsKeyCandidates: Array<{ key: string; tier: "free" | "paid"; slot: FreeKeySlot | "paid" }> = [];
-      for (const fk of healthyTtsFreeKeys) {
-        ttsKeyCandidates.push({ key: fk.key, tier: "free", slot: fk.slot });
-      }
-      if (googlePaidKey && !ttsPaidBlocked) {
-        ttsKeyCandidates.push({ key: googlePaidKey, tier: "paid", slot: "paid" });
-      }
-      if (ttsKeyCandidates.length === 0) {
-        clearTimeout(timeoutId);
-        return jsonResponse({
-          status: (!googleFreeKey && !googlePaidKey) ? "service_unconfigured" : "model_disabled",
-          message: (!googleFreeKey && !googlePaidKey)
-            ? "服务端尚未配置 Google API Key（GOOGLE_FREE_API_KEY_1 / _2 / GOOGLE_PAID_API_KEY）"
-            : "语音合成服务当前已达限额，请稍后重试",
-        }, (!googleFreeKey && !googlePaidKey) ? 500 : 429);
-      }
-
-      let lastTtsStatus = 502;
-      for (const cand of ttsKeyCandidates) {
-        if (wantsTtsStream) {
-          const streamOpen = await openGoogleTtsStream(
-            PAID_TTS_MODEL.apiModel,
-            cand.key,
-            text,
-            voiceName,
-            ctrl.signal,
-            ttsOpts,
-          );
-          if (streamOpen.ok && streamOpen.resp?.body) {
-            return buildTtsSseResponse(
-              streamOpen.resp,
-              {
-                model: PAID_TTS_MODEL.apiModel,
-                displayModel: PAID_TTS_MODEL.displayName,
-                tier: cand.tier,
-                isFree: true,
-                cost: 0,
-              },
-              timeoutId,
-              ctrl,
-            );
-          }
-          lastTtsStatus = streamOpen.status;
-          if (isGoogleQuotaOrTierError(streamOpen.status, streamOpen.errorText || "")) {
-            const cd = computeGoogleCooldownMs(streamOpen.status, streamOpen.errorText || "", cand.tier);
-            if (cand.tier === "free" && (cand.slot === "free_1" || cand.slot === "free_2")) {
-              markGoogleFreeKeyCooldown(PAID_TTS_MODEL.apiModel, cand.slot, cd.durationMs, String(streamOpen.status), cd.reason, supabaseUrl, serviceRoleKey);
-            } else if (cand.tier === "paid") {
-              markGooglePaidLimit(PAID_TTS_MODEL.apiModel, cd.durationMs, cd.isExhausted || streamOpen.status === 429, String(streamOpen.status), cd.reason, supabaseUrl, serviceRoleKey);
-            }
-            continue;
-          }
-        }
-
-        const res = await callGoogleTtsSingleKey(PAID_TTS_MODEL.apiModel, cand.key, text, voiceName, ctrl.signal, ttsOpts);
-        if (res.ok && res.audioBase64) {
-          clearTimeout(timeoutId);
-          return jsonResponse({
-            status: "ok",
-            audioBase64: res.audioBase64,
-            mimeType: res.mimeType || "audio/wav",
-            model: PAID_TTS_MODEL.apiModel,
-            displayModel: PAID_TTS_MODEL.displayName,
-            tier: cand.tier,
-            isFree: true,
-            cost: 0,
-          }, 200);
-        }
-        lastTtsStatus = res.status;
-        if (isGoogleQuotaOrTierError(res.status, res.errorText || "")) {
-          const cd = computeGoogleCooldownMs(res.status, res.errorText || "", cand.tier);
-          if (cand.tier === "free" && (cand.slot === "free_1" || cand.slot === "free_2")) {
-            markGoogleFreeKeyCooldown(PAID_TTS_MODEL.apiModel, cand.slot, cd.durationMs, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
-          } else if (cand.tier === "paid") {
-            markGooglePaidLimit(PAID_TTS_MODEL.apiModel, cd.durationMs, cd.isExhausted || res.status === 429, String(res.status), cd.reason, supabaseUrl, serviceRoleKey);
-          }
-          continue;
-        }
-        break;
-      }
-
-      clearTimeout(timeoutId);
-      return jsonResponse({
-        status: lastTtsStatus === 429 ? "rate_limited" : "ai_error",
-        message: lastTtsStatus === 429
-          ? (isShort ? "语音朗读当前并发较高，请稍后再试" : "语音配音当前并发较高，请稍后重试")
-          : (isShort ? "语音合成失败，请稍后重试" : "回话配音失败，请稍后重试"),
-      }, lastTtsStatus === 429 ? 429 : 502);
     if (ttsMode === "short_reply") {
       if (!checkRateBucket(req, shortTtsIpRateBucket, SHORT_TTS_IP_WINDOW_MS, SHORT_TTS_IP_MAX_REQS)) {
         return jsonResponse({ status: "rate_limited", message: "朗读请求过于频繁，请稍候再试" }, 429);
@@ -4645,10 +4582,13 @@ Deno.serve(async (req: Request) => {
 
     const candidates = buildTtsCandidates(googlePaidKey, googleFreeKey);
     if (candidates.length === 0) {
+      const noKeys = !googleFreeKey && !googlePaidKey;
       return jsonResponse({
-        status: "service_unconfigured",
-        message: "服务端尚未配置 Google API Key（GOOGLE_PAID_API_KEY / GOOGLE_FREE_API_KEY）",
-      }, 500);
+        status: noKeys ? "service_unconfigured" : "model_disabled",
+        message: noKeys
+          ? "服务端尚未配置 Google API Key（GOOGLE_FREE_API_KEY_1 / _2 / GOOGLE_PAID_API_KEY）"
+          : "语音合成服务当前已达限额，请稍后重试",
+      }, noKeys ? 500 : 429);
     }
 
     const subChunks = splitBackendTtsText(text);
