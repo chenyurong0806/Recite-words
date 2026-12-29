@@ -14,6 +14,7 @@
     const SVG_TRANSCRIPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="13.5" y2="14"/></svg>';
     const SVG_TRANSCRIPT_OFF = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="12" y2="14"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
+    const SVG_HAND_STOP = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-7.2-4.5L3.3 14.2a2 2 0 0 1 2.9-2.6L6 12"/></svg>';
 
     const DICTATE_MODELS = [
         { value: 'gemini-transcribe-1', label: 'Gemini Transcribe 1', free: true, isGoogleFreeFirst: true, kind: 'batch', coins: 2, desc: '语音转写' },
@@ -1866,7 +1867,7 @@
                             <div class="hub-ai-img-switch-list">
                                 <button type="button" class="hub-ai-img-switch-row" data-live-interrupt-switch role="switch" aria-checked="${liveDialogAllowInterrupt ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveAllowInterrupt()">
                                     <span class="hub-ai-img-switch-left">
-                                        <span class="material-symbols-rounded" aria-hidden="true">front_hand</span>
+                                        ${SVG_HAND_STOP}
                                         <span class="hub-ai-img-switch-text">允许实时打断</span>
                                     </span>
                                     <span class="hub-ai-img-switch-track" aria-hidden="true"></span>

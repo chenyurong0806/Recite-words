@@ -603,7 +603,7 @@
     let hubAiUsageStats = null;
     let hubAiUsageRange = 'day';
     let hubAiUsageLoading = false;
-    let hubAiUsageBackdropBound = false;
+    let hubAiUsagePageOpen = false;
     let hubAiAutoFollowBottom = true;
     let hubAiThinkingAutoFollow = true;
     let hubAiProgrammaticThinkingToggle = false;
@@ -1181,23 +1181,33 @@
 
     function _applyHubAiQuotaSnapshot(quota) {
         if (!quota || typeof quota !== 'object') return;
+        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 300);
+        const dUsed = Math.max(0, Number(quota.dailyUsed) || 0);
+        const dRemRaw = quota.dailyRemaining ?? quota.dailyFreeRemaining;
+        const dRem = (typeof dRemRaw === 'number' && Number.isFinite(dRemRaw))
+            ? Math.max(0, dRemRaw)
+            : Math.max(0, dLim - dUsed);
+        const wLim = Math.max(1, Number(quota.weeklyLimit) || 1500);
+        const wUsed = Math.max(0, Number(quota.weeklyUsed) || 0);
+        const wRemRaw = quota.weeklyRemaining;
+        const wRem = (typeof wRemRaw === 'number' && Number.isFinite(wRemRaw))
+            ? Math.max(0, wRemRaw)
+            : Math.max(0, wLim - wUsed);
         hubAiCachedQuota = {
-            dailyFreeLimit: Number(quota.dailyFreeLimit) || 1000,
-            dailyUsed: Number(quota.dailyUsed) || 0,
-            dailyFreeRemaining: typeof quota.dailyFreeRemaining === 'number'
-                ? quota.dailyFreeRemaining
-                : Math.max(0, (Number(quota.dailyFreeLimit) || 1000) - (Number(quota.dailyUsed) || 0)),
-            weeklyLimit: Number(quota.weeklyLimit) || 5000,
-            weeklyUsed: Number(quota.weeklyUsed) || 0,
-            weeklyRemaining: typeof quota.weeklyRemaining === 'number'
-                ? quota.weeklyRemaining
-                : Math.max(0, (Number(quota.weeklyLimit) || 5000) - (Number(quota.weeklyUsed) || 0)),
-            dailyPeriodKey: quota.dailyPeriodKey || '',
-            weeklyPeriodKey: quota.weeklyPeriodKey || ''
+            dailyFreeLimit: dLim,
+            dailyUsed: dUsed,
+            dailyFreeRemaining: dRem,
+            weeklyLimit: wLim,
+            weeklyUsed: wUsed,
+            weeklyRemaining: wRem,
+            dailyResetAt: quota.dailyResetAt || '',
+            weeklyResetAt: quota.weeklyResetAt || ''
         };
-        const dlg = document.getElementById('dialog-ai-usage');
-        if (dlg && dlg.open) {
-            _renderAiUsageDialogContent();
+        if (hubAiOpenMenu === 'usage') {
+            _renderHubAiUsageMenu();
+        }
+        if (hubAiUsagePageOpen) {
+            _renderHubAiUsageStage();
         }
     }
     window.applyHubAiQuotaSnapshot = _applyHubAiQuotaSnapshot;
@@ -2570,6 +2580,7 @@
         const trLangWrap = document.getElementById('hub-ai-tr-lang-wrap');
         const trFmtWrap = document.getElementById('hub-ai-tr-format-wrap');
         const ttsSettingsWrap = document.getElementById('hub-ai-tts-settings-wrap');
+        const usageWrap = document.getElementById('hub-ai-usage-wrap');
         const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (modelWrap) {
             modelWrap.classList.remove('is-open');
@@ -2601,6 +2612,11 @@
         if (ttsSettingsWrap) {
             ttsSettingsWrap.classList.remove('is-open');
             const trig = ttsSettingsWrap.querySelector('#btn-hub-ai-tts-settings');
+            if (trig) trig.setAttribute('aria-expanded', 'false');
+        }
+        if (usageWrap) {
+            usageWrap.classList.remove('is-open');
+            const trig = usageWrap.querySelector('#btn-hub-ai-usage');
             if (trig) trig.setAttribute('aria-expanded', 'false');
         }
         if (attachWrap) {
@@ -3415,6 +3431,7 @@
     window.selectHubAiTranslateLang = selectHubAiTranslateLang;
 
     function toggleHubAiTranslateMode() {
+        closeHubAiUsagePage();
         hubAiTranslateEnabled = !hubAiTranslateEnabled;
         if (hubAiTranslateEnabled) {
             hubAiDictateEnabled = false;
@@ -3442,6 +3459,7 @@
     window.toggleHubAiTranslateMode = toggleHubAiTranslateMode;
 
     function toggleHubAiDictateMode() {
+        closeHubAiUsagePage();
         const entering = !hubAiDictateEnabled;
         hubAiDictateEnabled = entering;
         if (hubAiDictateEnabled) {
@@ -3465,6 +3483,7 @@
     window.toggleHubAiDictateMode = toggleHubAiDictateMode;
 
     function toggleHubAiLiveMode() {
+        closeHubAiUsagePage();
         const entering = !hubAiLiveEnabled;
         hubAiLiveEnabled = entering;
         if (hubAiLiveEnabled) {
@@ -3831,6 +3850,7 @@
     window.toggleHubAiSearch = toggleHubAiSearch;
 
     function toggleHubAiImageMode() {
+        closeHubAiUsagePage();
         hubAiImageModeEnabled = !hubAiImageModeEnabled;
         if (hubAiImageModeEnabled) {
             hubAiDictateEnabled = false;
@@ -5041,18 +5061,26 @@
 
     function _syncFloatingModesVisibility() {
         const floatBar = document.getElementById('hub-ai-floating-modes');
+        const optsBar = document.getElementById('hub-ai-floating-opts');
         const footer = document.getElementById('hub-ai-composer-footer');
-        if (!floatBar || !footer) return;
+        if (!footer) return;
         const isFloatingLayout = footer.classList.contains('is-floating-modes');
         const hasActiveMode = Boolean(hubAiSearchEnabled || hubAiTranslateEnabled || hubAiDictateEnabled || hubAiLiveEnabled || hubAiImageModeEnabled);
         const hasComposerOverlay = Boolean(hubAiMentionOpen || (hubAiEditingLinkToken && !hubAiEditingLinkReadonly));
-        const shouldShow = Boolean(isFloatingLayout && !hasActiveMode && !hubAiComposerCollapsed && !hasComposerOverlay);
-        floatBar.hidden = !shouldShow;
-        if (shouldShow) {
-            const activeModel = _getActiveModelDef();
-            const supportsSearch = _modelSupportsSearch(activeModel);
-            const floatSearchBtn = document.getElementById('btn-hub-ai-float-search');
-            if (floatSearchBtn) floatSearchBtn.style.display = supportsSearch ? 'inline-flex' : 'none';
+        if (floatBar) {
+            const shouldShow = Boolean(isFloatingLayout && !hasActiveMode && !hubAiComposerCollapsed && !hasComposerOverlay);
+            floatBar.hidden = !shouldShow;
+            if (shouldShow) {
+                const activeModel = _getActiveModelDef();
+                const supportsSearch = _modelSupportsSearch(activeModel);
+                const floatSearchBtn = document.getElementById('btn-hub-ai-float-search');
+                if (floatSearchBtn) floatSearchBtn.style.display = supportsSearch ? 'inline-flex' : 'none';
+            }
+        }
+        if (optsBar) {
+            const hasVisibleOpt = Array.from(optsBar.children).some(el => el.style && el.style.display !== 'none' && !el.hidden);
+            const showOpts = Boolean(isFloatingLayout && hasActiveMode && hasVisibleOpt && !hubAiComposerCollapsed && !hasComposerOverlay);
+            optsBar.hidden = !showOpts;
         }
     }
 
@@ -5061,19 +5089,37 @@
         if (!footer || !footer.offsetParent) return;
         const leftEl = footer.querySelector('.hub-ai-composer-left');
         const rightEl = footer.querySelector('.hub-ai-composer-right');
+        const optsBar = document.getElementById('hub-ai-floating-opts');
         const thinkWrap = document.getElementById('hub-ai-thinking-wrap');
         const modelWrap = document.getElementById('hub-ai-model-wrap');
+        const attachWrap = document.getElementById('hub-ai-attach-wrap');
+        const trBtn = document.getElementById('btn-hub-ai-translate-mode');
+        const trLangWrap = document.getElementById('hub-ai-tr-lang-wrap');
+        const trFmtWrap = document.getElementById('hub-ai-tr-format-wrap');
+        const imgBtn = document.getElementById('btn-hub-ai-image');
+        const imgMoreWrap = document.getElementById('hub-ai-img-more-wrap');
         if (!leftEl || !rightEl) return;
 
-        // 先还原宽屏布局测量完整单行宽度
+        // 先还原宽屏布局顺序再测量完整单行宽度
         footer.classList.remove('is-compact-modes', 'is-floating-modes', 'has-no-active-mode');
-        const attachWrap = document.getElementById('hub-ai-attach-wrap');
         if (thinkWrap && thinkWrap.parentNode !== leftEl) {
             if (attachWrap && attachWrap.parentNode === leftEl) {
                 leftEl.insertBefore(thinkWrap, attachWrap.nextSibling);
             } else {
                 leftEl.insertBefore(thinkWrap, leftEl.firstChild);
             }
+        }
+        if (trLangWrap && trLangWrap.parentNode !== leftEl) {
+            if (trBtn && trBtn.parentNode === leftEl) leftEl.insertBefore(trLangWrap, trBtn.nextSibling);
+            else leftEl.appendChild(trLangWrap);
+        }
+        if (trFmtWrap && trFmtWrap.parentNode !== leftEl) {
+            if (trLangWrap && trLangWrap.parentNode === leftEl) leftEl.insertBefore(trFmtWrap, trLangWrap.nextSibling);
+            else leftEl.appendChild(trFmtWrap);
+        }
+        if (imgMoreWrap && imgMoreWrap.parentNode !== leftEl) {
+            if (imgBtn && imgBtn.parentNode === leftEl) leftEl.insertBefore(imgMoreWrap, imgBtn.nextSibling);
+            else leftEl.appendChild(imgMoreWrap);
         }
 
         const cs = window.getComputedStyle ? window.getComputedStyle(footer) : null;
@@ -5095,7 +5141,19 @@
         if (fullNeeded > avail) {
             footer.classList.add('is-floating-modes');
             footer.classList.toggle('has-no-active-mode', !hasActiveMode);
-            if (thinkWrap && modelWrap && thinkWrap.parentNode !== rightEl) {
+            if (optsBar && hasActiveMode) {
+                if (hubAiImageModeEnabled) {
+                    if (imgMoreWrap) optsBar.appendChild(imgMoreWrap);
+                    if (thinkWrap) optsBar.appendChild(thinkWrap);
+                } else if (hubAiTranslateEnabled) {
+                    if (trLangWrap) optsBar.appendChild(trLangWrap);
+                    if (trFmtWrap) optsBar.appendChild(trFmtWrap);
+                } else if (hubAiSearchEnabled) {
+                    if (thinkWrap) optsBar.appendChild(thinkWrap);
+                } else if (thinkWrap && modelWrap && thinkWrap.parentNode !== rightEl) {
+                    rightEl.insertBefore(thinkWrap, modelWrap);
+                }
+            } else if (thinkWrap && modelWrap && thinkWrap.parentNode !== rightEl) {
                 rightEl.insertBefore(thinkWrap, modelWrap);
             }
             if (hasActiveMode) {
@@ -5128,8 +5186,8 @@
             && Boolean(activeModel && _getHubAiModelRuntimeState(activeModel).isFree);
         const supportsSearch = _modelSupportsSearch(activeModel);
         const authorized = _isAuthorizedPaidAi();
-        const usageBtn = document.getElementById('btn-hub-ai-usage');
-        if (usageBtn) usageBtn.style.display = authorized ? 'inline-flex' : 'none';
+        const usageWrap = document.getElementById('hub-ai-usage-wrap');
+        if (usageWrap) usageWrap.style.display = authorized ? 'inline-flex' : 'none';
         const balance = (authorized && typeof CoinManager !== 'undefined' && typeof CoinManager.getBalance === 'function')
             ? CoinManager.getBalance()
             : 0;
@@ -8291,7 +8349,9 @@
                                 ? 'hub-ai-tr-format-wrap'
                                 : (hubAiOpenMenu === 'tts-settings'
                                     ? 'hub-ai-tts-settings-wrap'
-                                    : (hubAiOpenMenu === 'attach' ? 'hub-ai-attach-wrap' : 'hub-ai-model-wrap')))))
+                                    : (hubAiOpenMenu === 'usage'
+                                        ? 'hub-ai-usage-wrap'
+                                        : (hubAiOpenMenu === 'attach' ? 'hub-ai-attach-wrap' : 'hub-ai-model-wrap'))))))
             );
             if (!activeDropdown) return;
 
@@ -8459,6 +8519,7 @@
     }
 
     function toggleHubAiTempChat() {
+        closeHubAiUsagePage();
         _closeAllHubAiMenus();
         _resetHubAiUiTransientState();
         _setHubAiComposerCollapsed(false, { immediate: true });
@@ -8495,6 +8556,7 @@
     window.toggleHubAiTempChat = toggleHubAiTempChat;
 
     function createNewHubAiSession() {
+        closeHubAiUsagePage();
         _closeAllHubAiMenus();
         _resetHubAiUiTransientState();
         _setHubAiComposerCollapsed(false, { immediate: true });
@@ -8526,6 +8588,7 @@
 
     function selectHubAiSession(sessionId) {
         if (!sessionId) return;
+        closeHubAiUsagePage();
         const prevSessionId = hubAiActiveSessionId;
         const didSwitch = Boolean(hubAiTempMode || prevSessionId !== sessionId);
         _closeAllHubAiMenus();
@@ -9162,7 +9225,7 @@
         }
         session.messages.splice(startIdx, endIdx - startIdx + 1);
         session.updatedAt = Date.now();
-        if (session.id !== HUB_AI_TEMP_SESSION_ID) {
+        if (!hubAiTempMode && !session.isTemp) {
             _saveSessions();
         }
         _renderHistoryList();
@@ -9172,27 +9235,142 @@
     }
     window.deleteHubAiTurn = deleteHubAiTurn;
 
-    function _renderAiUsageDialogContent() {
-        const bodyEl = document.getElementById('ai-usage-dialog-body');
-        if (!bodyEl) return;
-        if (hubAiUsageLoading && !hubAiCachedQuota && !hubAiUsageStats) {
-            bodyEl.innerHTML = '<div class="ai-usage-empty">加载中...</div>';
-            return;
+    function _getQuotaRemainingPct(rem, limit) {
+        const safeLimit = Math.max(1, Number(limit) || 1);
+        const safeRem = Math.max(0, Number(rem) || 0);
+        return Math.max(0, Math.min(100, Math.round((safeRem / safeLimit) * 100)));
+    }
+
+    function _getUsageModelDisplayName(modelId) {
+        const id = String(modelId || '').trim();
+        if (!id) return '未知模型';
+        if (id === HUB_AI_IMAGE_MODEL_ID) return HUB_AI_IMAGE_MODEL_LABEL;
+        const lists = [HUB_AI_MODELS, HUB_AI_TRANSLATE_MODELS, HUB_AI_DICTATE_MODELS, HUB_AI_LIVE_MODELS];
+        for (let i = 0; i < lists.length; i++) {
+            const hit = lists[i].find(m => m.value === id);
+            if (hit) return hit.badgeLabel || hit.label || id;
+        }
+        if (id === 'gemini-3.8-flash-lite-tts') return HUB_AI_SHORT_TTS_MODEL_LABEL;
+        return id;
+    }
+
+    function _renderHubAiUsageMenu() {
+        const menu = document.getElementById('hub-ai-usage-menu');
+        const trig = document.getElementById('btn-hub-ai-usage');
+        if (!menu) return;
+        if (trig) {
+            trig.setAttribute('aria-expanded', hubAiOpenMenu === 'usage' ? 'true' : 'false');
         }
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 1000,
-            dailyUsed: 0,
-            dailyFreeRemaining: 1000,
-            weeklyLimit: 5000,
-            weeklyUsed: 0,
-            weeklyRemaining: 5000
+            dailyFreeLimit: 300,
+            dailyFreeRemaining: 300,
+            weeklyLimit: 1500,
+            weeklyRemaining: 1500
         };
-        const dLimit = Math.max(1, Number(q.dailyFreeLimit) || 1000);
-        const dRem = Math.max(0, Math.min(dLimit, Number(q.dailyFreeRemaining) || 0));
-        const dPct = Math.round(((dLimit - dRem) / dLimit) * 100);
-        const wLimit = Math.max(1, Number(q.weeklyLimit) || 5000);
-        const wRem = Math.max(0, Math.min(wLimit, Number(q.weeklyRemaining) || 0));
-        const wPct = Math.round(((wLimit - wRem) / wLimit) * 100);
+        const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
+        const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
+        const dayStats = (hubAiUsageStats && hubAiUsageStats.day) || {};
+        const dayTokens = Number(dayStats.totalTokens ?? dayStats.total_tokens) || 0;
+        const dayCoins = Number(dayStats.coinsSpent ?? dayStats.coins_spent) || 0;
+
+        menu.innerHTML = `
+            <div class="hub-ai-tts-settings-head">
+                <span class="hub-ai-tts-settings-title">额度与用量</span>
+            </div>
+            <div class="ai-usage-section">
+                <div class="ai-usage-quota-item">
+                    <div class="ai-usage-quota-head">
+                        <span>今日剩余</span>
+                        <span class="coin-num-tabular">${dPct}%</span>
+                    </div>
+                    <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${dPct <= 0 ? 'is-empty' : ''}" style="width:${dPct}%;"></div></div>
+                </div>
+                <div class="ai-usage-quota-item">
+                    <div class="ai-usage-quota-head">
+                        <span>本周剩余</span>
+                        <span class="coin-num-tabular">${wPct}%</span>
+                    </div>
+                    <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${wPct <= 0 ? 'is-empty' : ''}" style="width:${wPct}%;"></div></div>
+                </div>
+            </div>
+            <div class="ai-usage-section coin-num-tabular">
+                <div class="ai-usage-row">
+                    <span class="ai-usage-row-label">今日 Token</span>
+                    <span class="ai-usage-row-val"><strong>${dayTokens.toLocaleString()}</strong></span>
+                </div>
+                <div class="ai-usage-row">
+                    <span class="ai-usage-row-label">今日花费</span>
+                    <span class="ai-usage-row-val"><strong>${dayCoins.toLocaleString()} 词币</strong></span>
+                </div>
+            </div>
+            <button type="button" class="hub-ai-usage-detail-btn" onclick="openHubAiUsagePage()">
+                <span>查看详情</span>
+                <span class="material-symbols-rounded" style="font-size:16px;" aria-hidden="true">chevron_right</span>
+            </button>
+        `;
+    }
+
+    function toggleHubAiUsageMenu(event) {
+        if (event) event.stopPropagation();
+        if (!_isAuthorizedPaidAi()) {
+            if (typeof showToast === 'function') showToast('仅限授权 Pro 会员');
+            return;
+        }
+        const wrap = document.getElementById('hub-ai-usage-wrap');
+        if (!wrap) return;
+        const willOpen = hubAiOpenMenu !== 'usage';
+        _closeAllHubAiMenus();
+        if (willOpen) {
+            hubAiOpenMenu = 'usage';
+            _renderHubAiUsageMenu();
+            wrap.classList.add('is-open');
+            const trig = wrap.querySelector('#btn-hub-ai-usage');
+            const menu = wrap.querySelector('#hub-ai-usage-menu');
+            if (trig) trig.setAttribute('aria-expanded', 'true');
+            if (menu) {
+                requestAnimationFrame(() => {
+                    if (!menu.offsetParent) return;
+                    menu.style.left = '';
+                    menu.style.right = '0';
+                    const rect = menu.getBoundingClientRect();
+                    if (rect.left < 10) {
+                        menu.style.right = `${Math.round(rect.left - 10)}px`;
+                    }
+                });
+            }
+            void refreshAiUsageStats();
+        }
+    }
+    window.toggleHubAiUsageMenu = toggleHubAiUsageMenu;
+
+    function _syncHubAiUsageStageVisibility() {
+        const usageStage = document.getElementById('hub-ai-usage-stage');
+        const msgScroll = document.getElementById('hub-ai-messages-scroll');
+        const studioStage = document.getElementById('hub-ai-studio-stage');
+        const composerWrap = document.querySelector('#hub-ai-chat-workspace .hub-ai-composer-wrap');
+        if (usageStage) usageStage.hidden = !hubAiUsagePageOpen;
+        if (hubAiUsagePageOpen) {
+            if (msgScroll) msgScroll.style.display = 'none';
+            if (studioStage) studioStage.hidden = true;
+            if (composerWrap) composerWrap.style.display = 'none';
+        } else {
+            if (msgScroll) msgScroll.style.display = '';
+            if (composerWrap) composerWrap.style.display = '';
+            _syncHubAiStudioStage();
+        }
+    }
+
+    function _renderHubAiUsageStage() {
+        const stageEl = document.getElementById('hub-ai-usage-stage');
+        if (!stageEl || !hubAiUsagePageOpen) return;
+        const q = hubAiCachedQuota || {
+            dailyFreeLimit: 300,
+            dailyFreeRemaining: 300,
+            weeklyLimit: 1500,
+            weeklyRemaining: 1500
+        };
+        const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
+        const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
 
         const statsMap = hubAiUsageStats || {};
         const rangeData = statsMap[hubAiUsageRange] || {};
@@ -9201,47 +9379,92 @@
         const outTok = Number(rangeData.completionTokens ?? rangeData.completion_tokens) || 0;
         const coins = Number(rangeData.coinsSpent ?? rangeData.coins_spent) || 0;
         const reqs = Number(rangeData.requests ?? rangeData.request_count) || 0;
+        const modelsList = Array.isArray(rangeData.models) ? rangeData.models : [];
 
-        bodyEl.innerHTML = `
-            <div class="ai-usage-section">
-                <div class="ai-usage-quota-item">
-                    <div class="ai-usage-quota-head">
-                        <span>Google 今日免费额度</span>
-                        <span class="coin-num-tabular">${Math.round(dRem)} / ${Math.round(dLimit)}</span>
+        const modelsHtml = modelsList.length === 0
+            ? `<div class="ai-usage-empty">${hubAiUsageLoading ? '加载中...' : '暂无记录'}</div>`
+            : modelsList.map(item => {
+                const mName = _getUsageModelDisplayName(item.model_id || item.modelId);
+                const mTotal = Number(item.total_tokens ?? item.totalTokens) || 0;
+                const mIn = Number(item.prompt_tokens ?? item.promptTokens) || 0;
+                const mOut = Number(item.completion_tokens ?? item.completionTokens) || 0;
+                const mCoins = Number(item.coins_spent ?? item.coinsSpent) || 0;
+                const mReqs = Number(item.requests ?? item.request_count) || 0;
+                return `
+                    <div class="ai-usage-model-row coin-num-tabular">
+                        <div class="ai-usage-model-main">
+                            <span class="ai-usage-model-name">${_safeEsc(mName)}</span>
+                            <span class="ai-usage-model-sub">输入 ${mIn.toLocaleString()} · 输出 ${mOut.toLocaleString()}</span>
+                        </div>
+                        <div class="ai-usage-model-right">
+                            <strong>${mTotal.toLocaleString()} tok</strong>
+                            <small>${mCoins.toLocaleString()} 词币 · ${mReqs.toLocaleString()} 次</small>
+                        </div>
                     </div>
-                    <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${dRem <= 0 ? 'is-empty' : ''}" style="width:${Math.min(100, dPct)}%;"></div></div>
-                    <div class="ai-usage-quota-sub">每日 04:00 刷新</div>
+                `;
+            }).join('');
+
+        stageEl.innerHTML = `
+            <div class="hub-ai-usage-stage-inner">
+                <div class="hub-ai-studio-bar">
+                    <div class="hub-ai-studio-bar-left">
+                        <button type="button" class="hub-ai-studio-pill-trigger" onclick="closeHubAiUsagePage()" aria-label="返回对话">
+                            <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">arrow_back</span>
+                            <span class="hub-ai-studio-pill-trigger-text">返回</span>
+                        </button>
+                        <span class="hub-ai-usage-stage-title">额度与用量</span>
+                    </div>
+                    <button type="button" class="hub-ai-studio-pill-trigger" onclick="refreshAiUsageStats()" ${hubAiUsageLoading ? 'disabled' : ''}>
+                        <span class="material-symbols-rounded hub-ai-studio-pill-icon ${hubAiUsageLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${hubAiUsageLoading ? 'sync' : 'refresh'}</span>
+                        <span class="hub-ai-studio-pill-trigger-text">${hubAiUsageLoading ? '刷新中' : '刷新'}</span>
+                    </button>
                 </div>
-                <div class="ai-usage-quota-item">
-                    <div class="ai-usage-quota-head">
-                        <span>Google 本周总额度</span>
-                        <span class="coin-num-tabular">${Math.round(wRem)} / ${Math.round(wLimit)}</span>
+                <div class="ai-usage-section">
+                    <div class="ai-usage-quota-item">
+                        <div class="ai-usage-quota-head">
+                            <span>Google 今日剩余额度</span>
+                            <span class="coin-num-tabular">${dPct}%</span>
+                        </div>
+                        <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${dPct <= 0 ? 'is-empty' : ''}" style="width:${dPct}%;"></div></div>
+                        <div class="ai-usage-quota-sub">每日 04:00 刷新</div>
                     </div>
-                    <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${wRem <= 0 ? 'is-empty' : ''}" style="width:${Math.min(100, wPct)}%;"></div></div>
-                    <div class="ai-usage-quota-sub">周一 04:00 刷新</div>
+                    <div class="ai-usage-quota-item">
+                        <div class="ai-usage-quota-head">
+                            <span>Google 本周剩余额度</span>
+                            <span class="coin-num-tabular">${wPct}%</span>
+                        </div>
+                        <div class="ai-usage-bar-track"><div class="ai-usage-bar-fill ${wPct <= 0 ? 'is-empty' : ''}" style="width:${wPct}%;"></div></div>
+                        <div class="ai-usage-quota-sub">周一 04:00 刷新</div>
+                    </div>
                 </div>
-            </div>
-            <div class="ai-usage-section">
-                <div class="ai-usage-tabs" role="tablist" aria-label="统计周期">
-                    <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'day' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'day'}" onclick="switchAiUsageRange('day')">今日</button>
-                    <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'week' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'week'}" onclick="switchAiUsageRange('week')">本周</button>
-                    <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'month' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'month'}" onclick="switchAiUsageRange('month')">本月</button>
+                <div class="ai-usage-section">
+                    <div class="ai-usage-tabs" role="tablist" aria-label="统计周期">
+                        <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'day' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'day'}" onclick="switchAiUsageRange('day')">今日</button>
+                        <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'week' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'week'}" onclick="switchAiUsageRange('week')">本周</button>
+                        <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'month' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'month'}" onclick="switchAiUsageRange('month')">本月</button>
+                    </div>
+                    <div class="ai-usage-list coin-num-tabular">
+                        <div class="ai-usage-row">
+                            <span class="ai-usage-row-label">Token 总量</span>
+                            <span class="ai-usage-row-val">
+                                <strong>${totalTok.toLocaleString()}</strong>
+                                <small>输入 ${inTok.toLocaleString()} · 输出 ${outTok.toLocaleString()}</small>
+                            </span>
+                        </div>
+                        <div class="ai-usage-row">
+                            <span class="ai-usage-row-label">花费词币</span>
+                            <span class="ai-usage-row-val"><strong>${coins.toLocaleString()}</strong></span>
+                        </div>
+                        <div class="ai-usage-row">
+                            <span class="ai-usage-row-label">请求次数</span>
+                            <span class="ai-usage-row-val"><strong>${reqs.toLocaleString()}</strong></span>
+                        </div>
+                    </div>
                 </div>
-                <div class="ai-usage-list coin-num-tabular">
-                    <div class="ai-usage-row">
-                        <span class="ai-usage-row-label">Tokens</span>
-                        <span class="ai-usage-row-val">
-                            <strong>${totalTok.toLocaleString()}</strong>
-                            <small>输入 ${inTok.toLocaleString()} · 输出 ${outTok.toLocaleString()}</small>
-                        </span>
-                    </div>
-                    <div class="ai-usage-row">
-                        <span class="ai-usage-row-label">花费词币</span>
-                        <span class="ai-usage-row-val"><strong>${coins.toLocaleString()}</strong></span>
-                    </div>
-                    <div class="ai-usage-row">
-                        <span class="ai-usage-row-label">请求次数</span>
-                        <span class="ai-usage-row-val"><strong>${reqs.toLocaleString()}</strong></span>
+                <div class="ai-usage-section">
+                    <h3 class="ai-usage-section-title">各模型用量</h3>
+                    <div class="ai-usage-list">
+                        ${modelsHtml}
                     </div>
                 </div>
             </div>
@@ -9253,7 +9476,8 @@
         const username = _getUserKey() === 'guest' ? '' : _getUserKey();
         if (!username) return;
         hubAiUsageLoading = true;
-        _renderAiUsageDialogContent();
+        if (hubAiOpenMenu === 'usage') _renderHubAiUsageMenu();
+        if (hubAiUsagePageOpen) _renderHubAiUsageStage();
         try {
             const resp = await invokeSupabaseEdgeFunction('ai-translate', {
                 task: 'user_usage',
@@ -9271,7 +9495,8 @@
             if (typeof showToast === 'function') showToast('查询失败，请稍后重试');
         } finally {
             hubAiUsageLoading = false;
-            _renderAiUsageDialogContent();
+            if (hubAiOpenMenu === 'usage') _renderHubAiUsageMenu();
+            if (hubAiUsagePageOpen) _renderHubAiUsageStage();
         }
     }
     window.refreshAiUsageStats = refreshAiUsageStats;
@@ -9279,31 +9504,30 @@
     function switchAiUsageRange(range) {
         if (range !== 'day' && range !== 'week' && range !== 'month') return;
         hubAiUsageRange = range;
-        _renderAiUsageDialogContent();
+        if (hubAiUsagePageOpen) _renderHubAiUsageStage();
     }
     window.switchAiUsageRange = switchAiUsageRange;
 
-    function openAiUsageDialog() {
+    function openHubAiUsagePage() {
         if (!_isAuthorizedPaidAi()) {
             if (typeof showToast === 'function') showToast('仅限授权 Pro 会员');
             return;
         }
-        const dlg = document.getElementById('dialog-ai-usage');
-        if (!dlg) return;
-        if (!hubAiUsageBackdropBound && !('closedBy' in HTMLDialogElement.prototype)) {
-            hubAiUsageBackdropBound = true;
-            dlg.addEventListener('click', (e) => {
-                if (e.target === dlg) dlg.close('backdrop');
-            });
-        }
-        _renderAiUsageDialogContent();
-        if (!dlg.open) {
-            if (typeof dlg.showModal === 'function') dlg.showModal();
-            else dlg.setAttribute('open', '');
-        }
+        _closeAllHubAiMenus();
+        hubAiUsagePageOpen = true;
+        _syncHubAiUsageStageVisibility();
+        _renderHubAiUsageStage();
         void refreshAiUsageStats();
     }
-    window.openAiUsageDialog = openAiUsageDialog;
+    window.openHubAiUsagePage = openHubAiUsagePage;
+
+    function closeHubAiUsagePage() {
+        if (!hubAiUsagePageOpen) return;
+        hubAiUsagePageOpen = false;
+        _syncHubAiUsageStageVisibility();
+        _updateComposerMetaUI();
+    }
+    window.closeHubAiUsagePage = closeHubAiUsagePage;
 
     function retryHubAiMessage(idx) {
         if (_isActiveSessionGenerating()) return;

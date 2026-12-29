@@ -2068,12 +2068,25 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.9';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.10';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.10',
+        date: '2026-12-29',
+        badge: '当前版本',
+        items: [
+            '修复删除单条对话无即时反应的问题。',
+            '修复 Gemini 3.8 Flash 免费层全 503 时卡在「当前繁忙」的问题（Pro 模型自动临时切付费层且不污染免费冷却）。',
+            '实时对话配音直接使用付费层 API，确保音色连贯性。',
+            '降低每日/每周 Google 额度，改为百分比显示剩余量；新增顶栏下拉菜单与独立「额度与用量」详情页（含各模型用量/花费/请求次数）。',
+            '修复实时对话「允许实时打断」图标显示异常。',
+            '优化移动端窄屏输入框布局，联网思考、生图设置、翻译语言与输出格式自动移至输入框上方。'
+        ]
+    },
     {
         version: 'v2.20.9',
         date: '2026-12-29',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '设置新增「AI 功能」开关，关闭后隐藏全部 AI 相关入口（保留人机对战）。',
             '修复 Gemini 3.8 Flash 瞬时 5xx 与数组格式报错误判「免费层配额已用完」的问题，严格执行双免费层耗尽前不切付费层。',

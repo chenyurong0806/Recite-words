@@ -1307,27 +1307,33 @@ function getTtsCandidateModels(): TtsModelSpec[] {
   return list;
 }
 
-function buildTtsCandidates(paidKey: string, freeKey: string): TtsCandidate[] {
+function buildTtsCandidates(
+  paidKey: string,
+  freeKey: string,
+  options?: { paidOnlyPreferred?: boolean },
+): TtsCandidate[] {
   const models = getTtsCandidateModels();
   const candidates: TtsCandidate[] = [];
   const configuredFreeKeys = getGoogleFreeApiKeys();
   const hasFreePool = configuredFreeKeys.length > 0;
-  // 优先轮询多免费层 Key 池，全部冷却/耗尽后零探测直切付费层
-  for (const spec of models) {
-    const healthyFreeKeys = hasFreePool
-      ? selectOrderedHealthyFreeKeys(spec.apiModel)
-      : (freeKey ? [{ slot: "free_1" as FreeKeySlot, key: freeKey }] : []);
-    for (const fk of healthyFreeKeys) {
-      candidates.push({
-        spec,
-        apiKey: fk.key,
-        tier: "free",
-        slot: fk.slot,
-        cooldownKey: `${fk.slot}:${spec.apiModel}`,
-      });
+  const pushFree = () => {
+    for (const spec of models) {
+      const healthyFreeKeys = hasFreePool
+        ? selectOrderedHealthyFreeKeys(spec.apiModel)
+        : (freeKey ? [{ slot: "free_1" as FreeKeySlot, key: freeKey }] : []);
+      for (const fk of healthyFreeKeys) {
+        candidates.push({
+          spec,
+          apiKey: fk.key,
+          tier: "free",
+          slot: fk.slot,
+          cooldownKey: `${fk.slot}:${spec.apiModel}`,
+        });
+      }
     }
-  }
-  if (paidKey) {
+  };
+  const pushPaid = () => {
+    if (!paidKey) return;
     for (const spec of models) {
       if (isGooglePaidBlocked(spec.apiModel).blocked) continue;
       if (hasFreePool && configuredFreeKeys.some((fk) => fk.key === paidKey)) continue;
@@ -1340,7 +1346,18 @@ function buildTtsCandidates(paidKey: string, freeKey: string): TtsCandidate[] {
         cooldownKey: `paid:${spec.apiModel}`,
       });
     }
+  };
+
+  if (options?.paidOnlyPreferred && paidKey) {
+    // 实时对话配音直接使用付费层，确保同一音色连贯不跳变；付费不可用时才兜底免费层
+    pushPaid();
+    pushFree();
+    return candidates;
   }
+
+  // 普通朗读优先轮询多免费层 Key 池，全部冷却/耗尽后零探测直切付费层
+  pushFree();
+  pushPaid();
   return candidates;
 }
 
@@ -3506,6 +3523,7 @@ async function fetchGeminiWithFreeFirst(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
+  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
   resolvedModel?: string;
 }> {
@@ -3569,6 +3587,7 @@ async function fetchGeminiWithFreeFirst(
     let freeAttempted = false;
     let freeQuotaFailed = false;
     let forcePaidForGrounding = false;
+    let forcePaidForOverload = false;
     let allTransientOverload = false;
 
     const allConfiguredFreeKeys = getGoogleFreeApiKeys();
@@ -3589,7 +3608,7 @@ async function fetchGeminiWithFreeFirst(
           lastRes = freeRes;
           const errSnippet = String(freeRes.errorText || "").replace(/\s+/g, " ").slice(0, 180);
 
-          // 500/502/503/504 属于 Google 临时繁忙，绝不写入冷却表，绝不标记免费层配额耗尽，绝不切付费层
+          // 500/502/503/504 属于 Google 临时繁忙，绝不写入冷却表，绝不标记免费层配额耗尽
           if (isGoogleTransientServerError(freeRes.status)) {
             overloadCount++;
             console.warn(`[ai-translate] ${modelName} ${keyEntry.slot} transient ${freeRes.status}: ${errSnippet}`);
@@ -3637,9 +3656,9 @@ async function fetchGeminiWithFreeFirst(
         if (pass.abortEarly) {
           return { ...lastRes, freeExhausted: false };
         }
-        // 全部健康免费 Key 均返回临时 5xx：短暂退避 900ms 再重试一次免费层，绝不误判耗尽或切付费层
+        // 全部健康免费 Key 均返回临时 5xx：短暂退避 700ms 再重试一次免费层
         if (pass.overloadCount > 0 && pass.quotaCount === 0 && pass.groundingCount === 0) {
-          const okSleep = await sleepAbortable(900 + Math.floor(Math.random() * 250), signal);
+          const okSleep = await sleepAbortable(700 + Math.floor(Math.random() * 200), signal);
           if (okSleep) {
             const retryPass = await runFreePass(healthyFreeKeys);
             if (retryPass.hit) {
@@ -3683,21 +3702,25 @@ async function fetchGeminiWithFreeFirst(
       continue;
     }
 
-    // 临时 5xx 繁忙：直接返回繁忙提示，绝不报告“免费层配额已用完”或切换付费层
+    // 临时 5xx 繁忙：若允许付费层兜底（Pro 且非 freeTierOnly），不写入免费冷却，临时切付费层确保可用
     if (allTransientOverload) {
-      return {
-        ok: false,
-        status: 503,
-        errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
-        tier: "free",
-        freeExhausted: false,
-        transientOverload: true,
-        resolvedModel: modelName,
-      };
+      if (allowPaid && paidKey && !cfg.freeTierOnly && !isGooglePaidBlocked(modelName).blocked) {
+        forcePaidForOverload = true;
+      } else {
+        return {
+          ok: false,
+          status: 503,
+          errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
+          tier: "free",
+          freeExhausted: false,
+          transientOverload: true,
+          resolvedModel: modelName,
+        };
+      }
     }
 
-    // 若免费层已尝试且未发生真实配额耗尽（且非联网搜索单项配额），直接返回真实错误
-    if (freeAttempted && !freeQuotaFailed && !forcePaidForGrounding) {
+    // 若免费层已尝试且未发生真实配额耗尽（且非联网搜索单项配额/瞬时繁忙兜底），直接返回真实错误
+    if (freeAttempted && !freeQuotaFailed && !forcePaidForGrounding && !forcePaidForOverload) {
       return { ...lastRes, freeExhausted: false };
     }
 
@@ -3714,8 +3737,8 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    // 二次保护：只要配置了免费 Key 且仍有任何一把免费 Key 健康（且非 grounding 单项超额），禁止进入付费层
-    if (!forcePaidForGrounding && allConfiguredFreeKeys.length > 0 && getHealthyFreeKeys(modelName).length > 0) {
+    // 二次保护：只要配置了免费 Key 且仍有任何一把免费 Key 健康（且非 grounding 超额或全免费层瞬时繁忙），禁止进入付费层
+    if (!forcePaidForGrounding && !forcePaidForOverload && allConfiguredFreeKeys.length > 0 && getHealthyFreeKeys(modelName).length > 0) {
       return {
         ok: false,
         status: 503,
@@ -3727,7 +3750,7 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    // 2. 全部免费层真正耗尽后，才允许切换 GOOGLE_PAID_API_KEY
+    // 2. 全部免费层真正耗尽（或 Pro 免费层全 5xx 繁忙临时兜底）后，切换 GOOGLE_PAID_API_KEY
     if (!paidKey) {
       return { ...lastRes, freeExhausted: anyFreeExhausted };
     }
@@ -3770,7 +3793,7 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    console.warn(`[ai-translate] ${modelName} all free keys exhausted (grounding=${forcePaidForGrounding}), switching to GOOGLE_PAID_API_KEY`);
+    console.warn(`[ai-translate] ${modelName} switching to GOOGLE_PAID_API_KEY (grounding=${forcePaidForGrounding}, overload=${forcePaidForOverload})`);
     const paidRes = await tryKey(modelName, paidKey, "paid");
     if (paidRes.ok) {
       markGoogleKeyHealthy(modelName, "paid", sbUrl, sbKey);
@@ -3780,6 +3803,7 @@ async function fetchGeminiWithFreeFirst(
         resp: paidRes.resp,
         tier: "paid",
         freeExhausted: anyFreeExhausted || forcePaidForGrounding,
+        transientFreeFallback: forcePaidForOverload || undefined,
         resolvedModel: modelName,
       };
     }
@@ -3790,7 +3814,7 @@ async function fetchGeminiWithFreeFirst(
         status: 503,
         errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
         tier: "paid",
-        freeExhausted: true,
+        freeExhausted: !forcePaidForOverload,
         transientOverload: true,
         resolvedModel: modelName,
       };
@@ -3840,6 +3864,7 @@ async function fetchUpstreamChatRaw(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
+  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   if (cfg.provider === "gemini") {
@@ -3935,6 +3960,7 @@ async function openUpstreamChatWithRetry(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
+  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   let retryCount = 0;
@@ -3996,6 +4022,7 @@ async function callUpstreamChatApi(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
+  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   const useThinking = Boolean(options.enableThinking && cfg.supportsThinking && !options.jsonMode);
@@ -4014,6 +4041,7 @@ async function callUpstreamChatApi(
       freeExhausted: raw.freeExhausted,
       freeTierDisabled: raw.freeTierDisabled,
       transientOverload: raw.transientOverload,
+      transientFreeFallback: raw.transientFreeFallback,
       groundingQuota: raw.groundingQuota,
     };
   }
@@ -4022,7 +4050,16 @@ async function callUpstreamChatApi(
     : (cfg.provider === "gemini"
       ? parseGeminiJsonResponse(await raw.resp.json() as Record<string, unknown>)
       : await raw.resp.json());
-  return { ok: true, status: raw.status, json, retryCount: raw.retryCount, searchFallback: raw.searchFallback, tier: raw.tier, freeExhausted: raw.freeExhausted };
+  return {
+    ok: true,
+    status: raw.status,
+    json,
+    retryCount: raw.retryCount,
+    searchFallback: raw.searchFallback,
+    tier: raw.tier,
+    freeExhausted: raw.freeExhausted,
+    transientFreeFallback: raw.transientFreeFallback,
+  };
 }
 
 // ============================================================================
@@ -5494,7 +5531,9 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const candidates = buildTtsCandidates(googlePaidKey, googleFreeKey);
+    const candidates = buildTtsCandidates(googlePaidKey, googleFreeKey, {
+      paidOnlyPreferred: ttsMode === "live_voiceover",
+    });
     if (candidates.length === 0) {
       const noKeys = !googleFreeKey && !googlePaidKey;
       return jsonResponse({
@@ -6497,6 +6536,7 @@ Deno.serve(async (req: Request) => {
     rawReasoning: string,
     usage: Record<string, unknown> | undefined,
     usedTier?: "free" | "paid",
+    transientFreeFallback = false,
   ) => {
     const promptTokens = Number(usage?.prompt_tokens ?? 0) || estChatPromptTokens;
     const completionTokens = Number(usage?.completion_tokens ?? 0) || estimateTokensFromText(rawContent + rawReasoning);
@@ -6596,7 +6636,9 @@ Deno.serve(async (req: Request) => {
       finalBalance,
       isActuallyFree,
       paidTierFallback,
-      tierNotice: paidTierFallback ? "免费层已用完，已切付费层（消耗增加）" : undefined,
+      tierNotice: paidTierFallback
+        ? (transientFreeFallback ? "免费层当前繁忙，已临时切付费层" : "免费层已用完，已切付费层（消耗增加）")
+        : undefined,
       quotaPoints,
       quota: updatedQuota || proQuota || undefined,
       pricePeriod: curPeriod.period,
@@ -6828,7 +6870,7 @@ Deno.serve(async (req: Request) => {
               return;
             }
 
-            const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(trimmedContent, trimmedReasoning, usage, usedTier);
+            const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(trimmedContent, trimmedReasoning, usage, usedTier, Boolean(streamRes.transientFreeFallback));
             emit({
               type: "done",
               status: "ok",
@@ -6986,7 +7028,7 @@ Deno.serve(async (req: Request) => {
         return await refundAndFail("AI 对话结果为空退回", "AI 未返回有效回复，请稍后重试", 502);
       }
 
-      const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(rawContent, rawReasoning, usage, apiRes.tier);
+      const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(rawContent, rawReasoning, usage, apiRes.tier, Boolean(apiRes.transientFreeFallback));
       return jsonResponse({
         status: "ok",
         reply: rawContent,
@@ -7065,7 +7107,9 @@ Deno.serve(async (req: Request) => {
       isFree: trActuallyFree,
       tier: trEffTier,
       paidTierFallback: trPaidFallback || undefined,
-      tierNotice: trPaidFallback ? "免费层已用完，已切付费层（消耗增加）" : undefined,
+      tierNotice: trPaidFallback
+        ? (apiRes.transientFreeFallback ? "免费层当前繁忙，已临时切付费层" : "免费层已用完，已切付费层（消耗增加）")
+        : undefined,
       quotaPoints: trQuotaPts || undefined,
       quota: trUpdatedQuota || proQuota || undefined,
       pricePeriod: periodInfo.period,
