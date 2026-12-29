@@ -14,7 +14,7 @@
     const SVG_TRANSCRIPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="13.5" y2="14"/></svg>';
     const SVG_TRANSCRIPT_OFF = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="12" y2="14"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
-    const SVG_HAND_STOP = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-7.2-4.5L3.3 14.2a2 2 0 0 1 2.9-2.6L6 12"/></svg>';
+    const SVG_INTERRUPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v4a3 3 0 0 0 5.36 1.85"/><path d="M19 10a7 7 0 0 1-1.34 4.12"/><path d="M5 10a7 7 0 0 0 10.7 5.95"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="9" y1="21" x2="15" y2="21"/><path d="M17 3l4 4m0-4l-4 4"/></svg>';
 
     const DICTATE_MODELS = [
         { value: 'gemini-transcribe-1', label: 'Gemini Transcribe 1', free: true, isGoogleFreeFirst: true, kind: 'batch', coins: 2, desc: '语音转写' },
@@ -1126,9 +1126,9 @@
             const costNum = Number(data.cost) || 0;
             if (costNum > 0) {
                 _updateCoinBalance(data, -costNum, `AI 听写（${data.displayModel || mDef.label}）`);
-                dictateLastBadge = (data.paidTierFallback || data.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                dictateLastBadge = `${costNum} 词币`;
             } else {
-                dictateLastBadge = data.paidTierFallback ? '付费层' : (Number(data.quotaPoints) > 0 ? `-${Number(data.quotaPoints)} 额度` : '免费层');
+                dictateLastBadge = '';
             }
             _persistDictateHistory({ immediate: true });
         } catch (err) {
@@ -1339,9 +1339,9 @@
                         const costNum = Number(meta.cost) || 0;
                         if (costNum > 0) {
                             _updateCoinBalance(meta, -costNum, `AI 听写（${meta.displayModel || mDef.label}）`);
-                            dictateLastBadge = (meta.paidTierFallback || meta.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                            dictateLastBadge = `${costNum} 词币`;
                         } else {
-                            dictateLastBadge = meta.paidTierFallback ? '付费层' : (Number(meta.quotaPoints) > 0 ? `-${Number(meta.quotaPoints)} 额度` : '免费层');
+                            dictateLastBadge = '';
                         }
                     },
                     onInterimTranscript: (text) => {
@@ -1867,7 +1867,7 @@
                             <div class="hub-ai-img-switch-list">
                                 <button type="button" class="hub-ai-img-switch-row" data-live-interrupt-switch role="switch" aria-checked="${liveDialogAllowInterrupt ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveAllowInterrupt()">
                                     <span class="hub-ai-img-switch-left">
-                                        ${SVG_HAND_STOP}
+                                        ${SVG_INTERRUPT}
                                         <span class="hub-ai-img-switch-text">允许实时打断</span>
                                     </span>
                                     <span class="hub-ai-img-switch-track" aria-hidden="true"></span>

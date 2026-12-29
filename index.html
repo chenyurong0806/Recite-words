@@ -38,7 +38,7 @@
 
     <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/css/style.css?v=2.20.10" as="style">
+    <link rel="preload" href="./assets/css/style.css?v=2.20.11" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
@@ -657,7 +657,7 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.10" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.11" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
     <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
         html[data-crisis-return="true"] #view-hub {
@@ -746,12 +746,12 @@
     <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
     <script src="./assets/js/core/env.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/supabase.js?v=2.20.10" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/storage.js?v=2.20.10" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/supabase.js?v=2.20.11" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/storage.js?v=2.20.11" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/voice-input.js?v=2.20.10" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/ai-live-audio.js?v=2.20.10" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/state.js?v=2.20.10" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/voice-input.js?v=2.20.11" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/ai-live-audio.js?v=2.20.11" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/state.js?v=2.20.11" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
     <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -776,10 +776,10 @@
     <script src="./assets/js/components/poster-generator.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
-    <script src="./assets/js/views/auth.js?v=2.20.10" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/auth.js?v=2.20.11" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai.js?v=2.20.10" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.10" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js?v=2.20.11" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.11" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -6716,46 +6716,29 @@
         <div class="shop-dialog-body ai-tr-rules-body">
             <div class="ai-rules-sections">
                 <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">权限分级</h2>
+                    <h2 class="ai-rules-section-title">模型权限</h2>
                     <div class="ai-rules-sublist">
                         <div class="ai-rules-subrow">
                             <span class="ai-rules-subrow-name">游客</span>
-                            <span class="ai-rules-subrow-val">GLM-4.7-Flash（免费无限）</span>
+                            <span class="ai-rules-subrow-val">GLM-4.7-Flash 免费</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">登录用户</span>
-                            <span class="ai-rules-subrow-val">GLM、Gemma 4 26B/31B、3/3.6 Flash</span>
+                            <span class="ai-rules-subrow-name">登录</span>
+                            <span class="ai-rules-subrow-val">增开 Gemma 4、3/3.6 Flash（仅免费层）</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Pro 会员</span>
-                            <span class="ai-rules-subrow-val">全部模型 · 生图 · 听写 · 实时</span>
+                            <span class="ai-rules-subrow-name">Pro</span>
+                            <span class="ai-rules-subrow-val">全模型 · 语音 · 生图</span>
                         </div>
                     </div>
                 </section>
                 <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">Pro Google 独立额度</h2>
-                    <div class="ai-rules-sublist">
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">日免费额度</span>
-                            <span class="ai-rules-subrow-val">每日 04:00 刷新</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">周总额度（硬上限）</span>
-                            <span class="ai-rules-subrow-val">周一 04:00 刷新</span>
-                        </div>
-                    </div>
-                    <ul class="ai-tr-rules-list" style="margin-top:8px;">
-                        <li>双免费层耗尽前绝不切付费层；免费层消耗低，切付费层后按峰/谷时、能力与价格增耗并提醒。</li>
-                        <li>超日免费额度后扣词币，周总量不超限。</li>
-                    </ul>
-                </section>
-                <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">按量计费与限制</h2>
+                    <h2 class="ai-rules-section-title">计费规则</h2>
                     <ul class="ai-tr-rules-list">
-                        <li>Gemma 4、Gemini 3/3.6 Flash 仅走免费层，达 RPM/TPM/RPD 限额后自动禁用。</li>
-                        <li>DeepSeek / Qwen 按峰/谷时（工作日 09:00–12:00 / 14:00–18:00 为峰时）、能力与 API 价格扣词币。</li>
-                        <li>最多 3 个附件：图片支持 Gemini / Gemma 4，音频与 PDF 仅支持 Gemini。</li>
-                        <li>支持编辑消息换模型、成对删除对话；记录本地保存，异常自动退币。</li>
+                        <li>Google 双免费层优先；日/周额度于每日、周一 04:00 刷新，超额扣词币。</li>
+                        <li>Nano Banana 3 生图直走付费层，按张扣词币。</li>
+                        <li>DeepSeek / Qwen 按峰谷扣词币。</li>
+                        <li>最多 3 个附件：图片 Gemini/Gemma 4，音频/PDF 仅 Gemini。</li>
                     </ul>
                 </section>
             </div>

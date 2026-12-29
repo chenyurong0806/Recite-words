@@ -2068,12 +2068,26 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.10';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.11';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.11',
+        date: '2026-12-29',
+        badge: '当前版本',
+        items: [
+            'AI 回答下方不再显示「免费层」与「-N 额度」。',
+            '修复顶栏「额度与用量」菜单与思考强度二级菜单弹出位置异常。',
+            '窄屏下「联网搜索」「翻译」「生图」按钮保留完整文字。',
+            '删除单条对话增加二次确认弹窗，更换「允许实时打断」图标。',
+            'Gemini 3.8 Flash 恢复严格免费层优先（503 仅在免费层退避重试，不再切付费层）。',
+            '提高 Google 模型价格并降低日/周额度（150/600）；大幅提高 Nano Banana 3 生图价格（1K 160 / 2K 260 词币）且无免费层额度。',
+            '精简 AI 规则弹窗描述。'
+        ]
+    },
     {
         version: 'v2.20.10',
         date: '2026-12-29',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '修复删除单条对话无即时反应的问题。',
             '修复 Gemini 3.8 Flash 免费层全 503 时卡在「当前繁忙」的问题（Pro 模型自动临时切付费层且不污染免费冷却）。',

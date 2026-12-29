@@ -84,8 +84,8 @@ const IMAGE_ALLOWED_ASPECT_RATIOS = new Set(["auto", "1:1", "16:9", "9:16", "4:3
 const IMAGE_ALLOWED_BACKGROUNDS = new Set(["auto", "opaque", "transparent"]);
 const IMAGE_ALLOWED_THINKING_LEVELS = new Set(["minimal", "low", "medium", "high"]);
 const IMAGE_SIZE_PRICING: Record<string, number> = {
-  "1K": 40,
-  "2K": 60,
+  "1K": 160,
+  "2K": 260,
 };
 const DEFAULT_IMAGE_MODEL_ID = "gemini-nano-banana-3";
 const DEFAULT_IMAGE_MODEL_DISPLAY = "Nano Banana 3";
@@ -295,17 +295,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 0.8,
-    minFreePts: 1,
+    capabilityWeight: 1.0,
+    minFreePts: 2,
     tokensPerCoin: 230,
-    minCoins: 1,
+    minCoins: 2,
     translateCoinsPerTier: 2,
     pricing: {
-      inputUsdPerM: 0.25,
-      cachedInputUsdPerM: 0.025,
-      outputUsdPerM: 1.50,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 0.40,
+      cachedInputUsdPerM: 0.04,
+      outputUsdPerM: 2.40,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -324,17 +324,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 1.0,
-    minFreePts: 1,
+    capabilityWeight: 1.2,
+    minFreePts: 2,
     tokensPerCoin: 140,
-    minCoins: 1,
+    minCoins: 2,
     translateCoinsPerTier: 3,
     pricing: {
-      inputUsdPerM: 0.30,
-      cachedInputUsdPerM: 0.03,
-      outputUsdPerM: 2.50,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 0.50,
+      cachedInputUsdPerM: 0.05,
+      outputUsdPerM: 4.00,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -353,17 +353,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 1.5,
-    minFreePts: 2,
+    capabilityWeight: 1.8,
+    minFreePts: 3,
     tokensPerCoin: 90,
-    minCoins: 2,
+    minCoins: 3,
     translateCoinsPerTier: 4,
     pricing: {
-      inputUsdPerM: 0.75,
-      cachedInputUsdPerM: 0.075,
-      outputUsdPerM: 3.75,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 1.20,
+      cachedInputUsdPerM: 0.12,
+      outputUsdPerM: 6.00,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -382,17 +382,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 2.4,
-    minFreePts: 3,
+    capabilityWeight: 2.8,
+    minFreePts: 5,
     tokensPerCoin: 45,
-    minCoins: 3,
+    minCoins: 5,
     translateCoinsPerTier: 6,
     pricing: {
-      inputUsdPerM: 1.50,
-      cachedInputUsdPerM: 0.075,
-      outputUsdPerM: 7.50,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 2.50,
+      cachedInputUsdPerM: 0.15,
+      outputUsdPerM: 12.50,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -411,17 +411,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 2.4,
-    minFreePts: 3,
+    capabilityWeight: 2.8,
+    minFreePts: 5,
     tokensPerCoin: 45,
-    minCoins: 3,
+    minCoins: 5,
     translateCoinsPerTier: 6,
     pricing: {
-      inputUsdPerM: 1.50,
-      cachedInputUsdPerM: 0.075,
-      outputUsdPerM: 7.50,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 2.50,
+      cachedInputUsdPerM: 0.15,
+      outputUsdPerM: 12.50,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -440,17 +440,17 @@ const MODEL_REGISTRY: Record<string, ModelConfig> = {
     isFree: false,
     accessTier: "pro",
     freeTierOnly: false,
-    capabilityWeight: 2.6,
-    minFreePts: 3,
+    capabilityWeight: 3.0,
+    minFreePts: 5,
     tokensPerCoin: 45,
-    minCoins: 3,
+    minCoins: 5,
     translateCoinsPerTier: 6,
     pricing: {
-      inputUsdPerM: 1.50,
-      cachedInputUsdPerM: 0.075,
-      outputUsdPerM: 7.50,
-      peakMultiplier: 1.25,
-      offPeakMultiplier: 0.85,
+      inputUsdPerM: 2.50,
+      cachedInputUsdPerM: 0.15,
+      outputUsdPerM: 12.50,
+      peakMultiplier: 1.3,
+      offPeakMultiplier: 0.9,
     },
     supportsThinking: true,
     thinkingEfforts: ["low", "medium", "high"],
@@ -1243,7 +1243,16 @@ function buildAllModelStatusesSnapshot(now = Date.now()): Record<string, ModelRu
     out[id] = getGoogleModelEffectiveStatus(resolvedId, now, false);
   }
   const imageModelId = (Deno.env.get("GEMINI_IMAGE_MODEL") || DEFAULT_IMAGE_MODEL_ID).trim();
-  out[DEFAULT_IMAGE_MODEL_ID] = getGoogleModelEffectiveStatus(imageModelId, now, false);
+  const imgPaidStatus = isGooglePaidBlocked(imageModelId, now);
+  out[DEFAULT_IMAGE_MODEL_ID] = {
+    tier: imgPaidStatus.blocked ? "disabled" : "paid",
+    freeHealthyCount: 0,
+    freeTotalCount: 0,
+    freeResetAt: null,
+    paidResetAt: imgPaidStatus.blocked ? imgPaidStatus.resetAt : null,
+    pricePeriod: periodInfo.period,
+    pricePeriodLabel: periodInfo.label,
+  };
   out[PAID_TTS_MODEL.apiModel] = getGoogleModelEffectiveStatus(PAID_TTS_MODEL.apiModel, now, false);
   return out;
 }
@@ -1833,7 +1842,7 @@ function calculateGoogleQuotaPoints(
     safeCached * pricing.cachedInputUsdPerM +
     safeOut * pricing.outputUsdPerM
   ) / 1_000_000;
-  return Math.max(freePts * 2, Math.ceil(apiUsd * 6000 * (0.75 + 0.25 * capW) * periodMult));
+  return Math.max(freePts * 2, Math.ceil(apiUsd * 7500 * (0.75 + 0.25 * capW) * periodMult));
 }
 
 function calculateComprehensiveCoinCost(
@@ -3523,7 +3532,6 @@ async function fetchGeminiWithFreeFirst(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
-  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
   resolvedModel?: string;
 }> {
@@ -3587,11 +3595,10 @@ async function fetchGeminiWithFreeFirst(
     let freeAttempted = false;
     let freeQuotaFailed = false;
     let forcePaidForGrounding = false;
-    let forcePaidForOverload = false;
     let allTransientOverload = false;
 
     const allConfiguredFreeKeys = getGoogleFreeApiKeys();
-    // 1. 严格优先轮询全部健康免费层 Key（free_1 ~ free_5），两个免费层未真正耗尽前绝不使用付费层
+    // 1. 严格优先轮询全部健康免费层 Key（free_1 ~ free_5），免费层未真正耗尽前绝不使用付费层
     if (cfg.allowGoogleFreeFirst !== false) {
       const runFreePass = async (keys: GoogleKeyEntry[]) => {
         let overloadCount = 0;
@@ -3608,7 +3615,7 @@ async function fetchGeminiWithFreeFirst(
           lastRes = freeRes;
           const errSnippet = String(freeRes.errorText || "").replace(/\s+/g, " ").slice(0, 180);
 
-          // 500/502/503/504 属于 Google 临时繁忙，绝不写入冷却表，绝不标记免费层配额耗尽
+          // 500/502/503/504 属于 Google 临时繁忙，绝不写入冷却表，绝不标记免费层配额耗尽，绝不切付费层
           if (isGoogleTransientServerError(freeRes.status)) {
             overloadCount++;
             console.warn(`[ai-translate] ${modelName} ${keyEntry.slot} transient ${freeRes.status}: ${errSnippet}`);
@@ -3656,10 +3663,12 @@ async function fetchGeminiWithFreeFirst(
         if (pass.abortEarly) {
           return { ...lastRes, freeExhausted: false };
         }
-        // 全部健康免费 Key 均返回临时 5xx：短暂退避 700ms 再重试一次免费层
+        // 全部健康免费 Key 均返回临时 5xx：在免费层最多退避重试 2 次（600ms, 1100ms），不切付费层
         if (pass.overloadCount > 0 && pass.quotaCount === 0 && pass.groundingCount === 0) {
-          const okSleep = await sleepAbortable(700 + Math.floor(Math.random() * 200), signal);
-          if (okSleep) {
+          const retryDelays = [600, 1100];
+          for (const baseDelay of retryDelays) {
+            const okSleep = await sleepAbortable(baseDelay + Math.floor(Math.random() * 180), signal);
+            if (!okSleep) break;
             const retryPass = await runFreePass(healthyFreeKeys);
             if (retryPass.hit) {
               return { ok: true, status: retryPass.res.status, resp: retryPass.res.resp, tier: "free", resolvedModel: modelName };
@@ -3668,6 +3677,9 @@ async function fetchGeminiWithFreeFirst(
               return { ...lastRes, freeExhausted: false };
             }
             pass = retryPass;
+            if (!(pass.overloadCount > 0 && pass.quotaCount === 0 && pass.groundingCount === 0)) {
+              break;
+            }
           }
           if (pass.overloadCount > 0 && pass.quotaCount === 0 && pass.groundingCount === 0) {
             allTransientOverload = true;
@@ -3702,25 +3714,21 @@ async function fetchGeminiWithFreeFirst(
       continue;
     }
 
-    // 临时 5xx 繁忙：若允许付费层兜底（Pro 且非 freeTierOnly），不写入免费冷却，临时切付费层确保可用
+    // 临时 5xx 繁忙：严格不切付费层，直接提示用户稍后重试
     if (allTransientOverload) {
-      if (allowPaid && paidKey && !cfg.freeTierOnly && !isGooglePaidBlocked(modelName).blocked) {
-        forcePaidForOverload = true;
-      } else {
-        return {
-          ok: false,
-          status: 503,
-          errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
-          tier: "free",
-          freeExhausted: false,
-          transientOverload: true,
-          resolvedModel: modelName,
-        };
-      }
+      return {
+        ok: false,
+        status: 503,
+        errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
+        tier: "free",
+        freeExhausted: false,
+        transientOverload: true,
+        resolvedModel: modelName,
+      };
     }
 
-    // 若免费层已尝试且未发生真实配额耗尽（且非联网搜索单项配额/瞬时繁忙兜底），直接返回真实错误
-    if (freeAttempted && !freeQuotaFailed && !forcePaidForGrounding && !forcePaidForOverload) {
+    // 若免费层已尝试且未发生真实配额耗尽（且非联网搜索单项配额），直接返回真实错误
+    if (freeAttempted && !freeQuotaFailed && !forcePaidForGrounding) {
       return { ...lastRes, freeExhausted: false };
     }
 
@@ -3737,8 +3745,8 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    // 二次保护：只要配置了免费 Key 且仍有任何一把免费 Key 健康（且非 grounding 超额或全免费层瞬时繁忙），禁止进入付费层
-    if (!forcePaidForGrounding && !forcePaidForOverload && allConfiguredFreeKeys.length > 0 && getHealthyFreeKeys(modelName).length > 0) {
+    // 二次保护：只要配置了免费 Key 且仍有任何一把免费 Key 健康（且非 grounding 超额），禁止进入付费层
+    if (!forcePaidForGrounding && allConfiguredFreeKeys.length > 0 && getHealthyFreeKeys(modelName).length > 0) {
       return {
         ok: false,
         status: 503,
@@ -3750,7 +3758,7 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    // 2. 全部免费层真正耗尽（或 Pro 免费层全 5xx 繁忙临时兜底）后，切换 GOOGLE_PAID_API_KEY
+    // 2. 全部免费层真正耗尽（429）或联网搜索配额超额后，切换 GOOGLE_PAID_API_KEY
     if (!paidKey) {
       return { ...lastRes, freeExhausted: anyFreeExhausted };
     }
@@ -3793,7 +3801,7 @@ async function fetchGeminiWithFreeFirst(
       };
     }
 
-    console.warn(`[ai-translate] ${modelName} switching to GOOGLE_PAID_API_KEY (grounding=${forcePaidForGrounding}, overload=${forcePaidForOverload})`);
+    console.warn(`[ai-translate] ${modelName} switching to GOOGLE_PAID_API_KEY (grounding=${forcePaidForGrounding})`);
     const paidRes = await tryKey(modelName, paidKey, "paid");
     if (paidRes.ok) {
       markGoogleKeyHealthy(modelName, "paid", sbUrl, sbKey);
@@ -3803,7 +3811,6 @@ async function fetchGeminiWithFreeFirst(
         resp: paidRes.resp,
         tier: "paid",
         freeExhausted: anyFreeExhausted || forcePaidForGrounding,
-        transientFreeFallback: forcePaidForOverload || undefined,
         resolvedModel: modelName,
       };
     }
@@ -3814,7 +3821,7 @@ async function fetchGeminiWithFreeFirst(
         status: 503,
         errorText: `${cfg.displayName} 当前繁忙，请稍后重试`,
         tier: "paid",
-        freeExhausted: !forcePaidForOverload,
+        freeExhausted: true,
         transientOverload: true,
         resolvedModel: modelName,
       };
@@ -3864,7 +3871,6 @@ async function fetchUpstreamChatRaw(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
-  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   if (cfg.provider === "gemini") {
@@ -3960,7 +3966,6 @@ async function openUpstreamChatWithRetry(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
-  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   let retryCount = 0;
@@ -4022,7 +4027,6 @@ async function callUpstreamChatApi(
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
   transientOverload?: boolean;
-  transientFreeFallback?: boolean;
   groundingQuota?: boolean;
 }> {
   const useThinking = Boolean(options.enableThinking && cfg.supportsThinking && !options.jsonMode);
@@ -4041,7 +4045,6 @@ async function callUpstreamChatApi(
       freeExhausted: raw.freeExhausted,
       freeTierDisabled: raw.freeTierDisabled,
       transientOverload: raw.transientOverload,
-      transientFreeFallback: raw.transientFreeFallback,
       groundingQuota: raw.groundingQuota,
     };
   }
@@ -4058,7 +4061,6 @@ async function callUpstreamChatApi(
     searchFallback: raw.searchFallback,
     tier: raw.tier,
     freeExhausted: raw.freeExhausted,
-    transientFreeFallback: raw.transientFreeFallback,
   };
 }
 
@@ -5669,13 +5671,35 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const imgInitialStatus = getGoogleModelEffectiveStatus(imageModelId);
+    const getImgPaidStatus = () => {
+      const pNow = getPricingPeriod();
+      const pb = isGooglePaidBlocked(imageModelId);
+      return {
+        tier: pb.blocked ? "disabled" as const : "paid" as const,
+        freeHealthyCount: 0,
+        freeTotalCount: 0,
+        freeResetAt: null,
+        paidResetAt: pb.blocked ? pb.resetAt : null,
+        pricePeriod: pNow.period,
+        pricePeriodLabel: pNow.label,
+      };
+    };
+
+    if (!googlePaidKey) {
+      return jsonResponse({
+        status: "missing_api_key",
+        model: DEFAULT_IMAGE_MODEL_ID,
+        message: "未配置付费层 Google API Key，暂不可用",
+      }, 500);
+    }
+
+    const imgInitialStatus = getImgPaidStatus();
     if (imgInitialStatus.tier === "disabled") {
       return jsonResponse({
         status: "model_disabled",
-        model: imageModelId,
+        model: DEFAULT_IMAGE_MODEL_ID,
         modelStatus: imgInitialStatus,
-        message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
+        message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
       }, 429);
     }
 
@@ -5691,23 +5715,8 @@ Deno.serve(async (req: Request) => {
       }, 403);
     }
     const imgQuotaState = imgRoleCheck.quota || null;
-    if (imgQuotaState && imgQuotaState.weeklyRemaining <= 0) {
-      return jsonResponse({
-        status: "weekly_quota_exceeded",
-        quota: imgQuotaState,
-        message: "本周 Google 模型总额度已用完，将于周一凌晨 4:00 刷新",
-      }, 429);
-    }
     const imgPeriodNow = getPricingPeriod();
-    const imgDailyFreeRemaining = imgQuotaState ? imgQuotaState.dailyFreeRemaining : 0;
-    const imgFreePts = imageSize === "2K" ? 60 : 40;
-    const imgPaidPts = Math.round((imageSize === "2K" ? 120 : 80) * (imgPeriodNow.isPeak ? 1.25 : 0.85));
-    const imgPaidOverdraftCoins = Math.max(1, Math.round(imageCost * (imgPeriodNow.isPeak ? 1.25 : 0.85)));
-
-    const imgFreeAvailable = getHealthyFreeKeys(imageModelId).length > 0;
-    if (imgFreeAvailable && !checkFreeModelRateLimit(req)) {
-      return jsonResponse({ status: "rate_limited", message: "免费 AI 生图请求过于频繁，请稍候片刻再试" }, 429);
-    }
+    const imgChargedCost = Math.max(1, Math.round(imageCost * (imgPeriodNow.isPeak ? 1.25 : 1.0)));
 
     const ratioLabel = aspectRatio === "auto" ? "自动比例" : aspectRatio;
     const actionLabel = isEdit ? `AI 改图（第 ${editRound}/${IMAGE_MAX_EDIT_ROUNDS} 轮` : "AI 生图（";
@@ -5716,50 +5725,45 @@ Deno.serve(async (req: Request) => {
       : `AI 生图（${DEFAULT_IMAGE_MODEL_DISPLAY} · ${ratioLabel} · ${imageSize}）`;
 
     let paidCharged = false;
-    let imgChargedCost = 0;
     let imgBalanceAfterCharge: number | undefined = imgRoleCheck.balance;
 
-    const ensureImagePaidCharged = async (tierForCharge: "free" | "paid" = "paid"): Promise<{ ok: boolean; response?: Response }> => {
-      if (paidCharged || imgDailyFreeRemaining > 0) return { ok: true };
-      const costToCharge = tierForCharge === "paid" ? imgPaidOverdraftCoins : imageCost;
-      const chargeRes = await chargeUserCoins(
-        supabaseUrl,
-        serviceRoleKey,
-        username,
-        passwordHash,
-        costToCharge,
-        requestId,
-        ledgerImgTitle,
-        {
-          task: "image",
-          model: imageModelId,
-          aspectRatio,
-          imageSize,
-          outputFormat,
-          background,
-          thinkingLevel: imgThinkingLevel,
-          webSearch: imgWebSearch,
-          imageSearch: imgImageSearch,
-          editRound,
-          cost: costToCharge,
-          tier: tierForCharge === "paid" ? "paid_fallback" : "free_overdraft",
-          pricePeriod: imgPeriodNow.period,
-        },
-        { modelStatus: getGoogleModelEffectiveStatus(imageModelId) },
-      );
-      if (!chargeRes.ok) return { ok: false, response: chargeRes.response };
-      paidCharged = true;
-      imgChargedCost = costToCharge;
-      imgBalanceAfterCharge = chargeRes.balance ?? 0;
-      return { ok: true };
-    };
+    const chargeRes = await chargeUserCoins(
+      supabaseUrl,
+      serviceRoleKey,
+      username,
+      passwordHash,
+      imgChargedCost,
+      requestId,
+      ledgerImgTitle,
+      {
+        task: "image",
+        model: imageModelId,
+        aspectRatio,
+        imageSize,
+        outputFormat,
+        background,
+        thinkingLevel: imgThinkingLevel,
+        webSearch: imgWebSearch,
+        imageSearch: imgImageSearch,
+        editRound,
+        cost: imgChargedCost,
+        tier: "paid",
+        pricePeriod: imgPeriodNow.period,
+      },
+      { modelStatus: getImgPaidStatus() },
+    );
+    if (!chargeRes.ok) {
+      return chargeRes.response!;
+    }
+    paidCharged = true;
+    imgBalanceAfterCharge = chargeRes.balance ?? 0;
 
     const refundImageAndFail = async (reason: string, userMsg: string, httpStatus = 502): Promise<Response> => {
       if (!paidCharged) {
         return jsonResponse({
           status: "ai_error",
           refunded: false,
-          modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+          modelStatus: getImgPaidStatus(),
           message: userMsg,
         }, httpStatus);
       }
@@ -5768,7 +5772,7 @@ Deno.serve(async (req: Request) => {
         status: "ai_error",
         refunded: rf.refunded,
         balance: rf.balance,
-        modelStatus: getGoogleModelEffectiveStatus(imageModelId),
+        modelStatus: getImgPaidStatus(),
         message: rf.refunded ? `${userMsg}（已自动退回 ${imgChargedCost} 词币）` : userMsg,
       }, httpStatus);
     };
@@ -5810,80 +5814,45 @@ Deno.serve(async (req: Request) => {
         return JSON.stringify(reqObj);
       };
 
-      const callImgApiWithKey = (payloadStr: string, key: string) =>
-        fetch(`${baseUrl}/models/${encodeURIComponent(imageModelId)}:generateContent`, {
+      const callImgApiPaid = async (
+        payloadStr: string,
+      ): Promise<{ resp?: Response; earlyResponse?: Response; tier: "paid"; paidDisabled?: boolean }> => {
+        if (isGooglePaidBlocked(imageModelId).blocked) {
+          const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图付费层已达限额退回", imgBalanceAfterCharge);
+          return {
+            earlyResponse: jsonResponse({
+              status: "model_disabled",
+              refunded: rf.refunded,
+              balance: rf.balance,
+              model: DEFAULT_IMAGE_MODEL_ID,
+              modelStatus: getImgPaidStatus(),
+              message: rf.refunded
+                ? `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用（已自动退回 ${imgChargedCost} 词币）`
+                : `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
+            }, 429),
+            tier: "paid",
+            paidDisabled: true,
+          };
+        }
+        const rPaid = await fetch(`${baseUrl}/models/${encodeURIComponent(imageModelId)}:generateContent`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": googlePaidKey },
           body: payloadStr,
           signal: imgController.signal,
         });
-
-      const callImgFreeFirst = async (
-        payloadStr: string,
-      ): Promise<{ resp?: Response; earlyResponse?: Response; tier: "free" | "paid"; paidDisabled?: boolean }> => {
-        const healthyImgFreeKeys = selectOrderedHealthyFreeKeys(imageModelId);
-        let lastImgResp: Response | null = null;
-        let sawTransient = false;
-        for (const keyEntry of healthyImgFreeKeys) {
-          const rFree = await callImgApiWithKey(payloadStr, keyEntry.key);
-          if (rFree.ok) {
-            markGoogleKeyHealthy(imageModelId, keyEntry.slot, supabaseUrl, serviceRoleKey);
-            return { resp: rFree, tier: "free" };
-          }
-          lastImgResp = rFree;
-          if (isGoogleTransientServerError(rFree.status)) {
-            sawTransient = true;
-            continue;
-          }
-          const errClone = await rFree.clone().text().catch(() => "");
-          if (isGoogleQuotaOrTierError(rFree.status, errClone)) {
-            const cd = computeGoogleCooldownMs(rFree.status, errClone, "free", rFree.headers.get("retry-after"));
-            if (!cd.isTransientOverload && !cd.isGroundingQuota) {
-              markGoogleFreeKeyCooldown(imageModelId, keyEntry.slot, cd.durationMs, String(rFree.status), cd.reason, supabaseUrl, serviceRoleKey, cd.globalKeyInvalid);
-            }
-            continue;
-          }
-          if (rFree.status === 400) {
-            return { resp: rFree, tier: "free" };
-          }
-        }
-        if (sawTransient && lastImgResp) {
-          return { resp: lastImgResp, tier: "free" };
-        }
-        if (getGoogleFreeApiKeys().length > 0 && getHealthyFreeKeys(imageModelId).length > 0 && lastImgResp) {
-          return { resp: lastImgResp, tier: "free" };
-        }
-        if (googlePaidKey && !isGooglePaidBlocked(imageModelId).blocked) {
-          const chargeCheck = await ensureImagePaidCharged();
-          if (!chargeCheck.ok) {
-            return { earlyResponse: chargeCheck.response, tier: "paid" };
-          }
-          const rPaid = await callImgApiWithKey(payloadStr, googlePaidKey);
-          if (rPaid.ok) {
-            markGoogleKeyHealthy(imageModelId, "paid", supabaseUrl, serviceRoleKey);
-            return { resp: rPaid, tier: "paid" };
-          }
-          const paidErr = await rPaid.clone().text().catch(() => "");
-          if (isGoogleQuotaOrTierError(rPaid.status, paidErr)) {
-            const cd = computeGoogleCooldownMs(rPaid.status, paidErr, "paid", rPaid.headers.get("retry-after"));
-            if (!cd.isTransientOverload && !cd.isGroundingQuota) {
-              markGooglePaidLimit(imageModelId, cd.durationMs, cd.isExhausted, String(rPaid.status), cd.reason, supabaseUrl, serviceRoleKey);
-            }
-            return { resp: rPaid, tier: "paid", paidDisabled: cd.isExhausted };
-          }
+        if (rPaid.ok) {
+          markGoogleKeyHealthy(imageModelId, "paid", supabaseUrl, serviceRoleKey);
           return { resp: rPaid, tier: "paid" };
         }
-        if (lastImgResp) return { resp: lastImgResp, tier: "free", paidDisabled: isGooglePaidBlocked(imageModelId).blocked };
-        return {
-          earlyResponse: jsonResponse({
-            status: "model_disabled",
-            model: imageModelId,
-            modelStatus: getGoogleModelEffectiveStatus(imageModelId),
-            message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
-          }, 429),
-          tier: "free",
-          paidDisabled: true,
-        };
+        const paidErr = await rPaid.clone().text().catch(() => "");
+        if (isGoogleQuotaOrTierError(rPaid.status, paidErr)) {
+          const cd = computeGoogleCooldownMs(rPaid.status, paidErr, "paid", rPaid.headers.get("retry-after"));
+          if (!cd.isTransientOverload && !cd.isGroundingQuota) {
+            markGooglePaidLimit(imageModelId, cd.durationMs, cd.isExhausted, String(rPaid.status), cd.reason, supabaseUrl, serviceRoleKey);
+          }
+          return { resp: rPaid, tier: "paid", paidDisabled: cd.isExhausted };
+        }
+        return { resp: rPaid, tier: "paid" };
       };
 
       const reqOpts = {
@@ -5892,13 +5861,12 @@ Deno.serve(async (req: Request) => {
         includeSearchTypes: imgImageSearch,
         includeSearch: imgWebSearch || imgImageSearch,
       };
-      let firstCall = await callImgFreeFirst(buildImgPayload(reqOpts));
+      let firstCall = await callImgApiPaid(buildImgPayload(reqOpts));
       if (firstCall.earlyResponse) {
         clearTimeout(imgTimeoutId);
         return firstCall.earlyResponse;
       }
       let imgResp = firstCall.resp!;
-      let imgTier = firstCall.tier;
       let imgPaidDisabled = firstCall.paidDisabled;
 
       if (!imgResp.ok && imgResp.status === 400) {
@@ -5922,13 +5890,12 @@ Deno.serve(async (req: Request) => {
           changed = true;
         }
         if (changed) {
-          const retryRes = await callImgFreeFirst(buildImgPayload(reqOpts));
+          const retryRes = await callImgApiPaid(buildImgPayload(reqOpts));
           if (retryRes.earlyResponse) {
             clearTimeout(imgTimeoutId);
             return retryRes.earlyResponse;
           }
           imgResp = retryRes.resp!;
-          imgTier = retryRes.tier;
           imgPaidDisabled = retryRes.paidDisabled;
         } else {
           clearTimeout(imgTimeoutId);
@@ -5941,25 +5908,16 @@ Deno.serve(async (req: Request) => {
         const errText = await imgResp.text().catch(() => "");
         console.error("[ai-translate] image generation HTTP error:", imgResp.status, errText.slice(0, 300));
         if (imgPaidDisabled) {
-          if (paidCharged) {
-            const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图付费层已达限额退回", imgBalanceAfterCharge);
-            return jsonResponse({
-              status: "model_disabled",
-              refunded: rf.refunded,
-              balance: rf.balance,
-              model: DEFAULT_IMAGE_MODEL_ID,
-              modelStatus: getGoogleModelEffectiveStatus(imageModelId),
-              message: rf.refunded
-                ? `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用（已自动退回 ${imgChargedCost} 词币）`
-                : `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
-            }, 429);
-          }
+          const rf = await refundUserCoins(supabaseUrl, serviceRoleKey, username, requestId, "AI 生图付费层已达限额退回", imgBalanceAfterCharge);
           return jsonResponse({
             status: "model_disabled",
-            refunded: false,
+            refunded: rf.refunded,
+            balance: rf.balance,
             model: DEFAULT_IMAGE_MODEL_ID,
-            modelStatus: getGoogleModelEffectiveStatus(imageModelId),
-            message: `${DEFAULT_IMAGE_MODEL_DISPLAY} 免费与付费层均已达限额，暂不可用`,
+            modelStatus: getImgPaidStatus(),
+            message: rf.refunded
+              ? `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用（已自动退回 ${imgChargedCost} 词币）`
+              : `${DEFAULT_IMAGE_MODEL_DISPLAY} 付费层已达限额，暂不可用`,
           }, 429);
         }
         const is429 = imgResp.status === 429;
@@ -5997,30 +5955,21 @@ Deno.serve(async (req: Request) => {
       }
 
       const imgUsage = normalizeGeminiUsage(rawJson.usageMetadata);
-      if (!paidCharged && imgDailyFreeRemaining <= 0) {
-        await ensureImagePaidCharged(imgTier);
-      }
-      const imgIsFree = !paidCharged;
-      const imgFinalCost = paidCharged ? imgChargedCost : 0;
-      const imgFinalBalance = paidCharged ? imgBalanceAfterCharge : imgRoleCheck.balance;
-      const imgPeriod = imgPeriodNow;
-      const imgQuotaPoints = imgTier === "paid" ? imgPaidPts : imgFreePts;
       const imgUpdatedQuota = await recordAiUsageToDb(supabaseUrl, serviceRoleKey, {
         username,
         requestId,
         task: "image",
         modelId: imageModelId,
         provider: "gemini",
-        tier: imgTier,
-        pricePeriod: imgPeriod.period,
+        tier: "paid",
+        pricePeriod: imgPeriodNow.period,
         promptTokens: imgUsage?.prompt_tokens || 0,
         completionTokens: imgUsage?.completion_tokens || 0,
         cachedTokens: imgUsage?.prompt_cache_hit_tokens || 0,
         totalTokens: imgUsage?.total_tokens || 0,
-        quotaPoints: imgQuotaPoints,
-        coinsSpent: imgFinalCost,
+        quotaPoints: 0,
+        coinsSpent: imgChargedCost,
       });
-      const imgIsPaidFallback = imgTier === "paid";
       return jsonResponse({
         status: "ok",
         imageBase64,
@@ -6034,17 +5983,17 @@ Deno.serve(async (req: Request) => {
         searched: reqOpts.includeSearch && imgWebSearch,
         imageSearched: reqOpts.includeSearch && reqOpts.includeSearchTypes && imgImageSearch,
         editRound,
-        cost: imgFinalCost,
-        isFree: imgIsFree,
-        tier: imgTier,
-        paidTierFallback: imgIsPaidFallback,
-        tierNotice: imgIsPaidFallback ? "免费层已用完，已切付费层（消耗增加）" : "",
-        quotaPoints: imgQuotaPoints,
+        cost: imgChargedCost,
+        isFree: false,
+        tier: "paid",
+        paidTierFallback: false,
+        tierNotice: "",
+        quotaPoints: 0,
         quota: imgUpdatedQuota || imgQuotaState,
-        pricePeriod: imgPeriod.period,
-        pricePeriodLabel: imgPeriod.label,
-        modelStatus: getGoogleModelEffectiveStatus(imageModelId),
-        balance: imgFinalBalance,
+        pricePeriod: imgPeriodNow.period,
+        pricePeriodLabel: imgPeriodNow.label,
+        modelStatus: getImgPaidStatus(),
+        balance: imgBalanceAfterCharge,
         model: imageModelId,
         displayModel: DEFAULT_IMAGE_MODEL_DISPLAY,
         usage: imgUsage
@@ -6536,7 +6485,6 @@ Deno.serve(async (req: Request) => {
     rawReasoning: string,
     usage: Record<string, unknown> | undefined,
     usedTier?: "free" | "paid",
-    transientFreeFallback = false,
   ) => {
     const promptTokens = Number(usage?.prompt_tokens ?? 0) || estChatPromptTokens;
     const completionTokens = Number(usage?.completion_tokens ?? 0) || estimateTokensFromText(rawContent + rawReasoning);
@@ -6637,7 +6585,7 @@ Deno.serve(async (req: Request) => {
       isActuallyFree,
       paidTierFallback,
       tierNotice: paidTierFallback
-        ? (transientFreeFallback ? "免费层当前繁忙，已临时切付费层" : "免费层已用完，已切付费层（消耗增加）")
+        ? "免费层已用完，已切付费层（消耗增加）"
         : undefined,
       quotaPoints,
       quota: updatedQuota || proQuota || undefined,
@@ -6870,7 +6818,7 @@ Deno.serve(async (req: Request) => {
               return;
             }
 
-            const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(trimmedContent, trimmedReasoning, usage, usedTier, Boolean(streamRes.transientFreeFallback));
+            const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(trimmedContent, trimmedReasoning, usage, usedTier);
             emit({
               type: "done",
               status: "ok",
@@ -7028,7 +6976,7 @@ Deno.serve(async (req: Request) => {
         return await refundAndFail("AI 对话结果为空退回", "AI 未返回有效回复，请稍后重试", 502);
       }
 
-      const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(rawContent, rawReasoning, usage, apiRes.tier, Boolean(apiRes.transientFreeFallback));
+      const { finalCost, finalBalance, isActuallyFree, paidTierFallback, tierNotice, quotaPoints, quota, pricePeriod, pricePeriodLabel, usageObj } = await settleChatCoins(rawContent, rawReasoning, usage, apiRes.tier);
       return jsonResponse({
         status: "ok",
         reply: rawContent,
@@ -7108,7 +7056,7 @@ Deno.serve(async (req: Request) => {
       tier: trEffTier,
       paidTierFallback: trPaidFallback || undefined,
       tierNotice: trPaidFallback
-        ? (apiRes.transientFreeFallback ? "免费层当前繁忙，已临时切付费层" : "免费层已用完，已切付费层（消耗增加）")
+        ? "免费层已用完，已切付费层（消耗增加）"
         : undefined,
       quotaPoints: trQuotaPts || undefined,
       quota: trUpdatedQuota || proQuota || undefined,

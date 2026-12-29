@@ -57,8 +57,8 @@
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 230,
-            minCoins: 1,
-            pricing: { inputUsdPerM: 0.25, cachedInputUsdPerM: 0.025, outputUsdPerM: 1.50, offPeakMultiplier: 1 },
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.40, cachedInputUsdPerM: 0.04, outputUsdPerM: 2.40, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -77,8 +77,8 @@
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 140,
-            minCoins: 1,
-            pricing: { inputUsdPerM: 0.30, cachedInputUsdPerM: 0.03, outputUsdPerM: 2.50, offPeakMultiplier: 1 },
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.50, cachedInputUsdPerM: 0.05, outputUsdPerM: 4.00, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -137,8 +137,8 @@
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 90,
-            minCoins: 2,
-            pricing: { inputUsdPerM: 0.75, cachedInputUsdPerM: 0.075, outputUsdPerM: 3.75, offPeakMultiplier: 1 },
+            minCoins: 3,
+            pricing: { inputUsdPerM: 1.20, cachedInputUsdPerM: 0.12, outputUsdPerM: 6.00, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -157,8 +157,8 @@
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 45,
-            minCoins: 3,
-            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
+            minCoins: 5,
+            pricing: { inputUsdPerM: 2.50, cachedInputUsdPerM: 0.15, outputUsdPerM: 12.50, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -177,8 +177,8 @@
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 45,
-            minCoins: 3,
-            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
+            minCoins: 5,
+            pricing: { inputUsdPerM: 2.50, cachedInputUsdPerM: 0.15, outputUsdPerM: 12.50, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -414,8 +414,8 @@
         { value: '3:4', label: '3:4', desc: '竖版' }
     ];
     const HUB_AI_IMAGE_SIZES = [
-        { value: '1K', label: '1K 标准', short: '1K', coins: 40 },
-        { value: '2K', label: '2K 高清', short: '2K', coins: 60 }
+        { value: '1K', label: '1K 标准', short: '1K', coins: 160 },
+        { value: '2K', label: '2K 高清', short: '2K', coins: 260 }
     ];
     const HUB_AI_IMAGE_BACKGROUNDS = [
         { value: 'auto', label: '自动' },
@@ -1181,13 +1181,13 @@
 
     function _applyHubAiQuotaSnapshot(quota) {
         if (!quota || typeof quota !== 'object') return;
-        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 300);
+        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 150);
         const dUsed = Math.max(0, Number(quota.dailyUsed) || 0);
         const dRemRaw = quota.dailyRemaining ?? quota.dailyFreeRemaining;
         const dRem = (typeof dRemRaw === 'number' && Number.isFinite(dRemRaw))
             ? Math.max(0, dRemRaw)
             : Math.max(0, dLim - dUsed);
-        const wLim = Math.max(1, Number(quota.weeklyLimit) || 1500);
+        const wLim = Math.max(1, Number(quota.weeklyLimit) || 600);
         const wUsed = Math.max(0, Number(quota.weeklyUsed) || 0);
         const wRemRaw = quota.weeklyRemaining;
         const wRem = (typeof wRemRaw === 'number' && Number.isFinite(wRemRaw))
@@ -2824,7 +2824,7 @@
         let menuItemsHtml = '';
         if (modeKey === 'image') {
             triggerText = HUB_AI_IMAGE_MODEL_LABEL;
-            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, accessTier: 'pro', isGoogleFreeFirst: true });
+            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, accessTier: 'pro', isGoogleFreeFirst: false, hasPeakPricing: true });
             const isImgDisabled = Boolean(imgRt.isDisabled);
             const canUseImg = userRole === 'pro';
             const selected = !isImgDisabled && canUseImg;
@@ -2832,9 +2832,7 @@
                 ? '<span class="hub-ai-menu-meta-text is-disabled-hint">已限额</span>'
                 : (!canUseImg
                     ? '<span class="hub-ai-menu-meta-text is-locked-hint">Pro</span>'
-                    : (imgRt.isFree
-                        ? '<span class="hub-ai-menu-meta-text is-free">免费层</span>'
-                        : `<span class="hub-ai-menu-meta-text ${imgRt.isPeak ? 'is-peak' : 'is-offpeak'}">付费层·${imgRt.isPeak ? '峰' : '谷'}</span>`));
+                    : `<span class="hub-ai-menu-meta-text ${imgRt.isPeak ? 'is-peak' : 'is-offpeak'}">${_safeEsc(imgRt.periodLabel || (imgRt.isPeak ? '峰时' : '谷时'))}</span>`);
             menuItemsHtml = `
                 <button
                     type="button"
@@ -2941,10 +2939,9 @@
             }
         };
         if (val === HUB_AI_IMAGE_MODEL_ID) {
-            const imgDef = { value: HUB_AI_IMAGE_MODEL_ID, label: HUB_AI_IMAGE_MODEL_LABEL, badgeLabel: HUB_AI_IMAGE_MODEL_LABEL, accessTier: 'pro', isGoogleFreeFirst: true };
+            const imgDef = { value: HUB_AI_IMAGE_MODEL_ID, label: HUB_AI_IMAGE_MODEL_LABEL, badgeLabel: HUB_AI_IMAGE_MODEL_LABEL, accessTier: 'pro', isGoogleFreeFirst: false, hasPeakPricing: true };
             const imgRt = _getHubAiModelRuntimeState(imgDef);
             if (!_checkModelAccess(imgDef, imgRt)) return;
-            _maybeNotifyPaidTier(imgDef, imgRt);
             _closeAllHubAiMenus();
             return;
         }
@@ -3182,11 +3179,18 @@
             const submenu = wrap.querySelector('#hub-ai-thinking-submenu');
             if (submenu) {
                 submenu.classList.remove('is-flip-left');
+                submenu.style.left = '';
+                submenu.style.right = '';
                 requestAnimationFrame(() => {
                     const rect = submenu.getBoundingClientRect();
                     const vw = window.innerWidth || document.documentElement.clientWidth || 375;
                     if (rect.right > vw - 8) {
                         submenu.classList.add('is-flip-left');
+                        const flippedRect = submenu.getBoundingClientRect();
+                        if (flippedRect.left < 8) {
+                            const shift = 8 - flippedRect.left;
+                            submenu.style.right = `calc(100% + 5px - ${Math.ceil(shift)}px)`;
+                        }
                     }
                 });
             }
@@ -6483,30 +6487,22 @@
         if (!msg || msg.pending || msg.error) return '';
         let tokens = Number(msg.usageTokens) || 0;
         let coins = Number(msg.usageCoins) || 0;
-        const quotaPts = Number(msg.quotaPoints) || 0;
-        const tierLabel = msg.paidTierFallback
-            ? '付费层'
-            : (msg.usedTier === 'paid' && msg.model && String(msg.model).startsWith('gemini-')
-                ? '付费层'
-                : (msg.usedTier === 'free' && msg.model && (String(msg.model).startsWith('gemini-') || String(msg.model).startsWith('gemma-'))
-                    ? '免费层'
-                    : ''));
-        if (!tokens && !coins && !quotaPts && !tierLabel && typeof msg.usageText === 'string' && msg.usageText) {
+        const tierLabel = msg.paidTierFallback ? '付费层' : '';
+        if (!tokens && !coins && !tierLabel && typeof msg.usageText === 'string' && msg.usageText) {
             const tokMatch = msg.usageText.match(/(\d+)\s*tokens/i);
             const coinMatch = msg.usageText.match(/(\d+)\s*词币/);
             if (tokMatch) tokens = Number(tokMatch[1]) || 0;
             if (coinMatch) coins = Number(coinMatch[1]) || 0;
             if (!tokens && !coins) {
-                return `<span class="hub-ai-msg-usage">${_safeEsc(msg.usageText)}</span>`;
+                return '';
             }
         }
-        if (!tokens && !coins && !quotaPts && !tierLabel) return '';
+        if (!tokens && !coins && !tierLabel) return '';
         const parts = [];
         if (tierLabel) {
-            parts.push(`<span class="hub-ai-usage-tier ${tierLabel === '付费层' ? 'is-paid' : 'is-free'}">${tierLabel}</span>`);
+            parts.push(`<span class="hub-ai-usage-tier is-paid">${tierLabel}</span>`);
         }
         if (tokens > 0) parts.push(`<span>${tokens.toLocaleString()} tokens</span>`);
-        if (quotaPts > 0) parts.push(`<span>-${quotaPts} 额度</span>`);
         if (coins > 0) {
             parts.push(`<span class="hub-ai-usage-coin" title="消耗 ${coins} 词币">${HUB_AI_COIN_SVG}<span>${coins}</span></span>`);
         }
@@ -9185,29 +9181,44 @@
     }
     window.submitEditHubAiMessage = submitEditHubAiMessage;
 
-    function deleteHubAiTurn(idx) {
+    async function deleteHubAiTurn(idx) {
         if (_isActiveSessionGenerating()) return;
         const session = _getActiveSession();
         if (!session || !Array.isArray(session.messages) || idx < 0 || idx >= session.messages.length) return;
-        const msg = session.messages[idx];
+        const sessionId = session.id;
+        const ok = typeof window.showConfirmModal === 'function'
+            ? await window.showConfirmModal({
+                title: '删除对话',
+                message: '确定删除这条对话（含用户输入与 AI 回答）吗？',
+                confirmText: '删除',
+                cancelText: '取消',
+                isDanger: true,
+                icon: 'delete_outline'
+            })
+            : window.confirm('确定删除这条对话（含用户输入与 AI 回答）吗？');
+        if (!ok) return;
+        if (_isActiveSessionGenerating()) return;
+        const curSession = _getActiveSession();
+        if (!curSession || curSession.id !== sessionId || !Array.isArray(curSession.messages) || idx < 0 || idx >= curSession.messages.length) return;
+        const msg = curSession.messages[idx];
         let startIdx = idx;
         let endIdx = idx;
         if (msg && msg.role === 'user') {
-            if (session.messages[idx + 1] && session.messages[idx + 1].role === 'assistant') {
+            if (curSession.messages[idx + 1] && curSession.messages[idx + 1].role === 'assistant') {
                 endIdx = idx + 1;
             }
         } else if (msg && msg.role === 'assistant') {
-            if (idx > 0 && session.messages[idx - 1] && session.messages[idx - 1].role === 'user') {
+            if (idx > 0 && curSession.messages[idx - 1] && curSession.messages[idx - 1].role === 'user') {
                 startIdx = idx - 1;
             }
         }
         // Stop TTS if active on any deleted message
         for (let i = startIdx; i <= endIdx; i++) {
-            const k = _getTtsMsgKey(session, i);
+            const k = _getTtsMsgKey(curSession, i);
             if (hubAiTtsPlayingKey === k || hubAiTtsLoadingKey === k) {
                 if (typeof _stopHubAiTtsPlayback === 'function') _stopHubAiTtsPlayback();
             }
-            const delMsg = session.messages[i];
+            const delMsg = curSession.messages[i];
             if (delMsg && delMsg.imageId) {
                 hubAiImageDataUrlMap.delete(delMsg.imageId);
             }
@@ -9223,9 +9234,9 @@
             hubAiActiveQuote = null;
             _syncHubAiQuoteUI();
         }
-        session.messages.splice(startIdx, endIdx - startIdx + 1);
-        session.updatedAt = Date.now();
-        if (!hubAiTempMode && !session.isTemp) {
+        curSession.messages.splice(startIdx, endIdx - startIdx + 1);
+        curSession.updatedAt = Date.now();
+        if (!hubAiTempMode && !curSession.isTemp) {
             _saveSessions();
         }
         _renderHistoryList();
@@ -9262,10 +9273,10 @@
             trig.setAttribute('aria-expanded', hubAiOpenMenu === 'usage' ? 'true' : 'false');
         }
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 300,
-            dailyFreeRemaining: 300,
-            weeklyLimit: 1500,
-            weeklyRemaining: 1500
+            dailyFreeLimit: 150,
+            dailyFreeRemaining: 150,
+            weeklyLimit: 600,
+            weeklyRemaining: 600
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -9364,10 +9375,10 @@
         const stageEl = document.getElementById('hub-ai-usage-stage');
         if (!stageEl || !hubAiUsagePageOpen) return;
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 300,
-            dailyFreeRemaining: 300,
-            weeklyLimit: 1500,
-            weeklyRemaining: 1500
+            dailyFreeLimit: 150,
+            dailyFreeRemaining: 150,
+            weeklyLimit: 600,
+            weeklyRemaining: 600
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -9799,7 +9810,7 @@
                 if (totalTokens > 0) pendingMsg.usageTokens = totalTokens;
                 pendingMsg.usageCoins = actualCost;
                 if (imgServerFree) {
-                    pendingMsg.usageText = totalTokens > 0 ? `${totalTokens} tokens` : (pendingMsg.quotaPoints > 0 ? `-${pendingMsg.quotaPoints} 额度` : '免费');
+                    pendingMsg.usageText = totalTokens > 0 ? `${totalTokens} tokens` : '';
                 } else if (totalTokens > 0) {
                     pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
                 } else {

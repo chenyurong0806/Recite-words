@@ -32494,8 +32494,8 @@ function isEnglishBook(b) {
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 230,
-            minCoins: 1,
-            pricing: { inputUsdPerM: 0.25, cachedInputUsdPerM: 0.025, outputUsdPerM: 1.50, offPeakMultiplier: 1 },
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.40, cachedInputUsdPerM: 0.04, outputUsdPerM: 2.40, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -32514,8 +32514,8 @@ function isEnglishBook(b) {
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 140,
-            minCoins: 1,
-            pricing: { inputUsdPerM: 0.30, cachedInputUsdPerM: 0.03, outputUsdPerM: 2.50, offPeakMultiplier: 1 },
+            minCoins: 2,
+            pricing: { inputUsdPerM: 0.50, cachedInputUsdPerM: 0.05, outputUsdPerM: 4.00, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -32574,8 +32574,8 @@ function isEnglishBook(b) {
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 90,
-            minCoins: 2,
-            pricing: { inputUsdPerM: 0.75, cachedInputUsdPerM: 0.075, outputUsdPerM: 3.75, offPeakMultiplier: 1 },
+            minCoins: 3,
+            pricing: { inputUsdPerM: 1.20, cachedInputUsdPerM: 0.12, outputUsdPerM: 6.00, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -32594,8 +32594,8 @@ function isEnglishBook(b) {
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 45,
-            minCoins: 3,
-            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
+            minCoins: 5,
+            pricing: { inputUsdPerM: 2.50, cachedInputUsdPerM: 0.15, outputUsdPerM: 12.50, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -32614,8 +32614,8 @@ function isEnglishBook(b) {
             freeTierOnly: false,
             isGoogleFreeFirst: true,
             tokensPerCoin: 45,
-            minCoins: 3,
-            pricing: { inputUsdPerM: 1.50, cachedInputUsdPerM: 0.075, outputUsdPerM: 7.50, offPeakMultiplier: 1 },
+            minCoins: 5,
+            pricing: { inputUsdPerM: 2.50, cachedInputUsdPerM: 0.15, outputUsdPerM: 12.50, offPeakMultiplier: 0.9 },
             supportsThinking: true,
             thinkingEfforts: ['low', 'medium', 'high'],
             defaultThinkingEffort: 'medium',
@@ -32851,8 +32851,8 @@ function isEnglishBook(b) {
         { value: '3:4', label: '3:4', desc: '竖版' }
     ];
     const HUB_AI_IMAGE_SIZES = [
-        { value: '1K', label: '1K 标准', short: '1K', coins: 40 },
-        { value: '2K', label: '2K 高清', short: '2K', coins: 60 }
+        { value: '1K', label: '1K 标准', short: '1K', coins: 160 },
+        { value: '2K', label: '2K 高清', short: '2K', coins: 260 }
     ];
     const HUB_AI_IMAGE_BACKGROUNDS = [
         { value: 'auto', label: '自动' },
@@ -33618,13 +33618,13 @@ function isEnglishBook(b) {
 
     function _applyHubAiQuotaSnapshot(quota) {
         if (!quota || typeof quota !== 'object') return;
-        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 300);
+        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 150);
         const dUsed = Math.max(0, Number(quota.dailyUsed) || 0);
         const dRemRaw = quota.dailyRemaining ?? quota.dailyFreeRemaining;
         const dRem = (typeof dRemRaw === 'number' && Number.isFinite(dRemRaw))
             ? Math.max(0, dRemRaw)
             : Math.max(0, dLim - dUsed);
-        const wLim = Math.max(1, Number(quota.weeklyLimit) || 1500);
+        const wLim = Math.max(1, Number(quota.weeklyLimit) || 600);
         const wUsed = Math.max(0, Number(quota.weeklyUsed) || 0);
         const wRemRaw = quota.weeklyRemaining;
         const wRem = (typeof wRemRaw === 'number' && Number.isFinite(wRemRaw))
@@ -35261,7 +35261,7 @@ function isEnglishBook(b) {
         let menuItemsHtml = '';
         if (modeKey === 'image') {
             triggerText = HUB_AI_IMAGE_MODEL_LABEL;
-            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, accessTier: 'pro', isGoogleFreeFirst: true });
+            const imgRt = _getHubAiModelRuntimeState({ value: HUB_AI_IMAGE_MODEL_ID, accessTier: 'pro', isGoogleFreeFirst: false, hasPeakPricing: true });
             const isImgDisabled = Boolean(imgRt.isDisabled);
             const canUseImg = userRole === 'pro';
             const selected = !isImgDisabled && canUseImg;
@@ -35269,9 +35269,7 @@ function isEnglishBook(b) {
                 ? '<span class="hub-ai-menu-meta-text is-disabled-hint">已限额</span>'
                 : (!canUseImg
                     ? '<span class="hub-ai-menu-meta-text is-locked-hint">Pro</span>'
-                    : (imgRt.isFree
-                        ? '<span class="hub-ai-menu-meta-text is-free">免费层</span>'
-                        : `<span class="hub-ai-menu-meta-text ${imgRt.isPeak ? 'is-peak' : 'is-offpeak'}">付费层·${imgRt.isPeak ? '峰' : '谷'}</span>`));
+                    : `<span class="hub-ai-menu-meta-text ${imgRt.isPeak ? 'is-peak' : 'is-offpeak'}">${_safeEsc(imgRt.periodLabel || (imgRt.isPeak ? '峰时' : '谷时'))}</span>`);
             menuItemsHtml = `
                 <button
                     type="button"
@@ -35378,10 +35376,9 @@ function isEnglishBook(b) {
             }
         };
         if (val === HUB_AI_IMAGE_MODEL_ID) {
-            const imgDef = { value: HUB_AI_IMAGE_MODEL_ID, label: HUB_AI_IMAGE_MODEL_LABEL, badgeLabel: HUB_AI_IMAGE_MODEL_LABEL, accessTier: 'pro', isGoogleFreeFirst: true };
+            const imgDef = { value: HUB_AI_IMAGE_MODEL_ID, label: HUB_AI_IMAGE_MODEL_LABEL, badgeLabel: HUB_AI_IMAGE_MODEL_LABEL, accessTier: 'pro', isGoogleFreeFirst: false, hasPeakPricing: true };
             const imgRt = _getHubAiModelRuntimeState(imgDef);
             if (!_checkModelAccess(imgDef, imgRt)) return;
-            _maybeNotifyPaidTier(imgDef, imgRt);
             _closeAllHubAiMenus();
             return;
         }
@@ -35619,11 +35616,18 @@ function isEnglishBook(b) {
             const submenu = wrap.querySelector('#hub-ai-thinking-submenu');
             if (submenu) {
                 submenu.classList.remove('is-flip-left');
+                submenu.style.left = '';
+                submenu.style.right = '';
                 requestAnimationFrame(() => {
                     const rect = submenu.getBoundingClientRect();
                     const vw = window.innerWidth || document.documentElement.clientWidth || 375;
                     if (rect.right > vw - 8) {
                         submenu.classList.add('is-flip-left');
+                        const flippedRect = submenu.getBoundingClientRect();
+                        if (flippedRect.left < 8) {
+                            const shift = 8 - flippedRect.left;
+                            submenu.style.right = `calc(100% + 5px - ${Math.ceil(shift)}px)`;
+                        }
                     }
                 });
             }
@@ -38920,30 +38924,22 @@ function isEnglishBook(b) {
         if (!msg || msg.pending || msg.error) return '';
         let tokens = Number(msg.usageTokens) || 0;
         let coins = Number(msg.usageCoins) || 0;
-        const quotaPts = Number(msg.quotaPoints) || 0;
-        const tierLabel = msg.paidTierFallback
-            ? '付费层'
-            : (msg.usedTier === 'paid' && msg.model && String(msg.model).startsWith('gemini-')
-                ? '付费层'
-                : (msg.usedTier === 'free' && msg.model && (String(msg.model).startsWith('gemini-') || String(msg.model).startsWith('gemma-'))
-                    ? '免费层'
-                    : ''));
-        if (!tokens && !coins && !quotaPts && !tierLabel && typeof msg.usageText === 'string' && msg.usageText) {
+        const tierLabel = msg.paidTierFallback ? '付费层' : '';
+        if (!tokens && !coins && !tierLabel && typeof msg.usageText === 'string' && msg.usageText) {
             const tokMatch = msg.usageText.match(/(\d+)\s*tokens/i);
             const coinMatch = msg.usageText.match(/(\d+)\s*词币/);
             if (tokMatch) tokens = Number(tokMatch[1]) || 0;
             if (coinMatch) coins = Number(coinMatch[1]) || 0;
             if (!tokens && !coins) {
-                return `<span class="hub-ai-msg-usage">${_safeEsc(msg.usageText)}</span>`;
+                return '';
             }
         }
-        if (!tokens && !coins && !quotaPts && !tierLabel) return '';
+        if (!tokens && !coins && !tierLabel) return '';
         const parts = [];
         if (tierLabel) {
-            parts.push(`<span class="hub-ai-usage-tier ${tierLabel === '付费层' ? 'is-paid' : 'is-free'}">${tierLabel}</span>`);
+            parts.push(`<span class="hub-ai-usage-tier is-paid">${tierLabel}</span>`);
         }
         if (tokens > 0) parts.push(`<span>${tokens.toLocaleString()} tokens</span>`);
-        if (quotaPts > 0) parts.push(`<span>-${quotaPts} 额度</span>`);
         if (coins > 0) {
             parts.push(`<span class="hub-ai-usage-coin" title="消耗 ${coins} 词币">${HUB_AI_COIN_SVG}<span>${coins}</span></span>`);
         }
@@ -41622,29 +41618,44 @@ function isEnglishBook(b) {
     }
     window.submitEditHubAiMessage = submitEditHubAiMessage;
 
-    function deleteHubAiTurn(idx) {
+    async function deleteHubAiTurn(idx) {
         if (_isActiveSessionGenerating()) return;
         const session = _getActiveSession();
         if (!session || !Array.isArray(session.messages) || idx < 0 || idx >= session.messages.length) return;
-        const msg = session.messages[idx];
+        const sessionId = session.id;
+        const ok = typeof window.showConfirmModal === 'function'
+            ? await window.showConfirmModal({
+                title: '删除对话',
+                message: '确定删除这条对话（含用户输入与 AI 回答）吗？',
+                confirmText: '删除',
+                cancelText: '取消',
+                isDanger: true,
+                icon: 'delete_outline'
+            })
+            : window.confirm('确定删除这条对话（含用户输入与 AI 回答）吗？');
+        if (!ok) return;
+        if (_isActiveSessionGenerating()) return;
+        const curSession = _getActiveSession();
+        if (!curSession || curSession.id !== sessionId || !Array.isArray(curSession.messages) || idx < 0 || idx >= curSession.messages.length) return;
+        const msg = curSession.messages[idx];
         let startIdx = idx;
         let endIdx = idx;
         if (msg && msg.role === 'user') {
-            if (session.messages[idx + 1] && session.messages[idx + 1].role === 'assistant') {
+            if (curSession.messages[idx + 1] && curSession.messages[idx + 1].role === 'assistant') {
                 endIdx = idx + 1;
             }
         } else if (msg && msg.role === 'assistant') {
-            if (idx > 0 && session.messages[idx - 1] && session.messages[idx - 1].role === 'user') {
+            if (idx > 0 && curSession.messages[idx - 1] && curSession.messages[idx - 1].role === 'user') {
                 startIdx = idx - 1;
             }
         }
         // Stop TTS if active on any deleted message
         for (let i = startIdx; i <= endIdx; i++) {
-            const k = _getTtsMsgKey(session, i);
+            const k = _getTtsMsgKey(curSession, i);
             if (hubAiTtsPlayingKey === k || hubAiTtsLoadingKey === k) {
                 if (typeof _stopHubAiTtsPlayback === 'function') _stopHubAiTtsPlayback();
             }
-            const delMsg = session.messages[i];
+            const delMsg = curSession.messages[i];
             if (delMsg && delMsg.imageId) {
                 hubAiImageDataUrlMap.delete(delMsg.imageId);
             }
@@ -41660,9 +41671,9 @@ function isEnglishBook(b) {
             hubAiActiveQuote = null;
             _syncHubAiQuoteUI();
         }
-        session.messages.splice(startIdx, endIdx - startIdx + 1);
-        session.updatedAt = Date.now();
-        if (!hubAiTempMode && !session.isTemp) {
+        curSession.messages.splice(startIdx, endIdx - startIdx + 1);
+        curSession.updatedAt = Date.now();
+        if (!hubAiTempMode && !curSession.isTemp) {
             _saveSessions();
         }
         _renderHistoryList();
@@ -41699,10 +41710,10 @@ function isEnglishBook(b) {
             trig.setAttribute('aria-expanded', hubAiOpenMenu === 'usage' ? 'true' : 'false');
         }
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 300,
-            dailyFreeRemaining: 300,
-            weeklyLimit: 1500,
-            weeklyRemaining: 1500
+            dailyFreeLimit: 150,
+            dailyFreeRemaining: 150,
+            weeklyLimit: 600,
+            weeklyRemaining: 600
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -41801,10 +41812,10 @@ function isEnglishBook(b) {
         const stageEl = document.getElementById('hub-ai-usage-stage');
         if (!stageEl || !hubAiUsagePageOpen) return;
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 300,
-            dailyFreeRemaining: 300,
-            weeklyLimit: 1500,
-            weeklyRemaining: 1500
+            dailyFreeLimit: 150,
+            dailyFreeRemaining: 150,
+            weeklyLimit: 600,
+            weeklyRemaining: 600
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -42236,7 +42247,7 @@ function isEnglishBook(b) {
                 if (totalTokens > 0) pendingMsg.usageTokens = totalTokens;
                 pendingMsg.usageCoins = actualCost;
                 if (imgServerFree) {
-                    pendingMsg.usageText = totalTokens > 0 ? `${totalTokens} tokens` : (pendingMsg.quotaPoints > 0 ? `-${pendingMsg.quotaPoints} 额度` : '免费');
+                    pendingMsg.usageText = totalTokens > 0 ? `${totalTokens} tokens` : '';
                 } else if (totalTokens > 0) {
                     pendingMsg.usageText = `${totalTokens} tokens · ${actualCost} 词币`;
                 } else {
@@ -43252,7 +43263,7 @@ function isEnglishBook(b) {
     const SVG_TRANSCRIPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="13.5" y2="14"/></svg>';
     const SVG_TRANSCRIPT_OFF = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><line x1="7.5" y1="10" x2="16.5" y2="10"/><line x1="7.5" y1="14" x2="12" y2="14"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
     const SVG_ORB = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>';
-    const SVG_HAND_STOP = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2a8 8 0 0 1-7.2-4.5L3.3 14.2a2 2 0 0 1 2.9-2.6L6 12"/></svg>';
+    const SVG_INTERRUPT = '<svg class="hub-ai-studio-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v4a3 3 0 0 0 5.36 1.85"/><path d="M19 10a7 7 0 0 1-1.34 4.12"/><path d="M5 10a7 7 0 0 0 10.7 5.95"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="9" y1="21" x2="15" y2="21"/><path d="M17 3l4 4m0-4l-4 4"/></svg>';
 
     const DICTATE_MODELS = [
         { value: 'gemini-transcribe-1', label: 'Gemini Transcribe 1', free: true, isGoogleFreeFirst: true, kind: 'batch', coins: 2, desc: '语音转写' },
@@ -44364,9 +44375,9 @@ function isEnglishBook(b) {
             const costNum = Number(data.cost) || 0;
             if (costNum > 0) {
                 _updateCoinBalance(data, -costNum, `AI 听写（${data.displayModel || mDef.label}）`);
-                dictateLastBadge = (data.paidTierFallback || data.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                dictateLastBadge = `${costNum} 词币`;
             } else {
-                dictateLastBadge = data.paidTierFallback ? '付费层' : (Number(data.quotaPoints) > 0 ? `-${Number(data.quotaPoints)} 额度` : '免费层');
+                dictateLastBadge = '';
             }
             _persistDictateHistory({ immediate: true });
         } catch (err) {
@@ -44577,9 +44588,9 @@ function isEnglishBook(b) {
                         const costNum = Number(meta.cost) || 0;
                         if (costNum > 0) {
                             _updateCoinBalance(meta, -costNum, `AI 听写（${meta.displayModel || mDef.label}）`);
-                            dictateLastBadge = (meta.paidTierFallback || meta.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                            dictateLastBadge = `${costNum} 词币`;
                         } else {
-                            dictateLastBadge = meta.paidTierFallback ? '付费层' : (Number(meta.quotaPoints) > 0 ? `-${Number(meta.quotaPoints)} 额度` : '免费层');
+                            dictateLastBadge = '';
                         }
                     },
                     onInterimTranscript: (text) => {
@@ -45105,7 +45116,7 @@ function isEnglishBook(b) {
                             <div class="hub-ai-img-switch-list">
                                 <button type="button" class="hub-ai-img-switch-row" data-live-interrupt-switch role="switch" aria-checked="${liveDialogAllowInterrupt ? 'true' : 'false'}" onclick="HubAiStudio.toggleLiveAllowInterrupt()">
                                     <span class="hub-ai-img-switch-left">
-                                        ${SVG_HAND_STOP}
+                                        ${SVG_INTERRUPT}
                                         <span class="hub-ai-img-switch-text">允许实时打断</span>
                                     </span>
                                     <span class="hub-ai-img-switch-track" aria-hidden="true"></span>
@@ -77062,12 +77073,26 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.10';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.11';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.11',
+        date: '2026-12-29',
+        badge: '当前版本',
+        items: [
+            'AI 回答下方不再显示「免费层」与「-N 额度」。',
+            '修复顶栏「额度与用量」菜单与思考强度二级菜单弹出位置异常。',
+            '窄屏下「联网搜索」「翻译」「生图」按钮保留完整文字。',
+            '删除单条对话增加二次确认弹窗，更换「允许实时打断」图标。',
+            'Gemini 3.8 Flash 恢复严格免费层优先（503 仅在免费层退避重试，不再切付费层）。',
+            '提高 Google 模型价格并降低日/周额度（150/600）；大幅提高 Nano Banana 3 生图价格（1K 160 / 2K 260 词币）且无免费层额度。',
+            '精简 AI 规则弹窗描述。'
+        ]
+    },
     {
         version: 'v2.20.10',
         date: '2026-12-29',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '修复删除单条对话无即时反应的问题。',
             '修复 Gemini 3.8 Flash 免费层全 503 时卡在「当前繁忙」的问题（Pro 模型自动临时切付费层且不污染免费冷却）。',
