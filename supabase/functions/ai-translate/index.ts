@@ -891,9 +891,7 @@ function computeGoogleCooldownMs(
   }
 
   // 每日配额（RPD）耗尽：冷却至太平洋时间次日 00:05
-  const isDaily = /perday|per_day|per\s*day|\bdaily\b|\brpd\b|requestsperday|generaterequestsperday/.test(
-    violationText || combined,
-  );
+  const isDaily = /perday|per_day|per\s*day|\bdaily\b|\brpd\b|requestsperday|generaterequestsperday/.test(combined);
   if (isDaily) {
     return {
       durationMs: Math.max(30 * 60_000, getNextPacificMidnightMs() - Date.now()),
@@ -936,9 +934,7 @@ function computeGoogleCooldownMs(
     if (m) hintSec = Number(m[1]) || 0;
   }
 
-  const isMinuteQuota = /perminute|per_minute|per\s*minute|\brpm\b|\btpm\b|requestsperminute|tokensperminute/.test(
-    violationText || combined,
-  );
+  const isMinuteQuota = /perminute|per_minute|per\s*minute|\brpm\b|\btpm\b|requestsperminute|tokensperminute/.test(combined);
   if (hintSec > 0) {
     const clamped = Math.min(90_000, Math.max(15_000, Math.ceil(hintSec * 1000) + 2_000));
     return {
@@ -3512,6 +3508,7 @@ interface GeminiCallMeta {
   supabaseUrl?: string;
   serviceRoleKey?: string;
   allowPaid?: boolean;
+  requirePaidConfirm?: boolean;
   onBeforePaid?: () => Promise<{ ok: boolean; response?: Response; allowedPaid?: boolean }>;
 }
 
@@ -3531,6 +3528,7 @@ async function fetchGeminiWithFreeFirst(
   paidBlockedResponse?: Response;
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
+  needsPaidConfirm?: boolean;
   transientOverload?: boolean;
   groundingQuota?: boolean;
   resolvedModel?: string;
@@ -3613,7 +3611,7 @@ async function fetchGeminiWithFreeFirst(
             return { hit: true as const, res: freeRes, overloadCount, groundingCount, quotaCount };
           }
           lastRes = freeRes;
-          const errSnippet = String(freeRes.errorText || "").replace(/\s+/g, " ").slice(0, 180);
+          const errSnippet = String(freeRes.errorText || "").replace(/\s+/g, " ").slice(0, 420);
 
           // 500/502/503/504 属于 Google 临时繁忙，绝不写入冷却表，绝不标记免费层配额耗尽，绝不切付费层
           if (isGoogleTransientServerError(freeRes.status)) {
@@ -3774,6 +3772,17 @@ async function fetchGeminiWithFreeFirst(
         resolvedModel: modelName,
       };
     }
+    if (meta.requirePaidConfirm) {
+      return {
+        ok: false,
+        status: 429,
+        errorText: `${cfg.displayName} 免费层已用完，点击「重试」或继续使用将启用付费层（消耗增加）`,
+        tier: "free",
+        freeExhausted: true,
+        needsPaidConfirm: true,
+        resolvedModel: modelName,
+      };
+    }
     if (!paidAuthChecked && meta.onBeforePaid) {
       paidAuthChecked = true;
       const gate = await meta.onBeforePaid();
@@ -3870,6 +3879,7 @@ async function fetchUpstreamChatRaw(
   paidBlockedResponse?: Response;
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
+  needsPaidConfirm?: boolean;
   transientOverload?: boolean;
   groundingQuota?: boolean;
 }> {
@@ -3965,6 +3975,7 @@ async function openUpstreamChatWithRetry(
   paidBlockedResponse?: Response;
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
+  needsPaidConfirm?: boolean;
   transientOverload?: boolean;
   groundingQuota?: boolean;
 }> {
@@ -3983,7 +3994,7 @@ async function openUpstreamChatWithRetry(
       searchFallback = true;
       continue;
     }
-    if (res.paidBlockedResponse || res.paidDisabled || res.freeTierDisabled || res.transientOverload) {
+    if (res.paidBlockedResponse || res.paidDisabled || res.freeTierDisabled || res.needsPaidConfirm || res.transientOverload) {
       return { ...res, retryCount, searchFallback };
     }
     if (res.status === 400 && currentOpts.thinkingEffort && !effortFallback) {
@@ -4026,6 +4037,7 @@ async function callUpstreamChatApi(
   paidBlockedResponse?: Response;
   freeExhausted?: boolean;
   freeTierDisabled?: boolean;
+  needsPaidConfirm?: boolean;
   transientOverload?: boolean;
   groundingQuota?: boolean;
 }> {
@@ -4044,6 +4056,7 @@ async function callUpstreamChatApi(
       paidBlockedResponse: raw.paidBlockedResponse,
       freeExhausted: raw.freeExhausted,
       freeTierDisabled: raw.freeTierDisabled,
+      needsPaidConfirm: raw.needsPaidConfirm,
       transientOverload: raw.transientOverload,
       groundingQuota: raw.groundingQuota,
     };
@@ -6413,10 +6426,27 @@ Deno.serve(async (req: Request) => {
     return { ok: true };
   };
 
+  const allowPaidFallback = Boolean(body.allowPaidFallback);
+  const requirePaidConfirm = Boolean(
+    isGeminiModel && !modelCfg.freeTierOnly && roleInfo.role === "pro" && !allowPaidFallback,
+  );
+  if (requirePaidConfirm && initialGeminiStatus?.tier === "paid") {
+    return jsonResponse({
+      status: "free_tier_exhausted",
+      allowPaidConfirm: true,
+      freeExhausted: true,
+      model: modelKey,
+      displayModel: modelCfg.displayName,
+      modelStatus: initialGeminiStatus,
+      message: `${modelCfg.displayName} 免费层已用完，点击「重试」或继续使用将启用付费层（消耗增加）`,
+    }, 429);
+  }
+
   const geminiCallMeta: GeminiCallMeta = {
     supabaseUrl,
     serviceRoleKey,
     allowPaid: !modelCfg.freeTierOnly && roleInfo.role === "pro",
+    requirePaidConfirm,
     onBeforePaid: (isGeminiModel && !modelCfg.freeTierOnly) ? async () => {
       const r = await ensureChargedForPaidFallback();
       return { ok: r.ok, response: r.response, allowedPaid: r.ok };
@@ -6637,6 +6667,20 @@ Deno.serve(async (req: Request) => {
             `${modelCfg.displayName} 当前繁忙，请稍后重试`,
             503,
             { status: "overloaded", model: modelKey, modelStatus: isGeminiModel ? getGoogleModelEffectiveStatus(modelCfg.apiModel, Date.now(), Boolean(modelCfg.freeTierOnly)) : undefined },
+          );
+        }
+        if (streamRes.needsPaidConfirm) {
+          return await refundAndFail(
+            "免费层配额耗尽退回",
+            `${modelCfg.displayName} 免费层已用完，点击「重试」或继续使用将启用付费层（消耗增加）`,
+            429,
+            {
+              status: "free_tier_exhausted",
+              allowPaidConfirm: true,
+              freeExhausted: true,
+              model: modelKey,
+              modelStatus: isGeminiModel ? getGoogleModelEffectiveStatus(modelCfg.apiModel, Date.now(), false) : undefined,
+            },
           );
         }
         if (streamRes.freeTierDisabled || streamRes.paidDisabled) {
@@ -6941,6 +6985,20 @@ Deno.serve(async (req: Request) => {
           `${modelCfg.displayName} 当前繁忙，请稍后重试`,
           503,
           { status: "overloaded", model: modelKey, modelStatus: isGeminiModel ? getGoogleModelEffectiveStatus(modelCfg.apiModel, Date.now(), Boolean(modelCfg.freeTierOnly)) : undefined },
+        );
+      }
+      if (apiRes.needsPaidConfirm) {
+        return await refundAndFail(
+          "免费层配额耗尽退回",
+          `${modelCfg.displayName} 免费层已用完，点击「重试」或继续使用将启用付费层（消耗增加）`,
+          429,
+          {
+            status: "free_tier_exhausted",
+            allowPaidConfirm: true,
+            freeExhausted: true,
+            model: modelKey,
+            modelStatus: isGeminiModel ? getGoogleModelEffectiveStatus(modelCfg.apiModel, Date.now(), false) : undefined,
+          },
         );
       }
       if (apiRes.freeTierDisabled || apiRes.paidDisabled) {

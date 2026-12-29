@@ -1151,10 +1151,14 @@
         return `vocab_ai_chat_sessions_${userKey || 'guest'}`;
     }
 
-    // 实时模型额度状态与峰谷时判断（与服务端同步）
+    // 实时模型额度状态与峰谷时判断（与服务端同步并持久化，避免首屏误标全免费层）
+    const HUB_AI_MODEL_STATUS_LS_KEY = 'vocab_hub_ai_model_statuses_v1';
     const hubAiModelRuntimeStates = new Map();
+    const hubAiPaidConfirmModels = new Set();
     let hubAiStatusRefreshTimer = 0;
     let hubAiStatusFetchInFlight = false;
+    let hubAiStatusLoadedOnce = false;
+    let hubAiLastStatusFetchAt = 0;
 
     function _getHubAiPricingPeriod(now = new Date()) {
         // 与服务端一致：UTC 周一至周五 01:00–04:00 & 06:00–10:00（北京时间 09:00–12:00 & 14:00–18:00）为峰时，其余及周末为谷时
@@ -1164,6 +1168,42 @@
         const isPeak = isWeekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
         return { period: isPeak ? 'peak' : 'off_peak', label: isPeak ? '峰时' : '谷时', isPeak };
     }
+
+    function _loadPersistedModelStatuses() {
+        try {
+            const raw = localStorage.getItem(HUB_AI_MODEL_STATUS_LS_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || !parsed.models || typeof parsed.models !== 'object') return;
+            Object.entries(parsed.models).forEach(([mId, st]) => {
+                if (st && typeof st === 'object' && st.tier) {
+                    hubAiModelRuntimeStates.set(mId, {
+                        tier: st.tier,
+                        freeHealthyCount: Number(st.freeHealthyCount) || 0,
+                        freeTotalCount: Number(st.freeTotalCount) || 0,
+                        freeResetAt: st.freeResetAt ? Number(st.freeResetAt) : null,
+                        paidResetAt: st.paidResetAt ? Number(st.paidResetAt) : null,
+                        pricePeriod: st.pricePeriod || _getHubAiPricingPeriod().period,
+                        pricePeriodLabel: st.pricePeriodLabel || _getHubAiPricingPeriod().label
+                    });
+                }
+            });
+            if (hubAiModelRuntimeStates.size > 0) {
+                hubAiStatusLoadedOnce = true;
+            }
+        } catch (e) { }
+    }
+
+    function _persistModelStatuses() {
+        try {
+            const models = {};
+            hubAiModelRuntimeStates.forEach((st, mId) => {
+                if (st && typeof st === 'object') models[mId] = st;
+            });
+            localStorage.setItem(HUB_AI_MODEL_STATUS_LS_KEY, JSON.stringify({ updatedAt: Date.now(), models }));
+        } catch (e) { }
+    }
+    _loadPersistedModelStatuses();
 
     function _getHubAiUserRole() {
         if (_isAuthorizedPaidAi()) return 'pro';
@@ -1181,13 +1221,13 @@
 
     function _applyHubAiQuotaSnapshot(quota) {
         if (!quota || typeof quota !== 'object') return;
-        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 150);
+        const dLim = Math.max(1, Number(quota.dailyLimit ?? quota.dailyFreeLimit) || 400);
         const dUsed = Math.max(0, Number(quota.dailyUsed) || 0);
         const dRemRaw = quota.dailyRemaining ?? quota.dailyFreeRemaining;
         const dRem = (typeof dRemRaw === 'number' && Number.isFinite(dRemRaw))
             ? Math.max(0, dRemRaw)
             : Math.max(0, dLim - dUsed);
-        const wLim = Math.max(1, Number(quota.weeklyLimit) || 600);
+        const wLim = Math.max(1, Number(quota.weeklyLimit) || 2000);
         const wUsed = Math.max(0, Number(quota.weeklyUsed) || 0);
         const wRemRaw = quota.weeklyRemaining;
         const wRem = (typeof wRemRaw === 'number' && Number.isFinite(wRemRaw))
@@ -1215,14 +1255,14 @@
     function _getHubAiModelRuntimeState(modelDef) {
         const periodInfo = _getHubAiPricingPeriod();
         if (!modelDef) {
-            return { tier: 'paid', isFree: false, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+            return { tier: 'paid', isFree: false, isDisabled: false, isChecking: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
         }
         const modelId = typeof modelDef === 'string' ? modelDef : modelDef.value;
         const isPermFree = typeof modelDef === 'object' && Boolean(modelDef.free);
         const isGoogleFreeFirst = typeof modelDef === 'object' && Boolean(modelDef.isGoogleFreeFirst);
         const isFreeTierOnly = typeof modelDef === 'object' && Boolean(modelDef.freeTierOnly);
         if (isPermFree) {
-            return { tier: 'free', isFree: true, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+            return { tier: 'free', isFree: true, isDisabled: false, isChecking: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
         }
         const cached = hubAiModelRuntimeStates.get(modelId);
         if (cached && cached.tier) {
@@ -1239,6 +1279,7 @@
                     tier: 'disabled',
                     isFree: false,
                     isDisabled: true,
+                    isChecking: false,
                     freeResetAt: cached.freeResetAt || null,
                     paidResetAt: cached.paidResetAt || null,
                     periodLabel: cached.pricePeriodLabel || periodInfo.label,
@@ -1249,6 +1290,7 @@
                 tier: effTier,
                 isFree: effTier === 'free',
                 isDisabled: effTier === 'disabled',
+                isChecking: false,
                 freeResetAt: cached.freeResetAt || null,
                 paidResetAt: cached.paidResetAt || null,
                 periodLabel: cached.pricePeriodLabel || periodInfo.label,
@@ -1256,9 +1298,12 @@
             };
         }
         if (isGoogleFreeFirst) {
-            return { tier: 'free', isFree: true, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+            if (!hubAiStatusLoadedOnce) {
+                return { tier: 'unknown', isFree: false, isDisabled: false, isChecking: true, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+            }
+            return { tier: 'free', isFree: true, isDisabled: false, isChecking: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
         }
-        return { tier: 'paid', isFree: false, isDisabled: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
+        return { tier: 'paid', isFree: false, isDisabled: false, isChecking: false, periodLabel: periodInfo.label, isPeak: periodInfo.isPeak };
     }
     window.getHubAiModelRuntimeState = _getHubAiModelRuntimeState;
 
@@ -1287,15 +1332,23 @@
 
     function _updateHubAiModelRuntimeState(modelId, statusObj) {
         if (!modelId || !statusObj || typeof statusObj !== 'object') return;
-        hubAiModelRuntimeStates.set(String(modelId), {
-            tier: statusObj.tier || 'free',
-            freeHealthyCount: Number(statusObj.freeHealthyCount) || 0,
+        const idStr = String(modelId);
+        const freeHealthyCount = Number(statusObj.freeHealthyCount) || 0;
+        const tier = statusObj.tier || 'free';
+        hubAiModelRuntimeStates.set(idStr, {
+            tier,
+            freeHealthyCount,
             freeTotalCount: Number(statusObj.freeTotalCount) || 0,
             freeResetAt: statusObj.freeResetAt ? Number(statusObj.freeResetAt) : null,
             paidResetAt: statusObj.paidResetAt ? Number(statusObj.paidResetAt) : null,
             pricePeriod: statusObj.pricePeriod || _getHubAiPricingPeriod().period,
             pricePeriodLabel: statusObj.pricePeriodLabel || _getHubAiPricingPeriod().label
         });
+        if (tier === 'free' && freeHealthyCount > 0) {
+            hubAiPaidConfirmModels.delete(idStr);
+        }
+        hubAiStatusLoadedOnce = true;
+        _persistModelStatuses();
         _scheduleHubAiModelStatusRefresh();
         _ensureModelSelect({ forceSync: true });
         if (window.HubAiStudio && typeof window.HubAiStudio.renderStage === 'function') {
@@ -1304,26 +1357,36 @@
     }
     window.updateHubAiModelRuntimeState = _updateHubAiModelRuntimeState;
 
-    async function _refreshHubAiModelStatuses() {
+    async function _refreshHubAiModelStatuses({ minIntervalMs = 0 } = {}) {
         if (hubAiStatusFetchInFlight || _isToyEnv() || typeof invokeSupabaseEdgeFunction !== 'function') return;
+        const now = Date.now();
+        if (minIntervalMs > 0 && (now - hubAiLastStatusFetchAt) < minIntervalMs) return;
         hubAiStatusFetchInFlight = true;
+        hubAiLastStatusFetchAt = now;
         try {
             const resp = await invokeSupabaseEdgeFunction('ai-translate', { task: 'model_status' });
             const data = (resp && resp.data && typeof resp.data === 'object') ? resp.data : null;
             if (resp && resp.ok && data && data.status === 'ok' && data.models && typeof data.models === 'object') {
                 Object.entries(data.models).forEach(([mId, st]) => {
                     if (st && typeof st === 'object') {
+                        const freeHealthyCount = Number(st.freeHealthyCount) || 0;
+                        const tier = st.tier || 'free';
                         hubAiModelRuntimeStates.set(mId, {
-                            tier: st.tier || 'free',
-                            freeHealthyCount: Number(st.freeHealthyCount) || 0,
+                            tier,
+                            freeHealthyCount,
                             freeTotalCount: Number(st.freeTotalCount) || 0,
                             freeResetAt: st.freeResetAt ? Number(st.freeResetAt) : null,
                             paidResetAt: st.paidResetAt ? Number(st.paidResetAt) : null,
                             pricePeriod: st.pricePeriod || data.period || _getHubAiPricingPeriod().period,
                             pricePeriodLabel: st.pricePeriodLabel || data.periodLabel || _getHubAiPricingPeriod().label
                         });
+                        if (tier === 'free' && freeHealthyCount > 0) {
+                            hubAiPaidConfirmModels.delete(mId);
+                        }
                     }
                 });
+                hubAiStatusLoadedOnce = true;
+                _persistModelStatuses();
                 _scheduleHubAiModelStatusRefresh();
                 _ensureModelSelect({ forceSync: true });
                 _updateComposerMetaUI();
@@ -2790,6 +2853,8 @@
                 badgeHtml = '<span class="hub-ai-menu-meta-text is-locked-hint">Pro</span>';
             } else if (m.free) {
                 badgeHtml = '<span class="hub-ai-menu-meta-text is-free">免费</span>';
+            } else if (m.isGoogleFreeFirst && rt.isChecking) {
+                badgeHtml = '<span class="hub-ai-menu-meta-text is-checking">检测中</span>';
             } else if (m.isGoogleFreeFirst && rt.isFree) {
                 badgeHtml = '<span class="hub-ai-menu-meta-text is-free">免费层</span>';
             } else if (m.isGoogleFreeFirst) {
@@ -2909,6 +2974,7 @@
             const menu = wrap.querySelector('#hub-ai-model-menu');
             if (trig) trig.setAttribute('aria-expanded', 'true');
             _syncHubAiMenuPosition(menu, trig);
+            void _refreshHubAiModelStatuses({ minIntervalMs: 5000 });
         }
     }
     window.toggleHubAiModelMenu = toggleHubAiModelMenu;
@@ -6520,6 +6586,9 @@
             if (msg.reauthRequired) {
                 return `${errText}<div style="margin-top:8px;"><button type="button" class="btn btn-tonal btn-sm" onclick="window.promptHubAiCloudReauth && window.promptHubAiCloudReauth()"><span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">login</span>重新验证云端账号</button></div>`;
             }
+            if (msg.freeTierExhausted && Number.isFinite(msgIdx) && msgIdx >= 0) {
+                return `${errText}<div><button type="button" class="btn btn-tonal btn-sm hub-ai-paid-confirm-btn" onclick="retryHubAiMessage(${msgIdx}, { confirmPaid: true })"><span class="material-symbols-rounded" style="font-size:15px;" aria-hidden="true">refresh</span>重试（启用付费层）</button></div>`;
+            }
             return errText;
         }
         if (isPending && !hasContent && !hasReasoning && !msg.imageId) {
@@ -9273,10 +9342,10 @@
             trig.setAttribute('aria-expanded', hubAiOpenMenu === 'usage' ? 'true' : 'false');
         }
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 150,
-            dailyFreeRemaining: 150,
-            weeklyLimit: 600,
-            weeklyRemaining: 600
+            dailyFreeLimit: 400,
+            dailyFreeRemaining: 400,
+            weeklyLimit: 2000,
+            weeklyRemaining: 2000
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -9375,10 +9444,10 @@
         const stageEl = document.getElementById('hub-ai-usage-stage');
         if (!stageEl || !hubAiUsagePageOpen) return;
         const q = hubAiCachedQuota || {
-            dailyFreeLimit: 150,
-            dailyFreeRemaining: 150,
-            weeklyLimit: 600,
-            weeklyRemaining: 600
+            dailyFreeLimit: 400,
+            dailyFreeRemaining: 400,
+            weeklyLimit: 2000,
+            weeklyRemaining: 2000
         };
         const dPct = _getQuotaRemainingPct(q.dailyFreeRemaining, q.dailyFreeLimit);
         const wPct = _getQuotaRemainingPct(q.weeklyRemaining, q.weeklyLimit);
@@ -9417,17 +9486,16 @@
 
         stageEl.innerHTML = `
             <div class="hub-ai-usage-stage-inner">
-                <div class="hub-ai-studio-bar">
-                    <div class="hub-ai-studio-bar-left">
-                        <button type="button" class="hub-ai-studio-pill-trigger" onclick="closeHubAiUsagePage()" aria-label="返回对话">
-                            <span class="material-symbols-rounded hub-ai-studio-pill-icon" aria-hidden="true">arrow_back</span>
-                            <span class="hub-ai-studio-pill-trigger-text">返回</span>
+                <div class="hub-ai-usage-topbar">
+                    <div class="hub-ai-usage-topbar-left">
+                        <button type="button" class="hub-ai-usage-back-btn" onclick="closeHubAiUsagePage()" aria-label="返回对话" title="返回">
+                            <span class="material-symbols-rounded" style="font-size:21px;" aria-hidden="true">arrow_back</span>
                         </button>
                         <span class="hub-ai-usage-stage-title">额度与用量</span>
                     </div>
-                    <button type="button" class="hub-ai-studio-pill-trigger" onclick="refreshAiUsageStats()" ${hubAiUsageLoading ? 'disabled' : ''}>
-                        <span class="material-symbols-rounded hub-ai-studio-pill-icon ${hubAiUsageLoading ? 'smart-tr-spin' : ''}" aria-hidden="true">${hubAiUsageLoading ? 'sync' : 'refresh'}</span>
-                        <span class="hub-ai-studio-pill-trigger-text">${hubAiUsageLoading ? '刷新中' : '刷新'}</span>
+                    <button type="button" class="hub-ai-usage-refresh-btn" onclick="refreshAiUsageStats()" ${hubAiUsageLoading ? 'disabled' : ''}>
+                        <span class="material-symbols-rounded ${hubAiUsageLoading ? 'smart-tr-spin' : ''}" style="font-size:17px;" aria-hidden="true">${hubAiUsageLoading ? 'sync' : 'refresh'}</span>
+                        <span>${hubAiUsageLoading ? '刷新中' : '刷新'}</span>
                     </button>
                 </div>
                 <div class="ai-usage-section">
@@ -9454,21 +9522,19 @@
                         <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'week' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'week'}" onclick="switchAiUsageRange('week')">本周</button>
                         <button type="button" role="tab" class="ai-usage-tab ${hubAiUsageRange === 'month' ? 'is-active' : ''}" aria-selected="${hubAiUsageRange === 'month'}" onclick="switchAiUsageRange('month')">本月</button>
                     </div>
-                    <div class="ai-usage-list coin-num-tabular">
-                        <div class="ai-usage-row">
-                            <span class="ai-usage-row-label">Token 总量</span>
-                            <span class="ai-usage-row-val">
-                                <strong>${totalTok.toLocaleString()}</strong>
-                                <small>输入 ${inTok.toLocaleString()} · 输出 ${outTok.toLocaleString()}</small>
-                            </span>
+                    <div class="ai-usage-metrics-strip coin-num-tabular">
+                        <div class="ai-usage-metric">
+                            <span class="ai-usage-metric-label">Token 总量</span>
+                            <span class="ai-usage-metric-value">${totalTok.toLocaleString()}</span>
+                            <span class="ai-usage-metric-sub">入 ${inTok.toLocaleString()} / 出 ${outTok.toLocaleString()}</span>
                         </div>
-                        <div class="ai-usage-row">
-                            <span class="ai-usage-row-label">花费词币</span>
-                            <span class="ai-usage-row-val"><strong>${coins.toLocaleString()}</strong></span>
+                        <div class="ai-usage-metric">
+                            <span class="ai-usage-metric-label">花费词币</span>
+                            <span class="ai-usage-metric-value">${coins.toLocaleString()}</span>
                         </div>
-                        <div class="ai-usage-row">
-                            <span class="ai-usage-row-label">请求次数</span>
-                            <span class="ai-usage-row-val"><strong>${reqs.toLocaleString()}</strong></span>
+                        <div class="ai-usage-metric">
+                            <span class="ai-usage-metric-label">请求次数</span>
+                            <span class="ai-usage-metric-value">${reqs.toLocaleString()}</span>
                         </div>
                     </div>
                 </div>
@@ -9540,7 +9606,7 @@
     }
     window.closeHubAiUsagePage = closeHubAiUsagePage;
 
-    function retryHubAiMessage(idx) {
+    function retryHubAiMessage(idx, opts = {}) {
         if (_isActiveSessionGenerating()) return;
         const session = _getActiveSession();
         if (!session || !Array.isArray(session.messages) || idx < 0 || idx >= session.messages.length) return;
@@ -9556,6 +9622,10 @@
         if (!userText) return;
         const prevAssistant = session.messages[idx];
         const prevLinked = Array.isArray(session.messages[userIdx].linkedWords) ? session.messages[userIdx].linkedWords.slice() : [];
+        const confirmPaid = Boolean((opts && opts.confirmPaid) || (prevAssistant && prevAssistant.freeTierExhausted));
+        if (confirmPaid && prevAssistant && prevAssistant.model) {
+            hubAiPaidConfirmModels.add(String(prevAssistant.model));
+        }
         hubAiEditingMsgIdx = -1;
         hubAiEditingMsgDraft = '';
         hubAiEditingIsImageTurn = false;
@@ -9573,10 +9643,10 @@
             return;
         }
         if (prevAssistant && prevAssistant.translateMode && prevAssistant.model === 'gemini-3.5-flash-lite') {
-            _dispatchHubAiBatchTranslate(userText, { targetSession: session, clearComposer: false });
+            _dispatchHubAiBatchTranslate(userText, { targetSession: session, clearComposer: false, confirmPaid });
             return;
         }
-        _dispatchHubAiPrompt(userText, { targetSession: session, clearComposer: false, linkedWordsOverride: prevLinked });
+        _dispatchHubAiPrompt(userText, { targetSession: session, clearComposer: false, linkedWordsOverride: prevLinked, confirmPaid });
     }
     window.retryHubAiMessage = retryHubAiMessage;
 
@@ -9875,7 +9945,7 @@
         }
     }
 
-    async function _dispatchHubAiPrompt(text, { targetSession = null, clearComposer = true, linkedWordsOverride = null } = {}) {
+    async function _dispatchHubAiPrompt(text, { targetSession = null, clearComposer = true, linkedWordsOverride = null, confirmPaid = false } = {}) {
         if (!_isAiSupported()) {
             if (typeof showToast === 'function') showToast('离线模式下暂不支持 AI 对话');
             return;
@@ -10188,6 +10258,7 @@
                     messages: historyForApi,
                     username,
                     passwordHash: savedPassHash,
+                    allowPaidFallback: Boolean(confirmPaid || hubAiPaidConfirmModels.has(activeModel.value)),
                     requestId
                 };
                 if (kbBuildResult.contextText) {
@@ -10314,6 +10385,11 @@
                 }
                 pendingMsg.error = true;
                 if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
+                if (data.status === 'free_tier_exhausted' || data.allowPaidConfirm) {
+                    pendingMsg.freeTierExhausted = true;
+                    pendingMsg.model = activeModel.value;
+                    hubAiPaidConfirmModels.add(activeModel.value);
+                }
                 pendingMsg.content = data.message || (resp && resp.aborted ? '已停止生成' : 'AI 回复失败，请稍后重试');
             }
             pendingMsg.pending = false;
@@ -10351,7 +10427,7 @@
         }
     }
 
-    async function _dispatchHubAiBatchTranslate(text, { targetSession = null, clearComposer = true } = {}) {
+    async function _dispatchHubAiBatchTranslate(text, { targetSession = null, clearComposer = true, confirmPaid = false } = {}) {
         if (!_isAiSupported()) {
             if (typeof showToast === 'function') showToast('离线模式下暂不支持 AI 翻译');
             return;
@@ -10466,6 +10542,7 @@
                 lines,
                 username,
                 passwordHash: savedPassHash,
+                allowPaidFallback: Boolean(confirmPaid || hubAiPaidConfirmModels.has('gemini-3.5-flash-lite')),
                 requestId: _createRequestId('batch_tr')
             }, { signal: controller.signal });
             if (task.cancelled) return;
@@ -10531,6 +10608,11 @@
                 }
                 pendingMsg.error = true;
                 if (data.status === 'reauth_required') pendingMsg.reauthRequired = true;
+                if (data.status === 'free_tier_exhausted' || data.allowPaidConfirm) {
+                    pendingMsg.freeTierExhausted = true;
+                    pendingMsg.model = 'gemini-3.5-flash-lite';
+                    hubAiPaidConfirmModels.add('gemini-3.5-flash-lite');
+                }
                 pendingMsg.content = data.message || '批量翻译失败，请稍后重试';
             }
             pendingMsg.pending = false;
@@ -10796,6 +10878,14 @@
         _renderHubAiTtsSettingsMenu();
         _applyHubAiSidebarCollapsedUI();
         setHubDisplayMode(saved === 'ai' ? 'ai' : 'classic', { persist: false });
+        if (_isAiSupported()) {
+            void _refreshHubAiModelStatuses({ minIntervalMs: 5000 });
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && hubDisplayMode === 'ai' && _isAiSupported()) {
+                void _refreshHubAiModelStatuses({ minIntervalMs: 5000 });
+            }
+        });
     }
 
     if (typeof document !== 'undefined') {

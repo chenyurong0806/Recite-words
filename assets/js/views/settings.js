@@ -2068,12 +2068,25 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.11';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.12';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.12',
+        date: '2026-12-29',
+        badge: '当前版本',
+        items: [
+            '修复设置中「AI 功能」开关（修正切换方法名并补充 settings.js 版本缓存参数）。',
+            '持久化并主动拉取模型免费层状态（首屏与打开菜单自动同步，修正 429 每日/分钟限额判断，避免默认全标免费层）。',
+            '免费层用完时首次先报错提示，点击「重试（启用付费层）」或继续使用该模型后再启用付费层。',
+            '提高 Google 日/周额度至 400 / 2000。',
+            '移除「额度与用量」菜单分割线；优化详情页排版与「返回」「刷新」按钮。',
+            '聚焦输入框时保留上方思考设置等快捷按钮。'
+        ]
+    },
     {
         version: 'v2.20.11',
         date: '2026-12-29',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             'AI 回答下方不再显示「免费层」与「-N 额度」。',
             '修复顶栏「额度与用量」菜单与思考强度二级菜单弹出位置异常。',

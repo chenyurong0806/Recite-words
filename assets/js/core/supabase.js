@@ -373,6 +373,9 @@ function setAiFeatureEnabled(enabled) {
     const on = Boolean(enabled);
     try {
         localStorage.setItem('app_ai_enabled', on ? 'true' : 'false');
+        if (typeof SafeStorage !== 'undefined' && typeof SafeStorage.setItem === 'function') {
+            SafeStorage.setItem('app_ai_enabled', on ? 'true' : 'false');
+        }
     } catch (e) { }
     if (typeof document !== 'undefined') {
         document.documentElement.classList.toggle('is-ai-disabled', !on);
@@ -382,7 +385,7 @@ function setAiFeatureEnabled(enabled) {
     }
     if (!on && typeof window !== 'undefined') {
         try {
-            if (typeof window.setHubMode === 'function') window.setHubMode('classic');
+            if (typeof window.setHubDisplayMode === 'function') window.setHubDisplayMode('classic', { persist: false });
         } catch (e) { }
         try {
             if (window.VoiceInput && typeof window.VoiceInput.cancel === 'function') window.VoiceInput.cancel();
@@ -402,6 +405,12 @@ function setAiFeatureEnabled(enabled) {
         } catch (e) { }
         try {
             if (typeof window.syncAiTranslateVisibilityUI === 'function') window.syncAiTranslateVisibilityUI();
+        } catch (e) { }
+        try {
+            if (typeof window.syncHubAiChatAccessUI === 'function') window.syncHubAiChatAccessUI();
+        } catch (e) { }
+        try {
+            if (typeof window.syncHubAppBarCompactState === 'function') window.syncHubAppBarCompactState();
         } catch (e) { }
     }
     return on;
