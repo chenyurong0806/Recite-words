@@ -206,7 +206,41 @@ function initDisplaySettings() {
     }
 
     syncOfflineModeSwitchUI();
+    syncAiFeatureSwitchUI();
 }
+
+function handleToggleAiFeature(checked) {
+    const enabled = Boolean(checked);
+    if (typeof setAiFeatureEnabled === 'function') {
+        setAiFeatureEnabled(enabled);
+    } else {
+        try { localStorage.setItem('app_ai_enabled', enabled ? 'true' : 'false'); } catch (e) { }
+        document.documentElement.classList.toggle('is-ai-disabled', !enabled);
+        if (document.body) document.body.classList.toggle('is-ai-disabled', !enabled);
+        syncAiFeatureSwitchUI();
+    }
+    if (typeof showToast === 'function') {
+        showToast(enabled ? '已开启 AI 功能' : '已关闭 AI 功能');
+    }
+}
+window.handleToggleAiFeature = handleToggleAiFeature;
+
+function syncAiFeatureSwitchUI() {
+    const toggle = document.getElementById('toggle-ai-feature');
+    const desc = document.getElementById('settings-ai-feature-desc');
+    const enabled = (typeof isAiFeatureEnabled === 'function')
+        ? isAiFeatureEnabled()
+        : (localStorage.getItem('app_ai_enabled') !== 'false');
+    document.documentElement.classList.toggle('is-ai-disabled', !enabled);
+    if (document.body) document.body.classList.toggle('is-ai-disabled', !enabled);
+    if (toggle) toggle.checked = enabled;
+    if (desc) {
+        desc.innerText = enabled
+            ? '已开启，显示 AI 对话、翻译与语音输入'
+            : '已关闭，隐藏全部 AI 相关功能';
+    }
+}
+window.syncAiFeatureSwitchUI = syncAiFeatureSwitchUI;
 
 function handleToggleOfflineMode(checked) {
     if (typeof setOfflineMode === 'function') {
@@ -331,6 +365,7 @@ function renderSettingsMain() {
     if (typeof updatePronunciationSettingsChips === 'function') {
         updatePronunciationSettingsChips();
     }
+    syncAiFeatureSwitchUI();
 
     const isLocal = window.location.protocol === 'file:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const inToyEnv = (typeof isToyEnvironment === 'function') ? isToyEnvironment() : (typeof isBilibiliToy !== 'undefined' && isBilibiliToy);
@@ -2033,12 +2068,24 @@ function filterTrashWordsDisplay() {
     container.innerHTML = filtered.map(buildTrashWordRowHtml).join('');
 }
 
-var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.8';
+var APP_VERSION = (typeof window !== 'undefined' && window.APP_VERSION) ? window.APP_VERSION : '2.20.9';
 const APP_CHANGELOG = [
+    {
+        version: 'v2.20.9',
+        date: '2026-12-29',
+        badge: '当前版本',
+        items: [
+            '设置新增「AI 功能」开关，关闭后隐藏全部 AI 相关入口（保留人机对战）。',
+            '修复 Gemini 3.8 Flash 瞬时 5xx 与数组格式报错误判「免费层配额已用完」的问题，严格执行双免费层耗尽前不切付费层。',
+            '移除 Gemini 2.5 Flash / 2.5 Flash-Lite，新增 Gemma 4 26B / 31B。',
+            '支持编辑对话时切换模型，支持成对删除用户输入与 AI 回答。',
+            '重构 AI 权限与额度：游客仅 GLM-4.7-Flash，登录用户新增 Gemma 4 与 Gemini 3/3.6 Flash（仅免费层），Pro 会员享 Google 独立日/周额度（每日/周一 04:00 刷新）、用量统计弹窗与付费层增耗提醒。'
+        ]
+    },
     {
         version: 'v2.20.8',
         date: '2026-12-28',
-        badge: '当前版本',
+        badge: '历史版本',
         items: [
             '优化实时对话语音识别灵敏度（降低 VAD 触发阈值并增加轻量底噪衰减），减少误触发与断句过早。',
             '实时对话设置面板支持调节并记忆思考档（极速 / 低 / 中 / 高），精简设置项与触发按钮文案，移除模型菜单副标题描述。',

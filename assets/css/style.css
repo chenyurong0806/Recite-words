@@ -31802,3 +31802,143 @@ dialog.hub-ai-img-lightbox::backdrop {
         transition: none !important;
     }
 }
+
+/* v2.20.9: 原生模态弹窗滚动隔离 + 编辑换模型 + 成对删除 + Pro 额度用量（扁平无嵌套） */
+dialog:modal {
+    overscroll-behavior: contain;
+}
+dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+.hub-ai-edit-model-select {
+    margin-right: auto;
+    max-width: 190px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--md-sys-color-outline-variant, rgba(0, 0, 0, 0.14));
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant, #444746);
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+}
+.hub-ai-edit-model-select:focus-visible {
+    border-color: var(--md-sys-color-primary, #0061a4);
+}
+.hub-ai-delete-turn-btn:hover {
+    color: var(--md-sys-color-error, #ba1a1a) !important;
+}
+.hub-ai-usage-tier {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.4;
+}
+.hub-ai-usage-tier.is-free {
+    color: #0b7a4b;
+    background: rgba(11, 122, 75, 0.1);
+}
+.hub-ai-usage-tier.is-paid {
+    color: #b25e00;
+    background: rgba(178, 94, 0, 0.12);
+}
+.ai-usage-dialog {
+    width: min(92vw, 400px);
+}
+.ai-usage-body {
+    padding: 4px 20px 12px;
+}
+.ai-usage-section {
+    padding: 14px 0;
+}
+.ai-usage-section + .ai-usage-section {
+    border-top: 1px solid var(--md-sys-color-outline-variant, rgba(0, 0, 0, 0.08));
+}
+.ai-usage-quota-item + .ai-usage-quota-item {
+    margin-top: 14px;
+}
+.ai-usage-quota-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--md-sys-color-on-surface, #1f1f1f);
+}
+.ai-usage-bar-track {
+    height: 6px;
+    margin-top: 7px;
+    border-radius: 999px;
+    background: var(--md-sys-color-surface-variant, rgba(0, 0, 0, 0.08));
+    overflow: hidden;
+}
+.ai-usage-bar-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--md-sys-color-primary, #0061a4);
+    transition: width 0.25s ease;
+}
+.ai-usage-bar-fill.is-empty {
+    background: var(--md-sys-color-error, #ba1a1a);
+}
+.ai-usage-quota-sub {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--md-sys-color-on-surface-variant, #5f6368);
+}
+.ai-usage-tabs {
+    display: inline-flex;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.ai-usage-tab {
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant, #5f6368);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.ai-usage-tab.is-active {
+    background: var(--md-sys-color-secondary-container, #d3e3fd);
+    color: var(--md-sys-color-on-secondary-container, #041e49);
+}
+.ai-usage-list {
+    display: flex;
+    flex-direction: column;
+}
+.ai-usage-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+    font-size: 13px;
+}
+.ai-usage-row + .ai-usage-row {
+    border-top: 1px solid var(--md-sys-color-outline-variant, rgba(0, 0, 0, 0.06));
+}
+.ai-usage-row-label {
+    color: var(--md-sys-color-on-surface-variant, #5f6368);
+}
+.ai-usage-row-val {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    color: var(--md-sys-color-on-surface, #1f1f1f);
+}
+.ai-usage-row-val small {
+    font-size: 11px;
+    color: var(--md-sys-color-on-surface-variant, #5f6368);
+}
+.ai-usage-empty {
+    padding: 28px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--md-sys-color-on-surface-variant, #5f6368);
+}

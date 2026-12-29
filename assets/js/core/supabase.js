@@ -361,7 +361,54 @@ function _getOnlineUsernameForAi() {
     return u;
 }
 
+function isAiFeatureEnabled() {
+    try {
+        return localStorage.getItem('app_ai_enabled') !== 'false';
+    } catch (e) {
+        return true;
+    }
+}
+
+function setAiFeatureEnabled(enabled) {
+    const on = Boolean(enabled);
+    try {
+        localStorage.setItem('app_ai_enabled', on ? 'true' : 'false');
+    } catch (e) { }
+    if (typeof document !== 'undefined') {
+        document.documentElement.classList.toggle('is-ai-disabled', !on);
+        if (document.body) {
+            document.body.classList.toggle('is-ai-disabled', !on);
+        }
+    }
+    if (!on && typeof window !== 'undefined') {
+        try {
+            if (typeof window.setHubMode === 'function') window.setHubMode('classic');
+        } catch (e) { }
+        try {
+            if (window.VoiceInput && typeof window.VoiceInput.cancel === 'function') window.VoiceInput.cancel();
+        } catch (e) { }
+        try {
+            if (typeof window.stopHubAiTts === 'function') window.stopHubAiTts();
+        } catch (e) { }
+        try {
+            if (window.HubAiStudio && typeof window.HubAiStudio.syncStage === 'function') {
+                window.HubAiStudio.syncStage({ mode: null });
+            }
+        } catch (e) { }
+    }
+    if (typeof window !== 'undefined') {
+        try {
+            if (typeof window.syncAiFeatureSwitchUI === 'function') window.syncAiFeatureSwitchUI();
+        } catch (e) { }
+        try {
+            if (typeof window.syncAiTranslateVisibilityUI === 'function') window.syncAiTranslateVisibilityUI();
+        } catch (e) { }
+    }
+    return on;
+}
+
 function isAiTranslateSupportedEnv() {
+    if (!isAiFeatureEnabled()) return false;
     if (typeof isOfflineMode === 'function' && isOfflineMode()) return false;
     if (_isToyNoSupabase() || (typeof isToyEnvironment === 'function' && isToyEnvironment())) {
         return false;
@@ -529,6 +576,8 @@ async function refreshUserAiTranslateAccess({ force = false, username = null } =
 }
 
 if (typeof window !== 'undefined') {
+    window.isAiFeatureEnabled = isAiFeatureEnabled;
+    window.setAiFeatureEnabled = setAiFeatureEnabled;
     window.isAiTranslateSupportedEnv = isAiTranslateSupportedEnv;
     window.isUserAuthorizedForAiTranslate = isUserAuthorizedForAiTranslate;
     window.callToyLlmChat = callToyLlmChat;

@@ -38,7 +38,7 @@
 
     <!-- 优先预加载精简图标字体子集（~98KB）与主样式表，显著加快首次打开首屏渲染速度 -->
     <link rel="preload" href="./assets/fonts/material-symbols-rounded-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/css/style.css?v=2.20.7" as="style">
+    <link rel="preload" href="./assets/css/style.css?v=2.20.9" as="style">
 
     <!-- 首帧前同步识别 iOS 独立 PWA 与 Android 原生容器，优化安全区与渲染性能 -->
     <script>
@@ -57,6 +57,9 @@
                     if (isCap || /; wv\)/i.test(ua)) {
                         document.documentElement.classList.add('is-android-webview');
                     }
+                }
+                if (localStorage.getItem('app_ai_enabled') === 'false') {
+                    document.documentElement.classList.add('is-ai-disabled');
                 }
             } catch (e) { }
         })();
@@ -106,6 +109,21 @@
             display: none !important;
         }
         body:not(.is-offline-mode) #auth-offline-container {
+            display: none !important;
+        }
+        /* AI 功能开关关闭后隐藏全部 AI 相关入口与界面（保留本地「人机对战」） */
+        html.is-ai-disabled #hub-mode-switch,
+        body.is-ai-disabled #hub-mode-switch,
+        html.is-ai-disabled #hub-ai-chat-workspace,
+        body.is-ai-disabled #hub-ai-chat-workspace,
+        html.is-ai-disabled #btn-hub-ai-translate,
+        body.is-ai-disabled #btn-hub-ai-translate,
+        html.is-ai-disabled .voice-trigger-btn,
+        body.is-ai-disabled .voice-trigger-btn,
+        html.is-ai-disabled #hub-ai-done-toast,
+        body.is-ai-disabled #hub-ai-done-toast,
+        html.is-ai-disabled .ai-feature-only,
+        body.is-ai-disabled .ai-feature-only {
             display: none !important;
         }
         /* B 站 Toy 环境移除 Supabase 相关入口（保留查词、读音、词书、Wordle、活动、官方榜与 B 站授权登录） */
@@ -639,7 +657,7 @@
         });
     </script>
     <!-- 引入主样式表 -->
-    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.7" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
+    <link rel="stylesheet" href="./assets/css/style.css?v=2.20.9" id="app-main-stylesheet" onload="window.__appBootLoader&&window.__appBootLoader.onStyleDone()" onerror="window.__appBootLoader&&window.__appBootLoader.onStyleDone()">
     <!-- 从危机合约返回时首帧同步识别，直接定位活动详情页而不闪烁首页 -->
     <style>
         html[data-crisis-return="true"] #view-hub {
@@ -728,12 +746,12 @@
     <script src="./assets/js/core/supabase.client.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <!-- 核心基础设施 (Core Infrastructure) -->
     <script src="./assets/js/core/env.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/supabase.js?v=2.20.8.1" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/storage.js?v=2.20.8.1" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/supabase.js?v=2.20.9" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/storage.js?v=2.20.9" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/core/audio.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/voice-input.js?v=2.20.8.1" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/ai-live-audio.js?v=2.20.8.1" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/core/state.js?v=2.20.8.1" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/voice-input.js?v=2.20.9" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/ai-live-audio.js?v=2.20.9" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/core/state.js?v=2.20.9" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 数据管理器与记忆算法引擎 (Managers & Engines) -->
     <script src="./assets/js/managers/sync-manager.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -758,10 +776,10 @@
     <script src="./assets/js/components/poster-generator.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
 
     <!-- 业务视图与游戏模式控制器 (Feature Views) -->
-    <script src="./assets/js/views/auth.js?v=2.20.8.1" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/auth.js?v=2.20.9" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/hub.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai.js?v=2.20.8.1" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
-    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.8.1" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai.js?v=2.20.9" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
+    <script src="./assets/js/views/hub-ai-studio.js?v=2.20.9" defer data-boot-js data-ai-only onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/book-selector.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/leaderboard.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
     <script src="./assets/js/views/riddle.js" defer data-boot-js onload="window.__appBootLoader&&window.__appBootLoader.onScriptDone(this)" onerror="window.__appBootLoader&&window.__appBootLoader.onScriptError(this)"></script>
@@ -1557,6 +1575,13 @@
                                 </button>
                                 <div id="hub-ai-tts-settings-menu" class="hub-ai-menu hub-ai-menu-end hub-ai-tts-settings-menu" role="menu" aria-labelledby="btn-hub-ai-tts-settings" onclick="event.stopPropagation()"></div>
                             </div>
+                            <button type="button" class="hub-ai-icon-btn hub-ai-usage-btn" id="btn-hub-ai-usage" onclick="openAiUsageDialog()" style="display:none;" title="额度与用量" aria-label="额度与用量">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <line x1="6" y1="20" x2="6" y2="14"></line>
+                                    <line x1="12" y1="20" x2="12" y2="6"></line>
+                                    <line x1="18" y1="20" x2="18" y2="11"></line>
+                                </svg>
+                            </button>
                             <button type="button" class="hub-ai-icon-btn hub-ai-rules-btn" onclick="openAiChatRulesDialog()" title="规则说明" aria-label="规则说明">
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <circle cx="12" cy="12" r="9"></circle>
@@ -4309,6 +4334,30 @@
                     </div>
                 </div>
 
+                <div class="settings-section-title toy-no-supabase-hide">
+                    <span class="material-symbols-rounded" style="font-size:20px;">auto_awesome</span>
+                    <span>AI 功能</span>
+                </div>
+                <div class="settings-card toy-no-supabase-hide">
+                    <div class="settings-row" style="justify-content:space-between; align-items:center;">
+                        <div class="settings-row-left">
+                            <div class="settings-icon-box" style="background:var(--md-sys-color-primary-container); color:var(--md-sys-color-on-primary-container);">
+                                <span class="material-symbols-rounded">auto_awesome</span>
+                            </div>
+                            <div class="settings-row-text">
+                                <h4>AI 功能</h4>
+                                <p id="settings-ai-feature-desc">开启后显示 AI 对话、翻译与语音输入</p>
+                            </div>
+                        </div>
+                        <label class="md3-switch" id="toggle-ai-feature-label">
+                            <input type="checkbox" id="toggle-ai-feature" checked onchange="handleToggleAiFeature(this.checked)">
+                            <span class="md3-switch-track">
+                                <span class="md3-switch-thumb"></span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
                 <div class="settings-section-title">
                     <span class="material-symbols-rounded" style="font-size:20px;">wifi</span>
                     <span>离线模式</span>
@@ -6652,7 +6701,7 @@
     <!-- 原生模态弹窗：AI 对话规则 -->
     <dialog id="dialog-ai-chat-rules" class="shop-purchase-dialog ai-tr-rules-dialog" closedby="any" aria-labelledby="dialog-ai-chat-rules-title">
         <div class="shop-dialog-header">
-            <h1 id="dialog-ai-chat-rules-title" class="shop-dialog-title">规则</h1>
+            <h1 id="dialog-ai-chat-rules-title" class="shop-dialog-title">AI 规则</h1>
             <form method="dialog" style="margin:0;">
                 <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
                     <span class="material-symbols-rounded" aria-hidden="true">close</span>
@@ -6662,82 +6711,46 @@
         <div class="shop-dialog-body ai-tr-rules-body">
             <div class="ai-rules-sections">
                 <section class="ai-rules-section">
-                    <div class="ai-rules-section-head">
-                        <h2 class="ai-rules-section-title">免费模型：</h2>
-                    </div>
-                    <div class="ai-rules-chip-list">
-                        <span class="ai-rules-model-chip">GLM-4.7-Flash</span>
-                        <span class="ai-rules-model-chip">全部 Google 模型（双免费层优先）</span>
-                    </div>
-                </section>
-                <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">计费规则（1 词币 = $0.0002 USD）：</h2>
-                    <div class="ai-rules-sublist coin-num-tabular">
+                    <h2 class="ai-rules-section-title">权限分级</h2>
+                    <div class="ai-rules-sublist">
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">DeepSeek-V4.1-Flash（峰时 / 谷时 5 折）</span>
-                            <span class="ai-rules-subrow-val">$0.30/$1.20 · $0.15/$0.60 /M</span>
+                            <span class="ai-rules-subrow-name">游客</span>
+                            <span class="ai-rules-subrow-val">GLM-4.7-Flash（免费无限）</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Qwen3.8-Flash（按量直扣）</span>
-                            <span class="ai-rules-subrow-val">$0.15 / $0.47 /M</span>
+                            <span class="ai-rules-subrow-name">登录用户</span>
+                            <span class="ai-rules-subrow-val">GLM、Gemma 4 26B/31B、3/3.6 Flash</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 2.5 Flash-Lite / 3.1 Flash-Lite</span>
-                            <span class="ai-rules-subrow-val">$0.10/$0.40 · $0.25/$1.50 /M</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 2.5 Flash / 3.5 Flash-Lite</span>
-                            <span class="ai-rules-subrow-val">$0.30 / $2.50 /M</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 3 Flash / 3.6 Flash / 3.8 Flash</span>
-                            <span class="ai-rules-subrow-val">$0.50/$3.00 · $0.75/$3.75 /M</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Gemini 4 Helium / Hydrogen</span>
-                            <span class="ai-rules-subrow-val">$1.50 / $7.50 /M</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">听写 / Live 翻译 / Live 对话（付费层）</span>
-                            <span class="ai-rules-subrow-val">2~3 / 5 / 6~8 词币</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">Nano Banana 3 生图（付费层）</span>
-                            <span class="ai-rules-subrow-val">1K 40 词币 / 2K 60 词币</span>
+                            <span class="ai-rules-subrow-name">Pro 会员</span>
+                            <span class="ai-rules-subrow-val">全部模型 · 生图 · 听写 · 实时</span>
                         </div>
                     </div>
                 </section>
                 <section class="ai-rules-section">
-                    <h2 class="ai-rules-section-title">附件上传与限制</h2>
+                    <h2 class="ai-rules-section-title">Pro Google 独立额度</h2>
                     <div class="ai-rules-sublist coin-num-tabular">
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">图片（原图 ≤ 5MB）</span>
-                            <span class="ai-rules-subrow-val">1 词币 / MB</span>
+                            <span class="ai-rules-subrow-name">日免费额度（每日 04:00 刷新）</span>
+                            <span class="ai-rules-subrow-val">1000</span>
                         </div>
                         <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">音频（限 1 个，仅限 Gemini）</span>
-                            <span class="ai-rules-subrow-val">4 词币 / 个</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">文本 / 代码（超限截取前 5000 字）</span>
-                            <span class="ai-rules-subrow-val">1 词币 / 千字</span>
-                        </div>
-                        <div class="ai-rules-subrow">
-                            <span class="ai-rules-subrow-name">PDF 文档（≤ 3MB，限 1 份，仅限 Gemini）</span>
-                            <span class="ai-rules-subrow-val">2 词币 / MB</span>
+                            <span class="ai-rules-subrow-name">周总额度（周一 04:00 刷新，硬上限）</span>
+                            <span class="ai-rules-subrow-val">5000</span>
                         </div>
                     </div>
+                    <ul class="ai-tr-rules-list" style="margin-top:8px;">
+                        <li>双免费层耗尽前绝不切付费层；免费层消耗低，切付费层后按峰/谷时、能力与价格增耗并提醒。</li>
+                        <li>超日免费额度后扣词币，周总量不超限。</li>
+                    </ul>
                 </section>
-                <section class="ai-rules-section ai-rules-notes">
-                    <h2 class="ai-rules-section-title">使用说明</h2>
+                <section class="ai-rules-section">
+                    <h2 class="ai-rules-section-title">按量计费与限制</h2>
                     <ul class="ai-tr-rules-list">
-                        <li>所有 Google 模型<strong>优先使用双免费层额度</strong>（标注「免费」）；全部用完后移除「免费」标识，按 API 价格扣词币（标注「峰时 / 谷时」）；付费层达限额后自动禁用该模型。</li>
-                        <li>DeepSeek（峰时北京时间工作日 09:00–12:00 / 14:00–18:00，其余谷时 5 折）与 Qwen 直接按 API 价格扣词币。</li>
-                        <li>单条消息最多上传 <strong>3 个附件</strong>；上传附件需<strong>额外扣除</strong>词币（包括免费模型）。图片、音频与 PDF 仅支持 Gemini 系列模型。</li>
-                        <li>生成的图片支持修改，单张图片最多继续修改 <strong>3 轮</strong>。</li>
-                        <li>对话消息、译文与听写内容均支持语音朗读（无字数限制，重复播放免费）。</li>
-                        <li>对话记录<strong>保存在本地</strong>，临时对话不保存；请求异常或超时自动退回词币。</li>
-                        <li>默认模式与翻译模式支持输入 @ 链接词条（自动调用词迹知识库）；<strong>中英翻译</strong>优先参考词迹知识库。</li>
+                        <li>Gemma 4、Gemini 3/3.6 Flash 仅走免费层，达 RPM/TPM/RPD 限额后自动禁用。</li>
+                        <li>DeepSeek / Qwen 按峰/谷时（工作日 09:00–12:00 / 14:00–18:00 为峰时）、能力与 API 价格扣词币。</li>
+                        <li>最多 3 个附件：图片支持 Gemini / Gemma 4，音频与 PDF 仅支持 Gemini。</li>
+                        <li>支持编辑消息换模型、成对删除对话；记录本地保存，异常自动退币。</li>
                     </ul>
                 </section>
             </div>
@@ -6745,6 +6758,25 @@
         <div class="shop-dialog-footer">
             <form method="dialog" style="margin:0;">
                 <button type="submit" value="close" class="btn btn-filled btn-sm" autofocus style="border-radius:999px; padding:0 22px;">知道了</button>
+            </form>
+        </div>
+    </dialog>
+
+    <!-- 原生模态弹窗：Pro 额度与用量 -->
+    <dialog id="dialog-ai-usage" class="shop-purchase-dialog ai-usage-dialog" closedby="any" aria-labelledby="dialog-ai-usage-title">
+        <div class="shop-dialog-header">
+            <h1 id="dialog-ai-usage-title" class="shop-dialog-title">额度与用量</h1>
+            <form method="dialog" style="margin:0;">
+                <button type="submit" value="cancel" class="modal-close-btn" aria-label="关闭弹窗">
+                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+            </form>
+        </div>
+        <div id="ai-usage-dialog-body" class="shop-dialog-body ai-usage-body"></div>
+        <div class="shop-dialog-footer" style="justify-content:space-between;">
+            <button type="button" class="btn btn-text btn-sm" onclick="refreshAiUsageStats()">刷新</button>
+            <form method="dialog" style="margin:0;">
+                <button type="submit" value="close" class="btn btn-filled btn-sm" autofocus style="border-radius:999px; padding:0 22px;">关闭</button>
             </form>
         </div>
     </dialog>

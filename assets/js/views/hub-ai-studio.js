@@ -1077,7 +1077,7 @@
         const auth = _getAuthInfo();
         if (!mDef.free) {
             if (!auth.isLoggedIn) { _toast(`请先登录以使用 ${mDef.label}`); return; }
-            if (!auth.authorized) { _toast(`${mDef.label} 仅限已授权账号`); return; }
+            if (!auth.authorized) { _toast('仅限授权 Pro 会员'); return; }
         }
         dictateStatus = 'processing';
         renderStage();
@@ -1096,6 +1096,9 @@
                 requestId: _makeRequestId('dict')
             });
             const data = (resp && resp.data) || {};
+            if (data.quota && typeof window.applyHubAiQuotaSnapshot === 'function') {
+                window.applyHubAiQuotaSnapshot(data.quota);
+            }
             if (!resp || !resp.ok || (data.status !== 'ok' && data.status !== 'empty_speech')) {
                 _updateCoinBalance(data, 0);
                 if (!_handleMaybeReauthError(data)) {
@@ -1108,6 +1111,9 @@
                 _toast(data.message || '未识别到语音');
                 return;
             }
+            if (data.paidTierFallback || data.tierNotice) {
+                _toast(data.tierNotice || '免费层已用完，已切付费层（消耗增加）');
+            }
             const outText = String(data.text).trim();
             if (data.voiceEditing) {
                 dictateUndoStack.push(dictateDraft);
@@ -1119,9 +1125,9 @@
             const costNum = Number(data.cost) || 0;
             if (costNum > 0) {
                 _updateCoinBalance(data, -costNum, `AI 听写（${data.displayModel || mDef.label}）`);
-                dictateLastBadge = data.paidFallback ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                dictateLastBadge = (data.paidTierFallback || data.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
             } else {
-                dictateLastBadge = '免费';
+                dictateLastBadge = data.paidTierFallback ? '付费层' : (Number(data.quotaPoints) > 0 ? `-${Number(data.quotaPoints)} 额度` : '免费层');
             }
             _persistDictateHistory({ immediate: true });
         } catch (err) {
@@ -1280,8 +1286,11 @@
         }
 
         _stopDictateTtsIfActive();
+        const authCheck = _getAuthInfo();
+        if (!authCheck.isLoggedIn) { _toast('请先登录'); return; }
+        if (!authCheck.authorized) { _toast('仅限授权 Pro 会员'); return; }
         if (mDef.kind === 'live') {
-            const auth = _getAuthInfo();
+            const auth = authCheck;
             let sawInterimEvent = false;
             let gotInputTxInTurn = false;
             _clearDictateLiveTimers();
@@ -1320,12 +1329,18 @@
                         }
                     },
                     onMeta: (meta) => {
+                        if (meta && meta.quota && typeof window.applyHubAiQuotaSnapshot === 'function') {
+                            window.applyHubAiQuotaSnapshot(meta.quota);
+                        }
+                        if (meta && (meta.paidTierFallback || meta.tierNotice)) {
+                            _toast(meta.tierNotice || '免费层已用完，已切付费层（消耗增加）');
+                        }
                         const costNum = Number(meta.cost) || 0;
                         if (costNum > 0) {
                             _updateCoinBalance(meta, -costNum, `AI 听写（${meta.displayModel || mDef.label}）`);
-                            dictateLastBadge = meta.paidFallback ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
+                            dictateLastBadge = (meta.paidTierFallback || meta.paidFallback) ? `付费层 · ${costNum} 词币` : `${costNum} 词币`;
                         } else {
-                            dictateLastBadge = '免费';
+                            dictateLastBadge = meta.paidTierFallback ? '付费层' : (Number(meta.quotaPoints) > 0 ? `-${Number(meta.quotaPoints)} 额度` : '免费层');
                         }
                     },
                     onInterimTranscript: (text) => {
@@ -1570,10 +1585,8 @@
         }
         const mDef = _getLiveTrModelDef();
         const auth = _getAuthInfo();
-        if (!mDef.free) {
-            if (!auth.isLoggedIn) { _toast(`请先登录以使用 ${mDef.label}`); return; }
-            if (!auth.authorized) { _toast(`${mDef.label} 仅限已授权账号`); return; }
-        }
+        if (!auth.isLoggedIn) { _toast('请先登录'); return; }
+        if (!auth.authorized) { _toast('仅限授权 Pro 会员'); return; }
         liveTrStatus = 'connecting';
         liveTrCurrSource = '';
         liveTrCurrTarget = '';
@@ -1586,10 +1599,15 @@
                     if (st === 'connected') { liveTrStatus = 'connected'; renderStage(); }
                 },
                 onMeta: (meta) => {
+                    if (meta && meta.quota && typeof window.applyHubAiQuotaSnapshot === 'function') {
+                        window.applyHubAiQuotaSnapshot(meta.quota);
+                    }
+                    if (meta && (meta.paidTierFallback || meta.tierNotice)) {
+                        _toast(meta.tierNotice || '免费层已用完，已切付费层（消耗增加）');
+                    }
                     const costNum = Number(meta.cost) || 0;
                     if (costNum > 0) {
                         _updateCoinBalance(meta, -costNum, `实时语音译语音（${meta.displayModel || mDef.label}）`);
-                        if (meta.paidFallback) _toast(`已切付费层 · ${costNum} 词币`);
                     }
                 },
                 onInputTranscript: (chunk) => {
@@ -2516,10 +2534,8 @@
             return;
         }
         const auth = _getAuthInfo();
-        if (!mDef.free) {
-            if (!auth.isLoggedIn) { _toast(`请先登录以使用 ${mDef.label}`); return; }
-            if (!auth.authorized) { _toast(`${mDef.label} 仅限已授权账号`); return; }
-        }
+        if (!auth.isLoggedIn) { _toast('请先登录'); return; }
+        if (!auth.authorized) { _toast('仅限授权 Pro 会员'); return; }
         openPopover = null;
         liveDialogStatus = 'connecting';
         liveDialogCurrUser = '';
@@ -2723,10 +2739,15 @@
                     if (meta && meta.modelStatus && typeof window.updateHubAiModelRuntimeState === 'function') {
                         window.updateHubAiModelRuntimeState(mDef.value, meta.modelStatus);
                     }
+                    if (meta && meta.quota && typeof window.applyHubAiQuotaSnapshot === 'function') {
+                        window.applyHubAiQuotaSnapshot(meta.quota);
+                    }
+                    if (meta && (meta.paidTierFallback || meta.tierNotice)) {
+                        _toast(meta.tierNotice || '免费层已用完，已切付费层（消耗增加）');
+                    }
                     const costNum = Number(meta.cost) || 0;
                     if (costNum > 0) {
                         _updateCoinBalance(meta, -costNum, `实时对话（${meta.displayModel || mDef.label}）`);
-                        if (meta.paidFallback) _toast(`已切付费层 · ${costNum} 词币`);
                     }
                 },
                 onInterrupted: () => {

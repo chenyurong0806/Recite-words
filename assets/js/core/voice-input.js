@@ -109,6 +109,7 @@
 
     function isSupported() {
         if (typeof window === 'undefined' || _isToyEnv()) return false;
+        if (typeof window.isAiFeatureEnabled === 'function' && !window.isAiFeatureEnabled()) return false;
         const canCloudAsr = _hasMediaRecorderSupport() && typeof window.invokeSupabaseEdgeFunction === 'function';
         const canWebSpeech = Boolean(_getWebSpeechCtor());
         return canCloudAsr || canWebSpeech;
@@ -654,6 +655,10 @@
     function start(options = {}) {
         if (_isToyEnv()) {
             _toast('B 站 Toy 端暂不支持语音输入');
+            return false;
+        }
+        if (typeof window !== 'undefined' && typeof window.isAiFeatureEnabled === 'function' && !window.isAiFeatureEnabled()) {
+            _toast('AI 功能已关闭');
             return false;
         }
         if (_isOffline()) {
